@@ -34,16 +34,13 @@ crimson, edges back), the far limbs shaded (`FAR_LIGHT`), and the hood and skull
 """
 import argparse
 import json
-import math
 import os
-import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
-sys.path.insert(0, os.path.dirname(__file__))
-from key import chroma  # noqa: E402
+from key import chroma, rgb_to_hsv, smooth
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rig', 'art')
@@ -70,11 +67,7 @@ SMEAR_THICK = 0.46
 # Far limbs stand in his own shadow: this share of their light, a little cooler, so the two legs never merge.
 FAR_LIGHT = (0.5, 0.52, 0.64)
 # Where the cleaver's housing starts (Astra art x, before the turn): blade to the left, housing + grip to the right.
-BLADE_GUARD = {'astra-v2': 530, 'astra-v1-parts': 530}
-
-
-def src_tag(src):
-    return os.path.basename(os.path.normpath(src))
+BLADE_GUARD = 530
 # Room round a blade's glow mask for its bloom (px).
 GLOW_PAD = 14
 # Bare blade: the painted glow kept at this share over cold steel. Low, so a dead blade is plainly iron and a lit one
@@ -107,20 +100,6 @@ def resample(rgb, a, sx, sy):
     return unpremul(np.clip(np.stack(ch, -1), 0, None)) + ((nw / w, nh / h),)
 
 
-def rotate(rgb, a, deg, pivot):
-    """Rotate clockwise (y down) by `deg` about `pivot`, expanding the canvas; returns rgb, a and the new pivot."""
-    h, w = a.shape
-    pm = premul(rgb, a)
-    # PIL rotates counter-clockwise for positive angles.
-    ch = [Image.fromarray(pm[..., c].astype(np.float32), mode='F').rotate(-deg, Image.BICUBIC, expand=True) for c in range(4)]
-    nw, nh = ch[0].size
-    out = unpremul(np.clip(np.stack([np.asarray(c, np.float32) for c in ch], -1), 0, None))
-    # Pivot: rotate about the old centre, then shift to the new centre.
-    t = math.radians(deg)
-    px, py = pivot[0] - w / 2, pivot[1] - h / 2
-    return out[0], out[1], (nw / 2 + px * math.cos(t) - py * math.sin(t), nh / 2 + px * math.sin(t) + py * math.cos(t))
-
-
 def crop(rgb, a, pivot, pad=2):
     ys, xs = np.nonzero(a > 0.012)
     x0, y0 = max(0, xs.min() - pad), max(0, ys.min() - pad)
@@ -128,24 +107,10 @@ def crop(rgb, a, pivot, pad=2):
     return rgb[y0:y1, x0:x1], a[y0:y1, x0:x1], (pivot[0] - x0, pivot[1] - y0)
 
 
-def hsv(rgb):
-    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    mx, mn = rgb.max(-1), rgb.min(-1)
-    d = np.maximum(mx - mn, 1e-4)
-    sat = np.where(mx > 1e-4, (mx - mn) / np.maximum(mx, 1e-4), 0)
-    hue = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
-    return hue, sat, mx
-
-
-def smoothstep(e0, e1, x):
-    k = np.clip((x - e0) / (e1 - e0), 0, 1)
-    return k * k * (3 - 2 * k)
-
-
 def split_glow(rgb, a, grip_x, glow_hue):
     """Base (the emissive pixels pulled toward brushed steel) and glow mask (white, alpha = emissive share) for a blade
     pointing +x from `grip_x`. `glow_hue(hue, sat, val)` scores each pixel 0..1."""
-    hue, sat, val = hsv(rgb)
+    hue, sat, val = rgb_to_hsv(rgb)
     cols = np.arange(a.shape[1])[None, :]
     g = glow_hue(hue, sat, val) * (cols > grip_x) * (a > 0.05)
     lum = 0.3 * rgb[..., 0] + 0.55 * rgb[..., 1] + 0.15 * rgb[..., 2]
@@ -170,9 +135,9 @@ def grade(rgb, a):
     the brass highlights stay, and the shapes the 6× reduction averaged away get their edges back (unsharp)."""
     pm = np.stack([ndi.gaussian_filter(rgb[..., c] * a, 1.3) for c in range(3)], -1) / np.maximum(ndi.gaussian_filter(a, 1.3), 1e-3)[..., None]
     rgb = np.clip(rgb + (rgb - pm) * 0.6, 0, 1)
-    hue, sat, val = hsv(rgb)
-    red = smoothstep(0.5, 0.72, sat) * (((hue >= 338) | (hue < 13)).astype(np.float32)) * smoothstep(0.2, 0.36, val)
-    bright = smoothstep(0.5, 0.72, val)
+    hue, sat, val = rgb_to_hsv(rgb)
+    red = smooth(0.5, 0.72, sat) * (((hue >= 338) | (hue < 13)).astype(np.float32)) * smooth(0.2, 0.36, val)
+    bright = smooth(0.5, 0.72, val)
     cloth = np.clip(1 - red - bright, 0, 1)[..., None]
     lum = (0.3 * rgb[..., 0] + 0.55 * rgb[..., 1] + 0.15 * rgb[..., 2])[..., None]
     dark = np.power(np.clip(lum, 0, 1), 1.18) * np.array([0.92, 0.84, 1.06]) * 0.95 + (rgb - lum) * 0.42
@@ -192,8 +157,8 @@ def bone(rgb, a, eye):
     socket = np.exp(-(((dx - 0.4) / 3.0) ** 2 + (dy / 2.6) ** 2) ** 2)
     # the green channel holds the bone's modelling (the bloom is red): teeth, cheek and nose keep their darks
     g = rgb[..., 1]
-    k = (face * smoothstep(0.12, 0.3, g))[..., None]
-    ivory = np.clip((0.1 + 1.12 * smoothstep(0.1, 0.85, g))[..., None] * np.array([1.0, 0.92, 0.78]), 0, 1)
+    k = (face * smooth(0.12, 0.3, g))[..., None]
+    ivory = np.clip((0.1 + 1.12 * smooth(0.1, 0.85, g))[..., None] * np.array([1.0, 0.92, 0.78]), 0, 1)
     out = rgb * (1 - k) + ivory * k
     return out * (1 - socket[..., None]) + np.array([0.3, 0.02, 0.03]) * socket[..., None]
 
@@ -220,7 +185,7 @@ def light_edges(g, a, grip_x):
     bloom outside it, so every form (the Maw's black jaws too) carries the lead soul's colour. Returns (mask, light)."""
     h, w = a.shape
     x = (np.arange(w) - grip_x) / max(1, w - grip_x)
-    along = smoothstep(0.2, 0.42, x)[None, :]
+    along = smooth(0.2, 0.42, x)[None, :]
     solid = (a > 0.5).astype(np.float32)
     # the outer outline only (the gaps between teeth are lit by the bloom, not outlined tooth by tooth)
     closed = ndi.binary_closing(np.pad(solid, 12) > 0, iterations=9)[12:-12, 12:-12]
@@ -232,7 +197,7 @@ def light_edges(g, a, grip_x):
 
 
 def red_glow(hue, sat, val):
-    return smoothstep(0.25, 0.5, sat) * smoothstep(0.22, 0.4, val) * (((hue >= 300) | (hue < 16)).astype(np.float32))
+    return smooth(0.25, 0.5, sat) * smooth(0.22, 0.4, val) * (((hue >= 300) | (hue < 16)).astype(np.float32))
 
 
 class Atlas:
@@ -310,20 +275,19 @@ def body_parts(src, atlas):
     out = {'K': K, 'footH': round(foot_h, 4), 'lift': round(foot_h - RIG['sole'], 4), 'height': round(RIG['thigh'] + RIG['shin'] + foot_h + body_top, 4)}
     rel = lambda p: [round(p[0] * K, 4), round(p[1] * K, 4)]
     out['joints'] = {k: rel(POSE[k]) for k in ('hipN', 'hipF', 'coat', 'shoulderN', 'shoulderF')}
-    if 'body' in parts:
-        # the hood and skull leave the body
-        rgb, a = img['body']
-        m = Image.new('L', (a.shape[1], a.shape[0]), 0)
-        ImageDraw.Draw(m).polygon(HOOD, fill=255)
-        m = np.asarray(m, np.float32) / 255
-        b = parts['body']
-        sx, sy = sc('body')
-        hr, ha, up = crest(rgb, a * m)
-        img['hood'] = (hr, ha)
-        img['body'] = (rgb, a * (1 - m))
-        out['joints']['neck'] = rel(((NECK[0] - b['pivot'][0]) * sx, (NECK[1] - b['pivot'][1]) * sy))
-        ex, ey = b.pop('eye')
-        parts['hood'] = {'pivot': [NECK[0], NECK[1] + up], 'z': 29, 'side': 'center', 'scale': [sx * HOOD_SCALE, sy * HOOD_SCALE], 'eye': [ex, ey + up]}
+    # the hood and skull leave the body
+    rgb, a = img['body']
+    m = Image.new('L', (a.shape[1], a.shape[0]), 0)
+    ImageDraw.Draw(m).polygon(HOOD, fill=255)
+    m = np.asarray(m, np.float32) / 255
+    b = parts['body']
+    sx, sy = sc('body')
+    hr, ha, up = crest(rgb, a * m)
+    img['hood'] = (hr, ha)
+    img['body'] = (rgb, a * (1 - m))
+    out['joints']['neck'] = rel(((NECK[0] - b['pivot'][0]) * sx, (NECK[1] - b['pivot'][1]) * sy))
+    ex, ey = b.pop('eye')
+    parts['hood'] = {'pivot': [NECK[0], NECK[1] + up], 'z': 29, 'side': 'center', 'scale': [sx * HOOD_SCALE, sy * HOOD_SCALE], 'eye': [ex, ey + up]}
     for n, p in parts.items():
         if n in ('blade', 'smear'):
             continue
@@ -345,29 +309,28 @@ def body_parts(src, atlas):
         atlas.add(n, r2, a2, piv, **extra)
     # Astra's cleaver: turned 180° to point +x. The blade past the guard is stretched to the rig's length (grip to tip:
     # the smear, the reach and the impacts are sized for it); the housing, grip and hooked pommel keep Astra's scale.
-    if 'blade' in parts:
-        p = parts['blade']
-        rgb, a = img['blade']
-        cols = np.nonzero((a > 0.5).any(0))[0]
-        tip_x = cols.min()
-        gx = BLADE_GUARD.get(src_tag(src), 530)
-        s_art = p['scale'] * K * MJM
-        s_th = s_art * BLADE_THICK
-        s_blade = (RIG['blade'] * MJM - (p['pivot'][0] - gx) * s_art) / (gx - tip_x)
-        rb, ab, (kbx, kby) = resample(rgb[:, :gx], a[:, :gx], s_blade, s_th)
-        rh, ah, (khx, _) = resample(rgb[:, gx:], a[:, gx:], s_art, s_th)
-        hh = min(ab.shape[0], ah.shape[0])
-        r2 = np.concatenate([rb[:hh], rh[:hh]], 1)
-        a2 = np.concatenate([ab[:hh], ah[:hh]], 1)
-        piv_x = ab.shape[1] + (p['pivot'][0] - gx) * khx
-        piv_y = p['pivot'][1] * kby
-        r2, a2 = r2[::-1, ::-1].copy(), a2[::-1, ::-1].copy()
-        h, w = a2.shape
-        piv = (w - piv_x, h - piv_y)
-        base, grgb, ga = split_glow(r2, a2, piv[0] + 0.02 * MJM, red_glow)
-        atlas.add('sword', base, a2, piv, z=p['z'], kind='blade')
-        atlas.add('swordGlow', *pad_glow(grgb, ga, piv), kind='glow')
-        atlas.add('smear', *slash_trail(), kind='smear')
+    p = parts['blade']
+    rgb, a = img['blade']
+    cols = np.nonzero((a > 0.5).any(0))[0]
+    tip_x = cols.min()
+    gx = BLADE_GUARD
+    s_art = p['scale'] * K * MJM
+    s_th = s_art * BLADE_THICK
+    s_blade = (RIG['blade'] * MJM - (p['pivot'][0] - gx) * s_art) / (gx - tip_x)
+    rb, ab, (kbx, kby) = resample(rgb[:, :gx], a[:, :gx], s_blade, s_th)
+    rh, ah, (khx, _) = resample(rgb[:, gx:], a[:, gx:], s_art, s_th)
+    hh = min(ab.shape[0], ah.shape[0])
+    r2 = np.concatenate([rb[:hh], rh[:hh]], 1)
+    a2 = np.concatenate([ab[:hh], ah[:hh]], 1)
+    piv_x = ab.shape[1] + (p['pivot'][0] - gx) * khx
+    piv_y = p['pivot'][1] * kby
+    r2, a2 = r2[::-1, ::-1].copy(), a2[::-1, ::-1].copy()
+    h, w = a2.shape
+    piv = (w - piv_x, h - piv_y)
+    base, grgb, ga = split_glow(r2, a2, piv[0] + 0.02 * MJM, red_glow)
+    atlas.add('sword', base, a2, piv, z=p['z'], kind='blade')
+    atlas.add('swordGlow', *pad_glow(grgb, ga, piv), kind='glow')
+    atlas.add('smear', *slash_trail(), kind='smear')
     return out
 
 
@@ -375,13 +338,13 @@ def body_parts(src, atlas):
 def form_glow(kind):
     def f(hue, sat, val):
         if kind == 'maw':
-            return smoothstep(0.3, 0.55, sat) * smoothstep(0.3, 0.5, val) * (((hue >= 330) | (hue < 50)).astype(np.float32))
+            return smooth(0.3, 0.55, sat) * smooth(0.3, 0.5, val) * (((hue >= 330) | (hue < 50)).astype(np.float32))
         if kind == 'blood':
-            return smoothstep(0.3, 0.55, sat) * smoothstep(0.25, 0.45, val) * (((hue >= 330) | (hue < 25)).astype(np.float32))
+            return smooth(0.3, 0.55, sat) * smooth(0.25, 0.45, val) * (((hue >= 330) | (hue < 25)).astype(np.float32))
         if kind == 'volt':
-            cyan = ((hue >= 160) & (hue < 215)).astype(np.float32) * smoothstep(0.25, 0.5, sat) * smoothstep(0.4, 0.6, val)
-            return np.maximum(cyan, smoothstep(0.7, 0.9, val) * (sat < 0.3))
-        return smoothstep(0.25, 0.5, sat) * smoothstep(0.4, 0.6, val) * (((hue >= 280) | (hue < 14)).astype(np.float32))
+            cyan = ((hue >= 160) & (hue < 215)).astype(np.float32) * smooth(0.25, 0.5, sat) * smooth(0.4, 0.6, val)
+            return np.maximum(cyan, smooth(0.7, 0.9, val) * (sat < 0.3))
+        return smooth(0.25, 0.5, sat) * smooth(0.4, 0.6, val) * (((hue >= 280) | (hue < 14)).astype(np.float32))
     return f
 
 
@@ -419,7 +382,7 @@ def main():
     body = body_parts(src, atlas)
     form_parts(args.mj, atlas)
     img, rects = atlas.pack()
-    rgba = (np.concatenate([img[..., :3], img[..., 3:]], -1) * 255 + 0.5).clip(0, 255).astype(np.uint8)
+    rgba = (img * 255 + 0.5).clip(0, 255).astype(np.uint8)
     rgba[rgba[..., 3] == 0, :3] = 0
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, 'hero-mj.webp')

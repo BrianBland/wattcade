@@ -23,8 +23,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from key import binary_alpha, chroma, load, palette_of, quantise, resize_premul  # noqa: E402
+from key import binary_alpha, chroma, load, pack_atlas, palette_of, quantise, resize_premul
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rite', 'art')
@@ -55,7 +54,7 @@ FX = {
 }
 
 
-def owned(a, box, boxes):
+def owned(a, box):
     """Alpha inside `box`, keeping only blobs whose centre lies in it (neighbouring sprites bleed into loose boxes)."""
     x0, y0, x1, y1 = box
     m = a > 0.08
@@ -76,7 +75,7 @@ def owned(a, box, boxes):
 
 def part(rgb, a, box, s):
     x0, y0, x1, y1 = box
-    sub_a = owned(a, box, None)
+    sub_a = owned(a, box)
     sub_a[sub_a < 0.08] = 0
     ys, xs = np.nonzero(sub_a > 0.08)
     cy0, cy1, cx0, cx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
@@ -102,7 +101,7 @@ def sky(src, preview=None):
     rgb, a = chroma(load(os.path.join(src, '54-sky-moons.png')))
     plates = {}
     for name, box in SKY.items():
-        sub_a = owned(a, box, None)
+        sub_a = owned(a, box)
         ys, xs = np.nonzero(sub_a > 0.08)
         x0, y0 = box[0] + xs.min(), box[1] + ys.min()
         w, h = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
@@ -171,48 +170,11 @@ def main(src, preview=None):
         r2, a2, _, _ = part(rgb, a, box, s)
         h, w = a2.shape
         parts[name] = {'rgb': r2, 'a': a2, 'pivots': {'c': [w / 2, h / 2], 'b': [w / 2, h]}}
-    # One shared palette (median cut over the opaque pixels): the ink violets, the eye/halo highlights, the FX hues.
-    pts = np.concatenate([p['rgb'][p['a'] >= 0.4] for p in parts.values()])
-    side = int(np.ceil(np.sqrt(len(pts))))
-    pad = np.zeros((side * side, 3), dtype=np.float32)
-    pad[: len(pts)] = pts
-    pad[len(pts):] = pts[0]
-    n = 28
-    q = Image.fromarray((pad.reshape(side, side, 3) * 255).astype(np.uint8)).quantize(colors=n, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    pal = np.array(q.getpalette()[: n * 3], dtype=np.float32).reshape(-1, 3) / 255
-    for p in parts.values():
-        flat = p['rgb'].reshape(-1, 3)
-        d = ((flat[:, None, :] - pal[None, :, :]) ** 2).sum(-1)
-        p['rgb'] = pal[d.argmin(1)].reshape(p['rgb'].shape)
-    names = sorted(parts, key=lambda k: -parts[k]['a'].shape[0])
-    W = 384
-    x = y = shelf = 0
-    rects = {}
-    for k in names:
-        h, w = parts[k]['a'].shape
-        if x + w + 1 > W:
-            x, y, shelf = 0, y + shelf + 1, 0
-        rects[k] = (x, y, w, h)
-        x += w + 1
-        shelf = max(shelf, h)
-    H = y + shelf
-    atlas = np.zeros((H, W, 4), dtype=np.uint8)
-    meta = {'master': MASTER, 'parts': {}}
-    for k, (x, y, w, h) in rects.items():
-        p = parts[k]
-        atlas[y:y + h, x:x + w, :3] = (np.clip(p['rgb'], 0, 1) * 255 + 0.5).astype(np.uint8)
-        atlas[y:y + h, x:x + w, 3] = (np.round(np.clip(p['a'], 0, 1) * 7) / 7 * 255 + 0.5).astype(np.uint8)
-        meta['parts'][k] = {'rect': [x, y, w, h], 'pivots': {pk: [round(v[0], 2), round(v[1], 2)] for pk, v in p['pivots'].items()}}
-    atlas[atlas[..., 3] == 0, :3] = 0
     os.makedirs(OUT, exist_ok=True)
-    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, 'ink.png'), optimize=True)
-    with open(os.path.join(OUT, 'ink.json'), 'w') as f:
-        json.dump(meta, f, separators=(',', ':'))
-    print('ink atlas', W, H, os.path.getsize(os.path.join(OUT, 'ink.png')), 'bytes')
-    for k, m in meta['parts'].items():
-        print(' ', k, m['rect'], m['pivots'])
+    atlas, meta = pack_atlas(parts, 384, 28, MASTER, os.path.join(OUT, 'ink'))
     if preview:
         # 3x preview on grey with the pivots marked (review only; never shipped).
+        H, W = atlas.shape[:2]
         big = np.full((H, W, 3), 96, dtype=np.uint8)
         al = atlas[..., 3:4] / 255.0
         big = (atlas[..., :3] * al + big * (1 - al)).astype(np.uint8)

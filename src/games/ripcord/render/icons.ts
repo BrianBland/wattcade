@@ -234,4 +234,3 @@ export function drawBadge(
   }
   g.restore();
 }
-

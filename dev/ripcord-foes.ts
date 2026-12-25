@@ -17,25 +17,20 @@
 //                                      (odd ones trampled, no strike); &fodder=perf adds them to the perf count
 //   ?bench=cathedral                   every kind standing beside the hero on a district's plates (ferry, market,
 //                                      bellyard, cathedral, …), with each one's hit frame and hold below it
-import type { FoePlace, FoeReaction, Level, LevelChunk, RunFrame, Solid, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
+import { everyFrame } from './loop';
+import type { FodderKind, FoePlace, FoeReaction, Level, LevelChunk, PropKind, RunFrame, Solid, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
 import type { Kind } from '../src/games/ripcord/sim/types';
-import { drawFoe, drawFoeFx } from '../src/games/ripcord/render/rig';
+import { drawFoe, drawFoeFx, drawHero, heroReady } from '../src/games/ripcord/render/rig';
 import { gore, litter } from '../src/games/ripcord/render/rig/foe';
-import type { FodderKind, PropKind } from '../src/games/ripcord/render/run/types';
-import { loadFoeArt } from '../src/games/ripcord/render/rig/foeArt';
-if (!q0().get('procedural')) await loadFoeArt();
-function q0() { return new URLSearchParams(location.search); }
-import { FRAMES, paintFoe, SPECS, type Anim, type Look } from '../src/games/ripcord/render/rig/foeKinds';
-import { foeSprite, foeSpriteCount } from '../src/games/ripcord/render/rig/foeSprites';
+import { FRAMES, type Anim, type Look } from '../src/games/ripcord/render/rig/foeKinds';
+import { artSprite, foeSprite, foeSpriteCount } from '../src/games/ripcord/render/rig/foeSprites';
 import { drawBossRig, type BossLook } from '../src/games/ripcord/render/rig/foeBoss';
 import { BossGait } from '../src/games/ripcord/render/rig/foeBossWarp';
-import { drawHero, heroReady } from '../src/games/ripcord/render/rig';
-import { artSprite } from '../src/games/ripcord/render/rig/foeSprites';
-import { flashMode, holdMode, type ArtMode } from '../src/games/ripcord/render/rig/foeArt';
+import { flashMode, holdMode, loadFoeArt, type ArtMode } from '../src/games/ripcord/render/rig/foeArt';
 import { drawWarTemple, TEMPLE_ANIM, type TempleAnim, type TempleLook, type TempleState } from '../src/games/ripcord/render/rig/temple';
-import paintManifest from '../src/games/ripcord/render/paint/art/manifest.json';
 
 const q = new URLSearchParams(location.search);
+if (!q.get('procedural')) await loadFoeArt();
 const PX = Number(q.get('px') ?? 3);
 const U = Number(q.get('u') ?? 36);
 const W = innerWidth,
@@ -70,7 +65,7 @@ const toStage = (x: number, y: number): [number, number] => [stage.width / 2 + (
 function back() {
   const grd = g.createLinearGradient(0, 0, 0, stage.height);
   // &bg=lilac: the cathedral's mid-lilac haze (game frame 1520), where gold foes used to blur in
-  const lilac = new URLSearchParams(location.search).get('bg') === 'lilac';
+  const lilac = q.get('bg') === 'lilac';
   grd.addColorStop(0, lilac ? '#7a4d77' : '#2a1840');
   grd.addColorStop(1, lilac ? '#5d3e67' : '#120a1f');
   g.fillStyle = grd;
@@ -204,7 +199,6 @@ function sheet() {
   canvas.style.height = canvas.height + 'px';
   out.imageSmoothingEnabled = false;
   out.drawImage(stage, 0, 0, canvas.width, canvas.height);
-  void paintFoe;
 }
 
 // ---------- perf: 15 foes, rolling deaths ----------
@@ -319,12 +313,10 @@ function benchFrame(t: number) {
     const k = Math.max(SW / far.width, SH / far.height);
     g.drawImage(far, 0, 0, far.width * k, far.height * k);
   }
-  const set = (paintManifest.sets as Record<string, { mid?: { top?: number } }>)[BENCH!];
   if (mid?.width) {
     const k = SW / mid.width;
     g.drawImage(mid, 0, SH - mid.height * k, SW, mid.height * k);
   }
-  void set;
   // a dark play band (as the game's actor band) behind each row, so the plates sit back like in play
   const rows = [Math.round(SH * 0.34), Math.round(SH * 0.66), Math.round(SH * 0.95)];
   g.fillStyle = 'rgba(8,4,14,0.35)';
@@ -438,32 +430,13 @@ let lastLoop = -1;
 const costs: number[] = [];
 function render() {
   if (q.get('sheet')) return sheet();
-  if (q.get('temple')) {
-    templeFrame(t);
-    present();
-    w.__frames = (w.__frames ?? 0) + 1;
-    return;
-  }
-  if (BENCH) {
-    benchFrame(t);
-    present();
-    w.__frames = (w.__frames ?? 0) + 1;
-    return;
-  }
-  if (q.get('boss')) {
-    bossFrame(t);
-    present();
-    w.__frames = (w.__frames ?? 0) + 1;
-    return;
-  }
-  if (q.get('fodder') === '1') {
-    const fr = fodderFrame(t);
-    drawWorld({ ...frameAt(t, fr.foes, fr.strikes), hero: { x: -3, y: 0, vx: 4, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 } });
-    present();
-    w.__frames = (w.__frames ?? 0) + 1;
-    return;
-  }
-  if (q.get('perf')) {
+  if (q.get('temple')) templeFrame(t);
+  else if (BENCH) benchFrame(t);
+  else if (q.get('boss')) bossFrame(t);
+  else if (q.get('fodder') === '1') {
+    const { foes, strikes } = fodderFrame(t);
+    drawWorld(frameAt(t, foes, strikes));
+  } else if (q.get('perf')) {
     const { foes, strikes } = perfFrame(t);
     if (q.get('fodder') === 'perf') {
       const fr = fodderFrame(t);
@@ -492,7 +465,6 @@ function render() {
 }
 // warm the cache so the first captured frames do not hitch
 for (const l of ['monk', 'acolyte', 'knight', 'hound', 'wraith', 'brute'] as Look[]) for (const a of ['idle', 'walk', 'attack'] as Anim[]) for (let f = 0; f < FRAMES[a]; f++) foeSprite(l, { anim: a, f, armor: l === 'knight', id: 3 }, U);
-void SPECS;
 if (q.get('manual')) {
   w.__advance = (ms) => {
     w.__vclock?.(ms);
@@ -500,13 +472,4 @@ if (q.get('manual')) {
     render();
   };
   render();
-} else {
-  let last = performance.now();
-  const loop = (now: number) => {
-    t += Math.min(0.1, (now - last) / 1000);
-    last = now;
-    render();
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-}
+} else everyFrame((dt) => { t += dt; render(); });

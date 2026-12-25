@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { stubContext } from '../../../../ui/stubContext';
 import { counterText, drawGateDress, gateLayout, WARD_NEON, type GateBox, type GateDress } from './gate';
 
 // a gate as Run draws it at px 3 on a 1180x820 stage: 1.5 u wide at ~10 art px per u, 3 u tall
@@ -9,15 +10,8 @@ const dress = (o: Partial<GateDress> = {}): GateDress => ({ dealt: 37, toll: 60,
 /** A context that records every fill (rect + colour). */
 function recorder() {
   const fills: Array<{ x: number; y: number; w: number; h: number; c: string }> = [];
-  const g = {
-    fillStyle: '#000',
-    save() {},
-    restore() {},
-    fillRect(x: number, y: number, w: number, h: number) {
-      fills.push({ x, y, w, h, c: String(this.fillStyle) });
-    },
-  };
-  return { g: g as unknown as CanvasRenderingContext2D, fills };
+  const g = stubContext((fn, [x, y, w, h], g) => { if (fn === 'fillRect') fills.push({ x, y, w, h, c: String(g.fillStyle) }); });
+  return { g, fills };
 }
 
 describe('blind gate dressing', () => {

@@ -9,8 +9,9 @@
 //   &form=kick|flick &size=0.3                 a fodder kick or flick, and the victim size the smear scales by
 //   &rune=Maw|Blood|…|Feedback|cycle &glow=Maw,Blood   the blade's form (cycle: every form in turn, 1.6 s each) and glow
 //   &slop=stumble|scramble|flail|clipped|recoil|hanged|hurt|cycle  option C's blunder poses (cycle: each for 1 s)
-//   &manual=1                                  frame-exact: time moves only via window.__advance(ms) (strip.mjs)
+//   &manual=1                                  frame-exact: time moves only via window.__advance(ms) (for capture scripts)
 // Keys: space pause, ←/→ step a frame, o onion skin, s slow motion.
+import { everyFrame } from './loop';
 import { drawHero, heroReady, rigOptions } from '../src/games/ripcord/render/rig';
 import { bladeInput, isRune, isSoul, soulsOf, type Rune } from '../src/games/ripcord/render/rig/heroBlade';
 import { ANTICIPATION, DIR, FOLLOW, REACH, RECOVER, createStrikePlanner, foeHold, freezeAt, heroHold } from '../src/games/ripcord/render/run/strikes';
@@ -123,7 +124,7 @@ function choreo(list: Seg[], t: number): HeroPose & { label: string } {
         case 'ledge': vx = k < s.dur * 0.3 ? 0 : 2; vy = k < s.dur * 0.3 ? 0 : 3.2; break;
       }
       const floats = s.move === 'swing' || s.move === 'ledge' || s.move === 'wallrun';
-      if (!floats && !ground) vy -= GRAV * dt * (s.move === 'wallrun' ? 0.5 : 1);
+      if (!floats && !ground) vy -= GRAV * dt;
       if (s.move === 'wallrun') vy -= GRAV * 0.35 * dt;
       x += vx * dt;
       y += vy * dt;
@@ -138,8 +139,7 @@ function choreo(list: Seg[], t: number): HeroPose & { label: string } {
       };
     }
     tt -= s.dur;
-    if (s.move !== 'roll' && s.move !== 'flip' && s.move !== 'swing') spin = 0;
-    if (s.move === 'roll' || s.move === 'flip') spin = 0;
+    if (s.move !== 'swing') spin = 0;
   }
   return { x, y, vx, vy, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0, label: 'run' };
 }
@@ -202,7 +202,7 @@ function strikeFrame(t: number) {
     }
   }
   const x = vx * t;
-  const move: Move = air && y > 0.01 ? (d.kind === 'plunge' ? 'plunge' : vy > 0 ? 'jump' : 'fall') : vx > 7 ? 'sprint' : vx > 0.5 ? 'run' : 'run';
+  const move: Move = air && y > 0.01 ? (d.kind === 'plunge' ? 'plunge' : vy > 0 ? 'jump' : 'fall') : vx > 7 ? 'sprint' : 'run';
   const hero: HeroPose = { x, y, vx, vy, move, moveT: 0.5, moveS: 0.3, grounded: y <= 0.01, lean: 0, spin: 0 };
   return { hero, strikes: [s], label: `${d.kind} · weight ${d.w}`, demo: d };
 }
@@ -315,7 +315,7 @@ function frame(t: number) {
   g.fillStyle = '#3a2952';
   g.fillRect(0, FLOOR + 12, SW, 1);
   // a dummy foe for strikes: reacts at contact (victim freeze, then flinch/launch)
-  if (demo) dummy(demo, strikes[0], t, hero, toX, FLOOR);
+  if (demo) dummy(strikes[0], t, hero, toX, FLOOR);
   // hero into its own layer (for onion skin)
   hg.clearRect(0, 0, SW, SH);
   hg.save();
@@ -352,7 +352,7 @@ function frame(t: number) {
   sg.fillText(ph, 16, 52);
 }
 
-function dummy(d: Demo, s: Strike, t: number, hero: HeroPose, toX: (x: number) => number, FLOOR: number) {
+function dummy(s: Strike, t: number, hero: HeroPose, toX: (x: number) => number, FLOOR: number) {
   const baseX = hero.x + (s.reach ?? 2);
   const since = t - s.contactAt;
   const hold = foeHold(s, rigOptions.motion);
@@ -393,7 +393,6 @@ function dummy(d: Demo, s: Strike, t: number, hero: HeroPose, toX: (x: number) =
   g.fillRect(-3, -Math.round(U * 0.78), 2, 2);
   g.fillRect(2, -Math.round(U * 0.78), 2, 2);
   g.restore();
-  void d;
 }
 
 // ---------- clock ----------
@@ -414,15 +413,10 @@ if (manual) {
   };
   frame(vt);
 } else {
-  let last = performance.now();
-  const tick = (now: number) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
+  everyFrame((dt) => {
     if (!paused) vt += dt * slow;
     frame(vt);
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
+  }, 0.05);
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === ' ') paused = !paused;
     if (e.key === 'ArrowRight') (paused = true), (vt += 1 / 30);

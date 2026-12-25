@@ -6,6 +6,7 @@
 // sword is a rigid body (~1.8 hero heights) gripped at its handle, the
 // far hand on the pommel when both hands hold it. Sword angles behind him are authored as π ± x so blends between
 // poses swing the short way round (see `near`).
+import { clamp, clamp01, ease as smooth, lerp as mix } from '../../../../core/feel';
 import { heroFace, type HeroPose, type Move, type SlopKind, type Strike, type StrikeKind } from '../run/types';
 import { FOLLOW, LUNGE, RECOVER } from '../run/strikes';
 
@@ -26,12 +27,6 @@ export const RIG = {
 };
 const PI = Math.PI;
 const TAU = PI * 2;
-const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
-const mix = (a: number, b: number, k: number) => a + (b - a) * k;
-const smooth = (k: number) => {
-  k = clamp(k);
-  return k * k * (3 - 2 * k);
-};
 /** `a` shifted by whole turns to lie within π of `ref` (so a blend from `ref` to it takes the short way round). */
 export const near = (a: number, ref: number) => a + Math.round((ref - a) / (Math.PI * 2)) * Math.PI * 2;
 /**
@@ -46,11 +41,11 @@ export function swingTo(from: number, to: number, grounded: boolean) {
   const down = Math.PI / 2 + Math.ceil((lo - Math.PI / 2) / (Math.PI * 2)) * Math.PI * 2;
   return down > lo + 0.05 && down < hi - 0.05 ? c + (c > from ? -1 : 1) * Math.PI * 2 : c;
 }
-const easeOut = (k: number) => 1 - (1 - clamp(k)) ** 3;
-const easeIn = (k: number) => clamp(k) ** 2.2;
+const easeOut = (k: number) => 1 - (1 - clamp01(k)) ** 3;
+const easeIn = (k: number) => clamp01(k) ** 2.2;
 /** Overshoot then settle (follow-through): 0 → 1 with a ~6 % overshoot. */
 const backOut = (k: number) => {
-  k = clamp(k);
+  k = clamp01(k);
   const c = 1.4;
   return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
 };
@@ -177,7 +172,7 @@ function runPose(move: Move, dist: number, speed: number): Pose {
 
 /** Keyed air/traversal poses (pose at moveT). */
 function airPose(hero: HeroPose): Pose {
-  const k = clamp(hero.moveT);
+  const k = clamp01(hero.moveT);
   const up = hero.vy > 0;
   const base: Pose = { ...STAND, billow: 1 };
   switch (hero.move) {
@@ -204,7 +199,7 @@ function airPose(hero: HeroPose): Pose {
     }
     case 'double': {
       // A scissor kick pops him higher: the near leg stamps down, the far knee drives up, arms fling up.
-      const kick = Math.sin(PI * clamp(k * 1.8));
+      const kick = Math.sin(PI * clamp01(k * 1.8));
       return {
         ...base, hipY: RIG.hipY - 0.02, lean: 0.1 - 0.15 * kick, head: -0.2,
         fnX: mix(0.12, 0.06, kick), fnY: mix(-0.2, 0.02, kick), ffX: mix(-0.04, 0.18, kick), ffY: mix(-0.2, -0.34, kick),
@@ -214,7 +209,7 @@ function airPose(hero: HeroPose): Pose {
     case 'fall':
     case 'walljump': {
       // Falling: legs reach down for the landing, one knee up, the sword held out behind for balance.
-      const reach = up ? 0.3 : smooth(clamp(-hero.vy / 9));
+      const reach = up ? 0.3 : smooth(clamp01(-hero.vy / 9));
       const fall: Pose = {
         ...base, hipY: RIG.hipY, lean: mix(0.15, 0.05, reach), head: -0.12,
         fnX: mix(0.14, 0.1, reach), fnY: mix(-0.2, -0.04, reach), ffX: mix(-0.06, -0.14, reach), ffY: mix(-0.24, -0.1, reach),
@@ -554,7 +549,7 @@ function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: n
         else chan(pose, dragP, { ...coilP, sword: near(set.coil.sword, set.drag!.sword) }, smooth((c - 0.45) / 0.55), BLADE);
       } else chan(pose, base, coilP, smooth(c), BLADE);
       // Stuck in the floor: the body leans into the tug while the blade holds, then eases out of the bite.
-      if (bitten && !dragged) pose.sword = mix(base.sword, set.coil.sword, smooth(clamp((c - BITE_HOLD) / (1 - BITE_HOLD))));
+      if (bitten && !dragged) pose.sword = mix(base.sword, set.coil.sword, smooth(clamp01((c - BITE_HOLD) / (1 - BITE_HOLD))));
       // Heavy coils tremble with the strain at the top.
       if (s.weight >= 2 && c > 0.8 && form === 'swing') pose.sword += Math.sin(v.clock * 90) * 0.012 * s.weight;
     } else {
@@ -572,7 +567,7 @@ function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: n
     const lc = ce * LOAD;
     if (k < lc) chan(pose, base, coilP, smooth(k / lc), LOWER);
     else {
-      const q = clamp((k - lc) / (land - lc));
+      const q = clamp01((k - lc) / (land - lc));
       chan(pose, coilP, contactP, smooth(q), LOWER);
       if (contactP.fnY > -S - 1e-6) pose.fnY = mix(coilP.fnY, contactP.fnY, smooth(q)) - STEP_LIFT * Math.sin(PI * q) * (1 - q);
       plant = smooth((q - 0.85) / 0.15);
@@ -610,7 +605,7 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
   let pose = moveCycle(hero);
   // Anticipate the next move a beat early (a coil before a jump, a reach before a ledge).
   if (hero.next && hero.next.inS < 0.12 && hero.grounded) {
-    const k = 1 - clamp(hero.next.inS / 0.12);
+    const k = 1 - clamp01(hero.next.inS / 0.12);
     if (hero.next.move === 'jump' || hero.next.move === 'double' || hero.next.move === 'vault') {
       pose = { ...pose, hipY: pose.hipY + 0.08 * k, lean: pose.lean + 0.15 * k, fnX: mix(pose.fnX, 0.08, k), fnY: mix(pose.fnY, -RIG.sole, k), ffX: mix(pose.ffX, -0.12, k), ffY: mix(pose.ffY, -RIG.sole, k) };
     }
@@ -629,8 +624,8 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
     // swing (or a kick) takes the legs: the front foot steps out and plants late in the coil and both feet hold
     // through the follow-through (Run slows him to ×0.3 there); the run cycle takes the legs back in the recovery.
     const plant = !hero.grounded || (s.weight < 2 && form !== 'kick') ? 0 : keyPlant;
-    const legsBy = form === 'kick' ? 1 : s.weight >= 2 ? clamp(w * 1.6) : 0;
-    const legs = hero.grounded ? Math.max(clamp(1 - Math.abs(hero.vx) / 4), legsBy) : s.kind === 'plunge' ? 1 : 0.6;
+    const legsBy = form === 'kick' ? 1 : s.weight >= 2 ? clamp01(w * 1.6) : 0;
+    const legs = hero.grounded ? Math.max(clamp01(1 - Math.abs(hero.vx) / 4), legsBy) : s.kind === 'plunge' ? 1 : 0.6;
     // The locomotion carry swings into the strike pose the short way round.
     const bs = strike.part === 'recover' ? swingTo(sp.sword, pose.sword, hero.grounded) : baseSword;
     const blended = blendPose({ ...pose, sword: bs }, sp, w);
@@ -668,7 +663,7 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
     // the outstretched blade comes round behind, narrows again and faces front. Momentum: fast out of the hit,
     // settling into the recovery. The smear is the flat ellipse the tip traces (parameter = turn angle).
     if (s.kind === 'spin' && form === 'swing' && strike.part !== 'wind') {
-      const k = clamp(since / spinTurnS(s.weight));
+      const k = clamp01(since / spinTurnS(s.weight));
       if (k < 1) {
         const phi = TAU * (1 - (1 - k) ** 2);
         turn = Math.cos(phi);
@@ -700,7 +695,7 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
  * Pure: `t` (seconds into the move) drives the windmill and the kicks.
  */
 export function slopPose(p: Pose, kind: SlopKind, k: number, t: number, dir = -1): Pose {
-  k = clamp(k);
+  k = clamp01(k);
   if (k <= 0) return p;
   const o: Pose = { ...p };
   const to = (key: keyof Pose, v: number, w = k) => (o[key] = mix(o[key], v, w));

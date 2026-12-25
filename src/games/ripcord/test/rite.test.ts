@@ -2,6 +2,7 @@
 // director into a recording 2D context (no canvas in node, so plates and glows skip; everything else draws).
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile } from '../../../core';
+import { stubContext } from '../../../ui/stubContext';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import { createDirector, type DirFrame } from '../render/run/director';
@@ -17,21 +18,7 @@ type Call = { fn: string; args: unknown[]; style: unknown; op: unknown };
 /** A 2D context that records every call (and the fill style / composite op it was made with). */
 function recorder() {
   const calls: Call[] = [];
-  const state: Record<string | symbol, unknown> = { fillStyle: '#000', globalAlpha: 1, globalCompositeOperation: 'source-over' };
-  const g = new Proxy(state, {
-    get(t, k) {
-      if (k in t) return t[k];
-      return (...args: unknown[]) => {
-        calls.push({ fn: String(k), args, style: t.fillStyle, op: t.globalCompositeOperation });
-        return undefined;
-      };
-    },
-    set(t, k, v) {
-      t[k] = v;
-      return true;
-    },
-  }) as unknown as CanvasRenderingContext2D;
-  return { g, calls };
+  return { g: stubContext((fn, args, g) => calls.push({ fn, args, style: g.fillStyle, op: g.globalCompositeOperation })), calls };
 }
 
 const STAGE = stageSize(1180, 820, PX, 92);

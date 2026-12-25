@@ -6,13 +6,14 @@
 // no-press rider, strain seconds, slips, Rites, and a pass/fail column against the §9 targets. `--profile curve` (the
 // default) rides a rider with hard efforts on record at the typical curve shape, so the personal ceiling binds on short
 // hard reps; `plain` has no power curve (the FTP fallback caps everything above FTP).
+import { args } from './args';
 import { spawn } from 'node:child_process';
 import { createGameSession, DataHub, testProfile, TuningRegistry } from '../src/core';
-import type { Profile, TrainerCapabilities } from '../src/contracts';
+import type { TrainerCapabilities } from '../src/contracts';
 import { InputHub } from '../src/input';
 import { module as game } from '../src/games/ripcord/index';
 import type { State } from '../src/games/ripcord/sim/game';
-import { POWER_DURATIONS, TYPICAL_SHAPE } from '../src/progression/powerProfile';
+import { curveProfile } from '../src/games/ripcord/test/v8Ride';
 
 type Rider = { name: string; script: string; autopilot?: string };
 const RIDERS: Rider[] = [
@@ -25,10 +26,7 @@ const RIDERS: Rider[] = [
 ];
 const CAPS: Record<string, TrainerCapabilities | null> = { resistance: null, erg: { erg: true, resistance: false, sim: false } };
 
-function arg(k: string, d: string) {
-  const i = process.argv.indexOf('--' + k);
-  return i >= 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : d;
-}
+const flags = args(process.argv.slice(2)), arg = (k: string, d: string) => (typeof flags[k] === 'string' ? flags[k] : d);
 const seeds = Number(arg('seeds', '30')),
   first = Number(arg('first', '1')),
   minutes = Number(arg('minutes', '32')) as 20 | 32 | 45,
@@ -46,15 +44,6 @@ const tune = Object.fromEntries(
     .map(([k, v]) => ['ripcord.' + k, Number(v)]),
 );
 
-/** A rider with a hard effort on record at every tracked duration, at the typical curve shape (FTP 200). */
-export function curveProfile(): Profile {
-  const p = testProfile();
-  const bests = Object.fromEntries(
-    POWER_DURATIONS.map((d) => [String(d), { allTime: { w: Math.round(p.ftp * TYPICAL_SHAPE[d]), at: 0, gameId: 'sweep' }, recent: [] }]),
-  );
-  return { ...p, power: { v: 1, bests, rides: 10, lastRideAt: 0 } };
-}
-
 type RideResult = {
   seed: number;
   gates: number;
@@ -67,7 +56,6 @@ type RideResult = {
   deaths: number;
   kj: number;
   strainS: number;
-  strainPeak: number;
   slips: number;
   rites: number;
   flows: number[];
@@ -77,7 +65,7 @@ type RideResult = {
 
 const pair = (v: unknown) => String(v ?? '0/0').split('/').map(Number) as [number, number];
 
-export function rideOnce(r: Rider, seed: number, min: 20 | 32 | 45, trainer = 'resistance', overrides: Record<string, number> = {}, kind = 'curve'): RideResult {
+function rideOnce(r: Rider, seed: number, min: 20 | 32 | 45, trainer: string, overrides: Record<string, number>, kind: string): RideResult {
   let dataHub: DataHub | undefined;
   if (CAPS[trainer]) {
     dataHub = new DataHub();
@@ -136,7 +124,6 @@ export function rideOnce(r: Rider, seed: number, min: 20 | 32 | 45, trainer = 'r
     deaths: Number(sum.deaths),
     kj: rec.stats.kj,
     strainS: Number(sum.strainS),
-    strainPeak: Number(sum.strainPeak),
     slips: Number(sum.slips),
     rites: Number(sum.sacrifices),
     flows,
@@ -250,14 +237,12 @@ async function main() {
   });
 }
 
-if (process.argv[1]?.endsWith('ripcord-v8-sweep.ts')) {
-  const worker = arg('worker', '');
-  if (worker) {
-    const r = RIDERS.find((x) => x.name === worker)!;
-    const out = arg('list', '')
-      .split(',')
-      .map(Number)
-      .map((seed) => rideOnce(r, seed, minutes, mode, tune, profileKind));
-    process.stdout.write(JSON.stringify(out) + '\n');
-  } else void main();
-}
+const worker = arg('worker', '');
+if (worker) {
+  const r = RIDERS.find((x) => x.name === worker)!;
+  const out = arg('list', '')
+    .split(',')
+    .map(Number)
+    .map((seed) => rideOnce(r, seed, minutes, mode, tune, profileKind));
+  process.stdout.write(JSON.stringify(out) + '\n');
+} else void main();

@@ -1,17 +1,12 @@
 // Paint kit: deterministic hashing, small canvases, a bounded cache, pixel-exact raster primitives (integer
 // fillRects, no anti-aliasing) and ordered-dither patterns. Everything that builds a cached layer draws with these,
 // so cached art is true pixel art; only per-frame light and fog use smooth alpha.
+import { hexRgb, mixHex as mix, rgba, type RGB } from '../../../../core/color';
+import { CanvasCache, makeCanvas, release } from '../../../kit/canvas';
 export type G = CanvasRenderingContext2D;
 export type Canvas = HTMLCanvasElement;
 
-/** Stable hash of up to three integers to [0, 1). */
-export function hash3(a: number, b = 0, c = 0) {
-  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
+export { hash3 } from '../../../../core/noise';
 /** mulberry32: a seeded generator for building cached layers (never used per frame). */
 export { makeRng as rng } from '../../../../core/rng';
 export type Rng = () => number;
@@ -25,12 +20,7 @@ export function hsv([r, g, b]: readonly number[]): [number, number, number] {
   return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx / 255];
 }
 
-export function makeCanvas(w: number, h: number): Canvas {
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.ceil(w));
-  c.height = Math.max(1, Math.ceil(h));
-  return c;
-}
+export { makeCanvas, release, CanvasCache };
 export function ctx2d(c: Canvas): G {
   const g = c.getContext('2d')!;
   g.imageSmoothingEnabled = false;
@@ -52,62 +42,8 @@ export function loadImage(url: string | undefined): Promise<HTMLImageElement | n
     im.src = url;
   });
 }
-/** Releases a canvas's backing store (iPad keeps VRAM until width hits 0). */
-export function release(c: Canvas | OffscreenCanvas | undefined | null) {
-  if (c) {
-    c.width = 0;
-    c.height = 0;
-  }
-}
 
-/** LRU of canvases keyed by string; evicted canvases are released. */
-export class CanvasCache<C extends Canvas | OffscreenCanvas = Canvas> {
-  private m = new Map<string, C>();
-  constructor(private max: number) {}
-  get(key: string): C | undefined {
-    const c = this.m.get(key);
-    if (c) {
-      this.m.delete(key);
-      this.m.set(key, c);
-    }
-    return c;
-  }
-  set(key: string, c: C) {
-    const old = this.m.get(key);
-    if (old && old !== c) release(old);
-    this.m.delete(key);
-    this.m.set(key, c);
-    while (this.m.size > this.max) {
-      const k = this.m.keys().next().value as string;
-      release(this.m.get(k));
-      this.m.delete(k);
-    }
-    return c;
-  }
-  has(key: string) {
-    return this.m.has(key);
-  }
-  clear() {
-    for (const c of this.m.values()) release(c);
-    this.m.clear();
-  }
-}
-
-export type RGB = [number, number, number];
-export function rgb(hex: string): RGB {
-  const n = parseInt(hex.slice(1, 7), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-function hex([r, g, b]: RGB) {
-  return '#' + ((1 << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b)).toString(16).slice(1);
-}
-const clamp255 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
-/** Mix two #rrggbb colours (k = 0 gives a). */
-export function mix(a: string, b: string, k: number) {
-  const x = rgb(a),
-    y = rgb(b);
-  return hex([x[0] + (y[0] - x[0]) * k, x[1] + (y[1] - x[1]) * k, x[2] + (y[2] - x[2]) * k]);
-}
+export { hexRgb as rgb, mix, rgba, type RGB };
 /** Mix two RGB triples (k = 0 gives a). */
 export function mixRGB(a: RGB, b: RGB, k: number): RGB {
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
@@ -133,10 +69,6 @@ export function pixels(w: number, h: number, px: (x: number, y: number) => RGB |
   g.putImageData(img, 0, 0);
   return c;
 }
-export const rgba = (h: string, a: number) => {
-  const [r, g, b] = rgb(h);
-  return `rgba(${r},${g},${b},${a})`;
-};
 /** n colours from a to b, inclusive. */
 export function ramp(a: string, b: string, n: number) {
   return Array.from({ length: n }, (_, i) => mix(a, b, n > 1 ? i / (n - 1) : 0));

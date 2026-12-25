@@ -1,7 +1,8 @@
 // RIPCORD v3 world painter harness: scrolls a district's pixel stage with a debug camera over a sample level.
 //   /dev/ripcord-world.html?district=foundry&speed=8&u=30&px=3&prog=0.5&insetB=92&manual=1
-// manual=1: time moves only when a script calls window.__advance(ms) (frame-exact captures, see strip.mjs --url).
+// manual=1: time moves only when a script calls window.__advance(ms) (frame-exact captures).
 // window.__bench(n) renders n frames and returns { back, front, total } mean ms per frame and the worst frame.
+import { everyFrame } from './loop';
 import type { State } from '../src/games/ripcord/sim/game';
 import type { Feature, FeatureKind, FoePlace, HeroPose, Level, LevelChunk, PropKind, RunFrame, Solid, SolidKind } from '../src/games/ripcord/render/run/types';
 import { createPainter, createPixelStage } from '../src/games/ripcord/render/paint';
@@ -184,7 +185,7 @@ function frame(dt: number) {
   painter.back(g, rf, fakeState, v.toScreen);
   if (benching) g.getImageData(0, 0, 1, 1); // flush the GPU queue so the time is real
   const t1 = performance.now();
-  // the hero, for scale (the rig placeholder until Blade lands)
+  // the hero, for scale 
   const [hx, hy] = v.toScreen(hero.x, hero.y);
   if (showHero) {
     g.save();
@@ -198,7 +199,6 @@ function frame(dt: number) {
     g.fillStyle = '#d8c8a0';
     g.fillRect(Math.round(fx) - 1, Math.round(fy - v.u * (f.prop === 'candelabra' ? 0.9 : 0.5)), 3, Math.round(v.u * (f.prop === 'candelabra' ? 0.9 : 0.5)));
   }
-  const t2 = performance.now();
   const t2b = performance.now();
   painter.front(g, rf, fakeState, v.toScreen);
   if (benching) g.getImageData(0, 0, 1, 1);
@@ -212,7 +212,6 @@ function frame(dt: number) {
   times.back += t1 - t0;
   times.front += t3 - t2b;
   times.max = Math.max(times.max, t1 - t0 + t3 - t2b);
-  void t2;
   times.n++;
 }
 
@@ -233,12 +232,4 @@ if (q.get('manual')) {
     win.__frames = (win.__frames ?? 0) + 1;
   };
   frame(0);
-} else {
-  let last = performance.now();
-  const loop = (now: number) => {
-    frame(Math.min(0.05, (now - last) / 1000));
-    last = now;
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-}
+} else everyFrame(frame, 0.05);

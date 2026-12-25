@@ -8,6 +8,7 @@ import type { SetPieceId } from '../../sim/types';
 import type { Feature, FeatureKind, Level, LevelChunk, Solid, SolidKind } from './types';
 import { makeRng } from '../../../../core/rng';
 import { fr, topAt } from './physics';
+import { sinHash as h01 } from '../../../kit/sinHash';
 import { buildFold, FLOOR_H, FLOOR_W, shiftRoom, type Fold, type FoldRooms } from './tower';
 import { CHUNK, TIER } from './tune';
 
@@ -71,7 +72,6 @@ export interface RunLevel extends Level {
   readonly view: Level & { stageAt(x: number): LevelStage };
 }
 
-const h01 = (a: number, b = 0, c = 0) => fr(Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453);
 const smooth = (q: number) => q * q * (3 - 2 * q);
 
 /** Room floor height: a smooth walk of whole tiers so the world climbs and falls over minutes. */

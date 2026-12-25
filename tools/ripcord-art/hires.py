@@ -16,23 +16,22 @@ done here, once:
   the paintings' own colours (the first splits were painted in one hue each, so no grade could bring the pops back);
 - the grade, per (plate set, district): a hue and value grade, never a quantize. Neutral tones take the district's key
   ramp (a gradient map by value), bright saturated accents (lit windows, neon, signal lamps) keep most of their own
-  colour and value so the plate glows like the MJ art, and saturated reds turn to the district's hue (red belongs to
-  the hero, blood and danger; only the Heart keeps it). Far plates get atmospheric value compression (lower contrast,
+  colour and value so the plate glows like the MJ art, and saturated reds go a step warmer and darker than the
+  hero's, blood's and danger's (warm_red; the Heart keeps its crimson, only darker). Far plates get atmospheric value compression (lower contrast,
   lighter and cooler, in the district's air); mid plates are darker and calmer so the actor tier reads in front;
 - keyed (#00FF00) mid plates get a soft premultiplied alpha edge.
 Output: lossy WebP (photo-like plates, quality ~70) and `hi.json` with each plate's size, the dead god's chest, the
-colour that continues below it and its saturated-red share (paint.test.ts holds non-Heart plates to ~0).
+colour that continues below it, and its shares of red and of the hero's own red (paint.test.ts holds the second to ~0).
 Originals stay in the gitignored Art Lab study; never commit them.
 """
 import argparse
-import colorsys  # noqa: F401  (kept for ad-hoc checks)
 import json
 import os
 
 import numpy as np
 from PIL import Image, ImageFilter
 
-from key import chroma, has_chroma, load
+from key import chroma, has_chroma, load, rgb_to_hsv, smooth
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 QUALITY = 70
@@ -108,7 +107,7 @@ PAIRS = [
 # silhouette, so the air (`airK`) is a whisper.
 FAR = dict(lo=0.03, hi=0.78, gamma=1.0, mapK=0.42, keepSat=0.85, sat=1.08, airK=0.04, dehaze=0.7, local=0.35)
 MID = dict(lo=0.012, hi=0.66, gamma=1.08, mapK=0.36, keepSat=0.95, sat=1.1, airK=0.0, dehaze=0.0, local=0.25)
-# District keys: the ramp (dark -> light), the air, the hue saturated reds turn to (None keeps red: the Heart only).
+# District keys: the ramp (dark -> light), the air, the red policy (`redden`).
 # Dominants per the brief: Antenna Roofs teal, Maglev steel-blue/cyan, Night Market magenta, Bone Foundry sodium
 # orange, Scrapyard Siren violet, the Heart crimson/violet, Daybreak pale dawn.
 KEYS = {
@@ -168,26 +167,6 @@ def luma(c):
     return 0.2126 * c[..., 0] + 0.7152 * c[..., 1] + 0.0722 * c[..., 2]
 
 
-def smooth(a, b, x):
-    t = np.clip((x - a) / (b - a), 0.0, 1.0)
-    return t * t * (3 - 2 * t)
-
-
-def rgb_to_hsv(c):
-    r, g, b = c[..., 0], c[..., 1], c[..., 2]
-    mx = c.max(-1)
-    mn = c.min(-1)
-    d = mx - mn
-    h = np.zeros_like(mx)
-    safe = np.where(d > 1e-6, d, 1.0)
-    h = np.where(mx == r, ((g - b) / safe) % 6, h)
-    h = np.where(mx == g, (b - r) / safe + 2, h)
-    h = np.where(mx == b, (r - g) / safe + 4, h)
-    h = np.where(d > 1e-6, h * 60.0, 0.0)
-    s = np.where(mx > 1e-6, d / np.maximum(mx, 1e-6), 0.0)
-    return h, s, mx
-
-
 def hsv_to_rgb(h, s, v):
     h = (h % 360.0) / 60.0
     i = np.floor(h).astype(np.int32) % 6
@@ -211,17 +190,6 @@ def red_share(c, a=None):
         m = a >= 0.5
         return float(red[m].mean()) if m.any() else 0.0
     return float(red.mean())
-
-
-def unred(c, to):
-    """Only saturated red turns to hue `to` (keeping value and saturation): the hue band paint.test.ts calls red, with
-    a soft edge, so magenta and pink neon (MJ's 320-340 deg) and amber (30-45) keep their own colour."""
-    h, s, v = rgb_to_hsv(c)
-    dh = (h + 180) % 360 - 180  # -180..180, red at 0
-    w = (1 - smooth(19, 27, np.abs(dh))) * smooth(0.3, 0.45, s) * smooth(0.12, 0.28, v)
-    diff = (to - h + 540) % 360 - 180
-    h2 = h + w * diff
-    return hsv_to_rgb(h2, s, v)
 
 
 # v6 red policy (the rider: "pops of color like red would also really help"): backdrops carry warm reds again
@@ -250,7 +218,7 @@ def hero_red_share(c, a=None):
     return float(m.mean())
 
 
-def warm_red(c, shift=None):
+def warm_red(c, shift=WARM_SHIFT):
     """Backdrop reds a step warmer and darker than the hero's (see HERO_RED). Magenta, pink (< 335 deg) and amber
     (> 22 deg) are untouched; the band between turns toward vermilion, and what stays in the hero's band dims."""
     h, s, v = rgb_to_hsv(c)
@@ -258,7 +226,7 @@ def warm_red(c, shift=None):
     sw = smooth(0.25, 0.45, s)
     # the warm nudge: full from -20 to +6 deg, fading out by -28 and +20
     w = (smooth(-28, -20, dh) * (1 - smooth(6, 20, dh))) * sw
-    h2 = (h + (WARM_SHIFT if shift is None else shift) * w) % 360
+    h2 = (h + shift * w) % 360
     dh2 = (h2 + 180) % 360 - 180
     # still in the hero's band (soft edge): compress the value over HERO_V
     band = smooth(-19, -14, dh2) * (1 - smooth(8, 12, dh2)) * smooth(0.5, 0.6, s)
@@ -334,16 +302,8 @@ def ramp_at(ramp, t):
 
 
 def redden(c, policy):
-    """A district's red policy: 'warm' (v6, warm_red), 'dim' (the Heart: the value step only), a hue (v5: every saturated red turned to it) or None (as
-    painted: the Heart)."""
-    if policy is None:
-        return c
-    if policy == 'warm':
-        return warm_red(c)
-    if policy == 'dim':
-        # the Heart keeps its crimson hue, a step darker than the hero's
-        return warm_red(c, 0.0)
-    return unred(c, policy)
+    """A district's red policy: 'warm' (warm_red) or 'dim' (the Heart keeps its crimson hue, only a step darker)."""
+    return warm_red(c, 0.0 if policy == 'dim' else WARM_SHIFT)
 
 
 def wash(c, glows):
@@ -393,7 +353,7 @@ def grade(c, layer, district, a=None):
     kept = c * (Yc / np.maximum(Y, 1e-4))[..., None]
     neutral = kept * (1 - spec['mapK']) + tint * spec['mapK']
     # coloured pixels keep their colour; bright ones keep their value too (the MJ glow), dim ones take the layer's
-    glow = (smooth(0.45, 0.85, mx) * spec.get('glow', 1.0))[..., None]
+    glow = (smooth(0.45, 0.85, mx))[..., None]
     col = kept * (1 - glow) + c * glow
     out = neutral * (1 - own) + col * own
     # a touch of the key in the shadows of coloured pixels too (they sit in the same light)
@@ -480,20 +440,11 @@ def save(path, rgb, a=None):
     return os.path.getsize(path)
 
 
-def red_mask(c, a=None):
-    h, s, v = rgb_to_hsv(c)
-    dh = np.minimum(h, 360 - h)
-    m = (dh < 18) & (s >= 0.45) & (v >= 0.3)
-    return m if a is None else m & (a >= 0.5)
-
-
-def save_unred(path, rgb, a, policy, tries=4):
+def save_unred(path, rgb, a, tries=4):
     """Save, then fix what the lossy file turns into the hero's red: WebP's chroma subsampling averages neighbours, so
     an ember lamp beside a magenta sign can come back pure red at their seam. Pixels the decoded file shows in the
     hero's red (and their neighbours) are darkened a step in the source and the file saved again."""
     size = save(path, rgb, a)
-    if policy is None:
-        return size, rgb
     rgb = rgb.copy()
     for _ in range(tries):
         im = np.asarray(Image.open(path).convert('RGBA' if a is not None else 'RGB'), dtype=np.float32) / 255
@@ -536,8 +487,8 @@ def main():
         far = grade(far_rgb, 'far', district)
         mid = grade(mid_rgb, 'mid', district, mid_a)
         fkey, mkey = f'far-{name}-{district}', f'mid-{name}-{district}'
-        fs, far = save_unred(os.path.join(o.out, fkey + '.webp'), far, None, KEYS[district]['red'])
-        ms, mid = save_unred(os.path.join(o.out, mkey + '.webp'), mid, mid_a, KEYS[district]['red'])
+        fs, far = save_unred(os.path.join(o.out, fkey + '.webp'), far, None)
+        ms, mid = save_unred(os.path.join(o.out, mkey + '.webp'), mid, mid_a)
         total += fs + ms
         # the red share is measured on the shipped (lossy, chroma-subsampled) files: WebP drifts hues near the line
         fs_rgb = np.asarray(Image.open(os.path.join(o.out, fkey + '.webp')).convert('RGB'), dtype=np.float32) / 255

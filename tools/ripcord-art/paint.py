@@ -4,8 +4,7 @@
 # ///
 """RIPCORD painter art for the pixel stage: the roofs' near strip and the tile atlas.
 
-v5: the far and mid plates are full-resolution now (tools/ripcord-art/hires.py, drawn under the stage by
-render/paint/hires.ts); this script keeps the pixel-stage art only.
+The far and mid plates are made by hires.py.
 
     uv run tools/ripcord-art/paint.py [--src <study>/v4/paint] [--out src/games/ripcord/render/paint/art]
 
@@ -24,14 +23,10 @@ import sys
 import numpy as np
 from PIL import Image
 
-from key import binary_alpha, chroma, has_chroma, load, palette_of, resize_premul, resize_rgb  # noqa: F401
+from key import binary_alpha, chroma, load, palette_of, quantise, resize_premul, resize_rgb, save
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
-# The near strip (relative to --src); the far and mid plates are hires.py's.
-SETS = {
-    'roofs': {'near': 'astra/roofs-near.png'},
-}
 # Shipped height (art px) = the 2-px grid's needs: a 1180x820 stage is 410 art px tall at px 2; the near strip is
 # ~1.05 of the play area.
 NEAR_H = 380
@@ -51,41 +46,20 @@ def hexes(pal):
     return ['#%02x%02x%02x' % tuple(int(round(v * 255)) for v in c) for c in pal]
 
 
-def save_rgba(path, rgb, alpha=None):
-    arr = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
-    if alpha is not None:
-        a = (alpha.astype(np.uint8) * 255)[..., None]
-        arr = np.concatenate([arr, a], axis=-1)
-        arr[alpha == 0, :3] = 0
-        Image.fromarray(arr, 'RGBA').save(path, 'WEBP', quality=QUALITY, method=6, alpha_quality=100, exact=False)
-    else:
-        Image.fromarray(arr, 'RGB').save(path, 'WEBP', quality=QUALITY, method=6)
-    return os.path.getsize(path)
-
-
-def plate(src, out, name, layer, rel, H, colors):
-    rgb = load(os.path.join(src, rel))
-    h0, w0, _ = rgb.shape
-    w = round(w0 * H / h0)
-    keyed = layer != 'far' and has_chroma(rgb)
-    if keyed:
-        crgb, a = chroma(rgb)
-        big, a2 = resize_premul(crgb, a, w, H)
-        mask = binary_alpha(a2)
-        small, sa = resize_premul(crgb, a, round(w * PAL_SCALE), round(H * PAL_SCALE))
-        pal = palette_of(small, sa >= 0.5, colors)
-    else:
-        big = resize_rgb(rgb, w, H, Image.LANCZOS)
-        mask = None
-        pal = palette_of(resize_rgb(rgb, round(w * PAL_SCALE), round(H * PAL_SCALE), Image.BOX), None, colors)
-    file = f'{layer}-{name}.webp'
-    size = save_rgba(os.path.join(out, file), big, mask)
-    meta = {'file': file, 'w': w, 'h': H, 'keyed': bool(keyed), 'pal': hexes(pal)}
-    if keyed:
-        rows = np.where(mask.any(1))[0]
-        meta['top'] = int(rows[0]) if len(rows) else 0
-        base = big[-24:][mask[-24:]] if mask[-24:].any() else big[-24:].reshape(-1, 3)
-        meta['base'] = '#%02x%02x%02x' % tuple(int(v * 255) for v in base.mean(0))
+def near(src, out):
+    """The roofs' near strip: keyed, scaled to NEAR_H, with its palette, its topmost row and the colour of its foot."""
+    rgb, a = chroma(load(os.path.join(src, 'astra/roofs-near.png')))
+    h0, w0 = a.shape
+    w = round(w0 * NEAR_H / h0)
+    big, a2 = resize_premul(rgb, a, w, NEAR_H)
+    mask = binary_alpha(a2)
+    small, sa = resize_premul(rgb, a, round(w * PAL_SCALE), round(NEAR_H * PAL_SCALE))
+    pal = palette_of(small, sa >= 0.5, NEAR_COLORS)
+    size = save(os.path.join(out, 'near-roofs.webp'), big, mask, lossless=False, quality=QUALITY)
+    base = big[-24:][mask[-24:]].mean(0)
+    meta = {'file': 'near-roofs.webp', 'w': w, 'h': NEAR_H, 'keyed': True, 'pal': hexes(pal)}
+    meta['top'] = int(np.where(mask.any(1))[0][0])
+    meta['base'] = '#%02x%02x%02x' % tuple(int(v * 255) for v in base)
     return meta, size
 
 
@@ -134,7 +108,6 @@ def tiles(src, out, manifest):
         cx, cy = (i % cols) * TILE, (i // cols) * TILE
         atlas[cy:cy + TILE, cx:cx + TILE] = t
         rects[label] = [cx, cy, TILE, TILE]
-    from key import quantise, save
     q = quantise(atlas, palette_of(atlas, None, TILE_COLORS), 0.04)
     size = save(os.path.join(out, 'tiles.webp'), q, None, lossless=True)
     manifest['tiles'] = {'file': 'tiles.webp', 'size': TILE, 'rects': rects}
@@ -147,18 +120,9 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, 'src/games/ripcord/render/paint/art'))
     o = ap.parse_args()
     os.makedirs(o.out, exist_ok=True)
-    manifest = {'sets': {}}
-    total = 0
-    for name, spec in SETS.items():
-        meta = {}
-        for layer, H, n in (('near', NEAR_H, NEAR_COLORS),):
-            if layer not in spec:
-                continue
-            m, size = plate(o.src, o.out, name, layer, spec[layer], H, n)
-            meta[layer] = m
-            total += size
-        manifest['sets'][name] = meta
-        print(f'  {name}: ' + ', '.join(f"{k} {v['w']}x{v['h']}" for k, v in meta.items()))
+    meta, total = near(o.src, o.out)
+    manifest = {'sets': {'roofs': {'near': meta}}}
+    print(f"  roofs near {meta['w']}x{meta['h']}")
     total += tiles(o.src, o.out, manifest)
     with open(os.path.join(o.out, 'manifest.json'), 'w') as f:
         json.dump(manifest, f, indent=1)

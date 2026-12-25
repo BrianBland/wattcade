@@ -12,7 +12,7 @@ import type { V8 } from '../sim/v8';
 export const LONG = 120_000;
 
 /** A rider with hard efforts on record at the typical curve shape, so the personal ceiling binds on short reps. */
-function curveProfile(): Profile {
+export function curveProfile(): Profile {
   const p = testProfile();
   const bests = Object.fromEntries(POWER_DURATIONS.map((d) => [String(d), { allTime: { w: Math.round(p.ftp * TYPICAL_SHAPE[d]), at: 0, gameId: 'test' }, recent: [] }]));
   return { ...p, power: { v: 1, bests, rides: 10, lastRideAt: 0 } };

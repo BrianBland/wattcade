@@ -1,6 +1,7 @@
 import { rgb as hex } from '../paint/kit';
 import { line as kitLine } from '../paint/kit';
 
+import { makeCanvas, release as releaseCanvas } from '../../../kit/canvas';
 type G = CanvasRenderingContext2D;
 
 /** 4×4 Bayer matrix (0..15): ordered dither thresholds. */
@@ -142,18 +143,6 @@ export function blit(g: G, bm: Bitmap, x: number, y: number) {
 
 export type Canvas = HTMLCanvasElement | OffscreenCanvas;
 export const hasCanvas = () => typeof document !== 'undefined' || typeof OffscreenCanvas !== 'undefined';
-export function makeCanvas(w: number, h: number): Canvas {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(Math.max(1, w), Math.max(1, h));
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, w);
-  c.height = Math.max(1, h);
-  return c;
-}
-export function releaseCanvas(c: Canvas | null | undefined) {
-  if (!c) return;
-  c.width = 0;
-  c.height = 0;
-}
+export { makeCanvas, releaseCanvas };
 
 export { hex };
-

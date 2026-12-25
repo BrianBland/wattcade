@@ -15,12 +15,33 @@
   palette colour after a 4x4 ordered-dither offset (spread ~0.03-0.06)
 - save(path, rgb, alpha=None, lossless=True, quality=90): WebP (lossless for hard-edged art, lossy for soft skies)
 """
+import json
 import os
 
 import numpy as np
 from PIL import Image
 
 BAYER4 = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.float32) + 0.5) / 16 - 0.5
+
+
+def smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def rgb_to_hsv(c):
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    mx = c.max(-1)
+    mn = c.min(-1)
+    d = mx - mn
+    h = np.zeros_like(mx)
+    safe = np.where(d > 1e-6, d, 1.0)
+    h = np.where(mx == r, ((g - b) / safe) % 6, h)
+    h = np.where(mx == g, (b - r) / safe + 2, h)
+    h = np.where(mx == b, (r - g) / safe + 4, h)
+    h = np.where(d > 1e-6, h * 60.0, 0.0)
+    s = np.where(mx > 1e-6, d / np.maximum(mx, 1e-6), 0.0)
+    return h, s, mx
 
 
 def load(path):
@@ -119,3 +140,32 @@ def save(path, rgb, alpha=None, lossless=True, quality=90):
     else:
         im.save(path, 'WEBP', quality=quality, method=6)
     return os.path.getsize(path)
+
+
+def pack_atlas(parts, width, colours, master, path):
+    """Shelf-pack {name: {rgb, a, pivots}} into path.png + path.json with one shared palette. Returns (atlas, meta)."""
+    pal = palette_of(np.concatenate([p['rgb'][p['a'] >= 0.4] for p in parts.values()]), None, colours)
+    x = y = shelf = 0
+    rects = {}
+    for n in sorted(parts, key=lambda k: -parts[k]['a'].shape[0]):
+        h, w = parts[n]['a'].shape
+        if x + w + 1 > width:
+            x, y, shelf = 0, y + shelf + 1, 0
+        rects[n] = (x, y, w, h)
+        x += w + 1
+        shelf = max(shelf, h)
+    atlas = np.zeros((y + shelf, width, 4), dtype=np.uint8)
+    meta = {'master': master, 'parts': {}}
+    for n, (x, y, w, h) in rects.items():
+        p = parts[n]
+        atlas[y:y + h, x:x + w, :3] = (quantise(p['rgb'], pal, 0.0) * 255 + 0.5).astype(np.uint8)
+        # Eight alpha levels are plenty for the runtime threshold and keep the PNG small.
+        atlas[y:y + h, x:x + w, 3] = (np.round(p['a'] * 7) / 7 * 255 + 0.5).astype(np.uint8)
+        meta['parts'][n] = {'rect': [x, y, w, h], 'pivots': {k: [round(c, 2) for c in v] for k, v in p['pivots'].items()}}
+        print(' ', n, meta['parts'][n])
+    atlas[atlas[..., 3] == 0, :3] = 0
+    Image.fromarray(atlas, 'RGBA').save(path + '.png', optimize=True)
+    with open(path + '.json', 'w') as f:
+        json.dump(meta, f, separators=(',', ':'))
+    print(path, atlas.shape, os.path.getsize(path + '.png'), 'bytes')
+    return atlas, meta

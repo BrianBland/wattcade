@@ -5,13 +5,9 @@
 // numbers mirror src/games/ripcord/render/guard.ts; the measurement here is independent of it (the presented canvas).
 //   node scripts/check-ripcord-flash.mjs [--set standard|untuned|deck|all] [--dur 3] [--reduced] [--json out.json]
 //   node scripts/check-ripcord-flash.mjs --at 694,1323.5 --seed 7 [--opts '{"minutes":32,"autopilot":"triples"}']
-import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { launch, serve } from './browser.ts';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const a = process.argv.slice(2);
 const arg = (k, d) => {
   const i = a.indexOf('--' + k);
@@ -48,29 +44,6 @@ const moments = arg('at')
   ? arg('at').split(',').map((s) => ({ at: Number(s), seed: Number(arg('seed', '7')), opts: arg('opts', TRIPLES) }))
   : SETS[arg('set', 'all')];
 
-const { chromium } = createRequire(join(root, 'package.json'))('playwright-core');
-
-function vite() {
-  return new Promise((ok, bad) => {
-    const p = spawn('npx', ['vite', '--host', '127.0.0.1', '--port', '0', '--strictPort', 'false'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-    let buf = '';
-    const t = setTimeout(() => {
-      p.kill();
-      bad(new Error('vite timeout\n' + buf));
-    }, 60000);
-    const on = (c) => {
-      buf += c;
-      const m = buf.replace(/\x1b\[[0-9;]*m/g, '').match(/http:\/\/127\.0\.0\.1:(\d+)/);
-      if (m) {
-        clearTimeout(t);
-        ok({ p, origin: m[0] });
-      }
-    };
-    p.stdout.on('data', on);
-    p.stderr.on('data', on);
-  });
-}
-
 /** Worst relative step and the most flashes in any second of a luma trace (30 fps). */
 function judge(L) {
   let worst = 0,
@@ -97,24 +70,15 @@ function judge(L) {
 let srv, b;
 const results = [];
 try {
-  srv = await vite();
-  b = await chromium.launch({ args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
+  srv = await serve();
+  b = await launch(['--enable-unsafe-swiftshader']);
   const ctx = await b.newContext({ viewport: { width: W, height: H } });
-  await ctx.addInitScript(() => {
-    let vt = 0;
-    const real = performance.now.bind(performance);
-    const base = real();
-    performance.now = () => base + vt;
-    window.__vclock = (ms) => {
-      vt += ms;
-    };
-  });
   for (const m of moments) {
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', (e) => errs.push(String(e)));
     const url = `/dev/capture.html?manual=1&game=ripcord&script=follow-cue&sec=${m.at}&insetB=${INSET}&seed=${m.seed}&opts=${encodeURIComponent(m.opts)}${reduced ? '&reducedMotion=1' : ''}`;
-    await page.goto(srv.origin + url);
+    await page.goto(srv.base + url);
     await page.waitForFunction(() => typeof window.__advance === 'function', null, { timeout: 180000 });
     // the world band (the run camera's play band: under the timeline strip, above the deck) and the whole canvas
     const band0 = await page.evaluate(async ([w, h, inset]) => {
@@ -177,7 +141,7 @@ try {
   process.exitCode = 2;
 } finally {
   await b?.close();
-  srv?.p.kill();
+  await srv?.close();
 }
 if (arg('json')) writeFileSync(arg('json'), JSON.stringify(results, null, 1));
 const bad = results.filter((r) => !r.ok);

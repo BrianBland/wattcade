@@ -33,8 +33,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from key import chroma, load  # noqa: E402
+from key import chroma, load
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'sigils')
@@ -249,10 +248,10 @@ def arc_band(dr, P, W, cx, cy, r, a0, a1, w):
 
 
 class Glyph:
-    """Layers of one bold glyph: masks with a soul and a tone (0 ink .. 1 body .. 2 ivory core)."""
+    """Layers of one bold glyph: masks, each with a soul and a kind."""
 
     def __init__(self):
-        self.layers = []  # (mask, soul, kind) kind: 'body' | 'dark' | 'hot' | 'ink'
+        self.layers = []  # (mask, soul, kind) kind: 'body' | 'dark' | 'hot'
 
     def add(self, m, soul, kind='body'):
         self.layers.append((m, soul, kind))
@@ -288,12 +287,11 @@ def jaw_glyph(g, soul, cx=0.0, cy=0.0, s=1.0, bloodied=False):
     eyes = mask(lambda dr, P, W: (dr.polygon(P(T([(-0.44, -0.44), (-0.14, -0.38), (-0.17, -0.29), (-0.44, -0.35)])), fill=255),
                                   dr.polygon(P(T([(0.44, -0.44), (0.14, -0.38), (0.17, -0.29), (0.44, -0.35)])), fill=255)))
     g.add(throat, soul, 'throat')
-    g.add(pistons * (1 - throat * 0), soul, 'wire')
+    g.add(pistons, soul, 'wire')
     g.add(np.maximum(upper, lower), soul, 'body')
     g.add(np.clip(seam + plate, 0, 1) * np.maximum(upper, lower), soul, 'dark')
     g.add(teeth, 'Blood' if bloodied else soul, 'tooth')
     g.add(eyes, soul, 'hot')
-    return np.maximum(np.maximum(upper, lower), throat)
 
 
 def build_glyph(name):
@@ -328,9 +326,7 @@ def build_glyph(name):
                 t = i / 64 * 2 * np.pi
                 x = 0.46 * np.sin(t)
                 y = 0.18 - 0.46 * np.cos(t)
-                if np.cos(t) < 0:
-                    y = 0.18 - 0.46 * np.cos(t)
-                else:
+                if np.cos(t) >= 0:
                     y = 0.18 - (0.46 + 0.42 * np.cos(t) ** 1.6) * np.cos(t)
                     x = 0.46 * np.sin(t) * (1 - 0.55 * np.cos(t) ** 2)
                 pts.append((x, y))
@@ -418,7 +414,7 @@ def bold(src, name):
         glow += blur(m, 16)[..., None] * c * 1.1 + blur(m, 5)[..., None] * c * 0.5
     out = out + glow * inside[..., None]
     # Ink outline round everything (the read on any drum).
-    edge = np.clip(ndimage.grey_dilation(union, size=(15, 15)) - union * 0, 0, 1)
+    edge = np.clip(ndimage.grey_dilation(union, size=(15, 15)), 0, 1)
     out = out * (1 - (edge * inside * 0.92)[..., None]) + INK * (edge * inside * 0.92)[..., None]
     yy = np.mgrid[0:S, 0:S][0] / S * 2 - 1
     for m, soul, kind in g.layers:
@@ -435,7 +431,7 @@ def bold(src, name):
             col = INK * 0.88 + c * 0.12
             col = col + (c * 0.75 - col) * (np.clip(core * 2.2 - 1.25, 0, 1) ** 1.2)[..., None]
         elif kind == 'tooth':  # ivory fangs, tinted toward the soul at the root
-            col = IVORY * (0.80 + 0.2 * np.clip(-yy, 0, 1))[..., None] + c * 0.0
+            col = IVORY * (0.80 + 0.2 * np.clip(-yy, 0, 1))[..., None]
             if soul == 'Blood':
                 col = IVORY * 0.6 + c * 0.4
         elif kind == 'hot':
@@ -448,8 +444,6 @@ def bold(src, name):
         elif kind in ('line', 'arc', 'bolt'):  # glowing strokes: an ivory core in a coloured sleeve
             core = np.clip(ndimage.grey_erosion(m, size=(9, 9)), 0, 1)
             col = c + (IVORY - c) * (core * (0.85 if kind == 'bolt' else 0.55))[..., None]
-        else:
-            col = c
         k = (m * inside)[..., None]
         out = out * (1 - k) + np.clip(col, 0, 1) * k
     return np.clip(out, 0, 1), a
@@ -510,9 +504,6 @@ def build(src, preview=None):
     im = Image.fromarray(a8, 'RGBA')
     path = os.path.join(OUT, 'sigils.webp')
     im.save(path, 'WEBP', quality=88, method=6, alpha_quality=90)
-    old = os.path.join(OUT, 'sigils.png')
-    if os.path.exists(old):
-        os.remove(old)
     meta = {'cell': CELL, 'order': ORDER, 'tiers': TIERS, 'boldBelow': BOLD_BELOW, 'disc': DISC, 'screen': INNER, 'colors': HEX,
             'stats': stats(np.asarray(Image.open(path).convert('RGBA'), dtype=np.float64) / 255)}
     with open(os.path.join(OUT, 'sigils.json'), 'w') as f:

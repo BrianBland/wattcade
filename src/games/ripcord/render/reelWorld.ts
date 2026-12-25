@@ -1,3 +1,4 @@
+import { makeRng } from '../../../core/rng';
 import type { State } from '../sim/game';
 import type { Soul } from '../sim/types';
 import { clamp01, ivory, red as DANGER } from './art';
@@ -35,17 +36,6 @@ export function worldActive(s: Pick<State, 't' | 'reels' | 'slots'>): boolean {
   return land.kind === 'hit' && land.age < payoffS(payoffTier(land));
 }
 
-/** A small deterministic stream per (reel, socket), so coins fly the same way on every replay. */
-function stream(seed: number) {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a ^= a << 13;
-    a ^= a >>> 17;
-    a ^= a << 5;
-    return ((a >>> 0) % 10007) / 10007;
-  };
-}
-
 export type Coin = { x: number; y: number; spark: boolean; spin: number; alpha: number };
 /**
  * Coins for a hit, in art px relative to the layer: launched from the top of each matched window,
@@ -59,7 +49,7 @@ export function coinsOf(land: Landing, windows: Record<number, { x: number; y: n
   land.sockets.forEach((socket, rank) => {
     const w = windows[socket];
     if (!w) return;
-    const rnd = stream(land.reel.id * 977 + socket * 131 + 7);
+    const rnd = makeRng(land.reel.id * 977 + socket * 131 + 7);
     const n = coinsPer(tier);
     const at = a - 0.05 * rank;
     if (at < 0) return;
@@ -159,7 +149,7 @@ export function motesOf(land: Landing, halo: { x: number; y: number; r: number }
   if (land.kind !== 'hit' || land.age < 0) return [];
   const tier = payoffTier(land);
   const n = motesPer(tier);
-  const rnd = stream(land.reel.id * 613 + 29);
+  const rnd = makeRng(land.reel.id * 613 + 29);
   const out: Mote[] = [];
   const a = land.age;
   for (let i = 0; i < n; i++) {
@@ -199,7 +189,7 @@ export function embersOf(s: Pick<State, 't' | 'reels'>, halo: { x: number; y: nu
   for (let i = 0; i < n; i++) {
     const ph = (t / period + i / n + dec.reel.id * 0.37) % 1;
     const cyc = Math.floor(t / period + i / n + dec.reel.id * 0.37);
-    const rnd = stream(dec.reel.id * 131 + i * 17 + cyc * 7919);
+    const rnd = makeRng(dec.reel.id * 131 + i * 17 + cyc * 7919);
     // Born on the upper rim of the halo, rising and swaying, fading out.
     const ang = Math.PI * (1.1 + 0.8 * rnd());
     const x0 = halo.x + Math.cos(ang) * halo.r,

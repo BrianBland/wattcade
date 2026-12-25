@@ -25,6 +25,8 @@
   runs a column needs (floor slab, wall shell, ceiling; banks, cliffs, one lava layer, piers). Torch cages = scatter.
   #193: `GLYPH_STONES` (rocks, then columns; flat path-side face on the voxel grid), the gate panel + pilasters, the
   bore carved at `gateAxis`; `gateProps.ts` tunnel / faces / cracks in tunnel space (the set places them).
+- `sunShadow.ts`: every tile worker holds up to `keep` baked shadow patches per level (2 MB for a fine one). The coast
+  keeps 20 fine ones: no scene there sweeps one twice (16 is still enough). The island goes back to old ones: it needs 40.
 ## Render (`render/`)
 - `renderer.ts`: one WorldView, `setWorld` coast / belly / island / cavern; dioramas; `FlightSet` (coast) for re-entry
   and the wings. `cavern.ts` torch flames/lights, eels (`LEAPS`), embers, line smoke, fan + eel; `gate.ts`: glowing

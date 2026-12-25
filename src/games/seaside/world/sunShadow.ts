@@ -8,7 +8,9 @@ const NONE = -1e6; // 'no occluder' (finite so interpolation never makes NaN)
 
 export interface ShadowLevel { cell: number; x0: number; x1: number; z0: number; z1: number }
 /** A lazily built patch level: `cell` m cells in `size` m patches; tiles with voxels ≤ maxVoxel m use it. */
-export interface PatchSpec { cell: number; size: number; maxVoxel: number; /** sunward apron (m), default size / 3 */ apron?: number }
+export interface PatchSpec { cell: number; size: number; maxVoxel: number; /** sunward apron (m), default size / 3 */ apron?: number;
+  /** patches held per tile builder (a fine one is about 2 MB), oldest out first; one that is needed again is swept
+   *  again, to the same values. Enough for a view and what the route comes back to. Default 96. */ keep?: number }
 type Height = (x: number, z: number) => number;
 
 class Level {
@@ -64,7 +66,7 @@ export class SunShadow {
       this.sweep(lv, this.height, (qx, qz) => this.specAt(j - 1, qx, qz));
       this.patches[j].set(key, lv);
       this.patchCount++;
-      if (this.patches[j].size > 96) this.patches[j].delete(this.patches[j].keys().next().value!); // oldest first
+      if (this.patches[j].size > (sp.keep ?? 96)) this.patches[j].delete(this.patches[j].keys().next().value!); // oldest first
     }
     return lv.at(x, z);
   }

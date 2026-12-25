@@ -52,7 +52,7 @@ export function buildFiringWorks(
     ice = glow('#c2edea');
   const floor = new T.MeshStandardMaterial({
     map: plates,
-    vertexColors: true,
+    color: '#ac6e4f',
     roughness: 0.68,
     metalness: 0.21,
     side: T.DoubleSide,
@@ -233,7 +233,6 @@ export function buildFiringWorks(
       const b = Math.min(a + 2, run.exit),
         x = firingLine(run, a),
         bx = firingLine(run, b);
-      const tint = new T.Color('#ac6e4f');
       quad(
         floor,
         [
@@ -243,7 +242,6 @@ export function buildFiringWorks(
           world(b, bx - seamHalfWidth, 0.026),
         ],
         [0, a / 12, 0.38, a / 12, 0.38, b / 12, 0, b / 12],
-        [tint, tint, tint, tint],
       );
       for (const side of [-1, 1])
         strip(

@@ -1,7 +1,7 @@
 import * as T from 'three';
 
-const current = `
-uniform float pourTime;
+/** GLSL value noise in 0..1. */
+export const castingNoise = `
 float castingHash(vec2 n) {
   vec3 p = fract(vec3(n.xyx)*.1031);
   p += dot(p,p.yzx+33.33);
@@ -11,7 +11,10 @@ float castingNoise(vec2 p) {
   vec2 id=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(castingHash(id), castingHash(id+vec2(1,0)),f.x),
              mix(castingHash(id+vec2(0,1)),castingHash(id+1.),f.x),f.y);
-}
+}`;
+const current = `
+uniform float pourTime;
+${castingNoise}
 vec3 liquid(vec2 st) {
   float x=st.x;
   float wall=pow(abs(x*2.-1.),3.);

@@ -3,6 +3,7 @@ import { courses, LAP, WIDTH, winchCut, type Course } from '../sim/track';
 import { barrierTire, spectator, spruce } from './sceneryModels';
 import { valleyWorks } from './valleyWorks';
 import { bowlField } from './bowlField';
+import { ribbon as courseRibbon } from './surface';
 import { addPassCrags } from './passCrags';
 import { valley, saddle } from '../sim/pass';
 
@@ -81,46 +82,16 @@ export function buildEndCourse(root: T.Group, bowl: boolean, art: VenueArt) {
   });
   const rim = mat('#aa8a65');
   roadTexture.wrapS = roadTexture.wrapT = T.RepeatWrapping;
-  roadTexture.colorSpace = T.SRGBColorSpace;
   const surface = new T.MeshStandardMaterial({
     map: roadTexture,
     color: bowl ? '#d8bc9f' : '#e0d5c2',
     roughness: 0.94,
   });
-  function ribbon(
-    c: Course,
-    a: number,
-    b: number,
-    lo: number,
-    hi: number,
-    y: number,
-    m: T.Material,
-    visible?: (d: number) => boolean,
-  ) {
-    const pos: number[] = [],
-      uv: number[] = [],
-      ix: number[] = [];
-    const n = Math.ceil((b - a) / 1.6);
-    for (let i = 0; i <= n; i++) {
-      const d = a + ((b - a) * i) / n;
-      for (const side of [lo, hi]) {
-        const p = c.world(d, side, y);
-        pos.push(p.x, p.y, p.z);
-        uv.push((side * WIDTH) / (bowl ? 6 : 7), d / (bowl ? 12 : 4));
-      }
-      if (i < n && (!visible || visible(d + (b - a) / (2 * n)))) {
-        const k = i * 2;
-        ix.push(k, k + 1, k + 3, k, k + 3, k + 2);
-      }
-    }
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(ix);
-    g.computeVertexNormals();
-    const mesh = new T.Mesh(g, m);
-    mesh.receiveShadow = true;
-    root.add(mesh);
+  const uvAt = (_: number, x: number, d: number) => [(x * WIDTH) / (bowl ? 6 : 7), d / (bowl ? 12 : 4)];
+  type Shown = (d: number) => boolean;
+  function ribbon(c: Course, a: number, b: number, lo: number, hi: number, y: number, m: T.Material, shown?: Shown) {
+    const strip = courseRibbon(c, a, b, () => lo, () => hi, y, m, uvAt, shown, 1.6);
+    root.add(strip);
   }
   const climbSamples = (route: Course) =>
     Array.from({ length: saddle - valley + 1 }, (_, i) => route.track(valley + i));
@@ -691,8 +662,9 @@ export function buildEndCourse(root: T.Group, bowl: boolean, art: VenueArt) {
     }
     // Mature groves frame the valley approach and the lee side of the return.
     // Check the full canopy against every road, including the other fork.
-    const lanes = [...cut];
-    for (let d = 0; d < LAP; d += 3) lanes.push(course.track(d));
+    const laps = Array.from({ length: LAP / 3 }, (_, i) => course.track(i * 3));
+    const lanes = [...cut, ...laps],
+      survey = [...laps, ...cut.filter((_, i) => i % 3 === 0)];
     for (let i = 0; i < 260; i++) {
       const band = i % 3;
       const d = [24, 156, 685][band] + ((i * 7.63) % [91, 128, 242][band]);
@@ -706,8 +678,8 @@ export function buildEndCourse(root: T.Group, bowl: boolean, art: VenueArt) {
         yaw = i * 2.23;
       piece(needles, p.x, y, p.z, size, size, size, yaw, 0, groves[i % 2]);
     }
-    runRiver = valleyWorks(root, bed, riverX, creekX, piece, beam, art);
-    addPassCrags(root, art('schist'), bed);
+    runRiver = valleyWorks(root, bed, riverX, creekX, piece, beam, art, survey);
+    addPassCrags(root, art('schist'), bed, survey);
     // Summit drive hall. The open lattice faces down the climb so riders
     // see through the powered sheave from either approach.
     const p = point(saddle + 9, -3.6, 0);

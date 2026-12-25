@@ -1,6 +1,5 @@
 import * as T from 'three';
-import { courses, LAP, winchCut, WIDTH } from '../sim/track';
-import { valley, saddle } from '../sim/pass';
+import { WIDTH } from '../sim/track';
 import type { VenueArt } from './venueTextures';
 
 type Place = (
@@ -21,7 +20,6 @@ type Beam = (
   b: T.Vector3,
   w: number,
   depth?: number,
-  g?: T.BufferGeometry,
 ) => void;
 
 // Follow the same surveyed stream bed as the terrain. The railway follows
@@ -34,6 +32,7 @@ export function valleyWorks(
   place: Place,
   beam: Beam,
   art: VenueArt,
+  tracks: { x: number; z: number }[],
 ) {
   const vertices: number[] = [],
     uv: number[] = [],
@@ -118,8 +117,6 @@ export function valleyWorks(
     place(brick, a.x, a.y + 1.24, z, 2.6, 1.46, 4.5, yaw);
     place(ore, a.x, a.y + 2, z, 2.1, 0.5, 3.95, yaw, 0.05);
   }
-  const tracks = Array.from({ length: LAP / 3 }, (_, i) => courses[4].track(i * 3));
-  for (let d = valley; d < saddle; d += 3) tracks.push(winchCut.track(d));
   for (const [z, count] of [
     [-127, 3],
     [13, 3],

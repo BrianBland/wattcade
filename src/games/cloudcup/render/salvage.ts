@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { courses, type Course } from '../sim/track';
+import { flat, strut, weld } from './castings';
+import type { Course } from '../sim/track';
 
 // UV tiles in salvage-enamel.webp, in reading order.
 const [
@@ -37,22 +37,15 @@ class Model {
       uv.setXY(i, (col + 0.016 + 0.968 * uv.getX(i)) / 4, 1 - (row + 1 - 0.016 - 0.968 * uv.getY(i)) / 4);
     }
     const local = new T.Matrix4().makeRotationFromEuler(new T.Euler(...rot, 'YXZ')).setPosition(...pos);
-    geo.applyMatrix4(local.premultiply(this.frame));
-    const flat = geo.index ? geo.toNonIndexed() : geo;
-    if (flat !== geo) geo.dispose();
-    this.parts.push(flat);
+    this.parts.push(flat(geo).applyMatrix4(local.premultiply(this.frame)));
   }
   box(tile: number, pos: Point, size: Point, rot: Point = [0, 0, 0]) {
     this.part(new T.BoxGeometry(...size), tile, pos, rot);
   }
   rod(tile: number, a: Point, b: Point, width: number, depth = width) {
     const start = new T.Vector3(...a),
-      end = new T.Vector3(...b),
-      delta = end.clone().sub(start);
-    const g = new T.BoxGeometry(width, delta.length(), depth);
-    g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), delta.normalize()));
-    const mid = start.lerp(end, 0.5);
-    this.part(g, tile, [mid.x, mid.y, mid.z]);
+      end = new T.Vector3(...b);
+    this.part(strut(new T.BoxGeometry(width, start.distanceTo(end), depth), start, end), tile);
   }
   quad(tile: number, a: Point, b: Point, c: Point, d: Point, u0 = 0, u1 = 1) {
     const g = new T.BufferGeometry();
@@ -70,8 +63,7 @@ class Model {
     ]);
   }
   finish() {
-    const geometry = mergeGeometries(this.parts)!;
-    this.parts.forEach((g) => g.dispose());
+    const geometry = weld(this.parts);
     geometry.computeBoundingSphere();
     return geometry;
   }
@@ -81,6 +73,7 @@ function turbine() {
   const m = new Model();
   // Positive Z is the intake. Its dark throat is recessed behind two rolled lips.
   const y = 2.72;
+  const ring = (r: number, a: number, z: number): Point => [r * Math.cos(a), y + r * Math.sin(a), z];
   m.frame.makeRotationZ(-0.12);
   m.drum(vents, [0, y, -1.9], 1.66, 1.26, 5.0);
   m.drum(tyre, [0, y, 1.17], 2.01, 1.92, 1.0, 32, true);
@@ -88,16 +81,11 @@ function turbine() {
   m.drum(tyre, [0, y, 1.1], 1.95, 1.95, 0.12, 32);
   for (let i = 0; i < 15; i++) {
     const a = (tau * i) / 15;
-    const polar = (r: number, angle: number, z: number): Point => [
-      r * Math.cos(angle),
-      y + r * Math.sin(angle),
-      z,
-    ];
     const radius = i === 8 ? 1.34 : 1.97;
-    const root = polar(0.49, a, 1.67),
-      ridge = polar(radius, a + 0.26, 1.66);
-    m.quad(blade, root, polar(0.5, a + 0.17, 1.63), polar(radius, a + 0.48, 1.32), ridge);
-    m.quad(steel, polar(0.47, a - 0.12, 1.54), root, ridge, polar(radius, a + 0.1, 1.51));
+    const root = ring(0.49, a, 1.67),
+      ridge = ring(radius, a + 0.26, 1.66);
+    m.quad(blade, root, ring(0.5, a + 0.17, 1.63), ring(radius, a + 0.48, 1.32), ridge);
+    m.quad(steel, ring(0.47, a - 0.12, 1.54), root, ridge, ring(radius, a + 0.1, 1.51));
   }
   m.drum(rust, [0, y, 1.52], 0.6, 0.68, 0.5);
   m.drum(steel, [0, y, 1.75], 0.52, 0.62, 0.17);
@@ -105,7 +93,6 @@ function turbine() {
   m.drum(bone, [0, y, 2.19], 0.09, 0.4, 0.34);
 
   // Individual cowling segments leave a ragged opening over the exposed compressor.
-  const ring = (r: number, a: number, z: number): Point => [r * Math.cos(a), y + r * Math.sin(a), z];
   const stations = [
     [-4.45, 1.19],
     [-3.65, 1.64],
@@ -176,7 +163,7 @@ function turbine() {
 function carHeap() {
   const m = new Model();
   // Loft the rocker panel, belt line and hood over varying widths along each wreck.
-  function shell(paint: number, stripe: number) {
+  function shell(paint: number) {
     const sections = [
       [-2.65, 0.8, 0.52],
       [-2.12, 1.1, 0.74],
@@ -190,7 +177,7 @@ function carHeap() {
       m.quad(j === sections.length - 2 ? number : paint, [-w, h, a], [w, h, a], [v, k, b], [-v, k, b]);
       for (const sign of [-1, 1]) {
         m.quad(
-          stripe,
+          livery,
           [sign * w * 0.89, 0.29, a],
           [sign * v * 0.89, 0.29, b],
           [sign * v, k, b],
@@ -258,9 +245,7 @@ function carHeap() {
           [x + sign * 0.17, 0.42, z],
           [0, 0, Math.PI / 2],
         );
-      }
-      // Five pressed spokes sit proud of the dark hub on each exposed wheel.
-      for (const z of [-1.55, 1.49]) {
+        // Five pressed spokes sit proud of the dark hub on each exposed wheel.
         for (let j = 0; j < 5; j++) {
           const a = (j * tau) / 5;
           m.rod(
@@ -293,7 +278,7 @@ function carHeap() {
   for (const [i, [x, y, z, pitch, yaw, roll]] of poses.entries()) {
     m.frame.makeRotationFromEuler(new T.Euler(pitch, yaw, roll, 'YXZ')).setPosition(x, y, z);
     m.frame.scale(new T.Vector3(1, i === 0 ? 0.81 : i === 1 ? 0.9 : 1, 1));
-    shell([ochre, teal, red][i], livery);
+    shell([ochre, teal, red][i]);
   }
   m.frame.identity();
   for (const x of [-1.51, 1.47]) {
@@ -461,7 +446,7 @@ const heaps: Site[] = [
   [854, 3.68, 1.51, -0.89],
   [996, -3.3, 1.24, 1.23],
 ];
-export function buildSalvage(scene: T.Object3D, map: T.Texture, course: Course = courses[0]) {
+export function buildSalvage(scene: T.Object3D, map: T.Texture, course: Course) {
   const { world } = course;
   const metal = new T.MeshStandardMaterial({ map, roughness: 0.83, metalness: 0.16, side: T.DoubleSide });
   for (const [name, geo, sites] of [

@@ -22,7 +22,7 @@ for (let i = 0; i < 32; i++) {
 }
 const amplitude = (lo + hi) / 2,
   road = survey(amplitude);
-export const carriageLength = road[climb];
+const carriageLength = road[climb];
 export function onClimb(at: number) {
   const d = wrap(at);
   return d >= valley && d < saddle;

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { LAP, type Course } from '../sim/track';
+import { surface } from './surface';
 
 // Carry the baked bank all the way into the infield and the outside berm.
 // A level floor across the oval slices through the low shoulder on both turns.
@@ -31,15 +32,9 @@ export function bowlField(root: T.Group, course: Course, width: number, grit: T.
       indices.push(k, k + 1, k + 7, k, k + 7, k + 6);
     }
   }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-  g.setIndex(indices);
-  g.computeVertexNormals();
   grit.wrapS = grit.wrapT = T.RepeatWrapping;
   const field = new T.Mesh(
-    g,
+    surface(pos, uv, indices, colors),
     new T.MeshStandardMaterial({ map: grit, vertexColors: true, side: T.DoubleSide, roughness: 1 }),
   );
   field.receiveShadow = true;

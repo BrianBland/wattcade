@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { flat, paint, weld } from './castings';
 
 import { riderRig } from './rider';
 
@@ -8,7 +8,7 @@ const ink = '#28252b',
   leather = '#403334',
   alloy = '#ad9a87',
   bone = '#eddfb8';
-const paint = ['#e75a32', '#bf456a', '#a7b64b', '#399e9c'];
+const liveries = ['#e75a32', '#bf456a', '#a7b64b', '#399e9c'];
 // The bike faces local -Z. Rigid weights hold each armour plate together
 // as the rider leans and swings. Exhaust and chain animate separately.
 export function buildBike(id: number, skin: T.Texture) {
@@ -16,8 +16,7 @@ export function buildBike(id: number, skin: T.Texture) {
     parts: T.BufferGeometry[] = [];
   const rig = riderRig();
   let joint = 0;
-  const color = paint[id],
-    orange = '#fbab53';
+  const color = liveries[id];
   function add(
     geo: T.BufferGeometry,
     c: string,
@@ -36,9 +35,7 @@ export function buildBike(id: number, skin: T.Texture) {
       new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz)),
       new T.Vector3(sx, sy, sz),
     );
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    if (g !== geo) geo.dispose();
-    g.applyMatrix4(mat);
+    const g = flat(geo).applyMatrix4(mat);
     const vertices = g.getAttribute('position'),
       uvs = new Float32Array(vertices.count * 2);
     for (let v = 0; v < vertices.count; v++) {
@@ -66,10 +63,7 @@ export function buildBike(id: number, skin: T.Texture) {
       uvs[2 * v + 1] = 1 - row;
     }
     g.setAttribute('uv', new T.BufferAttribute(uvs, 2));
-    const rgb = new T.Color(c),
-      arr = new Float32Array(g.getAttribute('position').count * 3);
-    for (let i = 0; i < arr.length; i += 3) rgb.toArray(arr, i);
-    g.setAttribute('color', new T.BufferAttribute(arr, 3));
+    paint(g, c);
     const ids = new Uint16Array(vertices.count * 4),
       weights = new Float32Array(vertices.count * 4);
     for (let i = 0; i < vertices.count; i++) {
@@ -177,8 +171,7 @@ export function buildBike(id: number, skin: T.Texture) {
   pod(color, 0, 2.16, -0.22, 0.097, 0.117, 0.267, -0.12);
   box(ink, 0, 1.92, -0.009, 0.24, 0.07, 0.033, -0.1);
   if (id === 2) for (const d of [-1, 1]) bar(bone, [d * 0.16, 2.16, -0.22], [d * 0.27, 2.43, -0.12], 0.038);
-  const geo = mergeGeometries(parts)!;
-  parts.forEach((g) => g.dispose());
+  const geo = weld(parts);
   // Let the painted enamel and stitched leathers supply the albedo while
   // the mesh supplies silhouette, banking, depth, dynamic light and occlusion.
   const finish = new T.MeshStandardMaterial({

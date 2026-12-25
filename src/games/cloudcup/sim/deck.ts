@@ -59,7 +59,7 @@ export const salvage = [
   { at: 588, x: 0.7 },
   { at: 878, x: -0.78 },
 ];
-export type Pickup = 'tow' | 'shield' | 'drive';
+type Pickup = 'tow' | 'shield' | 'drive';
 export function prize(gap: number, roll: number): Pickup {
   if (gap > 22 && roll < 0.75) return 'tow';
   return roll < (gap > 22 ? 0.91 : 0.6) ? 'shield' : 'drive';

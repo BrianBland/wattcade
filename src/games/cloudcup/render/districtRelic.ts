@@ -50,7 +50,6 @@ export function districtRelic(root: T.Group, course: Course, id: number, art: Ve
     m.position.set(x, y, z);
     m.scale.set(w, h, l);
     rig.add(m);
-    return m;
   }
   if (storm) {
     part(metal, box, 0, -0.65, -1, 5.8, 0.65, 4.7);

@@ -1,18 +1,11 @@
 type G = CanvasRenderingContext2D;
-const ink = '#283351';
-export function poly(g: G, fill: string, points: number[], stroke = false) {
+function poly(g: G, fill: string, points: number[]) {
   g.beginPath();
   g.moveTo(points[0], points[1]);
   for (let i = 2; i < points.length; i += 2) g.lineTo(points[i], points[i + 1]);
   g.closePath();
   g.fillStyle = fill;
   g.fill();
-  if (stroke) {
-    g.strokeStyle = ink;
-    g.lineWidth = 2;
-    g.lineJoin = 'round';
-    g.stroke();
-  }
 }
 function oval(g: G, x: number, y: number, w: number, h: number, color: string) {
   g.beginPath();
@@ -33,10 +26,10 @@ function loadArt() {
   };
 }
 let paintings: ReturnType<typeof loadArt> | undefined;
-export function art() {
+function art() {
   return (paintings ??= loadArt());
 }
-export function panorama(g: G, w: number, h: number, turn: number) {
+function panorama(g: G, w: number, h: number, turn: number) {
   const { yard } = art();
   g.fillStyle = '#985657';
   g.fillRect(0, 0, w, h);
@@ -47,7 +40,7 @@ export function panorama(g: G, w: number, h: number, turn: number) {
   g.drawImage(yard, (w - width) * (0.5 + 0.18 * turn), (h - height) * 0.3, width, height);
 }
 
-export function jet(g: G, x: number, y: number, size: number, bank: number, boost: boolean, t: number) {
+function jet(g: G, x: number, y: number, size: number, t: number) {
   const bike = art().rider;
   if (!bike.width) return;
   g.save();
@@ -55,8 +48,8 @@ export function jet(g: G, x: number, y: number, size: number, bank: number, boos
   g.scale(size, size);
   oval(g, 0, 5, 33, 6, '#231b3490');
   g.translate(0, -5 + Math.sin(t * 9) * 1.5);
-  g.rotate(bank);
-  const plume = boost ? 34 : 13;
+  g.rotate(-0.1);
+  const plume = 34;
   const flame = g.createLinearGradient(0, -7, 0, plume + 4);
   flame.addColorStop(0, '#b3ffff');
   flame.addColorStop(0.45, '#30e0cebf');
@@ -77,5 +70,5 @@ export function drawCard(g: G, w: number, h: number, t: number) {
   panorama(g, w, h, Math.sin(t * 0.2));
   poly(g, '#443341', [0, h, w * 0.44, h * 0.51, w * 0.51, h * 0.51, w, h]);
   poly(g, '#e8a036', [0, h, w * 0.44, h * 0.51, w * 0.448, h * 0.51, w * 0.08, h]);
-  jet(g, w * 0.47, h * 0.93, h * 0.0065, -0.1, true, t);
+  jet(g, w * 0.47, h * 0.93, h * 0.0065, t);
 }

@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { deck, FORK, forkWidth, JOIN, LAND, LIP, rises } from '../sim/deck';
-import { LAP, courses, type Course } from '../sim/track';
+import { LAP, type Course } from '../sim/track';
+import { makeRng } from '../../../core/rng';
 
 // Sweep a folded box girder along the deck vertices, including its bank.
 // Separate runs end flush at the lip and resume exactly on the receiving deck.
-export function buildRails(scene: T.Object3D, course: Course = courses[0]) {
+export function buildRails(scene: T.Object3D, course: Course) {
   const { world } = course;
   const vertices: number[] = [],
     colors: number[] = [],
@@ -111,11 +112,7 @@ export function launchPlate(anisotropy: number) {
     g.strokeStyle = y === 165 ? '#e4b663' : '#c98544';
     g.stroke();
   }
-  let seed = 5127;
-  function noise() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  }
+  const noise = makeRng(5127);
   for (let i = 0; i < 11500; i++) {
     g.fillStyle = i % 3 ? 'rgba(34,35,38,0.21)' : 'rgba(208,193,165,0.18)';
     g.fillRect(noise() * 512, noise() * 512, 0.7 + noise() * 1.9, 1 + noise() * 9);

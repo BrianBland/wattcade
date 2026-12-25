@@ -1,14 +1,12 @@
 import * as T from 'three';
-import { courses, winchCut, LAP } from '../sim/track';
-import { valley, saddle } from '../sim/pass';
+import { courses } from '../sim/track';
+import { surface } from './surface';
 
+type Lane = { x: number; y: number; z: number };
 // Schist cuttings rise above the carriage road. At a switchback the *other*
 // leg can lie under the same ridge, so check both measured roads for clearance.
-export function addPassCrags(root: T.Group, map: T.Texture, bed: (x: number, z: number) => number) {
-  const road = courses[4],
-    lines = [];
-  for (let d = 0; d < LAP; d += 3) lines.push(road.track(d));
-  for (let d = valley; d <= saddle; d += 3) lines.push(winchCut.track(d));
+export function addPassCrags(root: T.Group, map: T.Texture, bed: (x: number, z: number) => number, lines: Lane[]) {
+  const road = courses[4];
   const xyz: number[] = [],
     uv: number[] = [],
     color: number[] = [],
@@ -80,14 +78,8 @@ export function addPassCrags(root: T.Group, map: T.Texture, bed: (x: number, z: 
     }
   }
   map.wrapS = map.wrapT = T.RepeatWrapping;
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(xyz, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-  g.setAttribute('color', new T.Float32BufferAttribute(color, 3));
-  g.setIndex(indices);
-  g.computeVertexNormals();
   const wall = new T.Mesh(
-    g,
+    surface(xyz, uv, indices, color),
     new T.MeshStandardMaterial({
       map,
       bumpMap: map,

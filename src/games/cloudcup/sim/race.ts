@@ -29,34 +29,19 @@ import {
 } from './stormglass';
 import { firebox, firingGear, firingLine, kilnWidth, pressureCells, rideSeam } from './kiln';
 import { drawnPhase, rivalSwing, swingConnects, SWING } from './chain';
-export { swingConnects } from './chain';
-export { LAP };
 export const FINISH = LAP * 3;
-export const distances = [3, 12, 24] as const;
+const distances = [3, 12, 24] as const;
 export const classes = ['Rookie', 'Hotshot', 'Outlaw'] as const;
-export const pilots = ['Rivet', 'Mantis', 'Switch'];
+const pilots = ['Rivet', 'Mantis', 'Switch'];
 export const pads = [
   { at: 78, x: 0.72 },
   { at: 205, x: 0.92 },
   { at: 536, x: -0.62 },
   { at: 931, x: -0.92 },
 ];
-export type Rival = ReturnType<typeof chassis> & {
-  firing: ReturnType<typeof firingGear>;
-  collector: ReturnType<typeof collectorGear>;
-  release: number;
-  cut: boolean;
-  at: number;
-  x: number;
-  lean: number;
-  stun: number;
-  windup: number;
-  strike: number;
-  side: number;
-  cooldown: number;
-  finish: number | null;
-};
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+/** Half width of each course's solid road; Magnet Mile has a forked deck instead. */
+export const solidWidths = [undefined, kilnWidth, stormWidth, () => 2.3, () => 1.43];
 const cupOrder: readonly number[] = [3, 0, 1, 2, 4];
 type CupEntry = { stage: number; tier: number; points: number[]; lastPlace: number };
 function createHeat(ctx: GameContext, entry?: CupEntry) {
@@ -70,7 +55,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
   const grade = ctx.tuning.num('overloadGrade', 2.5, 0, 5, 0.25);
   const purge = ctx.tuning.num('purgeFtp', 1.1, 0.9, 1.4, 0.05);
   const purgeSeconds = ctx.tuning.num('purgeSeconds', 2, 1, 4, 0.25);
-  const rivals: Rival[] = [-0.55, 0.72, 0.05].map((x, i) => ({
+  const rivals = [-0.55, 0.72, 0.05].map((x, i) => ({
     ...chassis(),
     firing: firingGear(),
     collector: collectorGear(),
@@ -84,7 +69,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     strike: 0,
     side: 1,
     cooldown: 3 + i * 1.4,
-    finish: null,
+    finish: null as number | null,
   }));
   const s = {
     ...chassis(),
@@ -240,15 +225,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
       viaduct = s.course === 0;
     const bowl = s.course === 3,
       pass = s.course === 4;
-    const solidWidth = bowl
-      ? () => 2.3
-      : pass
-        ? () => 1.43
-        : kiln
-          ? kilnWidth
-          : storm
-            ? stormWidth
-            : undefined;
+    const solidWidth = solidWidths[s.course];
     const rescuing = recover(s, dt, viaduct);
     const previousJumps = s.jumps;
     s.shield = Math.max(0, s.shield - dt);

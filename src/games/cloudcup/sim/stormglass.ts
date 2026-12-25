@@ -8,7 +8,7 @@ export const stations = [
   { at: 278, side: 1, offset: 0.3, exhibit: false },
   { at: 781, side: -1, offset: 2.9, exhibit: false },
 ] as const;
-export type Station = (typeof stations)[number];
+type Station = (typeof stations)[number];
 export const liveEdge = 0.56;
 export const stripCentre = 0.98;
 export const stripHalfWidth = 0.34;

@@ -1,11 +1,12 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { flat, paint, strut, weld } from './castings';
 import { LAND, LIP, lapAt } from '../sim/deck';
-import { courses, type Course } from '../sim/track';
+import type { Course } from '../sim/track';
+import { castingNoise } from './moltenSteel';
 
 // All distances here are local to the hanging ladle. Keep the supports on
 // its outboard side so the silhouette never cuts across the riding surface.
-export function buildFoundry(scene: T.Object3D, course: Course = courses[0]) {
+export function buildFoundry(scene: T.Object3D, course: Course) {
   const { world } = course;
   const root = new T.Group(),
     at = (LIP + LAND) / 2;
@@ -23,25 +24,12 @@ export function buildFoundry(scene: T.Object3D, course: Course = courses[0]) {
     transform.position.set(x, y, z);
     transform.rotation.set(0, 0, rotation);
     transform.updateMatrix();
-    geo.applyMatrix4(transform.matrix);
-    const flat = geo.index ? geo.toNonIndexed() : geo;
-    if (flat !== geo) geo.dispose();
-    flat.deleteAttribute('uv');
-    const count = flat.getAttribute('position').count,
-      rgb = new T.Color(color),
-      colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) rgb.toArray(colors, i * 3);
-    flat.setAttribute('color', new T.BufferAttribute(colors, 3));
-    parts.push(flat);
+    parts.push(paint(flat(geo).applyMatrix4(transform.matrix).deleteAttribute('uv'), color));
   }
   function beam(a: number[], b: number[], width: number, depth: number, color: string) {
     const start = new T.Vector3(...a),
-      end = new T.Vector3(...b),
-      delta = end.clone().sub(start);
-    const geo = new T.BoxGeometry(width, delta.length(), depth);
-    geo.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), delta.normalize()));
-    const p = start.lerp(end, 0.5);
-    part(geo, color, p.x, p.y, p.z);
+      end = new T.Vector3(...b);
+    part(strut(new T.BoxGeometry(width, start.distanceTo(end), depth), start, end), color, 0, 0, 0);
   }
   // Tall riveted crane on two splayed legs with an open lattice jib.
   for (const z of [-2.75, 2.75]) {
@@ -132,8 +120,7 @@ export function buildFoundry(scene: T.Object3D, course: Course = courses[0]) {
     `,
       );
   };
-  const metal = new T.Mesh(mergeGeometries(parts)!, steel);
-  parts.forEach((p) => p.dispose());
+  const metal = new T.Mesh(weld(parts), steel);
   metal.castShadow = true;
   metal.receiveShadow = true;
   root.add(metal);
@@ -151,16 +138,7 @@ export function buildFoundry(scene: T.Object3D, course: Course = courses[0]) {
     shader.fragmentShader =
       `
       uniform float foundryTime; varying vec3 vSlag;
-      float hashSlag(vec2 p) {
-        vec3 q=fract(vec3(p.xyx)*.1031);
-        q+=dot(q,q.yzx+33.33);
-        return fract((q.x+q.y)*q.z);
-      }
-      float slagNoise(vec2 p) {
-        vec2 i=floor(p), u=fract(p); u=u*u*(3.-2.*u);
-        return mix(mix(hashSlag(i),hashSlag(i+vec2(1.,0.)),u.x),
-                   mix(hashSlag(i+vec2(0.,1.)),hashSlag(i+1.),u.x),u.y);
-      }
+      ${castingNoise}
     ` +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
@@ -169,14 +147,14 @@ export function buildFoundry(scene: T.Object3D, course: Course = courses[0]) {
       float t=foundryTime;
       vec2 p=vSlag.xz * vec2(.63,.44);
       p += vec2(.17*t,.035*t);
-      vec2 drift=vec2(slagNoise(p*.7),slagNoise(p*.62+11.));
+      vec2 drift=vec2(castingNoise(p*.7),castingNoise(p*.62+11.));
       vec2 q=p+drift*2.4;
-      float rock=.71*slagNoise(q)+.22*slagNoise(q*2.9)+.07*slagNoise(q*8.7);
+      float rock=.71*castingNoise(q)+.22*castingNoise(q*2.9)+.07*castingNoise(q*8.7);
       float channel=1.-smoothstep(.014,.10,abs(rock-.5));
       vec3 crust=mix(vec3(.063,.018,.023),vec3(.39,.060,.013),rock);
       vec3 liquid=mix(vec3(.88,.14,.012),vec3(1.,.69,.18),channel*channel);
       vec3 pool=mix(crust,liquid,channel);
-      float current=slagNoise(vec2(vSlag.y*1.4+t*3.2,vSlag.z*9.+vSlag.x*6.));
+      float current=castingNoise(vec2(vSlag.y*1.4+t*3.2,vSlag.z*9.+vSlag.x*6.));
       vec3 stream=mix(vec3(.92,.22,.022),vec3(1.,.86,.34),smoothstep(.2,.8,current));
       diffuseColor.rgb=mix(pool,stream,smoothstep(-6.95,-6.6,vSlag.y));
     `,
@@ -200,8 +178,7 @@ export function buildFoundry(scene: T.Object3D, course: Course = courses[0]) {
     new T.Vector3(lip.x - 1.3, basinY, 0),
   ]);
   const flow = new T.TubeGeometry(stream, 20, 0.2, 8, false);
-  const hot = mergeGeometries([melt, pool, flow])!;
-  for (const p of [melt, pool, flow]) p.dispose();
+  const hot = weld([melt, pool, flow]);
   root.add(new T.Mesh(hot, metalHeat));
   const sparks = new T.BufferGeometry(),
     n = 48;

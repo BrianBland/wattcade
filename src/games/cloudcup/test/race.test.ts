@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile } from '../../../core';
 import type { Button } from '../../../contracts';
 import { module } from '..';
-import { FINISH, swingConnects, type RaceView } from '../sim/race';
+import { FINISH, type RaceView } from '../sim/race';
+import { swingConnects } from '../sim/chain';
 import {
   chassis,
   crossDeck,
@@ -17,7 +18,7 @@ import {
   packPace,
   prize,
 } from '../sim/deck';
-import { LAP, courses, track, world, winchCut, WIDTH } from '../sim/track';
+import { LAP, courses, winchCut, WIDTH } from '../sim/track';
 import { valley, saddle, passPoint, passRate } from '../sim/pass';
 import { firebox, firingLine } from '../sim/kiln';
 import { displayRace } from '../render/motion';
@@ -50,6 +51,10 @@ function race(ftp = 200) {
     snap,
     press,
     until,
+    pedal: (power: number, cadence = 85) => {
+      session.fakeBike!.useScript(null);
+      session.fakeBike!.manual = { cadence, power, hr: null };
+    },
     paddle: (value: number) => {
       paddleR = Math.max(0, value);
       paddleL = Math.max(0, -value);
@@ -79,6 +84,7 @@ it('takes a partial line, banks under held input, and eases out on release', () 
   expect(supported(r.snap().at, r.snap().x)).toBe(true);
 });
 it('keeps the mesh and handling coordinates continuous at lap boundaries', () => {
+  const { track, world } = courses[0];
   expect(track(LAP)).toEqual(track(0));
   expect(world(-3, 0.7)).toEqual(world(LAP - 3, 0.7));
   expect(Math.abs(world(LAP - 0.01, 0.5).x - world(0.01, 0.5).x)).toBeLessThan(0.1);
@@ -111,8 +117,7 @@ it('a missed wind-up gives a bounded load that a sprint can clear early', () => 
   const effects = () => r.session.mixer.debug().activeEffects;
   expect(effects()).toContainEqual(expect.objectContaining({ id: 'overload', gradePct: 2.5 }));
   const start = r.snap().time;
-  r.session.fakeBike!.useScript(null);
-  r.session.fakeBike!.manual = { cadence: 100, power: 220, hr: null };
+  r.pedal(220);
   r.until((s) => s.purge > 0);
   r.until((s) => s.slow === 0);
   expect(r.snap().time - start).toBeLessThan(7);
@@ -202,10 +207,8 @@ it('weights salvage toward trailers and caps both directions of crew pace adjust
 function balanceRide(counter = true) {
   const r = race();
   r.press('a');
-  const fake = r.session.fakeBike!;
-  fake.useScript(null);
   function ride(seconds: number, ftpFraction: number) {
-    fake.manual = { cadence: ftpFraction ? 90 : 0, power: 200 * ftpFraction, hr: null };
+    r.pedal(200 * ftpFraction, ftpFraction ? 90 : 0);
     for (let i = 0; i < seconds * 30; i++) {
       const s = r.snap(),
         x = forkWidth(s.at + 10) || forkWidth(s.at) ? safeLine(s.at + 10) : 0;
@@ -348,9 +351,7 @@ it('pays the firing line at class effort and lets the center and low-power rider
     const r = race(ftp);
     r.press('b');
     r.press('a');
-    const bike = r.session.fakeBike!;
-    bike.useScript(null);
-    bike.manual = { cadence: 85, power: ftp * fraction, hr: null };
+    r.pedal(ftp * fraction);
     for (let tick = 0; tick < 30 * 50 && r.snap().at < 345; tick++) {
       const s = r.snap(),
         d = s.at + 4,
@@ -445,8 +446,7 @@ it('runs a full Stormglass race on the centre line or contesting both edge strip
     r.press('b');
     r.press('b');
     r.press('a');
-    r.session.fakeBike!.useScript(null);
-    r.session.fakeBike!.manual = { cadence: 85, power: 156, hr: null };
+    r.pedal(156);
     for (let tick = 0; tick < 30 * 240 && r.snap().at < FINISH; tick++) {
       const s = r.snap(),
         d = s.at % LAP;
@@ -471,9 +471,7 @@ it('lets a Hotshot carry class effort over the slag gap by lining up the approac
   const ride = (route: 'pad' | 'miss' | 'bridge') => {
     const r = race();
     r.press('a');
-    const bike = r.session.fakeBike!;
-    bike.useScript(null);
-    bike.manual = { cadence: 86, power: 156, hr: null };
+    r.pedal(156);
     for (let i = 0; i < 30 * 30 && r.snap().at < 293 && !r.snap().falls; i++) {
       const s = r.snap(),
         d = s.at;

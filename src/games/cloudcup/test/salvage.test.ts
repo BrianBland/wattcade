@@ -12,7 +12,7 @@ it.each([courses[0], courses[1]])(
     const { world } = course;
     const scene = new T.Scene();
     const kiln = course === courses[1];
-    if (kiln) buildKilns(scene, course);
+    if (kiln) buildKilns(scene, course, new T.Texture());
     else buildSalvage(scene, new T.Texture(), course);
     scene.updateMatrixWorld();
     const sites = scene.children.map((object) => {

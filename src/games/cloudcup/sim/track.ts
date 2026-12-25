@@ -174,4 +174,3 @@ export const courses = [
   cableSurvey(false),
 ];
 export type Course = (typeof courses)[number];
-export const { track, world } = courses[0];

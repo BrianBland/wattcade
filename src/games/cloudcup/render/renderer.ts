@@ -4,19 +4,19 @@ import { displayRace } from './motion';
 import { RallySound } from './sound';
 import * as T from 'three';
 import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
-import { classes, LAP, type RaceView } from '../sim/race';
+import { classes, solidWidths, type RaceView } from '../sim/race';
 import { buildEndCourse } from './endCourses';
 import { venueTextures } from './venueTextures';
 import { districtRelic } from './districtRelic';
 import { valley, saddle, onClimb, passRate } from '../sim/pass';
-import { courses, winchCut } from '../sim/track';
+import { courses, LAP, winchCut } from '../sim/track';
 import { lapAt, LIP, LAUNCH_SPEED, CATCH, DROP, RESCUE, easeBetween } from '../sim/deck';
 import { buildBike } from './bike';
 import { buildWake } from './wake';
 import { buildCranes } from './crane';
 import { timingLine } from './timingLine';
 import { buildCauseway } from './causeway';
-import { canCollectOnArrival, stations, stormWidth } from '../sim/stormglass';
+import { canCollectOnArrival, stations } from '../sim/stormglass';
 import { buildFiringWorks } from './firingWorks';
 import { firebox, fireboxLight, requiredCoverage } from '../sim/kiln';
 import { buildYardWork } from './yard';
@@ -33,6 +33,9 @@ export function playBounds(w: number, h: number, i: Insets) {
   };
 }
 const places = ['1st', '2nd', '3rd', '4th'];
+/** Where a road position falls on the 180 by 114 route map. */
+const onMap = (id: number, p: { x: number; z: number }) =>
+  [(id === 4 ? 88 : 32) + p.x * 0.34, 55 + p.z * (id === 4 ? 0.21 : 0.27)] as const;
 function glowMap() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
@@ -67,7 +70,7 @@ function courseCue(s: RaceView, d: number) {
     if (d >= 645 && d < 704) return 'FOLLOW THE CROSSOVER';
     return '';
   }
-  if (d >= 145 && d < Math.min(LIP, 208) && s.x <= 0.1) return '‹  BRIDGE    /    BOOST JUMP  ›';
+  if (d >= 145 && d < 208 && s.x <= 0.1) return '‹  BRIDGE    /    BOOST JUMP  ›';
   if (d >= 610 && d < 672) return 'SINGLE SPAN   /   EXPOSED EDGES';
   return '';
 }
@@ -244,17 +247,10 @@ export class Renderer implements GameRenderer {
   private *courseSteps(id: number): Work {
     if (!this.yardMaps || this.activeCourse === id) return;
     const storm = id === 2;
-    for (const el of [this.stage, this.root]) {
-      el.classList.toggle('cinder-sky', id === 3);
-      el.classList.toggle('cable-sky', id === 4);
-    }
-    this.stage.classList.toggle('storm-shelf', storm);
-    this.root.classList.toggle('storm-night', storm);
-    this.stage.classList.toggle('kiln-dusk', id === 1);
+    this.root.dataset.course = String(id);
     (this.scene.fog as T.FogExp2).color.set(
       id === 4 ? '#a2adba' : id === 3 ? '#bc9275' : storm ? '#716f92' : id === 1 ? '#475b70' : '#d28d70',
     );
-    this.root.classList.toggle('kiln-night', id === 1);
     (this.scene.fog as T.FogExp2).density = id === 4 ? 0.005 : id === 3 ? 0.006 : 0.008;
     this.skyLight.intensity = id === 4 ? 1.38 : id === 3 ? 1.68 : 2.1;
     this.skyLight.color.set(storm ? '#b7c7ee' : id === 1 ? '#adafc1' : '#ffead1');
@@ -283,11 +279,7 @@ export class Renderer implements GameRenderer {
               : yield* buildYardWork(root, road, enamel, aniso, courses[id]);
       yield;
       if (id < 3) districtRelic(root, courses[id], id, this.venueArt);
-      timingLine(
-        root,
-        courses[id],
-        id === 3 ? 2.3 : id === 4 ? 1.43 : storm ? stormWidth(0) : id === 1 ? 1.58 : 1.32,
-      );
+      timingLine(root, courses[id], solidWidths[id]?.(0) ?? 1.32);
       const sky = new T.Mesh(
         new T.SphereGeometry(120, 64, 32),
         new T.MeshBasicMaterial({
@@ -329,18 +321,14 @@ export class Renderer implements GameRenderer {
     g.clearRect(0, 0, 180, 114);
     g.beginPath();
     for (let i = 0; i <= 180; i++) {
-      const p = courses[id].track((i * LAP) / 180);
-      const x = (id === 4 ? 88 : 32) + p.x * 0.34,
-        y = 55 + p.z * (id === 4 ? 0.21 : 0.27);
+      const [x, y] = onMap(id, courses[id].track((i * LAP) / 180));
       if (!i) g.moveTo(x, y);
       else g.lineTo(x, y);
     }
     g.closePath();
     if (id === 4) {
-      const a = winchCut.track(valley),
-        b = winchCut.track(saddle);
-      g.moveTo(88 + a.x * 0.34, 55 + a.z * 0.21);
-      g.lineTo(88 + b.x * 0.34, 55 + b.z * 0.21);
+      g.moveTo(...onMap(id, winchCut.track(valley)));
+      g.lineTo(...onMap(id, winchCut.track(saddle)));
     }
     g.strokeStyle = '#221b26';
     g.lineWidth = 7;
@@ -357,7 +345,7 @@ export class Renderer implements GameRenderer {
     const gl = this.gl, cancelled = () => this.disposed || this.gl !== gl;
     if (!(await sliced(this.world, { cancelled }))) return;
     if (snapshot) {
-      const id = displayRace(snapshot as RaceView, 1).course;
+      const id = (snapshot as RaceView).course;
       this.courseWork = { id, work: this.courseSteps(id) };
       if (!(await sliced(this.courseWork.work, { cancelled }))) return;
       this.courseWork = null;
@@ -429,23 +417,7 @@ export class Renderer implements GameRenderer {
     const { track, world } = s.course === 4 && s.cut ? winchCut : courses[s.course];
     const f = track(s.at);
     if (s.course === 1) this.sun.color.copy(this.moon).lerp(this.fire, fireboxLight(s.at));
-    const actors = [
-      {
-        at: s.at,
-        cut: s.cut,
-        x: s.x,
-        lean: s.lean,
-        stun: s.slow,
-        finish: null,
-        lift: s.lift,
-        fall: s.fall,
-        craneAway: s.craneAway,
-        flight: s.flight,
-        grace: s.grace,
-        jumps: s.jumps,
-      },
-      ...s.rivals,
-    ];
+    const actors = [{ ...s, stun: s.slow, finish: null }, ...s.rivals];
     actors.forEach((r, i) => {
       const p = (s.course === 4 && r.cut ? winchCut : courses[s.course]).world(r.at, r.x);
       const obj = this.bikes[i].group;
@@ -580,13 +552,7 @@ export class Renderer implements GameRenderer {
       const p = (s.course === 4 && r.cut ? winchCut : courses[s.course]).track(r.at);
       g.fillStyle = r === s ? '#a6fff1' : '#ff8757';
       g.beginPath();
-      g.arc(
-        (s.course === 4 ? 88 : 32) + p.x * 0.34,
-        55 + p.z * (s.course === 4 ? 0.21 : 0.27),
-        r === s ? 4 : 2.3,
-        0,
-        Math.PI * 2,
-      );
+      g.arc(...onMap(s.course, p), r === s ? 4 : 2.3, 0, Math.PI * 2);
       g.fill();
     }
     const danger = s.rivals.find((r) => r.windup > 0);

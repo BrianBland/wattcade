@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { LAP, WIDTH, courses, type Course } from '../sim/track';
+import { LAP, WIDTH, type Course } from '../sim/track';
 import {
   deck as deckSpan,
   forkWidth,
@@ -15,10 +15,7 @@ import { buildRails, launchPlate } from './viaduct';
 import { buildFoundry } from './foundry';
 import { buildSalvage } from './salvage';
 import { pads } from '../sim/race';
-import { finish, type Work } from '../../kit/sliced';
-
-/** The scrapyard course, built at once. */
-export const buildYard = (...a: Parameters<typeof buildYardWork>) => finish(buildYardWork(...a));
+import type { Work } from '../../kit/sliced';
 
 /** The scrapyard course in pieces (see kit/sliced). Returns its per-frame animation. */
 export function* buildYardWork(
@@ -26,7 +23,7 @@ export function* buildYardWork(
   roadMap: T.Texture,
   enamel: T.Texture,
   anisotropy: number,
-  course: Course = courses[0],
+  course: Course,
 ): Work<(time: number, distance: number) => void> {
   const { world } = course;
   roadMap.colorSpace = T.SRGBColorSpace;
@@ -81,18 +78,18 @@ export function* buildYardWork(
     l: number,
     color: string,
     tilt = 0,
+    turn = 0,
   ) {
     const p = world(at, side, lift);
     scratch.position.set(p.x, p.y, p.z);
-    scratch.rotation.order = 'YXZ';
-    scratch.rotation.set(0, -p.yaw, p.bank + tilt, 'YXZ');
+    scratch.rotation.set(0, turn - p.yaw, p.bank + tilt, 'YXZ');
     scratch.scale.set(w, h, l);
     scratch.updateMatrix();
     blocks.push({ matrix: scratch.matrix.clone(), color: new T.Color(color) });
   }
   // The deck is a dismantled freight viaduct. Repeated edge lamps and sleepers
   // give a reliable speed reference even where a bend hides the skyline.
-  for (let at = 0; at < LAP; at += 4) {
+  for (let at = 0; at < LAP; at += 8) {
     for (const side of [-1, 1]) {
       const d = at + 2,
         right = side > 0,
@@ -100,10 +97,8 @@ export function* buildYardWork(
         lift = right ? rises(d) : 0;
       if (missing(d, right)) continue;
       const edge = right ? span.hi : span.lo;
-      if (at % 8 === 0) {
-        if (!forkWidth(d)) block(d, edge - side * 0.055, lift + 0.034, 0.12, 0.035, 0.48, '#ffd295');
-        block(d, edge, -1.2 + lift, 0.2, 2.8, 0.21, '#534653', side * -0.13);
-      }
+      if (!forkWidth(d)) block(d, edge - side * 0.055, lift + 0.034, 0.12, 0.035, 0.48, '#ffd295');
+      block(d, edge, -1.2 + lift, 0.2, 2.8, 0.21, '#534653', side * -0.13);
     }
   }
   function sign(label: string) {
@@ -168,19 +163,9 @@ export function* buildYardWork(
       for (const sign of [-1, 1])
         block(pad.at - j * 0.9, pad.x + sign * 0.29, 0.068, 0.1, 0.06, 0.9, '#f2b96b');
     }
-    for (let j = 0; j < 4; j++) {
-      for (const d of [-1, 1]) {
-        const p = world(pad.at - j * 1.15, pad.x + d * 0.13, 0.13);
-        scratch.position.set(p.x, p.y, p.z);
-        scratch.rotation.set(0, -p.yaw + d * 0.62, p.bank, 'YXZ');
-        scratch.scale.set(0.32, 0.075, 1.6);
-        scratch.updateMatrix();
-        blocks.push({
-          matrix: scratch.matrix.clone(),
-          color: new T.Color('#88fff0'),
-        });
-      }
-    }
+    for (let j = 0; j < 4; j++)
+      for (const d of [-1, 1])
+        block(pad.at - j * 1.15, pad.x + d * 0.13, 0.13, 0.32, 0.075, 1.6, '#88fff0', 0, d * 0.62);
   }
   // Full-width plates are flush with the two severed ends. Reflectors
   // across the far sill pick out the landing against the hot slag below.

@@ -1,7 +1,8 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { flat, strut, weld } from './castings';
 import { LAP, WIDTH, type Course } from '../sim/track';
 import { salvage } from '../sim/deck';
+import { ribbon } from './surface';
 import { stations, forkCycle, stripCentre, stripHalfWidth, liveEdge, stormWidth } from '../sim/stormglass';
 
 // Fixed castings are batched by finish, including the components of each moving arm.
@@ -21,27 +22,18 @@ function casting(parent: T.Object3D) {
     pose.position.set(x, y, z);
     pose.rotation.set(rx, ry, rz);
     pose.updateMatrix();
-    const flat = g.index ? g.toNonIndexed() : g;
-    if (flat !== g) g.dispose();
-    flat.applyMatrix4(pose.matrix);
     if (!parts.has(mat)) parts.set(mat, []);
-    parts.get(mat)!.push(flat);
+    parts.get(mat)!.push(flat(g).applyMatrix4(pose.matrix));
   }
   function rod(mat: T.Material, a: T.Vector3, b: T.Vector3, r: number) {
-    const g = new T.CylinderGeometry(r, r, a.distanceTo(b), 6);
-    g.applyQuaternion(
-      new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize()),
-    );
-    const p = a.clone().lerp(b, 0.5);
-    add(mat, g, p.x, p.y, p.z);
+    add(mat, strut(new T.CylinderGeometry(r, r, a.distanceTo(b), 6), a, b), 0, 0, 0);
   }
   function finish() {
     for (const [mat, list] of parts) {
-      const mesh = new T.Mesh(mergeGeometries(list)!, mat);
+      const mesh = new T.Mesh(weld(list), mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       parent.add(mesh);
-      list.forEach((g) => g.dispose());
     }
     parts.clear();
   }
@@ -54,40 +46,6 @@ function frame(course: Course, at: number, x = 0, y = 0) {
   g.position.set(p.x, p.y, p.z);
   g.rotation.set(0, -p.yaw, p.bank, 'YXZ');
   return g;
-}
-function ribbon(
-  course: Course,
-  start: number,
-  end: number,
-  left: (d: number) => number,
-  right: (d: number) => number,
-  lift: number,
-  mat: T.Material,
-) {
-  const pts: number[] = [],
-    uv: number[] = [],
-    indices: number[] = [];
-  const count = Math.ceil((end - start) / 1.5);
-  for (let i = 0; i <= count; i++) {
-    const d = start + ((end - start) * i) / count;
-    for (const [side, x] of [left(d), right(d)].entries()) {
-      const p = course.world(d, x, lift);
-      pts.push(p.x, p.y, p.z);
-      uv.push(side, d);
-    }
-    if (i < count) {
-      const n = i * 2;
-      indices.push(n, n + 1, n + 3, n, n + 3, n + 2);
-    }
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
-  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const mesh = new T.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  return mesh;
 }
 
 // The sky reflection is strongest when the road is seen at a grazing angle.

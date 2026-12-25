@@ -47,7 +47,7 @@ export function chainPath(t: number, side: number, points: Float32Array) {
   }
 }
 
-export function inReach(gap: number, across: number, side: number) {
+function inReach(gap: number, across: number, side: number) {
   return Math.abs(gap) < 3.8 && across * side > 0.05 && across * side < 0.88;
 }
 

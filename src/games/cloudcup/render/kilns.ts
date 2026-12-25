@@ -1,20 +1,13 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { flat, paint, weld } from './castings';
 import type { Course } from '../sim/track';
 
 // Bottle kilns on the terraced rim. The lit fire doors and pale refractory
 // bands are visible from both directions across the quarry.
-export function buildKilns(scene: T.Object3D, course: Course, brick?: T.Texture) {
+export function buildKilns(scene: T.Object3D, course: Course, brick: T.Texture) {
   const parts: T.BufferGeometry[] = [];
   function part(src: T.BufferGeometry, color: string, x = 0, y = 0, z = 0) {
-    const g = src.index ? src.toNonIndexed() : src;
-    if (g !== src) src.dispose();
-    g.translate(x, y, z);
-    const rgb = new T.Color(color),
-      data = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < data.length; i += 3) rgb.toArray(data, i);
-    g.setAttribute('color', new T.BufferAttribute(data, 3));
-    parts.push(g);
+    parts.push(paint(flat(src).translate(x, y, z), color));
   }
   const profile = [
     [5.2, -48],
@@ -59,15 +52,12 @@ export function buildKilns(scene: T.Object3D, course: Course, brick?: T.Texture)
       part(door, c, r * Math.sin(a), y, r * Math.cos(a));
     }
   }
-  const geometry = mergeGeometries(parts)!;
-  parts.forEach((p) => p.dispose());
-  if (brick) {
-    const pos = geometry.getAttribute('position'),
-      uv = geometry.getAttribute('uv');
-    for (let i = 0; i < pos.count; i++) uv.setXY(i, uv.getX(i) * 3, pos.getY(i) / 9);
-  }
+  const geometry = weld(parts);
+  const pos = geometry.getAttribute('position'),
+    uv = geometry.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, uv.getX(i) * 3, pos.getY(i) / 9);
   const mat = new T.MeshStandardMaterial({
-    map: brick ?? null,
+    map: brick,
     vertexColors: true,
     roughness: 0.92,
     side: T.DoubleSide,

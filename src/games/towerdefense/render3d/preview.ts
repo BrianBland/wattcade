@@ -10,6 +10,19 @@ import { Outpost } from './outpost';
 import { buildTerrain, groundAt } from './terrain';
 import { withDetail } from './three';
 
+/** The room every map is lit by: the same each time, and a third of the work of drawing one map in software WebGL. */
+const rooms = new WeakMap<THREE.WebGLRenderer, THREE.WebGLRenderTarget>();
+function roomLight(renderer: THREE.WebGLRenderer) {
+  let env = rooms.get(renderer);
+  if (!env) {
+    const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+    env = pm.fromScene(room, 0.04);
+    room.dispose(); pm.dispose();
+    rooms.set(renderer, env);
+  }
+  return env;
+}
+
 export function drawPreview(renderer: THREE.WebGLRenderer, level: TdLevel, outpostCover = false) {
   const W = 560, H = 350;
   renderer.setSize(W, H, false);
@@ -23,10 +36,7 @@ export function drawPreview(renderer: THREE.WebGLRenderer, level: TdLevel, outpo
   renderer.setClearColor(L.haze);
   renderer.toneMappingExposure = L.exposure * 1.04;
   const scene = new THREE.Scene();
-  const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
-  const env = pm.fromScene(room, 0.04);
-  room.dispose(); pm.dispose();
-  scene.environment = env.texture; scene.environmentIntensity = L.envInt;
+  scene.environment = roomLight(renderer).texture; scene.environmentIntensity = L.envInt;
   const sun = new THREE.DirectionalLight(L.sunColor, L.sunInt);
   sun.position.set(...L.sunPos); sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -51,7 +61,9 @@ export function drawPreview(renderer: THREE.WebGLRenderer, level: TdLevel, outpo
   try {
     renderer.render(scene, camera);
   } finally {
+    // Hold on to the shader programs, or the next map compiles the same ones again.
+    for (const program of renderer.info.programs ?? []) program.usedTimes++;
     disposeTree(scene);
-    sun.shadow.dispose(); env.dispose();
+    sun.shadow.dispose();
   }
 }

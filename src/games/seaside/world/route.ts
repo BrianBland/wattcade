@@ -117,24 +117,27 @@ export class RouteSpline {
   distToRect(x0: number, z0: number, S: number): number {
     const x1 = x0 + S, z1 = z0 + S;
     const boxD = (ax: number, ax1: number, az: number, az1: number) => Math.hypot(Math.max(0, ax - x1, x0 - ax1), Math.max(0, az - z1, z0 - az1));
-    const order = this.groups.map((g) => ({ g, d: boxD(g.x0, g.x1, g.z0, g.z1) })).sort((a, b) => a.d - b.d);
+    const far = this.groups.map((g) => boxD(g.x0, g.x1, g.z0, g.z1));
     let best = Infinity;
-    for (const { g, d } of order) {
-      if (d >= best) break;
+    for (;;) { // nearest group first: a few of them settle it
+      const d = Math.min(...far), n = far.indexOf(d), g = this.groups[n];
+      if (d >= best) return best;
+      far[n] = Infinity;
       for (let i = g.i0; i < g.i1; i++) {
-        // segment-to-rect distance: 0 if the segment crosses it, else min over end points and the rect corners' projections
         const ax = this.xs[i], az = this.zs[i], bx = this.xs[i + 1], bz = this.zs[i + 1];
-        let e = crosses(ax, az, bx, bz, x0, z0, x1, z1) ? 0 : Math.min(boxD(ax, ax, az, az), boxD(bx, bx, bz, bz));
-        if (e > 0) for (const [cx, cz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
-          const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / (dx * dx + dz * dz || 1)));
-          const px = ax + dx * t, pz = az + dz * t;
-          e = Math.min(e, boxD(px, px, pz, pz));
-        }
-        if (e < best) best = e;
+        // skip a segment whose own box is already too far (with a hair of slack for rounding)
+        if (boxD(Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz)) > best + 1e-6) continue;
+        // segment-to-rect distance: 0 if the segment crosses it, else min over end points and the rect corners' projections
+        if (crosses(ax, az, bx, bz, x0, z0, x1, z1)) return 0;
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+        const from = (cx: number, cz: number) => {
+          const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / L2)), px = ax + dx * t, pz = az + dz * t;
+          return boxD(px, px, pz, pz);
+        };
+        best = Math.min(best, boxD(ax, ax, az, az), boxD(bx, bx, bz, bz), from(x0, z0), from(x1, z0), from(x0, z1), from(x1, z1));
         if (best === 0) return 0;
       }
     }
-    return best;
   }
 
   /** Horizontal bounding box of the route between s0 and s1. */

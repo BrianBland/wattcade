@@ -256,7 +256,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
       for (const b of blinds) {
         if (b.arena || b.state !== 'open' || t + 1e-9 < b.start) continue;
         if (!b.full) b.full = b.toll = Math.max(1, tollOf(b));
-        if (t < b.endsAt - 1e-9) continue;
+        if (t < b.endsAt - 1e-6) continue;
         // Missed: the Temple keeps this layer. Nobody is hanged for it.
         b.state = 'failed';
         failed++;
@@ -264,7 +264,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
         queue.push({ type: 'blind-failed', district: b.district, name: b.name, layer: b.layer });
       }
       const final = blinds.at(-1);
-      if (final && t >= final.endsAt - 1e-9) decide();
+      if (final && t >= final.endsAt - 1e-6) decide();
     },
     /** Events since the last drain, in order. */
     drain(): StakesEvent[] {

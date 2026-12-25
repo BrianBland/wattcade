@@ -203,17 +203,21 @@ describe('RIPCORD ride', () => {
       if (typeof v === 'number') expect(Number.isFinite(v), path).toBe(true);
       else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) finite(x, path + '.' + k);
     };
+    let staged = 0;
     for (let i = 0; i < 45 * 60; i++) {
       s.step(30);
       const snap = state();
       expect(snap.fx.length).toBeLessThan(128);
       expect(snap.enemies.length).toBeLessThan(32);
       expect(snap.timeline.length).toBeLessThan(24);
+      // the War Temple stays on the road to play the ending's scene
+      if (snap.stakes.ending) (expect(snap.boss?.id, 'at ' + i + ' s').toBe('archbishop'), staged++);
       if (i % 60 === 0) {
         finite(snap, 'snapshot');
         finite(s.sim.hud?.(), 'hud');
       }
     }
+    expect(staged).toBeGreaterThan(30);
     expect(s.sim.isOver()).toBe(true);
     const sum = s.finish().gameSummary;
     finite(sum, 'summary');

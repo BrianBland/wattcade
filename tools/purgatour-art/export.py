@@ -5,7 +5,7 @@
 All art is hand-authored in the modules next to this file (master palette in pal.py, light from the top left,
 characters fully outlined). The game never generates art at runtime; it only cuts frames out of these sheets,
 recolours nothing except hit flashes, and lights the result."""
-import os, json
+import io, os, json
 HERE = os.path.dirname(os.path.abspath(__file__))
 from PIL import Image
 import pal, keep, zones, motifs, compose, inlays
@@ -16,6 +16,24 @@ OUT = os.path.join(HERE, '..', '..', 'src', 'games', 'dungeon', 'render', 'art32
 os.makedirs(OUT, exist_ok=True)
 ZONES = ['keep', 'crypt', 'catacombs', 'deep']   # world.theme 0..3
 TEX = 512
+
+def png_bytes(im):
+    """the smallest PNG holding exactly these RGBA pixels: a palette file when 256 colours are enough, else RGBA.
+    Colours are mapped one to one (no quantising), and a palette file that does not decode to the same bytes is dropped."""
+    def encode(img, **opts):
+        b = io.BytesIO(); img.save(b, 'PNG', optimize=True, **opts); return b.getvalue()
+    raw = im.tobytes(); best = encode(im); colours = im.getcolors(256)
+    if colours is None: return best
+    cols = sorted((c for _, c in colours), key=lambda c: c[::-1])   # see-through first: the alpha table stops at the last of them
+    index = {bytes(c): i for i, c in enumerate(cols)}
+    p = Image.frombytes('P', im.size, bytes(index[raw[i:i + 4]] for i in range(0, len(raw), 4)))
+    p.putpalette([v for c in cols for v in c[:3]])
+    alpha = bytes(c[3] for c in cols if c[3] < 255)
+    # Pillow picks the lowest bit depth that fits; 16 colours or fewer can also be stored deeper, which sometimes packs better
+    for opts in [{}] + [dict(bits=b) for b in (8, 4, 2) if len(cols) <= min(16, 1 << b)]:
+        out = encode(p, transparency=alpha, **opts)
+        if len(out) < len(best) and Image.open(io.BytesIO(out)).convert('RGBA').tobytes() == raw: best = out
+    return best
 
 class Sheet:
     """shelf packer: add(name, img) -> rect; save() writes the PNG"""
@@ -31,7 +49,9 @@ class Sheet:
         s.im = Image.new('RGBA', (s.w, y + rowh))
         for name, im, x, y in placed: s.im.alpha_composite(im, (x, y))
     def save(s, fn):
-        s.pack(); s.im.save(os.path.join(OUT, fn), optimize=True); return s.rects
+        s.pack()
+        with open(os.path.join(OUT, fn), 'wb') as f: f.write(png_bytes(s.im))
+        return s.rects
 
 def stone_ramp(): return [pal.PAL[i] for i in range(12)]
 def hexs(c): return '#%02x%02x%02x' % c[:3]

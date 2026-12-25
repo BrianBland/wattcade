@@ -1,5 +1,6 @@
 """More enemies, to the character rules in chars.py: Lost Rider (skeleton in a rotted team kit) and CO2 Gremlin (imp with a CO2 cartridge bomb)."""
-from chars import grid, outline, hx, C
+from pal import grid
+from chars import outline, hx, C
 from PIL import Image
 
 LK = {

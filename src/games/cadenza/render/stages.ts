@@ -6,7 +6,7 @@ import type { Track } from '../sim/track';
 import { City } from './city';
 import { cameraPitch, REST_PITCH } from './camera';
 import { roadClearanceFor } from './cityPlacement';
-import { disposeObjects } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import { shader, U } from './look';
 import { newFrame, type Path } from './path';
 
@@ -188,7 +188,7 @@ abstract class BaseStage implements Stage {
   protected near = new THREE.Group(); protected far = new THREE.Group();
   addTo(scene: THREE.Scene) { scene.add(this.near, this.far); }
   removeFrom(scene: THREE.Scene) { scene.remove(this.near, this.far); }
-  dispose() { disposeObjects(this.near, this.far); }
+  dispose() { disposeTree(this.near, this.far); }
   private pitch = 0; private lastT = -1; private dir = new THREE.Vector3();
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t = 0) {
     this.far.position.copy(camera.position);

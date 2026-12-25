@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BAND_COLORS } from './blocks';
 import type { Craft } from './craft';
-import { disposeObjects } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import { shader } from './look';
 
 /**
@@ -94,7 +94,7 @@ export class MixerRig {
   /** Take the meters off (the craft keeps going): restore the shared exhaust. */
   remove() {
     this.craft.hull.remove(...this.added);
-    disposeObjects(...this.added);
+    disposeTree(...this.added);
     this.added = [];
     this.craft.setExhaust(true);
   }

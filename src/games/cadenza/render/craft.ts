@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSpring, volumePreservingXZ } from '../../../core/feel';
+import { canvasTexture, softDot } from '../../kit/canvasTexture';
 import { shader } from './look';
 
 /** Art pass rim light: the stage's sky colour wraps the hull's silhouette (white-hot on the drop), so the ship reads
@@ -14,22 +15,12 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
-function glowTexture(): THREE.Texture {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
-
 /** Alpha ramp for the exhaust flames: opaque at the nozzle (v = 0), clear at the tip. */
-function flameTexture(): THREE.Texture {
-  const c = document.createElement('canvas'); c.width = 4; c.height = 64;
-  const g = c.getContext('2d')!, gr = g.createLinearGradient(0, 64, 0, 0);
+const flameTexture = () => canvasTexture(4, 64, (g) => {
+  const gr = g.createLinearGradient(0, 64, 0, 0);
   gr.addColorStop(0, '#fff'); gr.addColorStop(0.35, '#888'); gr.addColorStop(1, '#000');
   g.fillStyle = gr; g.fillRect(0, 0, 4, 64);
-  return new THREE.CanvasTexture(c);
-}
+});
 
 /** Faceted loft: closed polygon `shape(w, h)` swept through sections [z, w, h, x?, y?] (−z = forward), capped. */
 function loft(sections: Array<[number, number, number, number?, number?]>, shape: (w: number, h: number) => Array<[number, number]>): THREE.BufferGeometry {
@@ -230,7 +221,7 @@ export class Craft {
     this.trim = new THREE.MeshBasicMaterial({ color, transparent: true, toneMapped: false });
     this.trimLine = new THREE.LineBasicMaterial({ color, transparent: true, toneMapped: false });
     this.throat = new THREE.MeshBasicMaterial({ color, alphaMap: flameTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    const tex = glowTexture();
+    const tex = softDot([[0, '#fff'], [0.3, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']]);
     const glow = (opacity = 1) => new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity, toneMapped: false }));
     for (const [x, y, r, z] of g.engines) { const p = glow(); p.position.set(x, y, z + 0.4); p.userData.r = r / 0.17; this.plumes.push(p); }
     // exhaust beams: long tapered additive cones streaming back from each bell, stretching with effort

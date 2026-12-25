@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeRng } from '../../../core/rng';
-import { disposeObjects } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import { shader, U } from './look';
 import { roadClearanceFor } from './cityPlacement';
 import { newFrame, type Path } from './path';
@@ -282,6 +282,6 @@ export class City {
   }
   addTo(scene: THREE.Scene) { scene.add(this.group, this.sky, this.ring, ...this.beams); }
   removeFrom(scene: THREE.Scene) { scene.remove(this.group, this.sky, this.ring, ...this.beams); }
-  dispose() { disposeObjects(this.group, this.sky, this.ring, ...this.beams); }
+  dispose() { disposeTree(this.group, this.sky, this.ring, ...this.beams); }
 }
 const fract = (x: number) => x - Math.floor(x);

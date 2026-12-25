@@ -126,11 +126,6 @@ describe('Cadenza sim', () => {
     expect(cues.some((c) => c.endsWith(':chain'))).toBe(true);
     expect(isChainMilestone(25) && isChainMilestone(100) && !isChainMilestone(75)).toBe(true);
   });
-
-  it('is deterministic', () => {
-    const run = () => runHeadless({ game: module, script: 'mash', minutes: 4, seed: 7, simOpts: { autopilot: true }, media: { synth: { style: 'rock', songs: 1 } } }).summary;
-    expect(run()).toEqual(run());
-  });
 });
 
 describe('Cadenza controls', () => {

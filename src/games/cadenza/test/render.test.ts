@@ -8,10 +8,10 @@ import { Path } from '../render/path';
 import { buildTrackMeshes } from '../render/trackMesh';
 import { City } from '../render/city';
 import { Blocks, TrackWindow } from '../render/blocks';
-import { makeStage, stageFade, stageFor, STAGE_ORDER } from '../render/stages';
+import { makeStage, STAGE_ORDER, stageFade, stageFor } from '../render/stages';
 import { ObsidianTrack } from '../render/obsidian';
 import { BLOCK } from '../sim/sim';
-import { disposeObjects } from '../render/dispose';
+import { disposeTree } from '../../kit/dispose';
 
 function longTrack() {
   const items = [{ id: 'long', title: 'Mixtape', artist: 'Artist', analysis: estimatedAnalysis(14400) }];
@@ -29,7 +29,7 @@ it('renders bounded, finite geometry near either end of a four-hour video', () =
     world.traverse((o) => { const a = (o as THREE.Mesh).geometry?.getAttribute('position'); if (a) expect(Array.from(a.array).every(Number.isFinite)).toBe(true); });
     const scene = new THREE.Scene(); city.addTo(scene); city.removeFrom(scene); city.dispose();
     expect(scene.children).toHaveLength(0);
-    disposeObjects(world, blocks.group);
+    disposeTree(world, blocks.group);
   }
 });
 it('preserves more than the JS argument limit of ridden samples when analyzing a late window', () => {
@@ -38,14 +38,6 @@ it('preserves more than the JS argument limit of ridden samples when analyzing a
   const extended = extendTrack(old, next, 14000);
   expect(extended.bands[2][130000]).toBe(0.81);
   expect(extended.dist[140001]).toBeGreaterThan(extended.dist[140000]);
-});
-it('releases shared geometry/materials once and instance buffers for every removed mesh', () => {
-  const texture = new THREE.Texture(), g = new THREE.BoxGeometry(), m = new THREE.MeshBasicMaterial({ map: texture }), group = new THREE.Group();
-  const a = new THREE.InstancedMesh(g, m, 1), b = new THREE.InstancedMesh(g, m, 1); group.add(a, b);
-  const td = vi.spyOn(texture, 'dispose'), gd = vi.spyOn(g, 'dispose'), md = vi.spyOn(m, 'dispose'), ad = vi.spyOn(a, 'dispose'), bd = vi.spyOn(b, 'dispose');
-  disposeObjects(group);
-  expect(td).toHaveBeenCalledTimes(1); expect(gd).toHaveBeenCalledTimes(1); expect(md).toHaveBeenCalledTimes(1);
-  expect(ad).toHaveBeenCalledTimes(1); expect(bd).toHaveBeenCalledTimes(1);
 });
 
 it('art pass: one frosted mesh per band, value beads per pickup, beads hidden once caught', () => {
@@ -69,7 +61,7 @@ it('art pass: one frosted mesh per band, value beads per pickup, beads hidden on
   blocks.update(state, v, d, new THREE.Vector3(0, 0, -1), 20, 1 / 60, 0.01, on);
   for (let i = 1; i <= 5; i++) expect(scale(i)).toBe(0);
   expect(scale(0)).toBe(1);
-  disposeObjects(blocks.group);
+  disposeTree(blocks.group);
 });
 
 it('art pass stages: picked per song from a set offset, never the same twice in a row, built and removed cleanly', () => {
@@ -105,7 +97,7 @@ it('art pass road: obsidian deck, ladders, a gate per phrase in the window, tunn
   road.update(10); expect(shown()).toBe(0);
   road.update(66); expect(shown()).toBeGreaterThan(5);
   road.group.traverse((o) => { const a = (o as THREE.Mesh).geometry?.getAttribute('position'); if (a) expect(Array.from(a.array as ArrayLike<number>).every(Number.isFinite)).toBe(true); });
-  disposeObjects(road.group); road.dispose();
+  disposeTree(road.group); road.dispose();
 });
 
 describe('stage transitions', () => {

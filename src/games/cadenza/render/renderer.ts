@@ -9,7 +9,7 @@ import { MixerRig } from './mixerRig';
 import { hasRibbons, ShipRibbons } from './ribbons';
 import { cameraMotionFx, createChaseCameraScratch, portraitFovBoost, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
-import { disposeObjects } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import { makeStage, STAGE_GRADE, STAGE_ORDER, stageFade, stageFor, type Stage, type StageKind } from './stages';
 import { Craft } from './craft';
 import { chimeRatio } from './chime';
@@ -67,7 +67,7 @@ export class CadenzaRenderer implements GameRenderer {
   private ribbons?: ShipRibbons;
   /** debugStats readout: frames and the worst frame over the current ~1 s window. */
   private debugStats = false; private perfN = 0; private perfS = 0; private perfWorst = 0;
-  private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
+  private hud?: Hud; private flash?: HTMLDivElement;
   private size: [number, number] = [800, 600]; private insets: Insets | null = null;
   private profile?: Readonly<Profile>;
   private color = '#00f0ff';
@@ -121,7 +121,6 @@ export class CadenzaRenderer implements GameRenderer {
     container.appendChild(this.flash);
     this.hud = new Hud(container); this.hud.setSend(ctx.send);
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
-    if (typeof ResizeObserver !== 'undefined') { this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600)); this.ro.observe(container); }
   }
 
   setInsets(insets: Insets) { this.insets = insets; this.resize(...this.size); }
@@ -138,8 +137,8 @@ export class CadenzaRenderer implements GameRenderer {
   }
   unmount() {
     this.musicFx?.({ degrade: 0 });
-    this.ro?.disconnect(); this.hud?.dispose(); this.flash?.remove(); this.retire?.(); this.retire = undefined;
-    this.dropPending(); for (const k of this.keepers) k.dispose(); this.keepers = []; disposeObjects(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
+    this.hud?.dispose(); this.flash?.remove(); this.retire?.(); this.retire = undefined;
+    this.dropPending(); for (const k of this.keepers) k.dispose(); this.keepers = []; disposeTree(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
     this.post?.dispose(); this.lean?.dispose(); this.renderer?.dispose(); this.renderer?.domElement.remove();
   }
 
@@ -181,8 +180,8 @@ export class CadenzaRenderer implements GameRenderer {
   private dropPending() {
     const w = this.pending; this.pending = undefined;
     if (!w) return;
-    if (w.trackMeshes) disposeObjects(w.trackMeshes);
-    if (w.blocks) disposeObjects(w.blocks.group);
+    if (w.trackMeshes) disposeTree(w.trackMeshes);
+    if (w.blocks) disposeTree(w.blocks.group);
     if (w.obsidian) w.obsidian.dispose(); else { w.spec?.tex.dispose(); w.spec?.ons.dispose(); }
     w.stageObj?.dispose();
   }
@@ -211,7 +210,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.stage.addTo(this.scene);
     this.world.remove(...oldWorld); oldStage?.removeFrom(this.scene);
     this.retire?.(); // a rebuild before the last one drew
-    this.retire = () => { disposeObjects(...oldWorld); oldObsidian?.dispose(); oldStage?.dispose(); };
+    this.retire = () => { disposeTree(...oldWorld); oldObsidian?.dispose(); oldStage?.dispose(); };
   }
 
   /** Warm the scene's shaders (bloom chain included) a few per frame, so the page keeps moving while it loads. */
@@ -231,7 +230,7 @@ export class CadenzaRenderer implements GameRenderer {
   }
   private keepersFor(path: Path): typeof this.keepers {
     const t = path.track, ph = t.phrases.find((x) => x > 1) ?? 0, from = Math.max(0, ph - 4), to = Math.min(t.durationS, from + 8);
-    const obj = (o: THREE.Object3D, extra?: () => void) => ({ add: (sc: THREE.Scene) => sc.add(o), remove: (sc: THREE.Scene) => sc.remove(o), dispose: () => { disposeObjects(o); extra?.(); } });
+    const obj = (o: THREE.Object3D, extra?: () => void) => ({ add: (sc: THREE.Scene) => sc.add(o), remove: (sc: THREE.Scene) => sc.remove(o), dispose: () => { disposeTree(o); extra?.(); } });
     const road = new ObsidianTrack(path, from, to), blocks = new Blocks(path, from, to, true), gauge = new Gauge(path, 0, true);
     return [
       ...STAGE_ORDER.map((k) => { const st = makeStage(k, path, from, to, true); return { add: (sc: THREE.Scene) => st.addTo(sc), remove: (sc: THREE.Scene) => st.removeFrom(sc), dispose: () => st.dispose() }; }),
@@ -299,7 +298,7 @@ export class CadenzaRenderer implements GameRenderer {
     else if (this.craft) return this.craft;
     if (this.craft) {
       this.scene.remove(this.craft.group, this.craft.trailMesh);
-      disposeObjects(this.craft.group); disposeObjects(this.craft.trailMesh);
+      disposeTree(this.craft.group); disposeTree(this.craft.trailMesh);
     }
     this.craft = new Craft(this.color, this.craftKind);
     this.scene.add(this.craft.group, this.craft.trailMesh);

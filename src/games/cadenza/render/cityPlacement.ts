@@ -1,3 +1,4 @@
+import { segDist } from '../../../core/feel';
 import { newFrame, type Path } from './path';
 
 /** Horizontal road corridor, including banks, launches and later passes of the road. */
@@ -28,11 +29,7 @@ export class RoadClearance {
   allows(x: number, z: number, radius: number, roadHalfWidth: number): boolean {
     const segments = this.cells.get(`${Math.floor(x / this.cellM)},${Math.floor(z / this.cellM)}`) ?? [];
     const clearance = roadHalfWidth + radius + 12;
-    return !segments.some(([ax, az, bx, bz]) => {
-      const dx = bx - ax, dz = bz - az;
-      const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      return (x - ax - u * dx) ** 2 + (z - az - u * dz) ** 2 < clearance ** 2;
-    });
+    return !segments.some(([ax, az, bx, bz]) => segDist(x, z, ax, az, bx, bz) < clearance);
   }
 }
 

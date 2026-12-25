@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
 import type { SessionRecord } from '../../../contracts';
+import { testRecord } from '../../../core/testProfile';
 import { achievements } from '../achievements';
 import { testProfile, runHeadless } from '../../../core';
 import { module } from '../index';
-const rec = (gameSummary = {}, done = true) => ({ gameId: 'cadenza', gameSummary, events: done ? [{ t: 0, type: 'setDone' }] : [] }) as unknown as SessionRecord;
+const rec = (gameSummary = {}, done = true) => testRecord({ gameId: 'cadenza', gameSummary, events: done ? [{ t: 0, type: 'setDone' }] : [] });
 const check = (id: string, r: SessionRecord) => achievements.find(a => a.id === id)!.check!(testProfile(), r, []);
 it('Overdrive requires completing the set as well as holding every drop', () => {
   expect(check('cz_overdrive', rec({ drops: 2, dropsHeld: 2 }, false))).toBe(false);

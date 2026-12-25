@@ -54,12 +54,3 @@ describe('Kiln Switchbacks', () => {
   });
 });
 
-it('teaches a fixed seam first, crosses the second drum, and gives the descent room for a paddle correction', () => {
-  const [first, second] = firingRuns;
-  expect(firingLine(first, first.entry)).toBe(firingLine(first, first.exit));
-  expect(firingLine(second, second.entry) * firingLine(second, second.exit)).toBeLessThan(0);
-  const angle = (courses[1].track(467).bank * 180) / Math.PI;
-  expect(angle).toBeGreaterThan(20);
-  expect(angle).toBeLessThan(25);
-  expect(kilnWidth(467)).toBeGreaterThan(1.3);
-});

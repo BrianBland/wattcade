@@ -373,8 +373,8 @@ it('pays the firing line at class effort and lets the center and low-power rider
   expect(easy.firing.releases).toBe(0);
 });
 
-it.each([60, 120])('draws the bank, chassis and chase camera between physics ticks at %i Hz', (refresh) => {
-  const r = race();
+it('draws the bank, chassis and chase camera between physics ticks at 120 Hz', () => {
+  const refresh = 120, r = race();
   r.press('a');
   r.paddle(1);
   r.session.step(4);

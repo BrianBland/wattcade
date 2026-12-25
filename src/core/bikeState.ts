@@ -17,6 +17,8 @@ export function powerZoneOf(frac: number): BikeState['powerZone'] {
   if (frac < 0.55) return 1; if (frac < 0.76) return 2; if (frac < 0.91) return 3;
   if (frac < 1.06) return 4; if (frac < 1.21) return 5; if (frac <= 1.5) return 6; return 7;
 }
+/** The zone capped at 5, as target bands use it. */
+export const powerZone5 = (frac: number) => Math.min(5, powerZoneOf(frac)) as 1 | 2 | 3 | 4 | 5;
 export function hrZoneOf(frac: number): 1 | 2 | 3 | 4 | 5 {
   if (frac < 0.6) return 1; if (frac < 0.7) return 2; if (frac < 0.8) return 3; if (frac < 0.9) return 4; return 5;
 }

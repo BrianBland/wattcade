@@ -89,15 +89,15 @@ describe('local warm-up riders', () => {
     const t = new WarmupTraffic(7, 'self');
     t.setRiders(['a', 'b', 'c', 'd'].map(peer));
     const v = cruisingSpeed(110, 0, physics);
-    let lastSpawn = 0, spawns = 0;
+    let lastSpawn = 0, spawns = 0, most = 0, stale = 0;
     for (let i = 0; i < 1321 * 30; i++) {
       t.update(1 / 30, i * v / 30, v, 110, physics, flat);
       const riders = t.snapshot();
-      expect(riders.length).toBeLessThanOrEqual(1);
-      expect(new Set(riders.map(r => r.id)).size).toBe(riders.length);
-      expect(riders.every(r => r.age < RIDER_LIFETIME_S)).toBe(true);
+      most = Math.max(most, riders.length); // at most one, so ids can't repeat
+      if (riders.some(r => r.age >= RIDER_LIFETIME_S)) stale++;
       if (riders.some(r => r.age === 0)) { lastSpawn = i / 30; spawns++; }
     }
+    expect(most).toBe(1); expect(stale, 'ticks with a rider past its lifetime').toBe(0);
     expect(spawns).toBe(4); expect(lastSpawn).toBeGreaterThan(1199);
     expect(t.snapshot()).toEqual([]);
   });

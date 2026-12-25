@@ -9,6 +9,8 @@ export interface Scenario {
   name: string; script: string; minutes: number; seed: number;
   simOpts?: Record<string, unknown>;
   media?: MediaSpec;   // music for games with requires.media (default: one synth EDM song)
+  /** The ride may end once this holds (asked every 10 s of it): what `assert` checks is settled, and the rest is only time. */
+  until?(summary: ScenarioSummary): boolean;
   /** Failures, in words (none = passed). */
   assert(summary: ScenarioSummary, stats: SessionRecord['stats'], run: ScenarioRun): string[];
   /** Ride every one of these seeds, and check `assertAvg` on their averaged numbers (robust to one unlucky seed). */

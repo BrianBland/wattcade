@@ -12,6 +12,8 @@ export interface HeadlessOpts {
   simOpts?: Record<string, unknown>;
   tuning?: Record<string, number | boolean | string>;  // full-key overrides, e.g. { 'dungeon.revsPerShot': 3 }
   media?: MediaSpec;
+  /** End the ride once this holds for the summary so far (asked every 10 s of the ride). */
+  until?(summary: Record<string, number | string>): boolean;
 }
 /** Music for a headless run: a ready timeline, or a synth queue (ground truth, no audio). */
 export type MediaSpec = { timeline: MediaTimeline } | { synth: SynthSpec };
@@ -40,7 +42,10 @@ export function runHeadless(o: HeadlessOpts): HeadlessResult {
   const wall0 = performance.now();
   const total = Math.round((o.minutes * 60) / FIXED_DT);
   let done = 0;
-  while (done < total && !s.sim.isOver()) { s.step(1); done++; }
+  while (done < total && !s.sim.isOver()) {
+    s.step(1); done++;
+    if (o.until && done % 300 === 0 && o.until(s.sim.summary())) break;
+  }
   const wallMs = performance.now() - wall0;
   const rec = s.finish();
   return {

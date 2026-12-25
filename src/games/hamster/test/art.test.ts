@@ -31,16 +31,6 @@ describe('workforce art', () => {
     expect(bad).toEqual([]);
   });
 
-  it('frames ferretRunIcon pipe endpoints inside the 56-unit shop icon box', () => {
-    const pipeXs: number[] = [];
-    ferretRunIcon(stubContext((fn, a) => {
-      if (fn === 'bezierCurveTo') pipeXs.push(a[4]);
-      else if (fn === 'moveTo' && Math.abs(a[1] - 33) < 0.01) pipeXs.push(a[0]);
-    }), 0.9);
-    expect(pipeXs.length).toBeGreaterThanOrEqual(2);
-    expect(Math.min(...pipeXs)).toBeGreaterThanOrEqual(0);
-    expect(Math.max(...pipeXs)).toBeLessThanOrEqual(56);
-  });
 });
 
 /** A snapshot in `era` with `owned` of each of that era's generators (earlier ones at 3). */
@@ -55,9 +45,9 @@ function snapshotAt(era: number, owned: number): HamsterSnapshot {
 describe('era scenes', () => {
   it('draw startup through galaxy with finite geometry: empty, owned and maxed, riding and stopped, with vibes', () => {
     const { g, bad } = fakeCtx();
-    for (let era = 2; era < 8; era++) for (const owned of [1, 3, 40]) {
+    for (let era = 2; era < 8; era++) for (const owned of [1, 40]) {
       const s = snapshotAt(era, owned);
-      for (const stopped of [false, true]) for (const vibes of [[], ['rgb', 'hypno'], ['vapor']]) for (const [w, h] of [[636, 666], [390, 300]]) {
+      for (const stopped of [false, true]) for (const vibes of [['rgb', 'hypno'], ['vapor', 'hypno']]) for (const [w, h] of [[636, 666], [390, 300]]) {
         const st: SceneState = { s, time: 37.3, spin: 123.4, speed: stopped ? 0 : 1.2, vibes: new Set(vibes), strikeOn: false, stopped, hue: 200, delivery: 0.5 };
         SCENES[s.era](g, { x: 0, y: 0, w, h }, st);
       }

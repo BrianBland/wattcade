@@ -1,0 +1,101 @@
+# Good tests
+
+Tests that failed because of a real mistake between 24 November and 24 December 2026, and were followed by a fix in the code (not in
+the test). They have paid for themselves: don't delete or loosen one without showing which other test would catch the same mistake.
+"CI" = caught in a pull request or on main, "local" = caught before the push. Counted from CI logs and local test runs; games
+finished before 8 December have little local history, so a test missing here is not a bad test.
+
+- `scripts/ci/shards.test.ts`
+  - evens out the time, and a very long file gets a machine nearly to itself (CI)
+- `src/cosmetics/cosmetics.test.ts`
+  - every achievement grants exactly one item, and items only name real achievements (CI)
+- `src/games/dungeon/test/acceptance.test.ts`
+  - ERG holds the segment target for every segment it visits (CI)
+- `src/games/dungeon/test/achievements.test.ts`
+  - includes a killing Strike in the boss-defeat exposure tally (CI)
+- `src/games/dungeon/test/dungeon.test.ts`
+  - harder effort refills faster (zone 4 beats zone 2) (CI)
+- `src/games/fullsend/test/coach.test.ts`
+  - a long ride lists cues the Coach can show, and no tip is pushed on its own (local)
+- `src/games/fullsend/test/sim.test.ts`
+  - classic tour runs to the end (local)
+- `src/games/insets.test.ts`
+  - cloudcup implements setInsets (CI)
+- `src/games/ripcord/render/paint/band.test.ts`
+  - rises BAND_H over each platform top across its width and a little past its ends (local)
+  - ramps between heights instead of stepping (no box edges in mid-air) (local)
+- `src/games/ripcord/render/paint/gate.test.ts`
+  - keeps the counter on the lintel span and the glyphs inside the pylons (local)
+- `src/games/ripcord/render/paint/hires.test.ts`
+  - stands the mid city in the open part of the screen, its foot between the horizon and the floor (v5b) (local)
+- `src/games/ripcord/render/rig/foe.test.ts`
+  - shatter kinds have no halves; heavier strikes throw more (local)
+  - freezes during hitstop and stays bounded under a massacre (local)
+- `src/games/ripcord/test/arena.test.ts`
+  - a Rite in the expose window pins the boss 40 % across; a recipe Rite shatters the next plate (local)
+  - on the under the boss leans in: off cue the hero gives ground, on cue he holds; direction flips per plate (local)
+  - no command above the cap on any rep; recoveries and counters carry the plan (resistance and ERG) (local)
+- `src/games/ripcord/test/boss.test.ts`
+  - elites take two phases, fall to steady work and flee scarred when unfinished (local)
+- `src/games/ripcord/test/build.test.ts`
+  - holds its safety rails over 500 random builds (local)
+- `src/games/ripcord/test/cards.test.ts`
+  - has unique ids, icons, rarities and card lines of at most 28 characters (local)
+- `src/games/ripcord/test/combat.test.ts`
+  - separates riders by effort (seed 11) (local)
+- `src/games/ripcord/test/game.test.ts`
+  - sacrifices once on a held paddle and keeps draft input separate (local)
+  - changes the bonus during the preview, locks it at the bell and never changes trainer commands (local)
+- `src/games/ripcord/test/golden.test.ts`
+  - replays every original scenario exactly (local)
+- `src/games/ripcord/test/heroPose.test.ts`
+  - never sinks a grounded blade below the floor (except a straight-down plunge stab) (local)
+  - moves smoothly outside the strike itself: no pops in the wind-up, follow-through or recovery (local)
+- `src/games/ripcord/test/reels.test.ts`
+  - spins longer with near-misses when the reel can complete a triple (local)
+- `src/games/ripcord/test/ride.test.ts`
+  - cue and judgment agree on every tick, across every kind of segment change (local)
+- `src/games/ripcord/test/rite.test.ts`
+  - stays hooked to the spine, continuous, and settles on the floor behind a runner (local)
+  - holds every layer on its frame while the world is frozen on a contact (local)
+- `src/games/ripcord/test/run.test.ts`
+  - builds several tiers per room (never a flat strip) (local)
+  - off cue: no flips, doubles, wall pops or swings; trips, heavy landings and short jumps that scramble up a lip (local)
+  - work pacing never runs flat for long, never clips the level and keeps up with the sim (local)
+  - never needs the watchdog: no stalls before a face, no dead-end pockets, no hauls through a block (local)
+  - a hitstop frame holds still: camera, shake, zoom punch and reel push (paint3 freeze audit) (local)
+  - the boss holds still through hitstop too (local)
+  - every blade victim is within reach of the hero at contact (real sim moments) (local)
+  - keeps the running Archbishop and the bell it swings on screen (seed 7, 1505-1535 s) (local)
+  - keeps a body on the blade about every 1.5 s (fodder and breakables fill the sim gaps) (local)
+  - is quick: silhouette at once, yanked out of the frame, a short dark, respawned into the run by `until` (local)
+  - the finale's toll is missed at its gate: in view, he is held at its face, it holds a beat, then rolls up (nobody hangs) (local)
+- `src/games/ripcord/test/stakes.test.ts`
+  - strips one layer per paid blind and decides the ending when the last district ends (local)
+  - never touches the trainer: hangings leave every trainer command as it was (local)
+- `src/games/ripcord/test/strikes.test.ts`
+  - holds both bodies on contact, the victim longest, and only with motion (local)
+  - plans a real ride deterministically within its budget (local)
+- `src/games/ripcord/test/trial.test.ts`
+  - a compound form rides both parents in turn: the lead leg, then its partner, held longer (local)
+- `src/games/spinfu/test/cue.test.ts`
+  - judges a heavy wave: follow-cue is on cue, a zone-2 spinner is told to grind and capped below S (local)
+- `src/games/spinfu/test/lobby.test.ts`
+  - opens backstage: inMenu, a Start show button, the wall in the snapshot and no resistance (local)
+  - starts the show after sustained pedalling, then inMenu stays false for the whole show (local)
+  - fills while pedalling and drains when the rider stops (local)
+- `src/games/spinfu/test/scenarios.test.ts`
+  - idle-no-gameover (local)
+- `src/games/spinfu/test/sim.test.ts`
+  - publishes zero-button HUD with target cadence and power zone (local)
+  - mirrors crankRevs 1:1 into weapon angle (local)
+  - recovers from comedy dogpile via spin-off shockwave with no game over (local)
+  - pelts the cyclist with PAPER JAM! on low output during shredder_paper, while active pedaling shreds cleanly (local)
+  - hides weapons during curtain close and drops the rider into center stage as curtains open (local)
+  - sheds loose paper_sheet pages on shredder_paper and splatters the visor across all under-paced linear rides (local)
+  - enforces Act-1 rhythm ceiling (TOO FAST! snout bounce) on gator_piranhas, then telegraphs 4-beat count-in into uncapped Feeding Frenzy (local)
+  - leaves drifting dust trails behind dust bunnies, muddy prints behind boots, and icy frost shards off the frozen salmon (local)
+  - runs the duck tug-of-war: cruising pushes the line and overpowers the rival tower; coasting gets jammed (local)
+  - runs the rope tug-of-war: pulling at target drags bigger and bigger foes into the mud; coasting eats mud (local)
+  - runs bike-powered PR D modes: Waiter Tightrope Balance, Bike Carnival Slingshot, and Bike Piano Hoist (local)
+  - emits bespoke HitStyle audio cues across factory, balance, launcher, and chill break modes (local)

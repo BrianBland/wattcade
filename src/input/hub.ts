@@ -41,6 +41,7 @@ export class InputHub {
   private cur: InputState = { held: EMPTY, pressed: EMPTY, released: EMPTY, paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'keyboard' };
   private sysCbs = new Set<(a: SystemAction) => void>();
   private dbgCbs = new Set<(k: DebugKind, d: number) => void>();
+  private pressCbs = new Set<() => void>();
 
   constructor(opts: HubOptions = {}) {
     this.now = opts.now ?? (() => performance.now()); this.debounceMs = opts.debounceMs ?? 0; this.deadzone = opts.deadzone ?? 15; this.paddleExpo = opts.paddleExpo ?? 2;
@@ -64,6 +65,8 @@ export class InputHub {
   raw(): ControllerRawState { return this.rideRaw; }
   onSystem(cb: (a: SystemAction) => void): () => void { this.sysCbs.add(cb); return () => { this.sysCbs.delete(cb); }; }
   onDebugAdjust(cb: (k: DebugKind, delta: number) => void): () => void { this.dbgCbs.add(cb); return () => { this.dbgCbs.delete(cb); }; }
+  /** Any button of any source went down: called at once, whoever ticks the hub and even if nobody does. */
+  onPress(cb: () => void): () => void { this.pressCbs.add(cb); return () => { this.pressCbs.delete(cb); }; }
   private fire(a: SystemAction) { for (const cb of [...this.sysCbs]) cb(a); }
 
   /** Fed by core's DataHub with raw controller state (paddles -100..100). */
@@ -135,10 +138,12 @@ export class InputHub {
       }
       this.hwHeld = accepted;
     }
-    for (const b of next) if (!this.merged.has(b)) this.pendingPressed.add(b);
+    let down = false;
+    for (const b of next) if (!this.merged.has(b)) { this.pendingPressed.add(b); down = true; }
     for (const b of this.merged) if (!next.has(b)) this.pendingReleased.add(b);
     this.merged = next;
     this.checkCombo(); this.checkPower();
+    if (down) for (const cb of [...this.pressCbs]) cb();
   }
 
   /** The Ride's light-up power buttons: a short press of either opens/closes the menu. Holding one (it switches the Ride off) does nothing. */

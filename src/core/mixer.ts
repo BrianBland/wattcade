@@ -1,7 +1,7 @@
 import type { InputState, Profile, ResistanceController, ResistanceEffect, Seconds, TrainerCommand, Tuning } from '../contracts';
 
-export type SendResult = { ok: boolean; result?: number; detail?: string };
-export interface MixerOpts {
+type SendResult = { ok: boolean; result?: number; detail?: string };
+interface MixerOpts {
   profile: () => Readonly<Profile>;
   tuning: Tuning;
   send: (cmd: TrainerCommand) => Promise<SendResult>;
@@ -20,7 +20,6 @@ export class ResistanceMixer implements ResistanceController {
   private diff: number;
   private panicOn = false;
   private gears = false;
-  private gearSide: 'L' | 'R' | undefined;
   gear = 6;
   private nativeGears = false;
   private trainerRevision: number | undefined;
@@ -49,7 +48,7 @@ export class ResistanceMixer implements ResistanceController {
   }
   clear(id: string): void { this.effects.delete(id); }
   clearAll(): void { this.effects.clear(); }
-  useVirtualGears(enabled: boolean, side?: 'L' | 'R'): void { this.syncGearing(); if (enabled && !this.gears) this.gear = this.nativeGears ? 12 : 6; this.gears = enabled; this.gearSide = side; }
+  useVirtualGears(enabled: boolean): void { this.syncGearing(); if (enabled && !this.gears) this.gear = this.nativeGears ? 12 : 6; this.gears = enabled; }
   private syncGearing(): void {
     const native = this.o.nativeShifting?.() === true;
     if (native === this.nativeGears) return;
@@ -57,13 +56,11 @@ export class ResistanceMixer implements ResistanceController {
     this.lastCommand = null; // resend even when the road gradient is unchanged
   }
   setDifficulty(d: number): void { this.diff = Math.min(1.5, Math.max(0.5, d)); }
-  getDifficulty(): number { return this.diff; }
   difficulty(): number { return this.diff; }
   panic(on: boolean): void {
     this.panicOn = on;
     if (on) { this.syncGearing(); this.send({ mode: 'sim', gradePct: 0, ...(this.nativeGears ? { virtualGear: 1 } : {}) }); }
   }
-  isPanic(): boolean { return this.panicOn; }
   /** Ease the next commands in from neutral over `seconds` (default tuning core.rampInS), e.g. after a game's countdown. */
   rampIn(seconds = this.rampS()): void { this.rampTotal = this.rampLeft = Math.max(0, seconds); }
   /** Scale a command toward neutral while a ramp-in runs (k: 0 = neutral, 1 = full). */
@@ -83,10 +80,9 @@ export class ResistanceMixer implements ResistanceController {
     if (revision !== this.trainerRevision) { this.trainerRevision = revision; this.lastCommand = null; }
     for (const [id, e] of this.effects) if (this.now >= e.expiresAt) this.effects.delete(id);
     if (this.gears) {
-      const sides = this.gearSide ? [this.gearSide] : ['L', 'R'];
       for (const b of input.pressed) {
-        if (sides.some((s) => b === `shiftUp${s}`)) this.gear = Math.min(this.nativeGears ? 24 : 11, this.gear + 1);
-        else if (sides.some((s) => b === `shiftDn${s}`)) this.gear = Math.max(1, this.gear - 1);
+        if (b === 'shiftUpL' || b === 'shiftUpR') this.gear = Math.min(this.nativeGears ? 24 : 11, this.gear + 1);
+        else if (b === 'shiftDnL' || b === 'shiftDnR') this.gear = Math.max(1, this.gear - 1);
       }
     }
     this.tickErgRelief(dt);

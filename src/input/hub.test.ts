@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { InputHub, ScriptedInput } from './index';
+import { InputHub } from './index';
 import type { Button, SystemAction } from '../contracts';
 
 const raw = (buttons: Button[], paddleL = 0, paddleR = 0) => ({ buttons: new Set(buttons), paddleL, paddleR });
@@ -131,15 +131,6 @@ describe('keyboard / gamepad / script', () => {
     h.beginTick(0.03);
     expect(h.state().held.has('a')).toBe(true); expect(h.state().held.has('b')).toBe(false); expect(h.state().source).toBe('gamepad'); expect(h.state().held.has('powerUpL')).toBe(true);
     pressed = []; h.beginTick(0.03); expect(h.state().released.has('a')).toBe(true);
-  });
-  it('script timeline', () => {
-    const h = new InputHub();
-    h.setScript(new ScriptedInput([{ t: 0.1, press: 'a' }, { t: 0.2, release: 'a', paddleL: 0.5 }, { t: 0.2, paddleR: -100 }]));
-    let pressedAt = -1; let t = 0;
-    for (let i = 0; i < 10; i++) { h.beginTick(1 / 30); t += 1 / 30; if (h.state().pressed.has('a') && pressedAt < 0) pressedAt = t; }
-    expect(pressedAt).toBeCloseTo(0.1, 1); expect(h.state().held.has('a')).toBe(false);
-    expect(h.state().paddleL).toBe(0.5); expect(h.state().paddleR).toBe(-1); expect(h.state().source).toBe('script');
-    h.setScript(null);
   });
 });
 

@@ -186,7 +186,7 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
   - `parseIndoorBikeData(DataView) → DeviceSample & extras`
   - `encodeSetSim`, `encodeSetPower`, `encodeSetResistance(u8|s16)`, `encodeRequestControl`, `encodeStart`
   - `parseControlPointResponse`
-  - `parseResistanceRange`, `parsePowerRange`
+  - `parseResistanceRange`
   - `parseHeartRate`
 - `FtmsTrainer implements TrainerDevice`:
   - static `connect()`: requestDevice, then request control, then start, then read capabilities
@@ -207,7 +207,6 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
   - computes per-tick edges via `beginTick()` (called by the core loop before each sim step), so a press that lasts shorter than a tick is never missed
   - tracks `paddleIdleS`
   - detects system combos and exposes `onSystem(cb)`
-  - `ScriptedInput` for tests: a timeline of `{t, press|release|paddle}`
 - **Probe page** (`/probe.html`, standalone, no game code): buttons for "Pick any device", "Pick Zwift Ride", "Pick FTMS", and "Pick HR". It lists every service and characteristic with its properties, reads all readable values, subscribes to everything notifiable, and shows a timestamped hex log with Copy and Download buttons. For the Ride it also has a "Send RideOn" button and live parsed button/paddle output. This page is how we capture real bytes.
 
 ### §5.3 Agent C — Core engine · owns `src/core/`, `scripts/sim.ts`
@@ -234,10 +233,10 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
   - `storm-ready` (0.65 FTP; jumps to 0.95 FTP whenever the scenario hook signals a storm)
   - `mash` (random 0.4–1.6 FTP)
   - cadence-led scripts for ERG games: `grind` (0.7 FTP at ~65 rpm), `spin` (0.7 FTP at ~105 rpm), and `cadence-follow` (rpm follows `snapshot().hooks.cadence`, default 90). `Script.cadence(t, env)` receives the hooks.
-  - Scripts may read a `hooks` object the game exposes via `snapshot()` so they can react (for example, to storms), and can carry a paired `ScriptedInput` timeline.
+  - Scripts may read a `hooks` object the game exposes via `snapshot()` so they can react (for example, to storms), and can carry a paired `TimelineInput` timeline.
 - `SessionRecorder`: 1 Hz samples, events, stats → `SessionRecord`. Saving is done by progression.
 - **Headless runner** `scripts/sim.ts` (`npm run sim`, `npm run sim:all`):
-  - builds a GameContext with FakeBike, FakeTrainer, ScriptedInput, and a default test profile (FTP 200, maxHr 185, 75 kg)
+  - builds a GameContext with FakeBike, FakeTrainer, TimelineInput, and a default test profile (FTP 200, maxHr 185, 75 kg)
   - runs `N` sim-minutes as fast as possible, rendering nothing
   - prints `{game, script, seed, simMinutes, wallMs, summary, stats, mixerCommands}` as one JSON line
   - `sim:all` runs every `(game, scenario)` pair declared by each game in `games/<id>/scenarios.ts` (format: `{name, script, minutes, seed, assert(summary, stats) → string[] /*failures*/}`) and exits non-zero on any failure
@@ -248,7 +247,7 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
 
 - `ProfileStore` (idb-keyval): list/create/update/delete, `lastProfileId`, and JSON export/import (a backup, since Bluefy storage can be cleared). Default settings as in §3.
 - `SessionStore`: save a `SessionRecord`; keep the last 200 per profile.
-- `awardSession(profile, record) → { profile', xpGained, levelUps, newAchievements }`:
+- `awardSession(profile, record) → { profile', xpGained, newAchievements }`:
   - XP = `round(kJ) + 2 × activeMinutes + 1 × minutes in effortZone 2 + 5 × sprints` + achievement bonuses.
   - Level L requires cumulative `floor(400 × (L−1)^1.5)` XP (a 30-min zone 2 ride ≈ 330 XP).
   - Also updates `lifetime` and `lastPlayed`.
@@ -276,7 +275,7 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
   - **Profile picker:** cards, "+ New", edit.
   - **Profile editor:** name, color swatches, units, FTP, max HR, weight, zone source, paddle deadzone, debug stats, max grade; plus Backup export/import. There is no aim-mode or paddle-invert row: the left Ride paddle is always inverted, and Purgatour aims itself.
   - **Connect:** three big buttons (Trainer / Controller / Heart rate), each with a status, a "Fake bike" toggle, notes ("Close Zwift on this iPad first", "Enable Broadcast Heart Rate on your Garmin", "Record an Indoor Bike activity on your watch; it's your Garmin/Strava record for now"), and a firmware warning display.
-  - **Arcade menu:** top bar (rider, level/XP, road, devices, achievements, switch rider, 📽) over one row of games: a looping carousel (wraps both ways) with the selection centred and enlarged (recorded clip of the real game from `public/cards/`, recorded in CI on deploy from the shots in `shell/cards/shots.ts`; `drawCard` art when there's none, tags, blurb, progress line, time/kJ ridden, last played); the rest show a title and a still. Sorted by the rider's most recent plays, ties in registry order (most polished first). While the Drive-In is on, the row is replaced by its toggle alone.
+  - **Arcade menu:** top bar (rider, level/XP, road, devices, achievements, switch rider, 📽) over one row of games: a looping carousel (wraps both ways) with the selection centred and enlarged (recorded clip of the real game from `public/cards/`, recorded in CI on deploy from the shots in `shell/cards/shots.ts`; a gradient in the game's accent colour when there's none, tags, blurb, progress line, time/kJ ridden, last played); the rest show a title and a still. Sorted by the rider's most recent plays, ties in registry order (most polished first). While the Drive-In is on, the row is replaced by its toggle alone.
   - **Game host:** full-screen container. Mounts the renderer from `loadRenderer()`, runs `GameLoop`, and keeps the screen awake with `navigator.wakeLock` if available.
   - **Pause:** Resume / Difficulty / Quit → summary. Pausing triggers mixer panic.
   - **Session summary:** duration, avg/max power, kJ, avg HR, a time-in-zone bar, sprints, game summary, XP gained with a level-up animation, new achievements.
@@ -322,7 +321,7 @@ Shared infrastructure for music games and the Drive-In: sources, analysis, a two
   - Library browse/search; song rows show duration, bpm, key and a difficulty/effort chip once analysed (analysis runs in the background as songs are added, with a progress bar).
   - **Preview pane:** cover and palette, a spectrogram/intensity strip with section colours, a simplified track side-profile from the game (`GameModule.mediaPreview?`), and an effort estimate (time per zone, kJ, estimated TSS at the rider's FTP). A 20 s audio preview starts at the most intense section.
   - **Queue panel:** up next, reorder, remove, add a whole album or "all by artist", the mode switch (Continuous / Automix / Crossfade), total length, and a whole-queue intensity strip.
-- **Contract additions (approved with this spec):** `GameModule.requires.media?: Array<keyof MediaCaps>`; optional `GameModule.mediaPreview?(timeline, w, h, g: CanvasRenderingContext2D)`; `GameContext.media?: { timeline: MediaTimeline; positionS(): Seconds }`; `createGameSession` / `runHeadless` take `media?: { timeline } | { synth: { style, songs, seed, mix } }`; scenario entries may set `media`. `MediaTimeline` and `MediaCaps` live in `contracts.ts`.
+- **Contract additions (approved with this spec):** `GameModule.requires.media?: MediaNeed[]`; optional `GameModule.mediaPreview?(timeline, w, h, g: CanvasRenderingContext2D)`; `GameContext.media?: { timeline: MediaTimeline; positionS(): Seconds }`; `createGameSession` / `runHeadless` take `media?: { timeline } | { synth: { style, songs, seed, mix } }`; scenario entries may set `media`. `MediaTimeline` and `MediaNeed` live in `contracts.ts`.
 - **Tests:** analysis versus synth ground truth, tag-parser fixtures, `planMix` (phrase alignment, rate limits, fallbacks), `buildTimeline` (monotonic, no gaps in continuous mode, events within a transition), and the clock PLL (converges, bounded).
 
 ### §5.7 Creative Commons catalogue (Jamendo) · owns `src/media/jamendo/`

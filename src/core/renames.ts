@@ -4,17 +4,17 @@ import type { Profile, SessionRecord } from '../contracts';
  * Games that changed id: old id → new id. Saves, last-played, ride history and tuning overrides stored under the
  * old id are moved to the new one when read, so a rename never loses a rider's progress. Never remove an entry.
  */
-export const RENAMED_GAMES: Readonly<Record<string, string>> = { wattsurf: 'cadenza' };
+const RENAMED_GAMES: Readonly<Record<string, string>> = { wattsurf: 'cadenza' };
 
 /**
  * Achievements that changed id: old id → new id, rewritten in `profile.achievements` when read.
  * Temporary: drop an entry once every saved profile has been read since the rename.
  */
-export const RENAMED_ACHIEVEMENTS: Readonly<Record<string, string>> = {
+const RENAMED_ACHIEVEMENTS: Readonly<Record<string, string>> = {
   wsurf_first: 'cz_first', wsurf_clean: 'cz_clean', wsurf_overdrive: 'cz_overdrive', wsurf_full_set: 'cz_full_set',
 };
 
-export const currentGameId = (id: string): string => RENAMED_GAMES[id] ?? id;
+const currentGameId = (id: string): string => RENAMED_GAMES[id] ?? id;
 
 /** Move per-game keys (gameData, lastPlayed) and renamed achievement ids to their new ids. Returns the same object if nothing changed. */
 export function migrateProfile(p: Profile): Profile {

@@ -1,5 +1,6 @@
 import type { Button, TrainerCommand } from '../contracts';
-import type { DebugActions, DebugSnapshot, TuningEntry } from './types';
+import type { TuningEntry } from '../core/tuning';
+import type { DebugActions, DebugSnapshot } from './types';
 import { TrainerTest } from './TrainerTest';
 import { formatNum, formatValue } from '../shell/format';
 import { Dot } from '../shell/components/Bits';

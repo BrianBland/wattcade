@@ -10,7 +10,6 @@ class RollAvg {
     return this.sum / this.buf.length;
   }
   reset(): void { this.buf = []; this.i = 0; this.sum = 0; }
-  get size(): number { return this.buf.length; }
 }
 
 export function powerZoneOf(frac: number): BikeState['powerZone'] {
@@ -44,10 +43,8 @@ export class BikeStateStore {
   private sprintMin: () => number = () => 1.1;
   private sprintMax: () => number = () => 1.6;
   private sprintCache: { power: Profile['power']; ftp: number; key: string; v: number } | null = null;
-  private dt0 = 1 / 30;
 
   constructor(dt = 1 / 30) {
-    this.dt0 = dt;
     this.p3 = new RollAvg(Math.round(3 / dt)); this.p10 = new RollAvg(Math.round(10 / dt));
     this.c3 = new RollAvg(Math.round(3 / dt)); this.h5 = new RollAvg(Math.round(5 / dt));
     this.s = {

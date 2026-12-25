@@ -2,7 +2,7 @@
 CONTRACT-REQUEST: none.
 ## API (`src/core/index.ts`)
 makeRng, SimClock, TuningRegistry, BikeStateStore, ResistanceMixer, DataHub, GameLoop, FakeBike, FakeTrainer,
-SCRIPTS, SessionRecorder, InputSource, TimelineInput/NullInput (local scripted input for headless),
+SCRIPTS, InputSource, TimelineInput/NullInput (scripted input for headless),
 createGameSession, runHeadless, testProfile (FTP 200 / maxHr 185 / 75 kg).
 - `createGameSession` per CLAUDE.md. Extras: optional `tuningRegistry` opt; calls optional input `bindTuning(registry, gameId)` after sim creation; session also exposes `dataHub`, `clock`, `loop`, `commands` (all mixer commands sent).
   Fake bike is on when `fake` is truthy, or when `fake` is undefined and no `dataHub` was passed. `fake:false` = real devices only.
@@ -11,7 +11,7 @@ createGameSession, runHeadless, testProfile (FTP 200 / maxHr 185 / 75 kg).
 - Recorder integrates power only on recorded ticks and receives each tick's new sprint count; shared bike totals from earlier games or idle time never enter a session's kJ/sprints (or its XP).
 - `frame()` timeScale is forced to 1x when `dataHub.hasRealDevices()` (trainer/hr/controller flags; fake does not count).
 - DataHub: `new DataHub(store?)`, `.store`, `attachTrainer/attachHr/attachController(dev, {setControllerState})` (each returns detach),
-  `sendCommand`, `capabilities()`, `onChange`, `disconnectAll`. A trainer with kind 'fake' sets `connected.fake`, not `.trainer`.
+  `sendCommand`, `capabilities()`. A trainer with kind 'fake' sets `connected.fake`, not `.trainer`.
   Fake HR does not set `connected.hr`; effortZone 'auto' uses HR whenever fresh (<5 s).
 - Mixer: rate limit (750 ms) uses sim time (== real time at 1x). `compute()` = unthrottled command; `debug()` = {activeEffects, chosenMode, lastCommand, lastResult, difficulty, gear, gearsEnabled, panic}.
   Mixer owns native gears (1..24, start 12) or fallback gears (1..11, neutral 6) from pressed shift buttons when virtual gears are enabled; store.gear mirrors it.
@@ -30,7 +30,7 @@ createGameSession, runHeadless, testProfile (FTP 200 / maxHr 185 / 75 kg).
 `runHeadless({game, script, minutes, seed, simOpts?, tuning?})` stops early if `sim.isOver()` (simMinutes = actual).
 `npm run sim -- --game X --script Y --minutes N --seed S [--autopilot]` prints one JSON line (full mixerCommands).
 `npm run sim:all` loads `src/games/<id>/scenarios.ts` for each registry game (missing -> skipped, note on stderr), prints one JSON line per
-scenario (mixerCommands/events as counts, plus ok/failures), exits 1 on failure. `runAll()` is exported for tests.
+scenario (mixerCommands/events as counts, plus ok/failures), exits 1 on failure.
 ## Tests
 `npx vitest run src/core` (zones, crank revs, sprints, mixer, TTL, ERG convergence, determinism, headless, tuning, loop).
 ## Gaps

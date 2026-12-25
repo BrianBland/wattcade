@@ -1,17 +1,16 @@
 import type { DeviceSample, HrDevice, Profile, TrainerCapabilities, TrainerCommand, TrainerDevice } from '../contracts';
 import { SCRIPTS, type Script } from './scripts';
 
-const G = 9.81, RHO = 1.2, WHEEL_M = 2.1, DRIVE_EFF = 0.975;
+const G = 9.81, RHO = 1.2, WHEEL_M = 2.1, DRIVE_EFF = 0.975, CRR = 0.004, CDA = 0.3;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-export function gearRatio(gear: number): number { return 2.6 * Math.pow(1.12, gear - 6); }
+function gearRatio(gear: number): number { return 2.6 * Math.pow(1.12, gear - 6); }
 
 export class FakeTrainer implements TrainerDevice {
   readonly kind = 'fake' as const;
-  readonly capabilities: TrainerCapabilities = { sim: true, erg: true, resistance: true, resistanceRange: [0, 100, 1], powerRange: [0, 2000, 1] };
+  readonly capabilities: TrainerCapabilities = { sim: true, erg: true, resistance: true };
   command: TrainerCommand = { mode: 'sim', gradePct: 0 };
   power = 0; speedKph = 0;
-  crr = 0.004; cda = 0.3; resistanceK = 1;
   private sampleCbs = new Set<(s: DeviceSample) => void>();
   private statusCbs = new Set<(s: { connected: boolean; detail?: string }) => void>();
 
@@ -31,14 +30,11 @@ export class FakeTrainer implements TrainerDevice {
     } else if (powerOverride != null) {
       p = powerOverride;
     } else if (c.mode === 'resistance') {
-      p = this.resistanceK * cadence * (1 + c.levelPct / 40);
+      p = cadence * (1 + c.levelPct / 40);
     } else {
       const grade = c.mode === 'sim' ? c.gradePct : 0;
-      const wind = c.mode === 'sim' ? c.windMps ?? 0 : 0;
-      const crr = c.mode === 'sim' ? c.crr ?? this.crr : this.crr;
       const th = Math.atan(grade / 100);
-      const va = v + wind;
-      const F = env.massKg * G * (crr * Math.cos(th) + Math.sin(th)) + 0.5 * RHO * this.cda * va * Math.abs(va);
+      const F = env.massKg * G * (CRR * Math.cos(th) + Math.sin(th)) + 0.5 * RHO * CDA * v * Math.abs(v);
       p = Math.max(0, (F * v) / DRIVE_EFF);
     }
     this.power = p; this.speedKph = v * 3.6;
@@ -59,7 +55,7 @@ class FakeHr implements HrDevice {
   emit(hr: number) { this.cbs.forEach((c) => c({ hr })); }
 }
 
-export interface FakeEnv { profile: Readonly<Profile>; gear: number; hooks?: Readonly<Record<string, unknown>> }
+interface FakeEnv { profile: Readonly<Profile>; gear: number; hooks?: Readonly<Record<string, unknown>> }
 
 /** Simulated rider: cadence/power from a script or manual controls; drives FakeTrainer + fake HR. */
 export class FakeBike {

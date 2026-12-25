@@ -14,9 +14,9 @@ describe('PressGuard', () => {
     g.pass(0); g.pass(0.1); g.pass(0.2);
     expect(g.pass(0.26)).toBe(true);
   });
-  it('arm starts a hold without a commit, reset clears it, a zero hold never blocks', () => {
+  it('reset clears the hold, a zero hold never blocks', () => {
     const g = new PressGuard(0.25);
-    g.arm(5); expect(g.pass(5.1)).toBe(false);
+    g.pass(5); expect(g.pass(5.1)).toBe(false);
     g.reset(); expect(g.pass(5.1)).toBe(true);
     expect(g.pass(5.1, 0)).toBe(true);
   });

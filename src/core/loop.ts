@@ -1,13 +1,13 @@
 import { FIXED_DT } from '../contracts';
 import type { SimClock } from './clock';
 
-export const MAX_STEPS_PER_FRAME = 3000;
+const MAX_STEPS_PER_FRAME = 3000;
 
 /** Fixed-timestep accumulator. `onStep` performs one full tick (input -> bike -> mixer -> sim). */
 export class GameLoop {
   paused = false;
   private acc = 0;
-  constructor(private clock: SimClock, private onStep: (dt: number) => void, private effectiveScale: () => number = () => clock.timeScale) {}
+  constructor(clock: SimClock, private onStep: (dt: number) => void, private effectiveScale: () => number = () => clock.timeScale) {}
 
   /** Display position between the two most recent fixed-step poses. */
   get frameFraction(): number { return Math.max(0, Math.min(1, this.acc / FIXED_DT)); }

@@ -1,4 +1,4 @@
-import type { MediaCaps, MediaOnset, MediaSection, Seconds } from '../contracts';
+import type { MediaOnset, MediaSection, Seconds } from '../contracts';
 
 /** Bump when the analysis output changes so cached analyses are recomputed. */
 export const ANALYSIS_VERSION = 2;
@@ -33,7 +33,5 @@ export interface SongRef {
   palette?: string[];
   credit?: { text: string; url: string };
 }
-
-export interface MediaSourceInfo { id: string; label: string; caps: MediaCaps }
 
 export type QueueMode = 'continuous' | 'automix' | 'crossfade';

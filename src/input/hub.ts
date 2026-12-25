@@ -1,24 +1,22 @@
 import type { Button, ControllerRawState, InputState, ProfileSettings, Seconds, SystemAction } from '../contracts';
-import { ScriptedInput } from './scripted';
 import {
   KEY_BUTTONS, KEY_PADDLES, KEY_SYSTEM, PAD_BUTTONS, COMBO_HOLD_MS, POWER_BUTTONS, POWER_TAP_MS, SHIFTERS, applyDeadzone, applyExpo,
 } from './mapping';
 
 type Src = InputState['source'];
 type DebugKind = 'difficulty' | 'timeScale';
-export interface HubOptions { debounceMs?: number; deadzone?: number; now?: () => number; paddleExpo?: number }
+interface HubOptions { debounceMs?: number; deadzone?: number; now?: () => number; paddleExpo?: number }
 type PadLike = { buttons: ArrayLike<{ pressed: boolean }>; axes: ArrayLike<number> } | null;
 
 /** Debug-overlay shifter steps (SPEC 3.1): left shifters adjust difficulty, right shifters adjust time scale. */
-export const DEBUG_DIFFICULTY_STEP = 0.05;
-export const DEBUG_TIMESCALE_STEP = 1;
+const DEBUG_DIFFICULTY_STEP = 0.05;
+const DEBUG_TIMESCALE_STEP = 1;
 
 const EMPTY: ReadonlySet<Button> = new Set();
 
 export class InputHub {
   /** When true, shifter buttons are consumed: they emit onDebugAdjust and are hidden from state(). */
   debugOpen = false;
-  touchVisible = false;
 
   private deadzone: number;
   private debounceMs: number; private hwHeld = new Set<Button>(); private lastHwRelease = new Map<Button, number>();
@@ -31,7 +29,6 @@ export class InputHub {
   private kbDown = { L: new Set<number>(), R: new Set<number>() } as Record<'L' | 'R', Set<number>>;
   private padHeld = new Set<Button>(); private padPaddle = { L: 0, R: 0 };
   private touchHeld = new Map<number, Button>();
-  private script: ScriptedInput | null = null;
   private getPads: (() => ArrayLike<PadLike>) | null = null;
 
   private merged = new Set<Button>();
@@ -44,7 +41,6 @@ export class InputHub {
   private cur: InputState = { held: EMPTY, pressed: EMPTY, released: EMPTY, paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'keyboard' };
   private sysCbs = new Set<(a: SystemAction) => void>();
   private dbgCbs = new Set<(k: DebugKind, d: number) => void>();
-  private touchEl: HTMLElement | null = null;
 
   constructor(opts: HubOptions = {}) {
     this.now = opts.now ?? (() => performance.now()); this.debounceMs = opts.debounceMs ?? 0; this.deadzone = opts.deadzone ?? 15; this.paddleExpo = opts.paddleExpo ?? 2;
@@ -70,12 +66,6 @@ export class InputHub {
   onDebugAdjust(cb: (k: DebugKind, delta: number) => void): () => void { this.dbgCbs.add(cb); return () => { this.dbgCbs.delete(cb); }; }
   private fire(a: SystemAction) { for (const cb of [...this.sysCbs]) cb(a); }
 
-  setScript(s: ScriptedInput | null): void {
-    this.script = s;
-    if (s) this.source = 'script';
-    this.recompute();
-  }
-
   /** Fed by core's DataHub with raw controller state (paddles -100..100). */
   setControllerState(raw: ControllerRawState): void {
     this.rideRaw = { buttons: new Set(raw.buttons), paddleL: raw.paddleL, paddleR: raw.paddleR };
@@ -87,7 +77,6 @@ export class InputHub {
 
   beginTick(dt: Seconds): void {
     if (this.getPads) this.pollGamepad();
-    if (this.script) { this.script.advance(dt); this.recompute(); }
 
     this.checkCombo();
     const hide = this.debugOpen;
@@ -123,15 +112,15 @@ export class InputHub {
     const rideL = curve(applyDeadzone(this.rideRaw.paddleL, deadzone, true));
     const rideR = curve(applyDeadzone(this.rideRaw.paddleR, deadzone));
     return {
-      l: pick(rideL, this.kbPaddle.L, curve(this.padPaddle.L), this.script?.paddleL ?? 0),
-      r: pick(rideR, this.kbPaddle.R, curve(this.padPaddle.R), this.script?.paddleR ?? 0),
+      l: pick(rideL, this.kbPaddle.L, curve(this.padPaddle.L)),
+      r: pick(rideR, this.kbPaddle.R, curve(this.padPaddle.R)),
     };
   }
 
   /** Merge all sources' held buttons and record edges (so sub-tick presses are never lost). */
   private recompute(): void {
     const next = new Set<Button>();
-    for (const s of [this.rideRaw.buttons, this.kbHeld, this.padHeld, this.touchHeld.values(), this.script?.held ?? EMPTY]) for (const b of s) next.add(b);
+    for (const s of [this.rideRaw.buttons, this.kbHeld, this.padHeld, this.touchHeld.values()]) for (const b of s) next.add(b);
     // Hardware buttons (Ride/gamepad) can chatter: a release+re-press within debounceMs is the same press.
     if (this.debounceMs > 0) {
       const hw = new Set<Button>([...this.rideRaw.buttons, ...this.padHeld]);
@@ -141,7 +130,7 @@ export class InputHub {
       for (const b of hw) {
         const rel = this.lastHwRelease.get(b);
         const bounce = !this.hwHeld.has(b) && rel !== undefined && t - rel < this.debounceMs;
-        if (bounce) { if (!this.kbHeld.has(b) && ![...this.touchHeld.values()].includes(b) && !this.script?.held.has(b)) next.delete(b); }
+        if (bounce) { if (!this.kbHeld.has(b) && ![...this.touchHeld.values()].includes(b)) next.delete(b); }
         else accepted.add(b);
       }
       this.hwHeld = accepted;
@@ -210,50 +199,25 @@ export class InputHub {
   private pollGamepad() {
     const pads = this.getPads!();
     const held = new Set<Button>();
-    let l = 0; let r = 0; let any = false;
+    let l = 0; let r = 0;
     for (let i = 0; i < pads.length; i++) {
       const p = pads[i]; if (!p) continue;
       p.buttons && Array.from(p.buttons).forEach((b, idx) => {
         if (!b.pressed) return;
-        const btn = PAD_BUTTONS[idx]; if (btn) { held.add(btn); any = true; }
+        const btn = PAD_BUTTONS[idx]; if (btn) held.add(btn);
       });
       const ax = p.axes;
-      const dz = this.paddleDeadzone() / 100;
-      const f = (v: number) => (Math.abs(v) <= dz ? 0 : Math.sign(v) * Math.min(1, (Math.abs(v) - dz) / (1 - dz)));
+      const f = (v: number) => applyDeadzone(v * 100, this.paddleDeadzone());
       const a = ax.length > 0 ? f(ax[0]) : 0; const b = ax.length > 2 ? f(ax[2]) : 0;
       if (Math.abs(a) > Math.abs(l)) l = a; if (Math.abs(b) > Math.abs(r)) r = b;
     }
     this.padHeld = held; this.padPaddle = { L: l, R: r };
-    if (any || held.size > 0 || l !== 0 || r !== 0) { if (this.source !== 'ride' || !this.rideActive()) this.source = 'gamepad'; }
+    if (held.size > 0 || l !== 0 || r !== 0) { if (this.source !== 'ride' || !this.rideActive()) this.source = 'gamepad'; }
     this.recompute();
   }
   private rideActive() { return this.rideRaw.buttons.size > 0 || this.rideRaw.paddleL !== 0 || this.rideRaw.paddleR !== 0; }
 
   attachTouch(container: HTMLElement): () => void {
-    const doc = container.ownerDocument;
-    const root = doc.createElement('div');
-    root.dataset.wattcade = 'touch-overlay';
-    root.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:50;touch-action:none;user-select:none;-webkit-user-select:none;';
-    root.style.display = this.touchVisible ? 'block' : 'none';
-    const mk = (label: string, b: Button, css: string) => {
-      const el = doc.createElement('button');
-      el.type = 'button'; el.textContent = label; el.dataset.btn = b;
-      el.style.cssText = `position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid #fff8;background:#0008;color:#fff;font:700 20px sans-serif;pointer-events:auto;touch-action:none;${css}`;
-      const on = (e: Event) => { e.preventDefault(); const id = (e as PointerEvent).pointerId ?? 0; this.touchHeld.set(id, b); this.source = 'touch'; this.recompute(); };
-      const off = (e: Event) => { const id = (e as PointerEvent).pointerId ?? 0; if (this.touchHeld.delete(id)) this.recompute(); };
-      el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off);
-      el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
-      root.appendChild(el);
-    };
-    const L = 'left:'; const B = 'bottom:';
-    mk('▲', 'up', `${L}84px;${B}148px`); mk('▼', 'down', `${L}84px;${B}20px`);
-    mk('◀', 'left', `${L}20px;${B}84px`); mk('▶', 'right', `${L}148px;${B}84px`);
-    // Ride right hood diamond: Y top, Z left, A right, B bottom.
-    mk('Y', 'y', `right:84px;${B}148px`); mk('B', 'b', `right:84px;${B}20px`);
-    mk('Z', 'z', `right:148px;${B}84px`); mk('A', 'a', `right:20px;${B}84px`);
-    if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
-    container.appendChild(root);
-    this.touchEl = root;
     let taps: number[] = [];
     const corner = (e: Event) => {
       const pe = e as PointerEvent; const r = container.getBoundingClientRect();
@@ -262,12 +226,11 @@ export class InputHub {
       if (taps.length >= 3) { taps = []; this.fire('toggleDebug'); }
     };
     container.addEventListener('pointerdown', corner);
-    return () => { container.removeEventListener('pointerdown', corner); root.remove(); if (this.touchEl === root) this.touchEl = null; this.touchHeld.clear(); this.recompute(); };
+    return () => { container.removeEventListener('pointerdown', corner); this.touchHeld.clear(); this.recompute(); };
   }
   /** Raise a system action from on-screen UI (e.g. the HUD Menu button). */
   system(a: SystemAction): void { this.fire(a); }
   /** On-screen button down/up, keyed by pointer id (the HUD's controller pad). */
   holdTouch(id: number, b: Button): void { this.touchHeld.set(id, b); this.source = 'touch'; this.recompute(); }
   releaseTouch(id: number): void { if (this.touchHeld.delete(id)) this.recompute(); }
-  showTouch(v: boolean): void { this.touchVisible = v; if (this.touchEl) this.touchEl.style.display = v ? 'block' : 'none'; }
 }

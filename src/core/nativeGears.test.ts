@@ -24,9 +24,8 @@ it('shifts all 24 native gears promptly without altering the game hill', () => {
   for (let i = 0; i < 30; i++) m.tick(1 / 30, input(['shiftDnR']));
   expect(m.gear).toBe(1); expect(m.compute()).toEqual({ mode: 'sim', gradePct: 2, virtualGear: 1 });
 });
-it('preserves left-only mappings and ERG watts and restores the chosen gear in sim', () => {
-  const { m } = setup(); m.useVirtualGears(true, 'L');
-  m.tick(1 / 30, input(['shiftUpR'])); expect(m.gear).toBe(12);
+it('preserves ERG watts and restores the chosen gear in sim', () => {
+  const { m } = setup();
   m.set({ id: 'workout', mode: 'erg', watts: 150, priority: 5 });
   m.tick(1 / 30, input(['shiftUpL'])); expect(m.compute()).toEqual({ mode: 'erg', watts: 150 });
   m.clear('workout'); expect(m.compute()).toEqual({ mode: 'sim', gradePct: 2, virtualGear: 13 });

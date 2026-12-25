@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { testProfile } from './testProfile';
 import { createHitstop, createSpring, createTrauma, damp, fastCadence, isReducedMotion, motionScale, volumePreservingXZ } from './feel';
-import { canObserve, DEFAULT_CALIB, levelForTarget, observeK, priorK } from './resistanceCal';
 
 describe('core/feel primitives', () => {
   it('resolves per-profile reducedMotion, OS prefers-reduced-motion, and motionScale cleanly', () => {
@@ -79,21 +78,5 @@ describe('core/feel primitives', () => {
     expect(c).toBeGreaterThan(97); // reaches >97 RPM within 1 s
     const afterDip = fastCadence(c, 0, 1 / 30, 0.35);
     expect(afterDip).toBeGreaterThan(85); // single dropped packet does not tank cadence
-  });
-});
-
-describe('core/resistanceCal shared FTMS learner', () => {
-  it('converges toward a trainer calibration factor and yields higher resistance for low-RPM high-FTP targets', () => {
-    const k0 = priorK(DEFAULT_CALIB);
-    expect(canObserve(25, 85, 0.8, 4.0)).toBe(true);
-    expect(canObserve(25, 30, 0.8, 4.0)).toBe(false);
-    let k = k0;
-    for (let i = 0; i < 40; i++) {
-      k = observeK(k, k0, 20, 85, 0.95, 1, DEFAULT_CALIB);
-    }
-    expect(k).toBeGreaterThan(k0);
-    const fastLight = levelForTarget(0.75, 105, k, [6, 35]);
-    const slowHeavy = levelForTarget(1.05, 65, k, [25, 80]);
-    expect(slowHeavy).toBeGreaterThan(fastLight + 10);
   });
 });

@@ -15,8 +15,6 @@ export class PressGuard {
     this.last = now;
     return true;
   }
-  /** Start a hold without a commit (e.g. a menu that just appeared under the rider's finger). */
-  arm(now: number): void { this.last = now; }
   /** Forget the last commit (the next one always passes). */
   reset(): void { this.last = -Infinity; }
 }

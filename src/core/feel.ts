@@ -20,7 +20,6 @@ export interface Hitstop {
   trigger(seconds: Seconds): void;
   tick(dt: Seconds): boolean;
   remaining(): Seconds;
-  reset(): void;
 }
 
 export function createHitstop(): Hitstop {
@@ -35,9 +34,6 @@ export function createHitstop(): Hitstop {
       return true;
     },
     remaining: () => rem,
-    reset() {
-      rem = 0;
-    },
   };
 }
 
@@ -45,7 +41,7 @@ export function createHitstop(): Hitstop {
  * Quadratic trauma-based camera shake state (`intensity = trauma^2`).
  * Small jolts stay subtle while climax hits punch hard, automatically zeroing when `reducedMotion` is enabled.
  */
-export interface TraumaShake {
+interface TraumaShake {
   add(amount: number): void;
   tick(dt: Seconds): void;
   trauma(): number;
@@ -89,9 +85,8 @@ export function volumePreservingXZ(sy: number, minSy = 0.28): number {
 }
 
 /** Underdamped harmonic squash-and-stretch spring (1.0 = resting height). */
-export interface SquashSpring {
-  value: number;
-  velocity: number;
+interface SquashSpring {
+  readonly value: number;
   impulse(dv: number): void;
   squashTo(value: number, velocity?: number): void;
   step(dt: Seconds): number;
@@ -105,15 +100,6 @@ export function createSpring(stiffness = 215, damping = 13.5, min = 0.45, max = 
   return {
     get value() {
       return value;
-    },
-    set value(v: number) {
-      value = Math.max(min, Math.min(max, v));
-    },
-    get velocity() {
-      return velocity;
-    },
-    set velocity(v: number) {
-      velocity = v;
     },
     impulse(dv: number) {
       velocity += dv;

@@ -1,8 +1,8 @@
 import type { Profile, UnitSystem } from './contracts';
 
 export const LB_PER_KG = 1 / 0.45359237;
-export const MI_PER_KM = 1 / 1.609344;
-export const FT_PER_M = 1 / 0.3048;
+const MI_PER_KM = 1 / 1.609344;
+const FT_PER_M = 1 / 0.3048;
 export function unitsFor(p?: Pick<Profile, 'settings'> | null): UnitSystem {
   return p?.settings?.units === 'metric' ? 'metric' : 'imperial';
 }

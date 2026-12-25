@@ -21,7 +21,7 @@ export interface SessionOpts {
 }
 
 /** Program clock for media sessions. It runs with the sim once the game is past any pre-game menu. */
-export interface SessionMedia {
+interface SessionMedia {
   timeline: MediaTimeline;
   positionS(): number;
   started(): boolean;
@@ -148,9 +148,7 @@ export function createGameSession(o: SessionOpts): GameSession {
     ...(o.media ? { media: { timeline: o.media.timeline, positionS: () => mediaPos, started: () => mediaStarted, setTrim: (k: number | null) => { mediaTrim = k; } } } : {}),
     debugValues: () => ({
       ...dbg, ...(o.media ? { 'media.pos': +mediaPos.toFixed(2), 'media.trim': mediaTrim ?? 'free' } : {}), 'core.t': +clock.now().toFixed(2), 'core.mode': bikeStore.get().trainerMode,
-      'core.gear': mixer.gear, 'core.difficulty': mixer.getDifficulty(), 'core.over': sim.isOver(),
+      'core.gear': mixer.gear, 'core.difficulty': mixer.difficulty(), 'core.over': sim.isOver(),
     }),
   };
 }
-
-export { FIXED_DT };

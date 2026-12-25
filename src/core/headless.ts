@@ -15,7 +15,7 @@ export interface HeadlessOpts {
 }
 /** Music for a headless run: a ready timeline, or a synth queue (ground truth, no audio). */
 export type MediaSpec = { timeline: MediaTimeline } | { synth: SynthSpec };
-export function resolveMedia(m: MediaSpec | undefined, game: GameModule): { timeline: MediaTimeline } | undefined {
+function resolveMedia(m: MediaSpec | undefined, game: GameModule): { timeline: MediaTimeline } | undefined {
   if (m) return 'timeline' in m ? m : { timeline: synthTimeline(m.synth) };
   return game.requires?.media?.length ? { timeline: synthTimeline({ style: 'edm', songs: 1 }) } : undefined;
 }

@@ -1,13 +1,10 @@
 import type { BikeState, ControllerRawState, InputState, TrainerCommand } from '../contracts';
+import type { TuningEntry } from '../core/tuning';
 
-export interface TuningEntry {
-  key: string; kind: 'num' | 'bool' | 'choice'; value: number | boolean | string; def: number | boolean | string;
-  min?: number; max?: number; step?: number; options?: readonly string[]; help?: string;
-}
-export interface MixerView {
+interface MixerView {
   activeEffects: Array<Record<string, unknown>>; chosenMode: string; lastCommand: TrainerCommand | null; lastResult: string;
 }
-export interface DeviceStatsView { packets: number; lastPacketAt: number; lastStatusHex?: string | string[] }
+interface DeviceStatsView { packets: number; lastStatusHex?: string | string[] }
 export interface DebugSnapshot {
   bike: Readonly<BikeState> | null;
   input: Readonly<InputState> | null;

@@ -2,18 +2,10 @@
 import { it, expect } from 'vitest';
 import { InputHub } from './index';
 
-it('touch overlay hidden by default, presses register', () => {
-  const h = new InputHub(); const c = document.createElement('div'); document.body.appendChild(c);
-  const off = h.attachTouch(c);
-  const root = c.querySelector('[data-wattcade]') as HTMLElement;
-  expect(root.style.display).toBe('none');
-  h.showTouch(true); expect(root.style.display).toBe('block');
-  const a = c.querySelector('[data-btn="a"]')!;
-  a.dispatchEvent(new Event('pointerdown', { cancelable: true, bubbles: true }));
+it('an on-screen press is held until released', () => {
+  const h = new InputHub(); h.holdTouch(1, 'a');
   h.beginTick(0.03); expect(h.state().held.has('a')).toBe(true); expect(h.state().source).toBe('touch');
-  a.dispatchEvent(new Event('pointerup'));
-  h.beginTick(0.03); expect(h.state().held.has('a')).toBe(false);
-  off(); expect(c.querySelector('[data-wattcade]')).toBeNull();
+  h.releaseTouch(1); h.beginTick(0.03); expect(h.state().held.has('a')).toBe(false);
 });
 
 it('triple-tap top-left corner -> toggleDebug', () => {

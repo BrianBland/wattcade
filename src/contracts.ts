@@ -1,10 +1,8 @@
-// ===== Basics =====
 export type Seconds = number; export type Watts = number; export type Rpm = number; export type Bpm = number;
 export const FIXED_DT: Seconds = 1 / 30;
 
 export interface Clock { now(): Seconds; timeScale: number; }
 
-// ===== Profiles & progression =====
 export type ZoneSource = 'auto' | 'power' | 'hr'; // auto = HR if connected & fresh (<5s), else power
 export type UnitSystem = 'imperial' | 'metric';
 export type AimMode = 'auto' | 'rotate' | 'axes' | 'buttons';
@@ -84,7 +82,6 @@ export interface AchievementDef {
   check?(p: Readonly<Profile>, r: Readonly<SessionRecord>, earned: readonly string[]): boolean;
 }
 
-// ===== Bike state =====
 export type TrainerMode = 'sim' | 'erg' | 'resistance' | 'none';
 export interface DeviceSample { power?: Watts; cadence?: Rpm; speedKph?: number; hr?: Bpm; resistanceLevel?: number; }
 export interface BikeState {
@@ -106,7 +103,6 @@ export interface BikeState {
   trainerMode: TrainerMode;  // mode of the last applied command
 }
 
-// ===== Input =====
 export type Button = 'up'|'down'|'left'|'right'|'a'|'b'|'y'|'z'
   |'shiftUpL'|'shiftDnL'|'shiftUpR'|'shiftDnR'|'powerUpL'|'powerUpR'|'onOffL'|'onOffR';
 export interface InputState {
@@ -119,13 +115,12 @@ export interface InputState {
 }
 export type SystemAction = 'pause' | 'toggleDebug' | 'panic';
 
-// ===== Trainer =====
 export type TrainerCommand =
-  | { mode: 'sim'; gradePct: number; windMps?: number; crr?: number; cw?: number; virtualGear?: number }
+  | { mode: 'sim'; gradePct: number; virtualGear?: number }
   | { mode: 'erg'; watts: Watts }
   | { mode: 'resistance'; levelPct: number }  // 0..100 of supported range
   | { mode: 'none' };
-export interface TrainerCapabilities { sim: boolean; erg: boolean; resistance: boolean; nativeShifting?: boolean; resistanceRange?: [number, number, number]; powerRange?: [number, number, number] }
+export interface TrainerCapabilities { sim: boolean; erg: boolean; resistance: boolean; nativeShifting?: boolean }
 export interface TrainerDevice {
   readonly kind: 'ftms' | 'fake';
   readonly capabilities: TrainerCapabilities;
@@ -142,7 +137,6 @@ export interface ControllerDevice {
   disconnect(): Promise<void>;
 }
 
-// ===== Resistance =====
 export interface ResistanceEffect {
   id: string;                 // re-setting the same id replaces it
   mode: 'sim' | 'erg' | 'resistance';
@@ -157,20 +151,18 @@ export interface ResistanceController {
   set(effect: ResistanceEffect): void;
   clear(id: string): void;
   clearAll(): void;
-  useVirtualGears(enabled: boolean, side?: 'L' | 'R'): void; // shifters change gear (only that hood's if `side` is given); applies in sim mode only
+  useVirtualGears(enabled: boolean): void; // shifters change gear; applies in sim mode only
   /** Optional: the rider's live difficulty (0.5..1.5, changeable mid-ride from Pause). The mixer already scales every
    *  grade, ERG watt and resistance level by it, so a game judging watts against its own targets divides power by it. */
   difficulty?(): number;
 }
 
-// ===== Tuning =====
 export interface Tuning {
   num(key: string, def: number, min: number, max: number, step?: number, help?: string): () => number;
   bool(key: string, def: boolean, help?: string): () => boolean;
   choice<T extends string>(key: string, def: T, options: readonly T[], help?: string): () => T;
 }
 
-// ===== Games =====
 export type GameEvent = { type: string; data?: Record<string, number | string | boolean> };
 export interface GameContext {
   clock: Clock;
@@ -272,9 +264,9 @@ export interface GameSim {
    */
   checkpoint?(): unknown | null;
 }
-/** CSS px the shell's HUD covers on each edge of the (edge-to-edge) render surface. Draw backgrounds full-bleed; keep foreground UI and the play focus inside. */
 /** Actual HUD bounds in CSS pixels relative to the render surface. */
 export interface HudOcclusion { x: number; y: number; w: number; h: number }
+/** CSS px the shell's HUD covers on each edge of the (edge-to-edge) render surface. Draw backgrounds full-bleed; keep foreground UI and the play focus inside. */
 export interface Insets {
   top: number; right: number; bottom: number; left: number;
   /** Optional occupied HUD rectangles. Renderers without shape support use the edge insets. */
@@ -315,8 +307,6 @@ export interface GameModule {
   liveCheckpoint?: string;
   /** Optional: one short line for the arcade card from this rider's save (profile.gameData[id]), e.g. "Best floor 7". Pure. */
   progressLine?(save: unknown): string | null;
-  /** Optional: animated banner art for the arcade card (Canvas 2D, ~16:7). `t` = seconds; `color` = rider colour. Keep it tiny. */
-  drawCard?(g: CanvasRenderingContext2D, w: number, h: number, t: number, color: string): void;
   /** Optional: the game's signature colour (portal rim, entry chip). Default white. */
   accent?: string;
   /** Optional: how the overworld rider gets into (and back out of) this game. 'portal' (default) opens one on the road;
@@ -372,16 +362,6 @@ export type GameChrome = {
   };
 };
 
-// ===== Media (music/video; see SPEC §5.6) =====
-/** What a media source can do. Games list what they need in GameModule.requires.media. */
-export interface MediaCaps {
-  pcm: boolean;                     // decoded audio available → full analysis
-  video: boolean;                   // has a picture
-  pixels: boolean;                  // frames usable as a texture
-  rate: 'free' | 'steps' | 'none';  // playback-rate control
-  pitchShift: boolean;              // a rate change can bend pitch
-  mix: boolean;                     // two decks can overlap (automix/crossfade)
-}
 export type MediaNeed = 'pcm' | 'video' | 'pixels' | 'rate' | 'pitchShift' | 'mix';
 export type SectionKind = 'intro' | 'verse' | 'build' | 'drop' | 'break' | 'outro';
 export interface MediaSection { t0: Seconds; t1: Seconds; kind: SectionKind; energy: number /* 0..1 within the song */ }
@@ -392,12 +372,12 @@ export interface MediaSongSpan {
   id: string; title: string; artist: string; bpm: number; key: string; palette: string[];
   credit?: { text: string; url: string };  // attribution (e.g. Creative Commons catalogue)
 }
+/** An analysed span of program time (rolling sources only) with separate 0..1 confidence in its rhythm (beat grid) and structure (sections/phrases). */
+export interface MediaCoverage { t0: Seconds; t1: Seconds; rhythm: number; structure: number }
 /**
  * One clock for a whole queue (songs mixed or back to back). Everything is in program seconds.
  * Curves are sampled at `hz` (10) and normalised 0..1. Games read only this.
  */
-/** An analysed span of program time (rolling sources only) with separate 0..1 confidence in its rhythm (beat grid) and structure (sections/phrases). */
-export interface MediaCoverage { t0: Seconds; t1: Seconds; rhythm: number; structure: number }
 export interface MediaTimeline {
   durationS: Seconds; hz: number;
   intensity: number[];              // overall energy
@@ -428,7 +408,6 @@ export interface MediaContext {
   announce?(id: string, t: Seconds): void;
 }
 
-// ===== Sessions =====
 export interface SessionSample { t: Seconds; power: Watts; cadence: Rpm; hr: Bpm | null; grade: number | null; mode: TrainerMode }
 export interface SessionRecord {
   id: string; profileId: string; gameId: string; startedAt: number; durationS: number;

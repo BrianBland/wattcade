@@ -1,16 +1,13 @@
 import { measureMedia, measureMediaSync, type MediaTimings } from '../media/online/timing';
-/**
- * The ONLY shell file that imports core / input / progression / devices.
- * Written against the CLAUDE.md "Integration seams"; guessed signatures are
- * isolated behind `any` adapters here so fixes stay local.
- */
+/** The only shell file that imports runtime singletons from core / input / progression / devices (src/shell/AGENTS.md). */
 import type { SongAnalysis, SongMeta } from '../media';
 import { unitsFor, measurementText } from '../units';
 import type { Button, GameModule, InputState, MediaTimeline, Profile, Seconds, SessionRecord, TrainerCommand, ResistanceEffect } from '../contracts';
-import { RollingQueue, estimatedAnalysis, mediaServerConfig, loadAudioRange, loadOnlineAudio, ANALYSIS_SR, IdbStorage, MediaLibrary, MixEngine, analyzeInWorker, analyzeWindowInWorker, decodeMono, paletteFromImageBlob, renderSynthWav } from '../media';
-import { createGameSession, DataHub, SCRIPTS } from '../core';
+import { ANALYSIS_SR, analyzeInWorker, analyzeWindowInWorker, decodeMono, estimatedAnalysis, IdbStorage, loadAudioRange, MediaLibrary, mediaServerConfig, MixEngine, paletteFromImageBlob, renderSynthWav, RollingQueue } from '../media';
+import { createGameSession, DataHub, SCRIPTS, type GameSession } from '../core';
 import { InputHub } from '../input';
 import { ProfileStore, SessionStore, awardSession, updatePowerProfile, defaultProfile, levelForXp, xpForLevel, ACHIEVEMENTS, ACHIEVEMENT_GAME, achievementProgress, MIN_AWARD_ACTIVE_S } from '../progression';
+import { activeSeconds } from '../progression/rideStats';
 import { lobbyBiomeOf, startBiomeFor, type LobbyExit } from './lobbyHandoff';
 import { getGame, lobbyGame } from '../games/registry';
 import { choosePick, equip, newUnlocks, pendingPicks, unlockHint } from '../cosmetics/unlocks';
@@ -26,21 +23,18 @@ import { FtmsTrainer } from '../devices/ftms';
 import { HeartRateMonitor } from '../devices/hr';
 import { RideControllerGroup } from '../devices/zwiftRide';
 import type { AchievementView, AwardView, DeviceKind, DeviceStatusMap, LevelView, SessionLike, MediaRun } from './types';
-import type { DebugActions, DebugSnapshot, TuningEntry } from '../debug/types';
+import type { DebugActions, DebugSnapshot } from '../debug/types';
 import { controllerPresent } from './hud/layout';
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
-const any = <T = any>(x: unknown) => x as T;
 
 export const input = new InputHub({ debounceMs: 90 });
 export const dataHub = new DataHub();
-const profileStore: any = new ProfileStore();
-const sessionStore: any = new SessionStore();
+const profileStore = new ProfileStore();
+const sessionStore = new SessionStore();
 
 // ---------- profiles ----------
 export const listProfiles = (): Promise<Profile[]> => profileStore.list();
 export const saveProfile = (p: Profile): Promise<Profile> => profileStore.update(p);
-export const awardProfile = (p: Profile): Promise<Profile> => profileStore.award(p);
+const awardProfile = (p: Profile): Promise<Profile> => profileStore.award(p);
 export const saveGameData = (profileId: string, gameId: string, data: unknown): Promise<void> => profileStore.updateGameData(profileId, gameId, data);
 export const saveSettings = (profileId: string, patch: Partial<Profile['settings']>): Promise<void> => profileStore.updateSettings(profileId, patch);
 export const deleteProfile = (id: string): Promise<void> => profileStore.delete(id);
@@ -53,8 +47,8 @@ export const importBackup = async (json: string): Promise<void> => { await profi
 export async function gameRides(profileId: string): Promise<Record<string, GameRides>> {
   try { return ridesByGame(await sessionStore.list(profileId)); } catch { return {}; }
 }
-export async function lastProfileId(): Promise<string | null> { return (await profileStore.getLastProfileId?.()) ?? null; }
-export async function rememberProfile(id: string): Promise<void> { await profileStore.setLastProfileId?.(id); }
+export async function lastProfileId(): Promise<string | null> { return (await profileStore.getLastProfileId()) ?? null; }
+export async function rememberProfile(id: string): Promise<void> { await profileStore.setLastProfileId(id); }
 
 // ---------- progression views ----------
 export function levelView(xp: number): LevelView {
@@ -73,7 +67,6 @@ export function achievementViews(p: Profile): AchievementView[] {
     };
   });
 }
-const achievementName = (id: string) => ACHIEVEMENTS.find((a) => a.id === id)?.name ?? id;
 
 // ---------- cosmetics (Locker, reward picks) ----------
 /** How to unlock a locked item ("Reach level 12", "Earn “Leg Day”"). */
@@ -177,13 +170,12 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
   try {
     bluetoothLog(`${kind}: ${automatic ? 'saved startup' : granted ? 'saved selection' : 'picker selection'} started`);
     if (granted) await replace();
-    const hub: any = dataHub;
     if (kind === 'trainer') {
       const progress = (detail: string) => { if (!owns()) return; status.trainer = { connected: false, busy: !detail.startsWith('Reconnect failed'), detail }; notify(); };
       if (granted) await discoverSavedDevice(granted[0], progress, scope.signal);
       const d = granted ? await FtmsTrainer.connectDevice(granted[0], progress, onLog, options) : await FtmsTrainer.connect(progress, onLog, options);
       check(); devices.trainer = d; status.trainer.detail = d.connectionDetail;
-      deviceOffs.trainer = [hub.attachTrainer(d), d.onStatus((st) => { if (devices.trainer !== d) return; status.trainer = { ...status.trainer, connected: st.connected, busy: !st.connected && !!st.detail && st.detail !== 'closed' && !st.detail.startsWith('Reconnect failed'), detail: st.detail }; notify(); })];
+      deviceOffs.trainer = [dataHub.attachTrainer(d), d.onStatus((st) => { if (devices.trainer !== d) return; status.trainer = { ...status.trainer, connected: st.connected, busy: !st.connected && !!st.detail && st.detail !== 'closed' && !st.detail.startsWith('Reconnect failed'), detail: st.detail }; notify(); })];
       rememberDevices(kind, [d.id]);
     }
     else if (kind === 'hr') {
@@ -203,7 +195,7 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
         if (!d) throw new Error('Saved watch connection failed. Enable HR broadcast, or tap Select watch again to open the picker. ' + errors.join(' · '));
       } else d = await HeartRateMonitor.connect(progress, onLog, options);
       check(); devices.hr = d;
-      deviceOffs.hr = [hub.attachHr(d), d.onStatus((st) => { if (devices.hr !== d) return; status.hr = { ...status.hr, connected: st.connected, busy: false, detail: st.connected ? d.name : status.hr.detail }; notify(); })];
+      deviceOffs.hr = [dataHub.attachHr(d), d.onStatus((st) => { if (devices.hr !== d) return; status.hr = { ...status.hr, connected: st.connected, busy: false, detail: st.connected ? d.name : status.hr.detail }; notify(); })];
       authorizedHrDevices.set(d.id, d.bluetoothDevice);
       status.hr.detail = d.name;
       rememberDevices(kind, [d.id]);
@@ -263,7 +255,6 @@ const authorizedSides = new Map<string, BluetoothDevice>();
 const rideLabels = readSavedSetup().rideLabels ?? {};
 const sideFor = (id: string) => rideLabels.left === id ? 'left' : rideLabels.right === id ? 'right' : undefined;
 const rideGroup = (): RideControllerGroup | undefined => devices.controller;
-export const controllerCount = (): number => rideGroup()?.count ?? 0;
 
 function missingControllers() {
   const live = new Set(rideGroup()?.sides.filter(s => s.connected).map(s => s.device.id));
@@ -388,11 +379,11 @@ export async function disconnectDevice(kind: DeviceKind): Promise<void> {
 const anyReal = () => Object.keys(devices).length > 0;
 
 // ---------- sessions ----------
-let active: any = null;
+let active: GameSession | null = null;
 let activeGameId = '';
 export const activeSession = (): SessionLike | null => active;
 /** The game session if one is running, else the warm-up lobby (for debug + fake keys). */
-const current = (): any => active ?? lobby;
+const current = (): GameSession | null => active ?? lobby;
 
 export function startSession(game: GameModule, profile: Profile, onSave: (d: unknown) => void, media?: { timeline: MediaTimeline; announce?(id: string, t: number): void }): SessionLike {
   input.applySettings(profile.settings); debugState.timeScale = 1;
@@ -415,7 +406,6 @@ export function mediaLibrary(): MediaLibrary {
   if (!library) {
     library = new MediaLibrary({
       storage: new IdbStorage(),
-      loadOnlineAudio,
       analyze: async (blob, progress) => {
         progress(0, 'decoding');
         const { pcm } = await decodeMono(await blob.arrayBuffer(), ANALYSIS_SR);
@@ -457,7 +447,7 @@ export async function prepareStreamWindow(song: SongMeta, startS: number, durati
     return { ...await measureMedia(timings, 'analysis', () => analyzeWindowInWorker(pcm, ANALYSIS_SR, hint?.bpm)), buffer };
   };
 }
-/** `seeds`: picker-preview windows per song id, reused as already-committed analysis and decoded playback audio. */
+/** Streaming runs keep only the configured horizon decoded. `seeds`: picker-preview windows per song id, reused as already-committed analysis and decoded playback audio. */
 export async function rollingMediaRun(ids: string[], mode: import('../media').QueueMode, seeds?: Map<string, import('../media').SeedWindow[]>, timings?: MediaTimings): Promise<MediaRun> {
   const lib = mediaLibrary(), config = mediaServerConfig(), ctx = mediaEngine().ctx;
   if (!config.enabled) throw new Error('Enable the media server on Connect first.');
@@ -511,28 +501,29 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
 /** Call from user gestures (iOS only lets audio start from one). Cheap after the first time. */
 export function unlockMedia(): void { try { mediaEngine().unlock(); } catch { /* no Web Audio */ } }
 export async function finishSession(profile: Profile): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {
-  try { adoptLobbyBiome(active.sim.snapshot()); } catch { /* best effort */ }
-  const record: SessionRecord = active.finish();
-  const real = !active.fakeBike && debugState.timeScale === 1; // only real, real-time riding feeds the power profile
-  active.mixer?.panic?.(true); active = null;
+  const session = active!;
+  try { adoptLobbyBiome(session.sim.snapshot()); } catch { /* best effort */ }
+  const record = session.finish();
+  const real = !session.fakeBike && debugState.timeScale === 1; // only real, real-time riding feeds the power profile
+  session.mixer.panic(true); active = null;
   return creditRecord(profile, record, real);
 }
 /** Drop the running game session without saving (left from its intro, before riding). */
 export function abandonSession(): void {
   if (!active) return;
-  active.finish(); active.mixer?.panic?.(true); active = null;
+  active.finish(); active.mixer.panic(true); active = null;
 }
 /** What the rider would earn if the game ended now (for mid-ride toasts). Nothing is saved. */
-export function previewAward(profile: Profile): { xp: number; level: number; achievements: Array<{ id: string; name: string; description?: string; bonusXp?: number }>; activeS: number; kj: number } | null {
+export function previewAward(profile: Profile): { level: number; achievements: Array<{ id: string; name: string; description?: string; bonusXp?: number }>; activeS: number; kj: number } | null {
   if (!active) return null;
-  let summary: Record<string, number | string> = {};
+  let summary: SessionRecord['gameSummary'] = {};
   try { summary = active.sim.summary(); } catch { /* mid-run summary is best effort */ }
-  const rec: SessionRecord = active.recorder.finish({ profileId: profile.id, gameId: activeGameId, startedAt: Date.now(), gameSummary: summary });
-  const r: any = awardSession(profile, rec);
+  const rec = active.recorder.finish({ profileId: profile.id, gameId: activeGameId, startedAt: Date.now(), gameSummary: summary });
+  const r = awardSession(profile, rec);
   return {
-    xp: r.xpGained ?? 0, level: r.profile?.level ?? profile.level,
-    achievements: (r.newAchievements ?? []).map((x: any) => ({ id: x.id, name: x.name ?? x.id, description: x.desc ? measurementText(x.desc, unitsFor(profile)) : undefined, bonusXp: x.bonusXp })),
-    activeS: activeSecondsOf(rec), kj: rec.stats.kj,
+    level: r.profile.level,
+    achievements: r.newAchievements.map((x) => ({ ...x, description: measurementText(x.desc, unitsFor(profile)) })),
+    activeS: activeSeconds(rec), kj: rec.stats.kj,
   };
 }
 /** Save a finished record and apply XP / achievements to `profile`. */
@@ -541,16 +532,16 @@ async function creditRecord(profile: Profile, record: SessionRecord, real: boole
   // A checkpoint may have committed after this snapshot. Award against the stored game slots.
   const stored = await profileStore.get(profile.id);
   const current = stored ? { ...profile, gameData: stored.gameData } : profile;
-  const r: any = awardSession(current, record);
-  let next: Profile = r.profile ?? current;
+  const r = awardSession(current, record);
+  let next = r.profile;
   // Every real ride, however short, updates the shared power profile (a 1 min ride can still hold your best 5 s).
   const power = real ? updatePowerProfile(stored?.power ?? current.power, record) : null;
   if (power) next = { ...next, power: power.power };
   const saved = await awardProfile(next);
   const award: AwardView = {
-    xpGained: r.xpGained ?? 0,
+    xpGained: r.xpGained,
     levelBefore: profile.level, levelAfter: next.level,
-    newAchievements: (r.newAchievements ?? []).map((a: any) => (typeof a === 'string' ? { id: a, name: achievementName(a) } : { id: a.id, name: a.name ?? a.id })),
+    newAchievements: r.newAchievements.map(({ id, name }) => ({ id, name })),
     newItems: newUnlocks(profile, next).map((it) => ({ slot: it.slot, id: it.id, name: it.name })),
     picks: pendingPicks(next).length,
     powerBests: power?.improved ?? [],
@@ -562,7 +553,7 @@ async function creditRecord(profile: Profile, record: SessionRecord, real: boole
 /** A warm-up counts (lifetime, XP) once it has this much pedalling on real devices. */
 export const WARMUP_CREDIT_S = MIN_AWARD_ACTIVE_S;
 const PENDING_KEY = 'wattcade.pendingRide';
-let lobby: any = null;
+let lobby: GameSession | null = null;
 let lobbyMeta: { profileId: string | null; startedAt: number } = { profileId: null, startedAt: 0 };
 /** Road position carried across lobby restarts so the scenery never jumps. */
 let lobbyCarry: { startDistance: number; startBiome?: number; terrainSeed?: number } = lobbyDebugStart();
@@ -604,8 +595,7 @@ export const lobbySession = (): SessionLike | null => lobby;
 export function takeLobbyPresses(): Set<Button> { const p = new Set(menuPressed); menuPressed.clear(); return p; }
 /** True if the current lobby ride is on real devices (fake demo rides never earn credit). */
 export const lobbyIsReal = (): boolean => !!lobby && !lobby.fakeBike && !!lobbyMeta.profileId;
-const activeSecondsOf = (r: SessionRecord) => r.samples.filter((x) => x.cadence > 20).length;
-const creditable = (r: SessionRecord | null): r is SessionRecord => !!r && Math.min(r.durationS, activeSecondsOf(r)) >= WARMUP_CREDIT_S;
+const creditable = (r: SessionRecord | null): r is SessionRecord => !!r && Math.min(r.durationS, activeSeconds(r)) >= WARMUP_CREDIT_S;
 
 /** Start (or restart) the lobby ride. `profile` null = guest (profile picker): rides, never credits. */
 export function startLobby(profile: Profile | null): SessionLike {
@@ -639,13 +629,13 @@ export function stopLobby(): SessionRecord | null {
   return creditable(rec) ? rec : null;
 }
 /** Warm-up road: rolling hills (trainer grade follows the road) or flat. Saved per rider via the tuning registry. */
-export const lobbyHills = (): boolean => (lobby?.tuning?.get?.('warmup.hills') ?? true) as boolean;
-export function setLobbyHills(on: boolean): void { lobby?.tuning?.set?.('warmup.hills', on); }
+export const lobbyHills = (): boolean => (lobby?.tuning.get('warmup.hills') ?? true) as boolean;
+export function setLobbyHills(on: boolean): void { lobby?.tuning.set('warmup.hills', on); }
 /** Ride seconds so far in the lobby (pedalling), for the "End ride" button. */
 let activeSamplesSeen = 0, activeSamplesCount = 0;
 export const lobbyActiveSeconds = (): number => {
   if (!lobbyIsReal()) return 0;
-  const samples: SessionRecord['samples'] = lobby.recorder.samples;
+  const samples = lobby!.recorder.samples;
   for (; activeSamplesSeen < samples.length; activeSamplesSeen++) {
     if (samples[activeSamplesSeen].cadence > 20) activeSamplesCount++;
   }
@@ -664,7 +654,7 @@ export function checkpointLobby(): void {
   if (!creditable(r)) return;
   try { localStorage.setItem(PENDING_KEY, JSON.stringify(r)); } catch { /* full or unavailable */ }
 }
-export function clearPendingRide(): void { try { localStorage.removeItem(PENDING_KEY); } catch { /* ignore */ } }
+function clearPendingRide(): void { try { localStorage.removeItem(PENDING_KEY); } catch { /* ignore */ } }
 /** A warm-up checkpointed by a previous page that never ended cleanly. */
 export function takePendingRide(): SessionRecord | null {
   try {
@@ -677,8 +667,8 @@ export function takePendingRide(): SessionRecord | null {
 
 // ---------- trainer test + debug ----------
 export function applyTest(cmd: TrainerCommand): void {
-  const s: any = current();
-  if (s?.mixer) {
+  const s = current();
+  if (s) {
     const base = { id: 'trainer-test', priority: 99, ttl: 10 };
     if (cmd.mode === 'none') { s.mixer.clear('trainer-test'); return; }
     const e: ResistanceEffect = cmd.mode === 'sim' ? { ...base, mode: 'sim', gradePct: cmd.gradePct }
@@ -687,45 +677,39 @@ export function applyTest(cmd: TrainerCommand): void {
   } else void devices.trainer?.apply(cmd);
 }
 
-const tuningEntries = (s: any): TuningEntry[] =>
-  (s?.tuning?.list?.() ?? []).map((t: any) => ({
-    key: t.key, kind: t.kind ?? (typeof t.value === 'boolean' ? 'bool' : t.options ? 'choice' : 'num'),
-    value: t.value, def: t.def ?? t.default, min: t.min, max: t.max, step: t.step, options: t.options, help: t.help,
-  }));
-
 export function debugSnapshot(): DebugSnapshot {
-  const s: any = current();
-  const mx = s?.mixer?.debug?.();
+  const s = current();
+  const mx = s?.mixer.debug();
   return {
     bike: s ? s.ctx.bike() : null,
     input: s ? s.ctx.input() : input.state(),
     rawController: input.raw(),
-    mixer: mx ? { activeEffects: mx.activeEffects ?? [], chosenMode: String(mx.chosenMode ?? ''), lastCommand: mx.lastCommand ?? null, lastResult: mx.lastResult ? (mx.lastResult.ok ? `ok ${mx.lastResult.result ?? ''}` : `FAIL ${mx.lastResult.detail ?? ''}`) : '--' } : null,
-    game: s?.debugValues?.() ?? {},
-    tuning: tuningEntries(s),
+    mixer: mx ? { activeEffects: mx.activeEffects, chosenMode: mx.chosenMode, lastCommand: mx.lastCommand, lastResult: mx.lastResult ? (mx.lastResult.ok ? `ok ${mx.lastResult.result ?? ''}` : `FAIL ${mx.lastResult.detail ?? ''}`) : '--' } : null,
+    game: s?.debugValues() ?? {},
+    tuning: s?.tuning?.list?.() ?? [],
     difficulty: debugState.difficulty, timeScale: debugState.timeScale, fake: s ? !!s.fakeBike : fakeMode,
-    fakeScript, scripts: ['manual', ...Object.keys(any(SCRIPTS))],
+    fakeScript, scripts: ['manual', ...Object.keys(SCRIPTS)],
     stats: { trainer: devices.trainer?.stats?.(), hr: devices.hr?.stats?.(), controller: devices.controller?.stats?.() },
     controllerInfo, trainerDetail: status.trainer.detail ?? status.trainer.error,
   };
 }
 /** Difficulty of the running session's mixer (starts from the profile setting), else the last value set. */
-export const getDifficulty = (): number => any(current())?.mixer?.getDifficulty?.() ?? debugState.difficulty;
+export const getDifficulty = (): number => current()?.mixer.difficulty() ?? debugState.difficulty;
 /** Live readings from the real devices (Connect screen). */
 export const liveDevices = () => dataHub.store.get();
 const debugState = { difficulty: 1, timeScale: 1 };
 export const debugActions: DebugActions = {
-  setDifficulty(v) { debugState.difficulty = v; any(current())?.mixer?.setDifficulty(v); },
-  setTimeScale(v) { debugState.timeScale = v; const c = current(); if (c?.ctx) c.ctx.clock.timeScale = v; },
-  panic(on) { any(current())?.mixer?.panic(on); },
+  setDifficulty(v) { debugState.difficulty = v; current()?.mixer.setDifficulty(v); },
+  setTimeScale(v) { debugState.timeScale = v; const c = current(); if (c) c.ctx.clock.timeScale = v; },
+  panic(on) { current()?.mixer.panic(on); },
   applyTest,
-  setTuning(k, v) { any(current())?.tuning?.set(k, v); },
-  resetTuning() { any(current())?.tuning?.reset(); },
-  setFakeScript(n) { fakeScript = n; any(current())?.fakeBike?.useScript(n === 'manual' ? null : n); },
+  setTuning(k, v) { current()?.tuning.set(k, v); },
+  resetTuning() { current()?.tuning.reset(); },
+  setFakeScript(n) { fakeScript = n; current()?.fakeBike?.useScript(n === 'manual' ? null : n); },
   fakeAdjust(k, d) {
-    const fb = any(current())?.fakeBike; if (!fb) return;
+    const s = current(), fb = s?.fakeBike; if (!s || !fb) return;
     if (fb.script) {   // switch to manual control, seeded from current values so nothing jumps
-      const r = any(current()).ctx.bike().raw; fb.useScript(null);
+      const r = s.ctx.bike().raw; fb.useScript(null);
       fb.manual.cadence = r.cadence; fb.manual.power = r.power; fb.manual.hr = r.hr;
     }
     const m = fb.manual;
@@ -736,8 +720,7 @@ export const debugActions: DebugActions = {
 };
 /** Shifter hooks while the debug overlay is open (difficulty / timeScale). */
 export function bindDebugInput(): () => void {
-  const hub: any = input;
-  hub.onDebugAdjust?.((k: 'difficulty' | 'timeScale', d: number) => {
+  input.onDebugAdjust((k, d) => {
     if (k === 'difficulty') debugActions.setDifficulty(Math.min(1.5, Math.max(0.5, +(debugState.difficulty + d).toFixed(2))));
     else if (fakeMode || !anyReal()) debugActions.setTimeScale(Math.min(100, Math.max(1, debugState.timeScale + d)));
   });
@@ -745,4 +728,4 @@ export function bindDebugInput(): () => void {
 }
 const systemListeners = new Set<(a: 'pause' | 'toggleDebug' | 'panic') => void>();
 export function onSystem(cb: (a: 'pause' | 'toggleDebug' | 'panic') => void): () => void { systemListeners.add(cb); return () => systemListeners.delete(cb); }
-export const setDebugOpen = (open: boolean) => { any(input).debugOpen = open; };
+export const setDebugOpen = (open: boolean) => { input.debugOpen = open; };

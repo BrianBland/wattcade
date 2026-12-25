@@ -5,7 +5,7 @@
 """Shared RIPCORD art helpers for turning Grok originals into shipped pixel art (Paint, Blade and Bestiary use them).
 
     # in a sibling script run with `uv run tools/ripcord-art/<name>.py` (the script's folder is on sys.path):
-    from key import load, chroma, has_chroma, resize_premul, resize_rgb, binary_alpha, palette_of, quantise, save
+    from key import load, chroma, has_chroma, resize_premul, resize_rgb, binary_alpha, palette_of, quantise, save, save_png
 
 - load(path) -> float RGB HxWx3 in 0..1
 - chroma(rgb) -> (despilled rgb, alpha) for #00FF00 backgrounds; has_chroma(rgb) says whether a plate is keyed
@@ -14,7 +14,9 @@
 - palette_of(rgb, mask, n): adaptive median-cut palette of the opaque pixels; quantise(rgb, pal, spread): nearest
   palette colour after a 4x4 ordered-dither offset (spread ~0.03-0.06)
 - save(path, rgb, alpha=None, lossless=True, quality=90): WebP (lossless for hard-edged art, lossy for soft skies)
+- save_png(path, rgba): the same pixels as a palette PNG when they have at most 256 colours, else an RGBA PNG
 """
+import io
 import json
 import os
 
@@ -142,6 +144,24 @@ def save(path, rgb, alpha=None, lossless=True, quality=90):
     return os.path.getsize(path)
 
 
+def save_png(path, rgba):
+    """uint8 HxWx4 -> PNG. Up to 256 distinct RGBA colours go into a palette with a tRNS table (under half the bytes),
+    kept only if it decodes to the very same RGBA; otherwise a plain RGBA PNG."""
+    # as 0xAABBGGRR numbers the colours sort by alpha, so tRNS lists only the ones that are not opaque
+    colours, idx = np.unique(rgba.view('<u4'), return_inverse=True)
+    if len(colours) <= 256:
+        pal = colours.view(np.uint8).reshape(-1, 4)
+        im = Image.fromarray(idx.reshape(rgba.shape[:2]).astype(np.uint8))
+        im.putpalette(pal[:, :3].tobytes())
+        buf = io.BytesIO()
+        im.save(buf, 'PNG', optimize=True, transparency=pal[pal[:, 3] < 255, 3].tobytes())
+        if np.array_equal(np.asarray(Image.open(buf).convert('RGBA')), rgba):
+            with open(path, 'wb') as f:
+                f.write(buf.getvalue())
+            return
+    Image.fromarray(rgba, 'RGBA').save(path, optimize=True)
+
+
 def pack_atlas(parts, width, colours, master, path):
     """Shelf-pack {name: {rgb, a, pivots}} into path.png + path.json with one shared palette. Returns (atlas, meta)."""
     pal = palette_of(np.concatenate([p['rgb'][p['a'] >= 0.4] for p in parts.values()]), None, colours)
@@ -164,7 +184,7 @@ def pack_atlas(parts, width, colours, master, path):
         meta['parts'][n] = {'rect': [x, y, w, h], 'pivots': {k: [round(c, 2) for c in v] for k, v in p['pivots'].items()}}
         print(' ', n, meta['parts'][n])
     atlas[atlas[..., 3] == 0, :3] = 0
-    Image.fromarray(atlas, 'RGBA').save(path + '.png', optimize=True)
+    save_png(path + '.png', atlas)
     with open(path + '.json', 'w') as f:
         json.dump(meta, f, separators=(',', ':'))
     print(path, atlas.shape, os.path.getsize(path + '.png'), 'bytes')

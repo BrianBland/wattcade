@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from key import binary_alpha, chroma, load, pack_atlas, palette_of, quantise, resize_premul
+from key import binary_alpha, chroma, load, pack_atlas, palette_of, quantise, resize_premul, save_png
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rite', 'art')
@@ -145,7 +145,7 @@ def sky(src, preview=None):
         atlas[y:y + h, x:x + w, 3] = mk.astype(np.uint8) * 255
         meta['parts'][k] = {'rect': [x, y, w, h]}
     atlas[atlas[..., 3] == 0, :3] = 0
-    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, 'sky.png'), optimize=True)
+    save_png(os.path.join(OUT, 'sky.png'), atlas)
     with open(os.path.join(OUT, 'sky.json'), 'w') as f:
         json.dump(meta, f, separators=(',', ':'))
     print('sky atlas', W, H, os.path.getsize(os.path.join(OUT, 'sky.png')), 'bytes', meta['parts'])

@@ -11,10 +11,10 @@ export interface Earned { ids: string[]; counters: Record<string, number>; recor
 
 const ridden = new Map<string, HeadlessResult>();
 /** A headless ride, ridden once per test file: rides are deterministic, so the same one asked for again is the same result. */
-export function rideOnce(game: GameModule, r: Pick<Scenario, 'script' | 'minutes' | 'seed' | 'simOpts' | 'media'>): HeadlessResult {
-  const o = { script: r.script, minutes: r.minutes, seed: r.seed, simOpts: r.simOpts, media: r.media }, key = `${game.id} ${JSON.stringify(o)}`;
+export function rideOnce(game: GameModule, r: Pick<Scenario, 'script' | 'minutes' | 'seed' | 'simOpts' | 'media' | 'until'>): HeadlessResult {
+  const o = { script: r.script, minutes: r.minutes, seed: r.seed, simOpts: r.simOpts, media: r.media }, key = `${game.id} ${JSON.stringify(o)} ${r.until ?? ''}`;
   let run = ridden.get(key);
-  if (!run) ridden.set(key, run = runHeadless({ game, ...o }));
+  if (!run) ridden.set(key, run = runHeadless({ game, ...o, until: r.until }));
   return run;
 }
 

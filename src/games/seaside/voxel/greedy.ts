@@ -4,12 +4,22 @@
 // matches meshChunk exactly. Per-voxel brightness jitter is NOT
 // baked here (it would stop every merge) — use voxelMaterial() to apply it in the fragment shader instead.
 import { CHUNK, VoxelGrid } from './grid';
-import { Buf, DEFAULT_AO, FACES, type MeshData, type MeshOpts } from './mesh';
+import { DEFAULT_AO, FACES, type MeshData, type MeshOpts } from './mesh';
+import { RectBuf, writeOut, type Rects } from './rects';
 
-export function meshChunkGreedy(grid: VoxelGrid, chunkKey: number, opts: MeshOpts): MeshData {
+/** One chunk as vertices. */
+export const meshChunkGreedy = (grid: VoxelGrid, chunkKey: number, opts: MeshOpts): MeshData => writeOut([greedyRects(grid, [chunkKey], opts)]);
+
+/** The rectangles of these chunks, in order. */
+export function greedyRects(grid: VoxelGrid, chunkKeys: Iterable<number>, opts: MeshOpts): Rects {
+  const out = new RectBuf();
+  for (const k of chunkKeys) sweepChunk(grid, k, opts, out);
+  return out.done(grid.size, grid.origin, opts.ao ?? DEFAULT_AO, !!opts.sunVis);
+}
+
+function sweepChunk(grid: VoxelGrid, chunkKey: number, opts: MeshOpts, out: RectBuf): void {
   const data = grid.chunks.get(chunkKey);
-  const empty = { positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), indices: new Uint32Array(0), faces: 0 };
-  if (!data) return empty;
+  if (!data) return;
   const [cx, cy, cz] = VoxelGrid.unkey(chunkKey);
   const base = [cx * CHUNK, cy * CHUNK, cz * CHUNK];
   // Limit all six sweeps to occupied bounds (props and shallow terrain often use very little of a chunk).
@@ -20,11 +30,8 @@ export function meshChunkGreedy(grid: VoxelGrid, chunkKey: number, opts: MeshOpt
     if (y < lo[1]) lo[1] = y; if (y > hi[1]) hi[1] = y;
     if (z < lo[2]) lo[2] = z; if (z > hi[2]) hi[2] = z;
   }
-  if (hi[0] < 0) return { ...empty, ...(opts.sunVis ? { sunVis: new Float32Array(0) } : {}) };
-  const s = grid.size, o = grid.origin, pal = opts.palette, aoK = opts.ao ?? DEFAULT_AO;
-  const pos = new Buf(4096), nor = new Buf(4096), col = new Buf(4096), sun: number[] = [];
-  const idx: number[] = [];
-  let faces = 0;
+  if (hi[0] < 0) return;
+  const s = grid.size, o = grid.origin;
   // mask[i + j*CHUNK]: 0 = no face; otherwise (v) | (occ0<<8) | (occ1<<10) | (occ2<<12) | (occ3<<14) | (canMergeU<<16) | (canMergeW<<17) | (sun<<18)
   const mask = new Int32Array(CHUNK * CHUNK);
   // Most neighbours are in this chunk. Only boundary AO/culling samples need a map lookup.
@@ -34,7 +41,8 @@ export function meshChunkGreedy(grid: VoxelGrid, chunkKey: number, opts: MeshOpt
     return grid.get(base[0] + x, base[1] + y, base[2] + z) ? 1 : 0;
   };
   const c = [0, 0, 0], q = [0, 0, 0];
-  for (const [a, sg] of FACES) {
+  for (let face = 0; face < FACES.length; face++) {
+    const [a, sg] = FACES[face];
     const u = ((a + 1) % 3) as 0 | 1 | 2, w = ((a + 2) % 3) as 0 | 1 | 2;
     for (let d = lo[a]; d <= hi[a]; d++) {
       // build the mask for this slice
@@ -83,31 +91,9 @@ export function meshChunkGreedy(grid: VoxelGrid, chunkKey: number, opts: MeshOpt
           }
         }
         for (let h = 0; h < H; h++) for (let k = 0; k < W; k++) mask[i + k + (j + h) * CHUNK] = 0;
-        // emit the quad
-        const v = key & 255, occ = [(key >> 8) & 3, (key >> 10) & 3, (key >> 12) & 3, (key >> 14) & 3];
-        const plane = base[a] + d + (sg > 0 ? 1 : 0);
-        const b0 = pos.n / 3;
-        for (let k = 0; k < 4; k++) {
-          const cu = k === 1 || k === 2 ? W : 0, cw = k >= 2 ? H : 0;
-          const vv = [0, 0, 0]; vv[a] = plane; vv[u] = base[u] + i + cu; vv[w] = base[w] + j + cw;
-          pos.push3(o[0] + vv[0] * s, o[1] + vv[1] * s, o[2] + vv[2] * s);
-          nor.push3(a === 0 ? sg : 0, a === 1 ? sg : 0, a === 2 ? sg : 0);
-          const kk = aoK[3 - occ[k]];
-          col.push3(pal[v * 3] * kk, pal[v * 3 + 1] * kk, pal[v * 3 + 2] * kk);
-          if (opts.sunVis) sun.push(((key >> 18) & 3) / 3);
-        }
-        const flip = occ[0] + occ[2] > occ[1] + occ[3];
-        if (sg > 0) {
-          if (flip) idx.push(b0 + 1, b0 + 2, b0 + 3, b0 + 1, b0 + 3, b0);
-          else idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
-        } else {
-          if (flip) idx.push(b0 + 1, b0 + 3, b0 + 2, b0 + 1, b0, b0 + 3);
-          else idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
-        }
-        faces++;
+        out.push(face, opts.palette, key & 255, (key >> 8) & 255, (key >> 18) & 3, base[a] + d + (sg > 0 ? 1 : 0), base[u] + i, base[w] + j, W, H);
         i += W;
       }
     }
   }
-  return { positions: pos.a.slice(0, pos.n), normals: nor.a.slice(0, nor.n), colors: col.a.slice(0, col.n), indices: Uint32Array.from(idx), faces, ...(opts.sunVis ? { sunVis: Float32Array.from(sun) } : {}) };
 }

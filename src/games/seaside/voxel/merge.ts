@@ -1,9 +1,13 @@
-// Pure concatenation of mesher output (no three.js), so workers can merge before transferring.
+// Pure concatenation of mesher output (no three.js); tiles held as rectangles get their vertices here.
 import type { MeshData } from './mesh';
+import { writeOut } from './rects';
 
 export function mergeMeshData(parts: MeshData[]): MeshData | null {
   parts = parts.filter((m) => m.faces);
   if (!parts.length) return null;
+  const rects = parts.flatMap((m) => m.rects ?? []);
+  if (rects.length === parts.length) return writeOut(rects, true);
+  parts = parts.map((m) => (m.rects ? writeOut([m.rects]) : m)); // some of each (nothing does this today)
   const nV = parts.reduce((n, m) => n + m.positions.length, 0), nI = parts.reduce((n, m) => n + m.indices.length, 0);
   const sun = parts.every((m) => m.sunVis) ? new Float32Array(nV / 3) : undefined;
   const frame = parts.every((m) => m.voxL && m.voxT) ? { voxL: new Float32Array(nV), voxT: new Float32Array((nV / 3) * 2) } : undefined;
@@ -22,4 +26,4 @@ export function mergeMeshData(parts: MeshData[]): MeshData | null {
 
 /** The typed arrays of a MeshData, for postMessage transfer lists. */
 export const transferables = (m: MeshData | null): ArrayBuffer[] =>
-  m ? [m.positions.buffer, m.normals.buffer, m.colors.buffer, m.indices.buffer, ...(m.sunVis ? [m.sunVis.buffer] : []), ...(m.voxL ? [m.voxL.buffer] : []), ...(m.voxT ? [m.voxT.buffer] : [])] as ArrayBuffer[] : [];
+  m?.rects ? [m.rects.data.buffer, m.rects.colors.buffer] as ArrayBuffer[] : m ? [m.positions.buffer, m.normals.buffer, m.colors.buffer, m.indices.buffer, ...(m.sunVis ? [m.sunVis.buffer] : []), ...(m.voxL ? [m.voxL.buffer] : []), ...(m.voxT ? [m.voxT.buffer] : [])] as ArrayBuffer[] : [];

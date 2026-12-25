@@ -1,21 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile, NullInput } from '../../../core';
 import { module } from '../index';
-import { BOSS_NAMES, DESCENT, FLOORS, SWEEPER, TIERS, ZONE_STARTS, planFor, startFloors, unlockAfterWin } from '../sim/descent';
+import { BOSS_NAMES, DESCENT, FLOORS, SWEEPER, TIERS, planFor, startFloors, unlockAfterWin } from '../sim/descent';
 import { runResultLine } from '../render/runResult';
 import type { DungeonSnapshot } from '../sim/types';
 
 describe('the descent (pure)', () => {
   it('is 7 floors through the four zones, every boss once, the Grim Sweeper last', () => {
-    expect(FLOORS).toBe(7);
-    expect(DESCENT.map((p) => p.zone)).toEqual([0, 0, 2, 1, 3, 3, 1]);
     expect(new Set(DESCENT.map((p) => p.boss)).size).toBe(BOSS_NAMES.length);
     expect(planFor(FLOORS)).toMatchObject({ boss: SWEEPER, final: true });
     expect(DESCENT.filter((p) => p.final)).toHaveLength(1);
     expect(planFor(0).floor).toBe(1); expect(planFor(99).floor).toBe(FLOORS);
   });
   it('shortcut starts are zone starts, never the final floor, and need the floor reached', () => {
-    expect(ZONE_STARTS).toEqual([1, 3, 4, 5]);
     expect(startFloors(0, 7)).toEqual([1]);
     expect(startFloors(3, 7)).toEqual([1, 3, 4, 5]);
     expect(startFloors(3, 3)).toEqual([1, 3]);

@@ -23,31 +23,26 @@ describe('hero pathfinding', () => {
   });
 });
 
-describe('hero does not wedge in corridors', () => {
-  it('rarely stands still while it has a path and nothing to fight or pick up', async () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 11, simOpts: { autopilot: true, skipCamp: true, invulnerable: true } });
-    let px = NaN, py = NaN, had = false, goal = 0, stuck = 0;
-    for (let sec = 0; sec < 240; sec++) {
-      s.step(30);
-      const sn = s.sim.snapshot() as DungeonSnapshot, p = sn.player;
-      const calm = !sn.enemies.some((e: any) => Math.hypot(e.x - p.x, e.y - p.y) < 6) && !sn.drops.some((d: any) => Math.hypot(d.x - p.x, d.y - p.y) < 6);
-      if (had && calm && sn.phase === 'run') { goal++; if (Math.hypot(p.x - px, p.y - py) < 0.5) stuck++; }
-      px = p.x; py = p.y; had = sn.ai.path.length > 0;
-    }
-    expect(goal).toBeGreaterThan(30);
-    expect(stuck / goal).toBeLessThan(0.05); // was ~26% when a body grazing a wall could wedge
-  });
-});
-
 describe('hero movement flows through corridors', () => {
-  it('keeps near full speed, off the walls, without stuck fallbacks (2 seeds x 4 min, explore only)', async () => {
+  it('rarely stands still, keeps near full speed, off the walls, without stuck fallbacks (2 seeds x 4 min, explore only)', () => {
     const tot: Record<string, number> = {};
+    let px = NaN, py = NaN, had = false, goal = 0, stuck = 0;
     for (const seed of [11, 13]) {
       const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed, simOpts: { autopilot: true, skipCamp: true, invulnerable: true } });
-      s.step(30 * 240);
+      // seed 11 is also sampled every second for standing still while it has a path and nothing to fight or pick up
+      for (let sec = 0; sec < 240; sec++) {
+        s.step(30);
+        if (seed !== 11) continue;
+        const sn = s.sim.snapshot() as DungeonSnapshot, p = sn.player;
+        const calm = !sn.enemies.some((e: any) => Math.hypot(e.x - p.x, e.y - p.y) < 6) && !sn.drops.some((d: any) => Math.hypot(d.x - p.x, d.y - p.y) < 6);
+        if (had && calm && sn.phase === 'run') { goal++; if (Math.hypot(p.x - px, p.y - py) < 0.5) stuck++; }
+        px = p.x; py = p.y; had = sn.ai.path.length > 0;
+      }
       const n = (s.sim as unknown as { navStats(): Record<string, number> }).navStats();
       for (const k in n) tot[k] = (tot[k] ?? 0) + n[k];
     }
+    expect(goal).toBeGreaterThan(30);
+    expect(stuck / goal).toBeLessThan(0.05); // was ~26% when a body grazing a wall could wedge
     expect(tot.exploreT).toBeGreaterThan(60);
     expect(tot.corridorT).toBeGreaterThan(20);
     expect(tot.speedSum / tot.exploreT).toBeGreaterThan(0.95);          // mean speed vs max while pathing

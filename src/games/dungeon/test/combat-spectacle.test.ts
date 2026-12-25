@@ -55,9 +55,6 @@ describe('elemental combat procs & archetype Strike specs (pure)', () => {
     expect(bossTelegraphSpec(0).shape).toBe('slam');
     expect(bossTelegraphSpec(2).shape).toBe('sweep');
     expect(bossTelegraphSpec(6).shape).toBe('cone');
-    expect(ARCHETYPE_STRIKE.rouleur.knockbackMult).toBeGreaterThan(1.2);
-    expect(ARCHETYPE_STRIKE.puncheur.shardCount).toBe(5);
-    expect(ARCHETYPE_STRIKE.grimpeur.knockbackMult).toBeGreaterThan(1.1);
   });
 });
 

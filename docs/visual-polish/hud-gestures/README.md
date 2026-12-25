@@ -8,11 +8,11 @@ The overworld opts into `GameHud.persistentLegend` because it has no pregame gui
 
 At 390 × 844 CSS px, the captured overworld reserves 52 px without a controller and 86.3 px with its persistent controller guide. The guide adds 26.3 px and an 8 px gap. Real game session captures use coarse-pointer Chromium emulation, device scale factor 1, zero safe-area inset and 5 simulation seconds of fake Z2 input. Shop gesture captures use an unlocked preset to expose overflow.
 
-![Overworld input modes](./overworld-inputs.png)
+![Overworld input modes](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud-gestures/overworld-inputs.png)
 
-![Touch action names](./touch-actions.png)
+![Touch action names](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud-gestures/touch-actions.png)
 
-[Shop before swipe](./screens/shop-before.png) · [Shop after swipe](./screens/shop-after.png)
+[Shop before swipe](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud-gestures/screens/shop-before.png) · [Shop after swipe](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud-gestures/screens/shop-after.png)
 
 Validation: 48 browser layout cases across all eight games and both input modes pass, including labels, long quotes, touch target bounds and conservative insets. The dedicated native gesture check uses real browser touch events to prove swipe/wheel scrolling, no purchase on drag or cancellation, a successful tap purchase, controller centering after manual scrolling, and live controller attach/detach. The 229-test shell/Hamster suite passed; the added inert-paddle regression passed in the final Pad suite. Typecheck and production build pass. Physical iPad/Bluefy validation remains.
 

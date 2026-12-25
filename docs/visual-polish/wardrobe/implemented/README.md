@@ -2,7 +2,7 @@
 
 Five new equipment slots — Bottoms, Hands, Feet, Eyewear, and Back — are available in the Locker. Jerseys is now Tops, with actual cropped, sleeveless, bikini, hoodie, jacket, coat, mesh, and knotted garment cuts. Tutu is the guaranteed level-36 reward. Every game awards exactly one signature title; levels award none.
 
-![Collection highlights](featured.png)
+![Collection highlights](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/featured.png)
 
 The active catalog has 219 items including starter/empty options, covering all 137 achievements and 69 level/pick reward entries. There are 94 new wearable designs (83 independent accessories/garments and 11 tops with new garment cuts). The 97 replaced original forms are removed from player inventories: 83 retirements, 11 slot moves, and three re-cuts. The complete source map is in [the rotation proposal](../UNLOCK-PROPOSAL.md).
 
@@ -12,11 +12,11 @@ Locker browsing groups are Ride, Rider, Company & effects, and Identity. Ships h
 
 ## Review artifacts
 
-- [Bottoms](bottoms.png), [tops](jersey.png), [hands](hands.png), [feet](feet.png), [eyewear](eyewear.png), [back](back.png)
-- [Desktop Locker](locker-desktop.png), [phone Locker](locker-phone.png)
-- [Cadenza ship selection](cadenza-ships.png), [locked ships](cadenza-locked.png)
-- [Scene-based censor effect](censor-scene-proof.png), [checks](censor-checks.json): actual pixelation of a featureless pantless rider, bike and background, with subtle noise.
-- [Canvas validation](render-checks.json): each new wearable changes visible rider pixels and has isolated shelf art; 300 combined outfit poses across all 25 bikes; retired items stay unavailable even to old profiles.
+- [Bottoms](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/bottoms.png), [tops](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/jersey.png), [hands](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/hands.png), [feet](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/feet.png), [eyewear](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/eyewear.png), [back](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/back.png)
+- [Desktop Locker](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/locker-desktop.png), [phone Locker](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/locker-phone.png)
+- [Cadenza ship selection](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/cadenza-ships.png), [locked ships](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/cadenza-locked.png)
+- [Scene-based censor effect](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/censor-scene-proof.png), [checks](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/censor-checks.json): actual pixelation of a featureless pantless rider, bike and background, with subtle noise.
+- [Canvas validation](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/wardrobe/implemented/render-checks.json): each new wearable changes visible rider pixels and has isolated shelf art; 300 combined outfit poses across all 25 bikes; retired items stay unavailable even to old profiles.
 
 ## Reproduce
 

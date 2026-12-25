@@ -14,15 +14,15 @@ The experiment changes four common treatments: token palette, display typography
 
 | Variant | Rider selector | Ride summary | Arcade selector |
 | --- | --- | --- | --- |
-| A | [Full capture](pocket-phone-riders.png) | [Full capture](pocket-desktop-summary.png) | [Full capture](pocket-desktop-arcade.png) |
-| B | [Full capture](sprint-phone-riders.png) | [Full capture](sprint-desktop-summary.png) | [Full capture](sprint-desktop-arcade.png) |
-| C | [Full capture](coinop-phone-riders.png) | [Full capture](coinop-desktop-summary.png) | [Full capture](coinop-desktop-arcade.png) |
+| A | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/pocket-phone-riders.png) | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/pocket-desktop-summary.png) | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/pocket-desktop-arcade.png) |
+| B | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/sprint-phone-riders.png) | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/sprint-desktop-summary.png) | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/sprint-desktop-arcade.png) |
+| C | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/coinop-phone-riders.png) | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/coinop-desktop-summary.png) | [Full capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/coinop-desktop-arcade.png) |
 
 
-- [Three phone rider selectors](phone-riders-comparison.png)
-- [Including the current theme](phone-riders-baseline.png)
-- [Three desktop ride summaries](desktop-summary-comparison.png)
-- [Three desktop selectors](desktop-arcade-comparison.png)
+- [Three phone rider selectors](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/phone-riders-comparison.png)
+- [Including the current theme](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/phone-riders-baseline.png)
+- [Three desktop ride summaries](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/desktop-summary-comparison.png)
+- [Three desktop selectors](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/arcade-variants/desktop-arcade-comparison.png)
 
 The captures use production components over the actual renderer, with identical synthetic rider/session data and a fixed clock. The rider XP fixture is set to 62% so the progress treatments are visible. Controller/effort colors are left semantic; the variants do not add persistent HUD strips, big touch controls or decorative animations.
 

@@ -72,7 +72,8 @@ A separate convenience sample is the first ten CI runs in a newest-first
 attempt 1, on newer revisions. Successful check median: 444 s; test-step median:
 423 s. Including cancellation: 3,990 runner-seconds, 71 rounded runner-minutes.
 This sample is context, not a comparison with the checkout's tests or a population
-estimate. See `docs/ci/hosted-baseline.json` for retained IDs and step timestamps.
+estimate. The retained IDs and step timestamps are in git history
+(`docs/ci/hosted-baseline.json` at 111c699e).
 
 Runner-seconds are elapsed allocated machine time, not CPU time. Rounded minutes
 are `sum(ceil(job_seconds / 60))`, a billing proxy. This is a public repository;
@@ -182,8 +183,8 @@ Additional checks passed:
   leaves the input array unchanged and preserves empty inventories and project boundaries;
   cached failures run first and live durations override cold hints.
 
-Machine-readable local receipts and inventory digests are in
-`docs/ci/local-results.json`. The full suite ran for both variants and again on
+Machine-readable local receipts and inventory digests are in git history
+(`docs/ci/local-results.json` at 111c699e). The full suite ran for both variants and again on
 Node 22. No affected tests were omitted and no test/source behavior was changed.
 Superseded Seaside-review cancellation is validated structurally; its savings
 have not been measured. No production or preview deployment was performed.

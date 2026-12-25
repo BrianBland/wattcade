@@ -6,9 +6,9 @@ After Summary, show already-earned fixed rewards with an optional Equip action. 
 
 | Screen | Desktop | Phone |
 | --- | --- | --- |
-| Unlock | ![Unlock desktop](unlock-desktop.png) | ![Unlock phone](unlock-phone.png) |
-| Selection | ![Selection desktop](pick-desktop.png) | ![Selection phone](pick-phone.png) |
-| Locker | ![Locker desktop](locker-desktop.png) | ![Locker phone](locker-phone.png) |
+| Unlock | ![Unlock desktop](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/rewards/unlock-desktop.png) | ![Unlock phone](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/rewards/unlock-phone.png) |
+| Selection | ![Selection desktop](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/rewards/pick-desktop.png) | ![Selection phone](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/rewards/pick-phone.png) |
+| Locker | ![Locker desktop](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/rewards/locker-desktop.png) | ![Locker phone](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/rewards/locker-phone.png) |
 
 ## Reproduce
 Start `npm run dev -- --host 127.0.0.1 --port 5199 --strictPort`, then `node scripts/capture-cosmetic-review.mjs --stills` with Chromium at `/usr/bin/chromium`. Omit `--stills` to also capture the independent trail clip (requires ffmpeg). Output defaults to `/tmp/wattcade-rewards`; supply a directory argument to override it. `REVIEW_URL` can target another local server.

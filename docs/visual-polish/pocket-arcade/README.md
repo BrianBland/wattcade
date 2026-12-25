@@ -12,7 +12,7 @@ shell chrome. These captures use the default styles, with no variant parameter.
 - The HUD uses the warm palette while retaining its numeric typography, balanced
   gear stepper, compact dimensions and controller/touch behavior.
 
-Source: `src/ui/tokens.ts`, `widgets.css`, `canvas.ts` and
+Source: `src/ui/tokens.ts`, `widgets.css` and
 `src/shell/chrome/chrome.css`. The canonical [style guide](../../UI_STYLE_GUIDE.md)
 explains adoption. No runtime dependencies or new persistent settings were added.
 
@@ -36,7 +36,7 @@ Accordingly, they are not exposed in Settings. They remain reviewable through
 | Music | [Phone](phone-media.png) |
 | Connection | [Small phone](phone-connect.png) |
 | Achievement notification | [Phone](phone-achievement.png) |
-| Shared DOM and Canvas widgets | [Desktop gallery](desktop-ui-kit.png) |
+| Shared widgets | [Desktop gallery](desktop-ui-kit.png) |
 
 Reproduce using Vite, with HMR disabled when writing capture files into the repo:
 `/dev/chrome-review.html?game=warmup&manual=1&fake=0&legend=0&proof=1&view=riders`.

@@ -4,35 +4,35 @@ These are working production components over the actual game renderer. Rider/dev
 
 Canonical design rules and integration examples: [UI style guide](../../UI_STYLE_GUIDE.md). The interactive DOM/Canvas component gallery is `/dev/ui-kit.html` when Vite is running.
 
-![Remaining chrome review](desktop-finish-review.png)
+![Remaining chrome review](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-finish-review.png)
 
-[Original setup/rider/pause review](desktop-review.png) · [DOM/Canvas gallery capture](desktop-ui-kit.png) · [Phone gallery](phone-ui-kit.png)
+[Original setup/rider/pause review](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-review.png) · [DOM/Canvas gallery capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-ui-kit.png) · [Phone gallery](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-ui-kit.png)
 
-[Phone review at full resolution](phone-review.png)
+[Phone review at full resolution](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-review.png)
 
 | Screen | Desktop 1180×820 | Phone 390×844 | Landscape 844×390 |
 | --- | --- | --- | --- |
-| Connection | [Capture](desktop-connect.png) | [Capture](phone-connect.png) | [Capture](landscape-connect.png) |
-| Rider selection | [Capture](desktop-riders.png) | [Capture](phone-riders.png) | [Capture](landscape-riders.png) |
-| New rider | [Capture](desktop-new-rider.png) | [Capture](phone-new-rider.png) | [Capture](landscape-new-rider.png) |
-| Edit rider | [Capture](desktop-edit-rider.png) | [Capture](phone-edit-rider.png) | [Capture](landscape-edit-rider.png) |
-| Pause | [Capture](desktop-pause.png) | [Capture](phone-pause.png) | [Capture](landscape-pause.png) |
-| Result banner | [Capture](desktop-result.png) | [Capture](phone-result.png) | Verified in browser matrix |
-| Ride summary | [Capture](desktop-summary.png) | [Capture](phone-summary.png) | Verified in browser matrix |
-| Achievements page | [Capture](desktop-achievements.png) | [Capture](phone-achievements.png) | Verified in browser matrix |
-| Arcade selector | [Capture](desktop-arcade.png) | [Capture](phone-arcade.png) | [Capture](landscape-arcade.png) |
-| Music browser | [Capture](desktop-media.png) | [Capture](phone-media.png) | Verified in browser matrix |
-| Controls guide | [Capture](desktop-controls.png) | [Capture](phone-controls.png) | Verified in browser matrix |
-| Loading | [Capture](desktop-loading.png) | [Capture](phone-loading.png) | Verified in browser matrix |
-| Error | [Capture](desktop-error.png) | [Capture](phone-error.png) | Verified in browser matrix |
-| Achievement | [Capture](desktop-achievement.png) | [Capture](phone-achievement.png) | [Capture](landscape-achievement.png) |
+| Connection | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-connect.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-connect.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/landscape-connect.png) |
+| Rider selection | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-riders.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-riders.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/landscape-riders.png) |
+| New rider | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-new-rider.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-new-rider.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/landscape-new-rider.png) |
+| Edit rider | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-edit-rider.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-edit-rider.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/landscape-edit-rider.png) |
+| Pause | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-pause.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-pause.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/landscape-pause.png) |
+| Result banner | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-result.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-result.png) | Verified in browser matrix |
+| Ride summary | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-summary.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-summary.png) | Verified in browser matrix |
+| Achievements page | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-achievements.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-achievements.png) | Verified in browser matrix |
+| Arcade selector | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-arcade.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-arcade.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/landscape-arcade.png) |
+| Music browser | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-media.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-media.png) | Verified in browser matrix |
+| Controls guide | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-controls.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-controls.png) | Verified in browser matrix |
+| Loading | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-loading.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-loading.png) | Verified in browser matrix |
+| Error | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-error.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-error.png) | Verified in browser matrix |
+| Achievement | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/desktop-achievement.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-achievement.png) | [Capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/landscape-achievement.png) |
 
 - Connection: flat device rows with pixel icons, live readings and explicit connect/disconnect. Setup instructions expand on demand; saved watches, retry/cancel, controller pairing and the optional media form remain available. Media setup starts collapsed, including for saved configurations; its summary shows Optional/Enabled/Connected. Tap, keyboard or controller A expands it. The device list scrolls while Continue remains reachable. No duplicate Add watch action when Connect already opens the picker and no saved watches exist.
 - Rider selection: compact roster and one animated selected-rider showcase. Touch previews a rider, then starts with Ride; phone rosters scroll with gestures. Controller up/down or left/right chooses, A rides and Y edits.
 - New/edit rider: flat scrolling settings rows, a live rider preview and reachable Save/Cancel. Touch color choices have 44px targets; delete and backup actions remain available. Aim is removed from both forms without altering saved aim behavior.
 - Pause: a left sheet with vertical navigation, flat settings and clear Resume. Retains help/history/restart/finish, fake-bike instructions when applicable and game-specific actions. Long menus scroll.
 - Achievements: a temporary upper-right banner with a pixel trophy, unlocked goal and bonus XP; clears after six seconds. The earning and saving rules are unchanged.
-- Remaining chrome: result/summary/achievement pages, selector toolbar/carousel, music library/queue/preview, controls help and loading/error states share canonical DOM widgets and token values. Phone music uses Browse/Queue/Preview tabs; [queue](phone-media-queue.png) and [preview](phone-media-preview.png) captures show the other panels. Summary supports controller scrolling; results and summary use the rider's units. Carousel cards start at their measured size, share a centerline and sit immediately below the toolbar in a strip sized to their content, leaving the overworld below; short landscape uses a side-by-side card; toolbar help escapes overflow clipping.
+- Remaining chrome: result/summary/achievement pages, selector toolbar/carousel, music library/queue/preview, controls help and loading/error states share canonical DOM widgets and token values. Phone music uses Browse/Queue/Preview tabs; [queue](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-media-queue.png) and [preview](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/chrome/phone-media-preview.png) captures show the other panels. Summary supports controller scrolling; results and summary use the rider's units. Carousel cards start at their measured size, share a centerline and sit immediately below the toolbar in a strip sized to their content, leaving the overworld below; short landscape uses a side-by-side card; toolbar help escapes overflow clipping.
 - Physical controller labels only appear with an attached controller. All real buttons retain at least 44px height; instrument readings retain the existing compact HUD. Mobile sheets use a stronger backdrop for legibility.
 
 ## Reproduce

@@ -563,9 +563,9 @@ FIT export, Garmin/Strava upload (the watch records the ride for now; `SessionRe
 
 ## §9 Execution plan (orchestrator)
 
-Keep your own context small: you coordinate; subagents do the building. Use `model: "sonnet"` for every subagent. Maintain `PROGRESS.md` (a checklist of phases and agents with status) so the work can resume in a new session if usage runs out, and commit after every phase.
+Keep your own context small: you coordinate; subagents do the building. Use `model: "sonnet"` for every subagent. Commit after every phase, so the work can resume in a new session.
 
-**Phase 0 — scaffold:** git init; Vite + Preact + TS; deps; scripts (`dev`, `dev:ipad`, `build`, `preview`, `test`, `typecheck`, `sim`, `sim:all`, `deploy`); `src/contracts.ts`; empty owned folders; placeholder game modules + registry; `scripts/sim.ts` placeholder; `CLAUDE.md`; this file at `docs/SPEC.md`. Typecheck + build pass. Commit "phase 0".
+**Phase 0 — scaffold:** git init; Vite + Preact + TS; deps; scripts (`dev`, `dev:ipad`, `build`, `preview`, `test`, `typecheck`, `sim`, `sim:all`, `deploy`); `src/contracts.ts`; empty owned folders; placeholder game modules + registry; `scripts/sim.ts` placeholder; `AGENTS.md`; this file at `docs/SPEC.md`. Typecheck + build pass. Commit "phase 0".
 
 **Phase 1 — Wave 1 (parallel):** 8 Sonnet subagents A–H.
 

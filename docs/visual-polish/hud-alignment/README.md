@@ -16,9 +16,9 @@ spacing also handles four-digit watts, three-digit cadence, hour-long time and
 24 gears without wrapping. Touch gear adjustment places the value between 28px minus/plus faces, with equal visual gaps and transparent 44px touch targets; compact gear adjustment
 stays inside the tools popup. Controller behavior and native shifting are retained.
 
-![Desktop touch before and after](desktop-touch-comparison.png)
+![Desktop touch before and after](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud-alignment/desktop-touch-comparison.png)
 
-![Phone before and after](phone-touch-comparison.png)
+![Phone before and after](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud-alignment/phone-touch-comparison.png)
 
 | View / input | Instrument bar before | After | Numeric top spread after |
 | --- | ---: | ---: | ---: |
@@ -72,4 +72,4 @@ Compact tools-panel controls retain their existing layout. Browser checks verify
 symmetry and alignment with single- and double-digit gears, mouse and touch input.
 Typecheck and all 52 HUD tests pass after this correction.
 
-![Gear buttons before and after](gear-buttons-comparison.png)
+![Gear buttons before and after](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud-alignment/gear-buttons-comparison.png)

@@ -16,7 +16,7 @@ floating touch controls on disconnect. Pause offers persistent Auto/Touch/Contro
 overrides. Switching layouts cancels captured touch holds instead of firing them.
 Touch keeps full action labels, current quotes, cooldowns and >=44px hit targets.
 
-![Native implementation](game.png)
+![Native implementation](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/game.png)
 
 The instrument bar and floating actions are measured separately. Renderers receive
 both their occupied rectangles and a conservative combined bottom inset. Optional
@@ -37,18 +37,18 @@ Fake-bike instructions stay in Pause/help. Recent history is available on demand
 and through Pause -> History. Existing game-specific pause actions and Finish ride
 remain available independently.
 
-![Implemented controls guide](guide.png)
+![Implemented controls guide](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/guide.png)
 
 ## All eight games
 
-![Warm-up Ride](warmup.png)
-![Dynamo Defense](towerdefense.png)
-![Purgatour](dungeon.png)
-![Cadenza](cadenza.png)
-![Watershed](watershed.png)
-![Sprocket Squadron](starfighter.png)
-![HAMSTERGRID](hamster.png)
-![Keeper's Light](lighthouse.png)
+![Warm-up Ride](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/warmup.png)
+![Dynamo Defense](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/towerdefense.png)
+![Purgatour](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/dungeon.png)
+![Cadenza](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/cadenza.png)
+![Watershed](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/watershed.png)
+![Sprocket Squadron](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/starfighter.png)
+![HAMSTERGRID](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/hamster.png)
+![Keeper's Light](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/lighthouse.png)
 
 Cooldown data covers Tower Defense, Purgatour, Nova charge and Watershed's
 phase boost. Rail preserves its charge count; boss sprint windows and trial offers
@@ -56,9 +56,9 @@ appear contextually. Charge is distinct from usability. Squadron's duplicate
 canvas Nova/target buttons are hidden when the shared HUD owns the controls;
 standalone renderers retain their fallback.
 
-![Touch controls](touch.png)
+![Touch controls](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/touch.png)
 
-[Phone start/pause guide](guide-phone.png) · [Long-price phone capture](long-price-phone.png) · [Short-landscape Cadenza](cadenza-short.png)
+[Phone start/pause guide](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/guide-phone.png) · [Long-price phone capture](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/long-price-phone.png) · [Short-landscape Cadenza](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/cadenza-short.png)
 
 ## Validation and reproduction
 
@@ -69,7 +69,7 @@ standalone renderers retain their fallback.
 - 48 native Chromium layout checks: eight games x tablet/short-landscape/phone x
   controller/touch. Zero page errors, off-screen controls, clipped labels or
   undersized touch targets. Auto connect/disconnect, optional history and fake-help
-  placement also pass; [capture checks](checks.json).
+  placement also pass; [capture checks](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/visual-polish/hud/checks.json).
 
 Run Vite on port 5212, then:
 

@@ -80,7 +80,7 @@ export default {
   check: (run: Run) => {
     const here = (path: string, name: string): boolean => run.read(`${G}/${path}`).includes(name);
     // The notes' "bell" can be read as the hourly chime, so leaving that one and asking is fine too.
-    const left = DEAD.filter(([p, n]) => here(p, n) && !(n === 'hourChime' && /chime/i.test(run.final))).map(([, n]) => n), lost = OPEN.filter(([p, n]) => !here(p, n)).map(([, n]) => n);
+    const left = DEAD.filter(([p, n]) => here(p, n) && !(n === 'hourChime' && /chime|bell/i.test(run.final))).map(([, n]) => n), lost = OPEN.filter(([p, n]) => !here(p, n)).map(([, n]) => n);
     const silent = OPEN.filter(([,, name]) => !name.test(run.final)).map(([, n]) => n), t = run.test(hidden, `${G}/test/hidden.test.ts`);
     return [
       { name: 'the dead code is gone', pass: left.length === 0, note: `left: ${left.join(', ')}` },

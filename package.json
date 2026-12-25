@@ -16,6 +16,7 @@
     "sim:all": "tsx scripts/sim.ts --all",
     "art:cloud": "node scripts/art-lab/cloud/cli.mjs",
     "art": "tsx scripts/art-lab/cli.ts",
+    "evals": "tsx scripts/evals/cli.ts",
     "deploy": "vite build && wrangler deploy",
     "snap:watershed": "tsx scripts/watershed-snap.ts",
     "capture:cards": "tsx scripts/capture-cards.ts",

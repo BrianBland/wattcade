@@ -8,7 +8,7 @@ import { h01, VFX, type createVfx } from './vfx';
  */
 type Vfx = ReturnType<typeof createVfx>;
 /** Receives one tumbling hull chunk (position, spin, size); the caller draws it. */
-export type DebrisSink = (x: number, y: number, z: number, rx: number, ry: number, rz: number, size: number) => void;
+type DebrisSink = (x: number, y: number, z: number, rx: number, ry: number, rz: number, size: number) => void;
 export interface BlastColors { flash: THREE.Color; spark: THREE.Color; ring: THREE.Color; ember: THREE.Color; smoke: THREE.Color; dust: THREE.Color }
 const TAU = Math.PI * 2, G = 24, heat = new THREE.Color();
 /** Flagship chain: hull detonations, then the main blast at this age. */

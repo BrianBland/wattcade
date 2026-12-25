@@ -3,8 +3,8 @@ import { mulberry } from '../sim/rng';
 export { mulberry };
 export interface BiomeParams { seed: number; u: [number, number, number, number]; a: number; highway: boolean; highwayX: number }
 /**
- * Shader params `u` by biome — city: street spacing/offset across and along; canyon: two river frequencies and phases.
- * Other biomes ignore them.
+ * Shader params `u` by biome — city: street spacing/offset across and along; canyon: two river frequencies and phases;
+ * lava: the same river; arctic: floe field offset and floe size. Carrier and ocean ignore them.
  */
 export function biomeParams(biome: number, seed: number): BiomeParams {
   const r = mulberry(seed ^ 0x51ed27);

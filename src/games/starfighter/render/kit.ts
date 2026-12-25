@@ -25,10 +25,10 @@ function hull(len: number, beam: number, h: number, color: string, bow = 0.22, s
   s.lineTo(-B, -L + len * bow); s.quadraticCurveTo(-B * 1.05, -L + len * bow * 0.6, 0, -L);
   const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 6 });
   g.rotateX(Math.PI / 2); g.translate(0, h - h * 0.35, 0); // most of the hull above water, a little below
-  return colored(g.toNonIndexed(), color);
+  return colored(g, color);
 }
 const merge = (parts: Part[]) => { const g = mergeGeometries(parts.map(p => { p.deleteAttribute('uv'); return p; }))!; parts.forEach(p => p.dispose()); g.computeVertexNormals(); return g; };
-const GREY = '#6c7a89', DARK = '#3a4552', DECK = '#5d6670', LIGHT = '#aab6c2', RED = '#7a2e2e', WIN = '#9fe8ff';
+const GREY = '#6c7a89', DARK = '#3a4552', DECK = '#5d6670', LIGHT = '#aab6c2', WIN = '#9fe8ff';
 
 /** Supercarrier: angled flight deck overhanging the hull, island with mast and radar, deck edge elevators. */
 function carrierShip(): Part {
@@ -87,7 +87,7 @@ function island(): Part {
 }
 /** Broadleaf tree: a trunk and a clumped canopy of lumpy blobs in varied greens (base at y = 0, ~3 units tall). */
 function tree(): Part {
-  const blob = (r: number, x: number, y: number, z: number, color: string) => { const g = new THREE.IcosahedronGeometry(r, 1); g.translate(x, y, z); return colored(g.toNonIndexed(), color); };
+  const blob = (r: number, x: number, y: number, z: number, color: string) => { const g = new THREE.IcosahedronGeometry(r, 1); g.translate(x, y, z); return colored(g, color); };
   return merge([cyl(0.12, 0.18, 1.3, 0, 0.65, 0, '#5a4330', 6), blob(0.95, 0, 1.9, 0, '#3f7d4c'), blob(0.7, 0.6, 1.6, 0.3, '#4a8f55'), blob(0.65, -0.55, 1.65, -0.25, '#36703f'), blob(0.6, 0.1, 2.5, -0.2, '#56a061')]);
 }
 /** Sphere part (radomes, domes, tanks). */
@@ -141,7 +141,7 @@ function fuelStation(): Part { // 10 long: tanks, pipework and a hose cabinet
 /** Stealth island: raked, faceted tower walls, flat radar arrays, one integrated mast. */
 function islandStealth(): Part {
   const s = new THREE.Shape(); s.moveTo(-3, -6); s.lineTo(3, -5); s.lineTo(3, 5); s.lineTo(-3, 6); s.lineTo(-3, -6);
-  const tower = new THREE.ExtrudeGeometry(s, { depth: 9, bevelEnabled: false }).toNonIndexed(); tower.rotateX(-Math.PI / 2);
+  const tower = new THREE.ExtrudeGeometry(s, { depth: 9, bevelEnabled: false }); tower.rotateX(-Math.PI / 2);
   const pos = tower.getAttribute('position'); for (let i = 0; i < pos.count; i++) { const y = pos.getY(i), k = 1 - y / 9 * 0.32; pos.setX(i, pos.getX(i) * k); pos.setZ(i, pos.getZ(i) * k); }
   const p: Part[] = [colored(tower, '#9aa5b0'), box(3.6, 0.6, 7.2, 0, 9.3, 0, '#9aa5b0'), box(4.1, 0.7, 1.4, 0, 6, -4.2, WIN), box(0.2, 2.6, 2.6, 2.75, 5.5, 0, BLK), box(0.2, 2.6, 2.6, -2.75, 5.5, 0, BLK)];
   const mast = new THREE.ConeGeometry(1.4, 6, 4).toNonIndexed(); mast.translate(0, 12.6, 0.5); p.push(colored(mast, '#9aa5b0'), cyl(0.08, 0.1, 3, 0, 17, 0.5, DARK, 5));
@@ -300,7 +300,7 @@ function mesa(): Part {
   const parts: Part[] = [], layer = (r: number, y0: number, h: number, seed: number) => {
     const shape = new THREE.Shape(), N = 14;
     for (let i = 0; i <= N; i++) { const a = (i / N) * Math.PI * 2, rr = r * (0.78 + 0.34 * vnoise(Math.cos(a) * 2 + 4, Math.sin(a) * 2 + 4, seed, 3)); const px = Math.cos(a) * rr, pz = Math.sin(a) * rr * 0.8; if (i) shape.lineTo(px, pz); else shape.moveTo(px, pz); }
-    const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, steps: 2 }).toNonIndexed(); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0); parts.push(g);
+    const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, steps: 2 }); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0); parts.push(g);
   };
   const talus = new THREE.CylinderGeometry(0.95, 1.25, 0.25, 16, 1).toNonIndexed(); talus.translate(0, 0.12, 0); parts.push(talus);
   layer(1.0, 0.2, 0.32, 1); layer(0.9, 0.52, 0.28, 2); layer(0.8, 0.8, 0.22, 3);
@@ -327,7 +327,7 @@ function crag(): Part {
 function scrub(): Part {
   const parts: Part[] = [];
   for (const [x, z, r, c] of [[0, 0, 0.42, '#6d7240'], [0.3, 0.15, 0.3, '#857a45'], [-0.28, -0.1, 0.32, '#5b6438'], [0.05, -0.3, 0.26, '#7a7c4a']] as const) {
-    const b = new THREE.IcosahedronGeometry(r, 0).toNonIndexed(); b.scale(1, 0.55, 1); b.translate(x, r * 0.4, z); parts.push(colored(b, c));
+    const b = new THREE.IcosahedronGeometry(r, 0); b.scale(1, 0.55, 1); b.translate(x, r * 0.4, z); parts.push(colored(b, c));
   }
   const g = mergeGeometries(parts.map(p => { p.deleteAttribute('uv'); return p; }))!; parts.forEach(p => p.dispose());
   displace(g, 0.08, 5, 61); return finish(g);
@@ -529,7 +529,7 @@ function station(polar: boolean): Part {
   };
   p.push(...module(13, 4.6, -3, -3, m1), ...module(9, 4, 6.5, 3.2, m2), box(3, 2.2, 2.4, 2.2, 2.9, -0.2, '#3e464e')); // link corridor
   for (const [x, z, r] of [[-11, 5, 2.6], [-5.5, 6.5, 1.8]] as const) {
-    const g = new THREE.IcosahedronGeometry(r, 1).toNonIndexed(); g.translate(x, 1.4 + r * 0.55, z); p.push(colored(g, dome), cyl(r * 0.8, r * 0.85, 1.6, x, 0.9, z, steel, 10));
+    const g = new THREE.IcosahedronGeometry(r, 1); g.translate(x, 1.4 + r * 0.55, z); p.push(colored(g, dome), cyl(r * 0.8, r * 0.85, 1.6, x, 0.9, z, steel, 10));
   }
   for (const x of [8.4, 10.6]) { const t = new THREE.CylinderGeometry(0.9, 0.9, 5.2, 12).toNonIndexed(); t.rotateX(Math.PI / 2); t.translate(x, 1.5, -6.5); p.push(colored(t, polar ? '#9aa2a8' : '#a9542e')); for (const z of [-8.3, -4.7]) p.push(box(1.6, 0.7, 0.3, x, 0.6, z, steel)); }
   for (const [x, z, c] of [[-1, 8.2, '#5d7a52'], [0.4, 8.6, '#7a6a48'], [-0.2, 7.4, '#5d7a52']] as const) p.push(box(1.2, 1, 1.2, x, 0.8, z, c));
@@ -717,9 +717,8 @@ export const isKitGeometry = (g: THREE.BufferGeometry) => Object.values(cache).i
 
 /** Soft cloud-bank texture (drawn once): overlapping noisy puffs with a sunlit top-left and shaded base. */
 let cloudTex: THREE.CanvasTexture | null = null;
-export function cloudTexture(): THREE.Texture | null {
+export function cloudTexture(): THREE.Texture {
   if (cloudTex) return cloudTex;
-  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!;
   let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 70; i++) {

@@ -5,8 +5,8 @@ import { after, clamp } from './director';
  * Pure function of program time (beats, phrases, sections and intensity are known ahead), so choreographed fire can
  * still be authored to miss it. `lift` is a visual height offset (figure-eights, beat dips); it never affects combat.
  */
-export type WeavePattern = 'sway' | 'figure8' | 'dip' | 'sweep';
-export const WEAVE = {
+type WeavePattern = 'sway' | 'figure8' | 'dip' | 'sweep';
+const WEAVE = {
   amp: { intro: 3, verse: 4.5, build: 5.5, drop: 6.5, break: 3.5, outro: 3 } as Record<SectionKind, number>,
   beatsPerSwing: { intro: 2, verse: 2, build: 2, drop: 1, break: 4, outro: 4 } as Record<SectionKind, number>,
   patterns: { intro: ['sweep', 'figure8'], verse: ['sway', 'figure8', 'dip'], build: ['sway', 'dip'], drop: ['sway', 'figure8', 'dip'],

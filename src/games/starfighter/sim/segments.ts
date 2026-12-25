@@ -7,7 +7,7 @@ import { after } from './director';
 /** `part` counts segments within one song (0 = the song's first place; mixes split into parts 1, 2, …). */
 export interface Segment { index: number; t0: number; t1: number; title: string; part: number; seed: number; biome: number; bossAt: number | null }
 /** Biome ids (render/space.ts draws them). Open biomes lie on world axes, so the route may turn over them. */
-export const BIOME = { carrier: 0, city: 1, canyon: 2, ocean: 3, arctic: 4, lava: 5 } as const;
+const BIOME = { carrier: 0, city: 1, canyon: 2, ocean: 3, arctic: 4, lava: 5 } as const;
 export const isOpenBiome = (b: number) => b === BIOME.city || b === BIOME.ocean || b === BIOME.arctic;
 export const SEGMENT = { minS: 120, maxS: 420, targetS: 330, seamWindowS: 90, minBossSegS: 150, bossLeadS: 80, firstBossS: 120, biomes: 6 };
 const hash = (text: string) => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
@@ -35,13 +35,13 @@ function seam(tl: MediaTimeline, target: number, lo: number, hi: number): number
   return near ?? target;
 }
 /** Boss arrival: the strongest drop in the back half that leaves time to fight before the scorecard. */
-function bossFor(tl: MediaTimeline | undefined, t0: number, t1: number, first: boolean): number | null {
+function bossFor(tl: MediaTimeline, t0: number, t1: number, first: boolean): number | null {
   const len = t1 - t0; if (len < SEGMENT.minBossSegS) return null;
   const lo = Math.max(t0 + len * 0.4, first ? SEGMENT.firstBossS : 0), hi = t1 - SEGMENT.bossLeadS;
   if (hi <= lo) return null;
-  const drop = tl?.sections.filter(s => s.kind === 'drop' && s.t0 >= lo && s.t0 <= hi).sort((a, b) => b.energy - a.energy || a.t0 - b.t0)[0];
+  const drop = tl.sections.filter(s => s.kind === 'drop' && s.t0 >= lo && s.t0 <= hi).sort((a, b) => b.energy - a.energy || a.t0 - b.t0)[0];
   if (drop) return drop.t0;
-  const target = lo + (hi - lo) * 0.4, phrases = tl?.phrases ?? [];
+  const target = lo + (hi - lo) * 0.4, phrases = tl.phrases;
   const p = phrases[after(phrases, target - 0.001)];
   return p !== undefined && p <= hi ? p : target;
 }
@@ -64,8 +64,8 @@ export function planSegments(tl: MediaTimeline): Segment[] {
   }
   return out;
 }
-/** Without a timeline (harness/endless): fixed windows with one boss each, matching the old cadence. */
-export function fallbackSegment(index: number, every: number, firstBoss: number): Segment {
+/** Without a timeline (harness/endless): fixed windows with one boss each. */
+function fallbackSegment(index: number, every: number, firstBoss: number): Segment {
   const t0 = index * every, seed = hash(`endless#${index}`);
   return { index, t0, t1: t0 + every, title: '', part: 0, seed, biome: (seed % SEGMENT.biomes + index) % SEGMENT.biomes, bossAt: t0 + (index === 0 ? Math.min(firstBoss, every * 0.5) : every * 0.42) };
 }
@@ -86,22 +86,22 @@ export function createSegmenter(tl: MediaTimeline | undefined, every: () => numb
     return found ? { ...found, index } : fallbackSegment(index, every(), firstBoss());
   };
   return {
-    at(p: number): { segment: Segment; changed: boolean } {
-      if (!current) { current = pick(p, 0); return { segment: current, changed: true }; }
-      if (p < current.t1 || isFinal(current)) return { segment: current, changed: false };
+    at(p: number): Segment {
+      if (!current) return current = pick(p, 0);
+      if (p < current.t1 || isFinal(current)) return current;
       const prev: Segment = current, next = pick(Math.max(p, prev.t1), prev.index + 1);
       if (next.biome === prev.biome) next.biome = (next.biome + 1) % SEGMENT.biomes;
       // A revised timeline never moves the start backwards; a boss time already passed is dropped.
       next.t0 = Math.max(next.t0, prev.t1); if (next.t1 < next.t0 + 30) next.t1 = next.t0 + Math.max(30, every());
       if (next.bossAt !== null && next.bossAt < next.t0 + 20) next.bossAt = null;
-      current = next; return { segment: next, changed: true };
+      return current = next;
     },
     /** Upcoming segment (for terrain transitions), planned from the current timeline; may still change. Null when the current one is final. */
     peek(): Segment | null { if (!current || isFinal(current)) return null; const n = pick(current.t1, current.index + 1); if (n.biome === current.biome) n.biome = (n.biome + 1) % SEGMENT.biomes; return n; },
   };
 }
-export type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
-export interface SegmentStats { onTargetFrac: number; clearRate: number; perfectFrac: number; eliteFrac: number | null; boss: 'defeated' | 'escaped' | null }
+type Grade = 'S' | 'A' | 'B' | 'C' | 'D';
+interface SegmentStats { onTargetFrac: number; clearRate: number; perfectFrac: number; eliteFrac: number | null; boss: 'defeated' | 'escaped' | null }
 /**
  * Segment grade: steady riding (45), clear rate (30), flair (15: perfect formations, elites), flagship (10).
  * Effort is time on target, never extra watts; a rider who never touches the paddles can still reach A.

@@ -33,19 +33,19 @@ describe('segments', () => {
   });
   it('commits the current segment through timeline revisions and falls back to fixed windows without music', () => {
     const tl = mix(900, [[0, 300], [300, 900]]), seg = createSegmenter(tl, () => 360, () => 150);
-    const first = seg.at(10).segment; tl.songs[0].t1 = 280; tl.songs[1].t0 = 280;
-    expect(seg.at(290).segment).toBe(first); expect(seg.at(301).segment.t0).toBe(300);
+    const first = seg.at(10); tl.songs[0].t1 = 280; tl.songs[1].t0 = 280;
+    expect(seg.at(290)).toBe(first); expect(seg.at(301).t0).toBe(300);
     const none = createSegmenter(undefined, () => 360, () => 150);
-    expect(none.at(10).segment).toMatchObject({ t0: 0, t1: 360, bossAt: 150 }); expect(none.at(400).segment.t0).toBe(360);
+    expect(none.at(10)).toMatchObject({ t0: 0, t1: 360, bossAt: 150 }); expect(none.at(400).t0).toBe(360);
   });
   it('stays in the last place when the set ends, unless the ride is endless', () => {
     const tl = mix(600, [[0, 300], [300, 600]]), seg = createSegmenter(tl, () => 360, () => 150);
     seg.at(10); expect(seg.peek()).not.toBeNull();
-    const last = seg.at(310).segment; expect(last.t1).toBe(600);
+    const last = seg.at(310); expect(last.t1).toBe(600);
     expect(seg.peek()).toBeNull();
-    expect(seg.at(600).segment).toBe(last); expect(seg.at(620)).toEqual({ segment: last, changed: false });
+    expect(seg.at(600)).toBe(last); expect(seg.at(620)).toBe(last);
     const endless = createSegmenter(mix(600, [[0, 300], [300, 600]]), () => 360, () => 150, { endless: true });
-    endless.at(310); expect(endless.peek()).not.toBeNull(); expect(endless.at(600).changed).toBe(true);
+    endless.at(310); expect(endless.peek()).not.toBeNull(); expect(endless.at(600).index).toBe(1);
   });
   it('grades steady riding generously and idle riding as D, never asking for extra watts', () => {
     expect(gradeSegment({ onTargetFrac: 0.95, clearRate: 0.5, perfectFrac: 0.1, eliteFrac: null, boss: null }).grade).toBe('B');

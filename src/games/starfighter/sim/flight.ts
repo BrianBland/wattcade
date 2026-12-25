@@ -6,10 +6,10 @@ import { clamp } from './director';
  */
 export interface Move { start: number; end: number; from: number; to: number }
 /** `weave` (optional) adds a music-locked sway on top of the planned lanes; it must be a pure function of time. */
-export interface Route { moves: Move[]; field: number; weave?: (t: number) => number }
+export interface Route { moves: Move[]; weave?: (t: number) => number }
 export interface Shot { vx: number; vy: number }
-export const ROUTE = { field: 30, speed: 22, minMove: 8, maxMove: 26, holdMin: 1.2, holdMax: 3.4, ahead: 8, clearance: 5.5, graze: 9 };
-export const newRoute = (x = 0, t = 0): Route => ({ moves: [{ start: t, end: t, from: x, to: x }], field: ROUTE.field });
+export const ROUTE = { ahead: 8, clearance: 5.5, graze: 9 };
+export const newRoute = (): Route => ({ moves: [{ start: 0, end: 0, from: 0, to: 0 }] });
 const ease = (u: number) => u * u * u * (u * (u * 6 - 15) + 10);
 export function routeX(r: Route, t: number): number { return laneX(r, t) + (r.weave ? r.weave(t) : 0); }
 /** 0..1: how much a lane change is under way at t (a smooth bump over each move). */
@@ -19,7 +19,7 @@ export function moveActivity(r: Route, t: number): number {
   return 0;
 }
 /** The move that governs t: the latest one started at or before t (an interrupting move takes over from the one it cut). */
-export function activeMove(r: Route, t: number): Move {
+function activeMove(r: Route, t: number): Move {
   let m = r.moves[0];
   for (const move of r.moves) { if (move.start <= t) m = move; else break; }
   return m;
@@ -30,33 +30,11 @@ export function laneX(r: Route, t: number): number {
   if (t >= m.end) return m.to;
   return m.from + (m.to - m.from) * ease(clamp((t - m.start) / Math.max(1e-6, m.end - m.start), 0, 1));
 }
-export const routeEnd = (r: Route) => r.moves[r.moves.length - 1].end;
-/**
- * Extend the schedule to `t + ahead`. `rand` is the sim rng; `snap` moves a time to the next beat (sim seconds), so moves
- * both leave and land on beats. `phrase` gives the next phrase boundary: when one falls inside a hold, the ship launches a
- * long sweep exactly on it. Lanes wander away from the edges and toward a slow cruise line.
- */
-export function extendRoute(r: Route, t: number, rand: () => number, cruise: (t: number) => number,
-  snap: (t: number) => number = s => s, phrase: (t: number) => number = () => Infinity): void {
-  while (r.moves.length > 1 && r.moves[1].end < t) r.moves.shift();
-  while (routeEnd(r) < t + ROUTE.ahead) {
-    const last = r.moves[r.moves.length - 1], from = last.to;
-    const planned = snap(last.end + ROUTE.holdMin + rand() * (ROUTE.holdMax - ROUTE.holdMin));
-    // Hold a little longer rather than start a move that would straddle an imminent phrase.
-    const nextPhrase = phrase(last.end + ROUTE.holdMin * 0.5), sweep = nextPhrase <= planned + 1.2;
-    const start = sweep ? nextPhrase : planned;
-    const toward = clamp(cruise(start) - from, -1, 1) * 0.6 + (rand() - 0.5);
-    // Phrase sweeps cross toward the far side of the field; ordinary moves wander.
-    const dir = sweep ? (from > 0 ? -1 : 1) : Math.abs(from) > r.field * 0.7 ? -Math.sign(from) : toward >= 0 ? 1 : -1;
-    const dist = sweep ? ROUTE.maxMove + 8 : ROUTE.minMove + rand() * (ROUTE.maxMove - ROUTE.minMove);
-    const to = clamp(from + dir * dist, -r.field, r.field);
-    r.moves.push({ start, end: snap(start + 0.3 + Math.abs(to - from) / ROUTE.speed), from, to });
-  }
-}
+const routeEnd = (r: Route) => r.moves[r.moves.length - 1].end;
 /** Closest approach of a shot fired from (ex, ey) to the route while it crosses the ship row; Infinity if it never does. */
-export function missDistance(r: Route, t: number, ex: number, ey: number, s: Shot, shipY: number, halfRow = 5): number {
+export function missDistance(r: Route, t: number, ex: number, ey: number, s: Shot, shipY: number): number {
   if (s.vy <= 0.5) return Infinity;
-  const t0 = (shipY - halfRow - ey) / s.vy, t1 = (shipY + halfRow - ey) / s.vy;
+  const t0 = (shipY - 5 - ey) / s.vy, t1 = (shipY + 5 - ey) / s.vy;
   if (t1 < 0) return Infinity;
   let best = Infinity;
   // Sample every 50ms: shallow shots linger in the row for seconds while sliding sideways.

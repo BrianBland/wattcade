@@ -3,12 +3,9 @@ import { UPGRADES, upgradeCost } from './meta';
 import { craftLevel, ESCORT_UNLOCK_LEVEL, GUNSHIP_UNLOCK_LEVEL, STRIKER_UNLOCK } from './progression';
 export function migrateSave(raw?: Record<string, unknown>): SfSave {
   if (raw?.v === 3) {
-    const save = { ...raw, totals: { kills: (raw.totals as SfSave['totals'])?.kills ?? 0, bosses: (raw.totals as SfSave['totals'])?.bosses ?? 0 } } as unknown as SfSave;
-    // Early v3 saves predate craft levels: seed the Cruiser with all groove time and keep an Escort earned under the old 10-minute rule.
-    const craftS = raw.craftS as Partial<SfSave['craftS']> | undefined;
-    save.craftS = { cruiser: craftS?.cruiser ?? save.onTargetS ?? 0, gunship: craftS?.gunship ?? 0, escort: craftS?.escort ?? 0, striker: craftS?.striker ?? 0 };
-    save.unlocked = Array.isArray(raw.unlocked) ? [...raw.unlocked] as SfSave['unlocked'] : ['cruiser', ...(save.onTargetS >= 600 || save.unlockCredit >= 1000 ? ['escort' as const] : [])];
-    return save;
+    const save = raw as unknown as SfSave;
+    // Saves from before the Striker and the Gunship have no hours for them.
+    return { ...save, totals: { ...save.totals }, craftS: { ...save.craftS, gunship: save.craftS.gunship ?? 0, striker: save.craftS.striker ?? 0 }, unlocked: [...save.unlocked] };
   }
   const levels = raw?.upgrades as Record<string, number> | undefined;
   let invested = 0;

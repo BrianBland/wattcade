@@ -5,17 +5,11 @@ export function after(xs: readonly number[], t: number): number {
   while (lo < hi) { const m = (lo + hi) >>> 1; if (xs[m] <= t + 1e-6) lo = m + 1; else hi = m; }
   return lo;
 }
-export function cadenceFor(bpm: number): number | null {
-  const candidates = [1, 0.5, 0.75, 2 / 3].map(r => bpm * r).filter(r => r >= 70 && r <= 100);
-  return candidates.length ? Math.round(candidates.sort((a, b) => Math.abs(a - 90) - Math.abs(b - 90))[0]) : null;
-}
-export const sectionTarget = (kind: SectionKind) => kind === 'break' || kind === 'outro' ? 0.56 : kind === 'build' ? 0.68 : kind === 'drop' ? 0.7 : 0.65;
-export const sectionLabel = (kind: SectionKind) => ({ intro: 'Departure', verse: 'Cruise', build: 'Armor inbound', drop: 'Full spectrum', break: 'Quiet orbit', outro: 'Homeward' })[kind];
 /** Freeze the next eight seconds of section cues; revisions never move an announced change. */
 export function createDirector(timeline?: MediaTimeline) {
   let kind: SectionKind = timeline?.sections[0]?.kind ?? 'verse';
   const announced = new Map<number, SectionKind>();
-  let lastBoundary = -1, lastBeat = -1, lastPhrase = -1, lastDownbeat = -1, lastHit = -1, lastSub = -1, lastEighth = -1, barT = -99;
+  let lastBoundary = -1, lastBeat = -1, lastPhrase = -1, lastDownbeat = -1, lastHit = -1, lastEighth = -1, barT = -99;
   return {
     step(p: number) {
       for (const section of timeline?.sections ?? []) {
@@ -34,10 +28,8 @@ export function createDirector(timeline?: MediaTimeline) {
       const downbeat = di >= 0 && downbeats[di] > lastDownbeat + 1e-6;
       if (downbeat) lastDownbeat = downbeats[di];
       if (di >= 0) barT = downbeats[di]; else if (!downbeats.length) barT = Math.floor(p / 2.4) * 2.4;
-      // Sixteenth-note grid from the local beat length (fallback grid without analysis).
+      // Eighth-note grid from the local beat length (fallback grid without analysis).
       const beatLen = bi >= 0 && beats[bi + 1] !== undefined ? beats[bi + 1] - beats[bi] : 0.6;
-      const subKey = Math.floor(bt / beatLen * 4 + 1e-6) + Math.floor((p - bt) / (beatLen / 4) + 1e-6);
-      const sixteenth = subKey !== lastSub; lastSub = subKey;
       const eighthKey = Math.floor(bt / beatLen * 2 + 1e-6) + Math.floor((p - bt) / (beatLen / 2) + 1e-6);
       const eighth = eighthKey !== lastEighth; lastEighth = eighthKey;
       const onsets = timeline?.onsets ?? []; let lo = 0, hi = onsets.length;
@@ -49,19 +41,8 @@ export function createDirector(timeline?: MediaTimeline) {
       const k = Math.min(Math.max(0, Math.floor(p * (timeline?.hz ?? 10))), (timeline?.intensity.length ?? 1) - 1);
       const intensity = clamp(timeline?.intensity[k] ?? 0.5, 0, 1);
       const song = timeline?.songs.find(s => s.t0 <= p && s.t1 > p);
-      let rpm: number | null = null;
-      if (phrase && timeline?.confidence === 'full' && bi >= 8) {
-        const gaps = beats.slice(bi - 7, bi + 1).map((b, i, a) => i ? b - a[i - 1] : 0).slice(1);
-        const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-        if (avg > 0 && gaps.every(g => Math.abs(g - avg) < avg * 0.08)) rpm = cadenceFor(60 / avg);
-      }
-      return { kind, intensity, beat, downbeat, hit, phrase, rpm, sixteenth, eighth, beatPulse: Math.exp(-Math.max(0, p - bt) * 7), barPulse: Math.exp(-Math.max(0, p - barT) * 3),
+      return { kind, intensity, beat, downbeat, hit, phrase, eighth, beatPulse: Math.exp(-Math.max(0, p - bt) * 7), barPulse: Math.exp(-Math.max(0, p - barT) * 3),
         song: song?.title ?? 'Deep space transmission', upcoming: upcoming ? { at: upcoming[0], kind: upcoming[1] } : null };
-    },
-    bossAt(earliest: number) {
-      const phrases = timeline?.phrases ?? [];
-      const i = after(phrases, earliest - 0.001);
-      return phrases[i] !== undefined && phrases[i] <= earliest + 16 ? phrases[i] : earliest;
     },
   };
 }

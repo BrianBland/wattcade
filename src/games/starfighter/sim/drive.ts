@@ -33,7 +33,7 @@ function stats(tl: MediaTimeline, a: number, b: number) {
   let s = 0, q = 0, n = 0;
   for (let i = i0; i < i1; i++) { const v = tl.intensity[i]; s += v; q += v * v; n++; }
   const mean = n ? s / n : 0;
-  return { mean, std: n ? Math.sqrt(Math.max(0, q / n - mean * mean)) : 0, n };
+  return { mean, std: n ? Math.sqrt(Math.max(0, q / n - mean * mean)) : 0 };
 }
 /** True when [a, b) is fully analysed: drive never follows estimates. */
 export function analysed(tl: MediaTimeline | undefined, a: number, b: number): boolean {
@@ -76,7 +76,7 @@ function apply(st: State, level: Drive, a: number): void {
 export function createDrive(tl: MediaTimeline | undefined, calmFrom: (p: number) => number = () => Infinity, rules: () => DriveRules = () => DEFAULT_RULES) {
   const st: State = { level: 'cruise', since: -1e9, burnSince: -1e9, lastBurnEnd: -1e9 };
   const committed: DriveSpan[] = [];
-  /** Phrase lines in [a, b], with a fixed grid as fallback. */
+  /** The next phrase line after p, with a fixed grid as fallback. */
   const phraseAfter = (p: number): number => {
     const ph = tl?.phrases ?? [];
     const i = after(ph, p);
@@ -94,30 +94,30 @@ export function createDrive(tl: MediaTimeline | undefined, calmFrom: (p: number)
     return lvl;
   };
   const end = () => committed.length ? committed[committed.length - 1].t1 : -Infinity;
+  /** The phrase starting at `a`, split at the breather so it starts on time. */
+  const nextSpan = (s: State, a: number): DriveSpan => {
+    const b = Math.max(a + 1, phraseAfter(a)), calm = calmFrom(a), t1 = calm > a + 1e-6 && calm < b ? calm : b, level = plan(s, a, t1);
+    apply(s, level, a);
+    return { t0: a, t1, level };
+  };
   /** Commit spans until `horizon`, starting from program time `p` if nothing is committed yet. */
   const commitTo = (p: number, horizon: number) => {
     if (!committed.length) {
       const b = phraseAfter(p);
       committed.push({ t0: p, t1: b, level: 'cruise' });
     }
-    while (end() <= horizon) {
-      const a = end(), b = Math.max(a + 1, phraseAfter(a)), calm = calmFrom(a);
-      // Spans split at the breather so it starts on time.
-      const cut = calm > a + 1e-6 && calm < b ? calm : b;
-      const level = plan(st, a, cut); apply(st, level, a);
-      committed.push({ t0: a, t1: cut, level });
-    }
+    while (end() <= horizon) committed.push(nextSpan(st, end()));
     while (committed.length > 2 && committed[1].t1 < p - 1) committed.shift();
   };
   const spanAt = (p: number) => committed.find(s => s.t0 <= p + 1e-6 && s.t1 > p) ?? committed[committed.length - 1];
   return {
     /** Advance to program time p; returns the current level and the next change (if one is committed). */
-    step(p: number): { level: Drive; next: { at: number; level: Drive } | null; changed: boolean; span: DriveSpan } {
+    step(p: number): { level: Drive; next: { at: number; level: Drive } | null; changed: boolean } {
       const before = committed.length ? spanAt(p).level : null;
       commitTo(p, p + DRIVE.announceS);
       const span = spanAt(p);
       const nxt = committed.find(s => s.t0 > p + 1e-6 && s.level !== span.level);
-      return { level: span.level, next: nxt ? { at: nxt.t0, level: nxt.level } : null, changed: before !== null && before !== span.level, span };
+      return { level: span.level, next: nxt ? { at: nxt.t0, level: nxt.level } : null, changed: before !== null && before !== span.level };
     },
     /**
      * Expected levels from p to `until` (committed spans, then planned from the current state without committing).
@@ -127,12 +127,7 @@ export function createDrive(tl: MediaTimeline | undefined, calmFrom: (p: number)
       commitTo(p, p + DRIVE.announceS);
       const out = committed.filter(s => s.t1 > p && s.t0 < until).map(s => ({ ...s, t0: Math.max(s.t0, p) }));
       const s: State = { ...st };
-      let a = end();
-      while (a < until) {
-        const b = Math.max(a + 1, phraseAfter(a)), calm = calmFrom(a), cut = calm > a + 1e-6 && calm < b ? calm : b;
-        const level = plan(s, a, cut); apply(s, level, a);
-        out.push({ t0: a, t1: Math.min(cut, until), level }); a = cut;
-      }
+      for (let a = end(); a < until; a = out[out.length - 1].t1) out.push(nextSpan(s, a));
       if (out.length) out[out.length - 1].t1 = Math.min(out[out.length - 1].t1, until);
       return out;
     },

@@ -35,7 +35,7 @@ export class SquadronPost {
   }
   setSize(w: number, h: number) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); }
   /** Ease toward the current section's grade over a few seconds; intensity nudges saturation a little. */
-  grade(section: string, intensity: number, dt = 1 / 60) {
+  grade(section: string, intensity: number, dt: number) {
     const target = MOODS[section] ?? MOODS.verse;
     const stepDt = Math.max(0, Math.min(0.1, dt));
     for (let i = 0; i < 5; i++) this.mood[i] = damp(this.mood[i], target[i], 0.72, stepDt);
@@ -43,9 +43,9 @@ export class SquadronPost {
     u.uTint.value.set(this.mood[0], this.mood[1], this.mood[2]); u.uSat.value = this.mood[3] + (intensity - 0.5) * 0.08; u.uExp.value = this.mood[4];
   }
   /** `pulse` lifts bloom a touch on the bar line (scaled to 0 when reducedMotion is active). */
-  render(scene: THREE.Scene, camera: THREE.Camera, pulse: number, now: number) {
+  render(pulse: number, now: number) {
     if (this.last) { const ms = now - this.last; this.slow = ms > 24 ? this.slow + 1 : Math.max(0, this.slow - 2); if (this.slow > 90) this.enabled = false; }
-    this.last = now; void scene; void camera;
+    this.last = now;
     if (!this.enabled) this.fade = Math.max(0, this.fade - 1 / 30);
     this.bloom.enabled = this.fade > 0; this.bloom.strength = (0.34 + pulse * 0.08) * this.fade; this.composer.render();
   }

@@ -41,11 +41,12 @@ export function createCombat(scene: THREE.Scene) {
   // Tumbling hull fragments (a few per blast, glowing hot; the fire, sparks and smoke are particles).
   const debris = new THREE.InstancedMesh(geometries.rock, new THREE.MeshStandardMaterial({ color: '#3b3533', metalness: 0.55, roughness: 0.5, emissive: '#ff5a1a', emissiveIntensity: 0.45 }), 384);
   debris.count = 0; debris.frustumCulled = false; scene.add(debris);
-  // Muzzle charge before an enemy fires, and cyan streak sparks where a bullet grazes the ship.
+  // Cyan streaks where a bullet grazes the ship.
   const sparks = pool(geometries.box, '#9ffbff', 192, true);
   (sparks.material as THREE.MeshBasicMaterial).opacity = 0.8;
-  const warnColor = new THREE.Color(), gold = new THREE.Color('#ffd34d'), pink = new THREE.Color('#ff45c9'), amber = new THREE.Color('#ffd24f');
-  const mat = new THREE.Object3D(), a = new THREE.Vector3(), b = new THREE.Vector3(), direction = new THREE.Vector3(), axis = new THREE.Vector3(0,0,1);
+  // Muzzle charge colours, shown before an enemy fires.
+  const warnColor = new THREE.Color(), pink = new THREE.Color('#ff45c9'), amber = new THREE.Color('#ffd24f');
+  const mat = new THREE.Object3D(), a = new THREE.Vector3(), b = new THREE.Vector3();
   const bezier = (u: number, sx: number, sy: number, ex: number, ey: number, side: number, height: number, out: THREE.Vector3) => {
     const v = 1 - u;
     out.set(v*v*v*sx + 3*v*v*u*(sx+side) + 3*v*u*u*(ex+side*0.6) + u*u*u*ex,
@@ -58,12 +59,11 @@ export function createCombat(scene: THREE.Scene) {
     update(s: SfSnapshot, lift = 0, snow = 0, shield: { x: number; y: number; z: number; r: number; color: THREE.Color; alpha: number } | null = null) {
       vfx.begin();
       if (shield && shield.alpha > 0.01) vfx.add(VFX.marker, shield.x, shield.y, shield.z, shield.r / 0.43, shield.r / 0.43, markColor.copy(shield.color).multiplyScalar(Math.min(1, shield.alpha * 1.6)), 0, MARKER.shield + spin(s.t * 0.2));
-      let n = 0;
       for (const laser of s.lasers) {
         const age = s.t - laser.at; if (age < 0) continue;
         const flight = Math.max(0.05, laser.hitAt - laser.at), head = Math.min(1, age / flight), tail = Math.max(0, (age - flight - 0.16) / 0.52);
         // Lasers grow with the arsenal: thin cyan, then wider white-cyan, then a gold core. Full-lock volleys burn gold.
-        const tier = laser.tier ?? 1, swell = 0.8 + (laser.amp ?? 0.5) * 0.45, wide = (0.8 + tier * 0.08) * swell;
+        const tier = laser.tier, swell = 0.8 + (laser.amp ?? 0.5) * 0.45, wide = (0.8 + tier * 0.08) * swell;
         trailColor.set(laser.heavy ? '#ff9d4d' : laser.full ? '#ffe066' : tier >= 7 ? '#5fd0ff' : tier >= 4 ? '#8fe9ff' : '#33eaff');
         const fade = Math.max(0, (age - flight) / 0.68);
         for (let j = 0; j < 16; j++) {
@@ -84,7 +84,6 @@ export function createCombat(scene: THREE.Scene) {
             vfx.smoke(b.x, b.y + j * 0.15, b.z, 0.9 + j * 0.35, MISSILE_SMOKE, Math.min(1, 0.35 + j * 0.12), h01(laser.id * 7 + j));
           }
         }
-        n++;
       }
       // Escort tether: a faint, flickering thread to the lead target between strikes, brighter with the song's volume.
       const lead = s.weapon === 'arc' && s.phase === 'run' && s.quality >= 0.8 ? s.enemies.find(e => e.id === s.selectedId) : undefined;
@@ -288,7 +287,7 @@ export function createCombat(scene: THREE.Scene) {
       for (const e of s.enemies) {
         if (!e.elite || w++ >= 96) continue;
         const size = (3.6 + s.beat * 0.5) / 0.43;
-        vfx.add(VFX.marker, e.x, 10, e.y - 50, size, size, markColor.copy(gold).multiplyScalar(0.8 + s.beat * 0.2), 0, MARKER.elite + spin(s.t * 0.15 + h01(e.id)));
+        vfx.add(VFX.marker, e.x, 10, e.y - 50, size, size, markColor.copy(GOLD).multiplyScalar(0.8 + s.beat * 0.2), 0, MARKER.elite + spin(s.t * 0.15 + h01(e.id)));
       }
       for (const e of s.enemies) {
         if (!e.warn || e.warn < 0.05 || w++ >= 96) continue;

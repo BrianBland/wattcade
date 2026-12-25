@@ -12,8 +12,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * per-panel tone and accent paint, glowing seams on the beat, lit portholes on walls, an accent rim light, and battle
  * damage (scorch spreading with `uDamage`, glowing cracks along its edge). Nothing goes negative (bloom + NaN = black).
  */
-export interface FlagshipSpec {
-  name: string; accent: string; hull: string; armor: string; dark: string;
+interface FlagshipSpec {
+  accent: string; hull: string; armor: string; dark: string;
   /** 0 = plates, 1 = hex cells. */
   pattern: number; panel: [number, number];
   /** Battery hardpoint heights (centre, sides). */
@@ -24,21 +24,21 @@ export interface FlagshipSpec {
   damage: Array<[number, number, number]>;
 }
 export const FLAGSHIPS: FlagshipSpec[] = [
-  { name: 'Iron Dreadnought', accent: '#ffb93a', hull: '#727c88', armor: '#a3acb6', dark: '#252b33', pattern: 0, panel: [0.34, 0.55], mount: { c: 2.6, s: 2.6 }, shadow: [26, 18],
+  { accent: '#ffb93a', hull: '#727c88', armor: '#a3acb6', dark: '#252b33', pattern: 0, panel: [0.34, 0.55], mount: { c: 2.6, s: 2.6 }, shadow: [26, 18],
     damage: [[6, 2.2, -8], [-14, 1.8, 0], [3, 3, 8], [18, 1.6, 2], [-5, 2.6, -12]] },
-  { name: 'Hive Carrier', accent: '#ff438e', hull: '#5d4f66', armor: '#927d9e', dark: '#271f2e', pattern: 1, panel: [0.75, 0.75], mount: { c: 4.2, s: 2.7 }, shadow: [27, 18],
+  { accent: '#ff438e', hull: '#5d4f66', armor: '#927d9e', dark: '#271f2e', pattern: 1, panel: [0.75, 0.75], mount: { c: 4.2, s: 2.7 }, shadow: [27, 18],
     damage: [[5, 3.6, -8], [-15, 2.6, 3], [0, 3.8, 6], [15, 2.6, -1], [-6, 3.2, -11]] },
-  { name: 'Twin Lancer', accent: '#43e9e2', hull: '#b9c4d0', armor: '#7b8a9c', dark: '#232d3b', pattern: 0, panel: [0.5, 0.22], mount: { c: 2.6, s: 2.6 }, shadow: [21, 22],
+  { accent: '#43e9e2', hull: '#b9c4d0', armor: '#7b8a9c', dark: '#232d3b', pattern: 0, panel: [0.5, 0.22], mount: { c: 2.6, s: 2.6 }, shadow: [21, 22],
     damage: [[14, 2, -10], [-14, 2, 4], [0, 2.4, 4], [-14, 2, -14], [14, 2, 8]] },
-  { name: 'Spiral Core', accent: '#b16cff', hull: '#4e4c70', armor: '#8f8ab4', dark: '#201e33', pattern: 0, panel: [0.45, 0.45], mount: { c: 3.4, s: 3.4 }, shadow: [24, 22],
+  { accent: '#b16cff', hull: '#4e4c70', armor: '#8f8ab4', dark: '#201e33', pattern: 0, panel: [0.45, 0.45], mount: { c: 3.4, s: 3.4 }, shadow: [24, 22],
     damage: [[13, 1.8, 0], [-6, 3.2, -4], [0, 4.5, 9], [-16, 1.8, -9], [6, 1.8, 14]] },
-  { name: 'The Maw', accent: '#71ffa7', hull: '#414e46', armor: '#788a7d', dark: '#1c2320', pattern: 0, panel: [0.4, 0.6], mount: { c: 3, s: 2.6 }, shadow: [24, 22],
+  { accent: '#71ffa7', hull: '#414e46', armor: '#788a7d', dark: '#1c2320', pattern: 0, panel: [0.4, 0.6], mount: { c: 3, s: 2.6 }, shadow: [24, 22],
     damage: [[16, 2.2, -8], [-6, 3.6, 10], [-17, 2.2, -2], [4, 3.6, 6], [13, 2.2, -16]] },
 ];
 /** Shared clock for every flagship shader: seconds and the beat pulse (0..1). Set by the renderer each frame. */
 export const flagshipClock = { time: { value: 0 }, beat: { value: 0 } };
 
-export type Key = 'hull' | 'armor' | 'dark' | 'glow' | 'hot' | 'glass' | 'core' | 'bone' | 'plume';
+type Key = 'hull' | 'armor' | 'dark' | 'glow' | 'hot' | 'glass' | 'core' | 'bone' | 'plume';
 type V3 = [number, number, number];
 /** One mesh per named group: a single geometry whose draw groups map to `keys` (one material each). */
 interface Part { keys: Key[]; geo: THREE.BufferGeometry; name: string; pivot: THREE.Vector3 }
@@ -68,7 +68,7 @@ export const box = () => new THREE.BoxGeometry(1, 1, 1);
 export const cyl = (r0: number, r1: number, h: number, n = 14) => new THREE.CylinderGeometry(r0, r1, h, n);
 export const ball = (n = 18) => new THREE.SphereGeometry(1, n, Math.max(8, n * 0.6));
 export const torus = (r: number, t: number, arc = TAU, n = 32) => new THREE.TorusGeometry(r, t, 8, n, arc);
-export const cone = (r: number, h: number, n = 8) => new THREE.ConeGeometry(r, h, n);
+const cone = (r: number, h: number, n = 8) => new THREE.ConeGeometry(r, h, n);
 
 export class Builder {
   private bins = new Map<string, { key: Key; name: string; pivot: THREE.Vector3; geos: THREE.BufferGeometry[] }>();
@@ -121,7 +121,7 @@ function greebles(b: Builder, rnd: () => number, n: number, x0: number, x1: numb
   }
 }
 /** An engine on the stern: nacelle, collar, a hot nozzle and an additive plume pointing +z. */
-export function engine(b: Builder, x: number, y: number, z: number, r: number, len: number) {
+function engine(b: Builder, x: number, y: number, z: number, r: number, len: number) {
   b.add('dark', cyl(r * 0.9, r, len, 16), [x, y, z + len / 2], [1, 1, 1], [Math.PI / 2, 0, 0]);
   b.add('armor', torus(r, r * 0.16, TAU, 20), [x, y, z + len]);
   b.add('hot', new THREE.CircleGeometry(r * 0.82, 18), [x, y, z + len + 0.02]);
@@ -368,18 +368,18 @@ export function assemble(parts: Part[], mats: Record<Key, THREE.Material>) {
   return g;
 }
 export function bossModel(style: number): THREE.Group {
-  const s = ((style % FLAGSHIPS.length) + FLAGSHIPS.length) % FLAGSHIPS.length, rnd = mulberry(s * 977 + 13);
+  const s = style % FLAGSHIPS.length, rnd = mulberry(s * 977 + 13);
   const g = assemble(template(`boss-${s}`, b => BUILD[s](b, rnd)), materials(FLAGSHIPS[s], s));
   g.userData.flagship = s; return g;
 }
 /** A flagship battery: armoured base and a twin-barrelled turret (named `barrel`, aimed by the renderer). */
 export function batteryModel(style: number): THREE.Group {
-  const s = ((style % FLAGSHIPS.length) + FLAGSHIPS.length) % FLAGSHIPS.length;
+  const s = style % FLAGSHIPS.length;
   return assemble(template('battery', battery), materials(FLAGSHIPS[s], s));
 }
 /** Per frame: spin the rings and show battle damage (0 = pristine, 1 = wrecked). */
 export function updateFlagship(g: THREE.Object3D, t: number, damage: number) {
-  for (const u of (g.userData.damage ?? []) as Array<{ value: number }>) u.value = damage;
+  for (const u of g.userData.damage as Array<{ value: number }>) u.value = damage;
   for (const c of g.children) { if (c.name === 'spin') c.rotation.y = t * 0.55; else if (c.name === 'spinR') c.rotation.y = -t * 0.3; }
 }
 function mulberry(a: number) { return () => { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

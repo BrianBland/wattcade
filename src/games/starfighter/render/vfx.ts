@@ -15,7 +15,7 @@ import * as THREE from 'three';
  * Fireballs read their colour's red channel as a heat scale (1 = fresh, lower = cooler, smaller flames), so a blast can
  * mix a white-hot core with cooler outer billows from one particle type.
  */
-export const VFX = { fire: 0, spark: 1, flash: 2, ring: 3, bolt: 4, beam: 5, smoke: 6, flake: 7, shock: 8, dust: 9, marker: 10 } as const;
+export const VFX = { fire: 0, spark: 1, flash: 2, bolt: 4, beam: 5, smoke: 6, flake: 7, shock: 8, dust: 9, marker: 10 } as const;
 /** `marker` styles, passed as the integer part of the seed (the fraction is the rotation, 0..1). */
 export const MARKER = { lock: 0, lock2: 1, elite: 2, warn: 3, shield: 4, bracket: 5 } as const;
 const vertex = /* glsl */ `
@@ -125,13 +125,15 @@ const alpha = /* glsl */ `
     vec3 c = mix(vec3(0.12, 0.09, 0.08), vColor, smoothstep(0.05, 0.6, life)) * (0.6 + 0.6 * t) + vec3(1.0, 0.42, 0.1) * lit * 0.9;
     gl_FragColor = vec4(c, a);
   }`;
+/** Quads drawn once per instance, with a dynamic per-instance attribute of each given size. */
+export function instancedQuads<K extends string>(max: number, sizes: Record<K, number>) {
+  const quad = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry(), A = {} as Record<K, THREE.InstancedBufferAttribute>;
+  geo.index = quad.index; geo.setAttribute('position', quad.getAttribute('position')); geo.instanceCount = 0;
+  for (const k in sizes) { A[k] = new THREE.InstancedBufferAttribute(new Float32Array(max * sizes[k]), sizes[k]); A[k].setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, A[k]); }
+  return { geo, A };
+}
 function layer(scene: THREE.Scene, max: number, frag: string, blending: THREE.Blending, order: number) {
-  const quad = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry();
-  geo.index = quad.index; geo.setAttribute('position', quad.getAttribute('position'));
-  const attr = (n: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n); a.setUsage(THREE.DynamicDrawUsage); return a; };
-  const A = { aCenter: attr(3), aDir: attr(3), aSize: attr(2), aColor: attr(3), aMisc: attr(3) };
-  for (const [k, v] of Object.entries(A)) geo.setAttribute(k, v);
-  geo.instanceCount = 0;
+  const { geo, A } = instancedQuads(max, { aCenter: 3, aDir: 3, aSize: 2, aColor: 3, aMisc: 3 });
   const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: frag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending }));
   mesh.frustumCulled = false; mesh.renderOrder = order; scene.add(mesh);
   return { mesh, geo, A, max, n: 0 };
@@ -158,7 +160,6 @@ export function createVfx(scene: THREE.Scene) {
     flush() {
       for (const L of [glow, smoke]) { L.geo.instanceCount = L.n; for (const a of Object.values(L.A)) { a.needsUpdate = true; a.clearUpdateRanges(); a.addUpdateRange(0, L.n * a.itemSize); } }
     },
-    counts: () => ({ glow: glow.n, smoke: smoke.n }),
     dispose() { for (const L of [glow, smoke]) { L.geo.dispose(); (L.mesh.material as THREE.Material).dispose(); scene.remove(L.mesh); } },
   };
 }

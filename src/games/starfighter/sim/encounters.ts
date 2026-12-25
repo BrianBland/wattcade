@@ -4,7 +4,7 @@ export const MAX_ENEMIES = 80, MAX_BOLTS = 160;
 /** Terrain scroll speed (units/s). Ground units ride the terrain at exactly this speed; the renderer scrolls scenery with it. */
 export const GROUND_SPEED = 22;
 /** Spawn beyond the widest supported field; enter along a continuous flight path. */
-export function entryFor(index: number, count: number, pattern: number, center: number, spacing = 9, flankSide = 0): NonNullable<EnemyView['entry']> {
+export function entryFor(index: number, count: number, pattern: number, center: number, spacing: number, flankSide: number): NonNullable<EnemyView['entry']> {
   const lane = index - (count - 1) / 2;
   const toX = clamp(center + lane * spacing, -43, 43);
   const toY = pattern === 0 ? -12 - Math.abs(lane) * 4 : pattern === 1 ? -20 - index * 2.5 : -16;

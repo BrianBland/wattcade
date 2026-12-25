@@ -1,9 +1,7 @@
-import type { SfSnapshot } from '../sim/types';
-import { TIER_NAMES } from '../sim/progression';
+import type { CraftId, SfSnapshot } from '../sim/types';
+import { CRAFTS, TIER_NAMES } from '../sim/progression';
 import { craftName } from '../sim/save';
 import { WEAPON_LABEL } from '../sim/weapons';
-import { CRAFTS } from '../sim/progression';
-import type { CraftId } from '../sim/types';
 import type { layout } from './layout';
 
 /**
@@ -89,7 +87,6 @@ const CSS = `
 @media (max-width: 520px) { .sq-crafts { grid-template-columns:1fr; } }
 .sq-hud.hangar > .sq-box { visibility:hidden; }
 .sq-hud[data-reduced-motion="true"] .sq-callout, .sq-hud[data-reduced-motion="true"] .sq-score, .sq-hud[data-reduced-motion="true"] .sq-pop, .sq-hud[data-reduced-motion="true"] .sq-bar i, .sq-hud[data-reduced-motion="true"] .card, .sq-hud[data-reduced-motion="true"] .btn { transition:none !important; }
-@media (prefers-reduced-motion: reduce) { .sq-callout, .sq-score, .sq-pop, .sq-bar i { transition:none !important; } }
 @media (max-width: 560px) { .sq-title b { font-size:13px; letter-spacing:2px; } .sq-title span { font-size:10px; letter-spacing:1px; display:block; } .sq-stats { gap:10px; } .sq-stat b { font-size:18px; } .sq-stat span { font-size:9px; letter-spacing:1px; } .sq-locks div, .sq-long { display:none; } .sq-shield { min-width:0; } .sq-shield .sq-bar { width:90px; } }
 @media (min-width: 561px) { .sq-short { display:none; } }
 `;
@@ -99,7 +96,7 @@ const STATUS_BASE: Record<SfSnapshot['effort']['status'], string> = {
 };
 const STATUS_PEDALLING = { ...STATUS_BASE, under: 'A little more power' };
 
-export interface StatusView {
+interface StatusView {
   text: string;
   warn: boolean;
   bossSubWarn: string;
@@ -143,9 +140,8 @@ export class SquadronHud {
   private shield!: HTMLElement; private song!: HTMLElement; private nova!: HTMLButtonElement;
   private menuKey = ''; private callUntil = 0; private lastClearAt = -1; private lastBanner = '';
 
-  constructor(sharedControls = false, reducedMotion = false) {
+  constructor(sharedControls = false) {
     this.root.className = 'sq-hud';
-    if (reducedMotion) this.root.dataset.reducedMotion = 'true';
     const style = document.createElement('style'); style.textContent = CSS; this.root.appendChild(style);
     this.foot.innerHTML = `<div class="sq-shield"><span>Shield</span><div class="sq-bar"><i></i></div></div><div class="sq-song"></div>`
       + `<div class="sq-actions"><button class="btn small" data-action="flank" data-direction="-1" aria-label="Flank left">‹</button>`
@@ -164,7 +160,7 @@ export class SquadronHud {
     else delete this.root.dataset.reducedMotion;
   }
   place(l: ReturnType<typeof layout>) {
-    const { safe } = l, pad = 16, place = (el: HTMLElement, x: number, y: number, w: number, h?: number) =>
+    const { safe, wide } = l, pad = 16, place = (el: HTMLElement, x: number, y: number, w: number, h?: number) =>
       Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${Math.max(0, w)}px`, ...(h !== undefined ? { height: `${Math.max(0, h)}px` } : {}) });
     place(this.top, safe.x + pad, safe.y + 12, safe.w - pad * 2);
     place(this.status, safe.x + pad, safe.y + l.header - 4, safe.w - pad * 2);
@@ -172,7 +168,7 @@ export class SquadronHud {
     place(this.score, safe.x + pad, safe.y + safe.h * 0.26, safe.w - pad * 2);
     place(this.foot, safe.x + pad, safe.y + safe.h - l.footer + 8, safe.w - pad * 2, l.footer - 16);
     place(this.menu, safe.x, safe.y, safe.w, safe.h);
-    const wide = safe.w > safe.h * 1.1; this.menu.classList.toggle('wide', wide); this.menu.classList.toggle('tall', !wide);
+    this.menu.classList.toggle('wide', wide); this.menu.classList.toggle('tall', !wide);
   }
 
   /** `pedalling`: the cranks are turning (from the live bike), so an `under` status asks for power, not pedalling. */

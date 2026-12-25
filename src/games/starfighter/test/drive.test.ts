@@ -36,7 +36,7 @@ describe('music drive', () => {
     const t = tl(), base: DriveRules = { minHoldS: DRIVE.minHoldS, maxBurnS: DRIVE.maxBurnS, burnRestS: DRIVE.burnRestS, pushZ: DRIVE.pushZ, burnZ: DRIVE.burnZ, dropBias: DRIVE.dropBias };
     const share = (r: ReturnType<typeof runs>, lvl: Drive) => r.filter(x => x.level === lvl).reduce((s, x) => s + x.t1 - x.t0, 0);
     const def = runs(walk(t));
-    // Moving the rules to tuning changed nothing: the default walk is the walk with explicit default rules.
+    // The tunables' defaults are the plain rules: the default walk is the walk with explicit default rules.
     expect(def).toEqual(runs(walk(t, undefined, () => base)));
     expect(share(def, 'burn')).toBeGreaterThan(0);
     // A changed rule reaches the planner: a higher burn threshold or a longer rest burns less.

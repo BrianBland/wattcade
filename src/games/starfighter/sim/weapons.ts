@@ -1,7 +1,7 @@
 import type { CraftId } from './types';
 /**
- * Beat weapons (pure): every craft fires its signature weapon on the music's grid instead of painting locks and
- * waiting for a volley. Cruiser missiles launch on each beat (a bigger gold salvo on the bar line) and land on the
+ * Beat weapons (pure): every craft fires its signature weapon on the music's grid.
+ * Cruiser missiles launch on each beat (a bigger gold salvo on the bar line) and land on the
  * next beat; the Escort's arc lightning jumps between nearby enemies on each beat; the Striker's twin rails fire
  * instantly on every eighth note; the Gunship lobs a flak shell on each beat that bursts over a cluster on the next.
  */

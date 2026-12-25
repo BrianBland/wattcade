@@ -19,7 +19,7 @@ export interface CameraFeelInput {
   shakeScale: number;
 }
 
-export interface CameraFeelState {
+interface CameraFeelState {
   turnRoll: number;
   lift: number;
   fovAdd: number;
@@ -50,9 +50,7 @@ export function createCameraFeel() {
       trauma.add(amount);
     },
     step(input: CameraFeelInput): CameraFeelState {
-      const dt = Math.max(0, Math.min(0.1, input.dt));
-      const m = Math.max(0, Math.min(1, input.motionScale));
-      const shakeAmp = Math.max(0, input.shakeScale) * m;
+      const { dt, motionScale: m } = input;
       trauma.tick(dt);
 
       const wantRoll = input.hangar ? 0 : input.turn * 2.2 * m;
@@ -80,7 +78,7 @@ export function createCameraFeel() {
         blizzard = damp(blizzard, wantBlizzard, 0.5, dt);
       }
 
-      const intensity = trauma.intensity(shakeAmp);
+      const intensity = trauma.intensity(input.shakeScale * m);
       const shakeX = intensity > 0 ? (Math.sin(input.t * 47.3) * 0.7 + Math.cos(input.t * 29.1) * 0.3) * 2.6 * intensity : 0;
       const shakeY = intensity > 0 ? (Math.cos(input.t * 53.7) * 0.7 + Math.sin(input.t * 31.4) * 0.3) * 2.0 * intensity : 0;
 

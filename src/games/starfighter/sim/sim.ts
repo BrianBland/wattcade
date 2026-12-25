@@ -13,10 +13,9 @@ import { createSegmenter, gradeSegment, isOpenBiome, type Segment } from './segm
 import { WorldRoute, planTurns, toLocal, toWorld } from './route';
 import { mulberry } from './rng';
 import type { ArcView, BeamView, CraftId, EnemyView, RailView, ShellView, SfSnapshot, ShotView, BoltView, FxView, LaserView } from './types';
-export type { SfSnapshot } from './types';
-export const H = 100, SHIP_Y = 84;
+const SHIP_Y = 84;
 /** Tempo Striker on gears (no ERG): power band [floor, ceiling] as FTP fractions per drive level. */
-export const STRIKER_SIM: Record<Drive, [number, number]> = { cruise: [0.6, 0.8], push: [0.7, 0.86], burn: [0.8, 0.95] };
+const STRIKER_SIM: Record<Drive, [number, number]> = { cruise: [0.6, 0.8], push: [0.7, 0.86], burn: [0.8, 0.95] };
 export interface SfOpts { autopilot?: boolean; skipHangar?: boolean; craft?: CraftId; endless?: boolean; /** Harness bot that targets elite wings like an attentive rider. */ smartTarget?: boolean }
 
 export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
@@ -64,7 +63,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     evadeCool: ctx.tuning.num('evadeCooldownS', 0.5, 0, 3, 0.05, 'After an evasive roll, seconds before the next move protects again'),
     cadSmooth: ctx.tuning.num('cadenceSmoothS', 0.35, 0.1, 1.5, 0.05, 'Fast cadence smoothing (s) for responsive spin-up detection'),
     shake: ctx.tuning.num('cameraShake', 1, 0, 2, 0.1, 'Camera impact shake scale (0 = off; suppressed by Reduced Motion)'),
-    tester: ctx.tuning.num('testerUnlockAll', 0, 0, 1, 1), tierLock: ctx.tuning.num('tierLockScale', 0.95, 0.7, 1, 0.01), weave: ctx.tuning.num('weave', 1, 0, 1.5, 0.05, 'Music-locked sway of the ship around its lane (0 = lane changes only)'), pace: ctx.tuning.num('arsenalPace', 1, 0.25, 20, 0.25),
+    tester: ctx.tuning.num('testerUnlockAll', 0, 0, 1, 1), weave: ctx.tuning.num('weave', 1, 0, 1.5, 0.05, 'Music-locked sway of the ship around its lane (0 = lane changes only)'), pace: ctx.tuning.num('arsenalPace', 1, 0.25, 20, 0.25),
   };
   const timeline: MediaTimeline | undefined = ctx.media?.timeline;
   const director = createDirector(timeline);
@@ -101,7 +100,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   let strikeRun: { from: number; until: number; hit: Set<number> } | null = null, strikeHits = 0;
   /** What the renderer draws: the span swept by the latest strike (kept briefly after it ends to fade). */
   let strikeTrail: SfSnapshot['strike'] = null;
-  let station = 0, lastInputT = -99, pilotBars = 0, hotFlank = 0, lastFlank = 0;
+  let station = 0, lastInputT = -99, pilotBars = 0, hotFlank = 0;
   /** Evasive roll window (sim time): enemy fire passes through the ship while t < evadeUntil. */
   let evadeFrom = -99, evadeUntil = -99, evades = 0, evaded = 0;
   const stationOf = (sx: number) => clamp(Math.round(sx / FLANK.x), -1, 1);
@@ -125,7 +124,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   // Drive commits phrase by phrase; the segment's breather always cruises.
   const calmFrom = (q: number) => seg && q < seg.t1 && seg.t1 - seg.t0 > 60 ? seg.t1 - 14 : Infinity;
   const drive = createDrive(timeline, calmFrom, () => ({ minHoldS: tun.holdS(), maxBurnS: tun.maxBurn(), burnRestS: tun.burnRest(), pushZ: tun.pushZ(), burnZ: tun.burnZ(), dropBias: tun.dropBias() }));
-  let driveNow: ReturnType<typeof drive.step> = { level: 'cruise', next: null, changed: false, span: { t0: 0, t1: 0, level: 'cruise' } };
+  let driveNow: ReturnType<typeof drive.step> = { level: 'cruise', next: null, changed: false };
   /** Effective level (protection and the breather cruise), whether its demand is met, and the Cruiser's spin ask. */
   let level: Drive = 'cruise', driveMet = true, rpmAsk: number | null = null, cadBase = 88, cadFast = 0;
   /** Previous frame's level, the spin-up overshoot window after a rise, and seconds of cruise cadence learned so far. */
@@ -233,7 +232,6 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     const kind: EnemyView['kind'] = music.kind === 'build' ? 'armor' : music.kind === 'drop' ? 'weaver' : encounter % 3 === 2 ? 'gunner' : 'drone';
     // Each phrase has a hot flank where most wings come; the others get some too, so choosing a flank matters.
     const fl = ctx.rng() < 0.6 ? hotFlank : ([-1, 0, 1].filter(f => f !== hotFlank)[ctx.rng() < 0.5 ? 0 : 1]);
-    lastFlank = fl;
     // About once a minute (every eighth wing outside calm sections and flagship fights) an elite wing dives down a flank.
     if (!recovery && !boss && ++airFormations % 8 === 0) {
       const ef = [-1, 0, 1].filter(f => f !== station)[ctx.rng() < 0.5 ? 0 : 1];
@@ -266,7 +264,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
    * for its length (plus a beat of grace) enemy shots and beams pass through the ship. Pressing toward the edge you are
    * on is a quick jink out and back, also rolled. A short cooldown keeps mashing from becoming permanent cover; the move
    * itself is always immediate.
-   * Pilot: unchanged and musical; it starts on a swing peak and glides for whole beats by drive.
+   * Pilot: musical; it starts on a swing peak and glides for whole beats by drive.
    * Either way, shots already flying at the new line are spent as grazes for an on-band rider.
    */
   const flankMove = (dir: number, rider = true) => {
@@ -346,7 +344,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       } else if (squad.left <= 0) {
         squads.delete(e.formation!); clearKilled += squad.killed; clearTotal += squad.total;
         const perfect = squad.killed === squad.total && squad.total >= 5 && !e.ground;
-        lastClear = { pct: Math.round(squad.killed / squad.total * 100), perfect, at: t };
+        lastClear = { perfect, at: t };
         if (perfect) {
           perfectStreak++; perfects++; score += Math.round(60 * squad.total * (1 + 0.5 * Math.min(4, perfectStreak - 1)));
           effect('perfect', e.x, e.y, 2, e.ground); emit('formationPerfect', { size: squad.total, streak: perfectStreak });
@@ -375,7 +373,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       if (menu) {
         // Left / up go back through the flyable craft, right / down forward.
         const step = pressed.has('left') || pressed.has('up') ? -1 : pressed.has('right') || pressed.has('down') ? 1 : 0;
-        if (step) { const list = CRAFTS.filter(canFly), i = list.indexOf(craft); craft = list[(i + step + list.length) % list.length] ?? craft; }
+        if (step) { const list = CRAFTS.filter(canFly), i = list.indexOf(craft); craft = list[(i + step + list.length) % list.length]; }
         if (pressed.has('a') || pressed.has('b')) actions.push({ type: 'launch' });
         for (const a of actions.splice(0)) {
           if (a.type === 'craft' && a.craft && CRAFTS.includes(a.craft) && canFly(a.craft)) craft = a.craft;
@@ -402,7 +400,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       if (pressed.has('z') || pressed.has('powerUpL')) actions.push({ type: 'snap' });
       for (const a of actions.splice(0)) {
         if (a.type === 'nova') nova();
-        if (a.type === 'target' || a.type === 'flank') flankMove(Math.sign(a.direction ?? 1) || 1);
+        if (a.type === 'flank') flankMove(Math.sign(a.direction ?? 1) || 1);
         // Z / left power: dive to the flank of an incoming elite wing.
         if (a.type === 'snap') { const el = enemies.find(e => e.elite && e.hp > 0 && !e.passing); if (el) goTo(stationOf(aimX(el))); }
       }
@@ -410,7 +408,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       const erg = ergCraft(), striker = craft === 'striker';
       // Drive level for this moment: protection and the breather always cruise.
       driveNow = drive.step(p);
-      const breatherNow = !!seg && seg.t1 - seg.t0 > 60 && p >= seg.t1 - 14;
+      const breatherNow = !!seg && inBreather(seg);
       level = protectedRide || breatherNow || !started || !tun.drive() ? 'cruise' : driveNow.level;
       const calmSection = music.kind === 'break' || music.kind === 'outro';
       const wanted = protectedRide ? tun.recovery() : erg ? (level === 'cruise' && calmSection ? (striker ? 0.6 : 0.56) : ergFor(level)) : 0.65;
@@ -518,8 +516,8 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       if (music.phrase) encounter++;
       // Segments: one place per song (mixes split at seams). One flagship each; a breather and scorecard at the end.
       // Set up each segment once, keyed by its index: snapshot() may consult the segmenter before the first update, which
-      // used to swallow the first segment's change (the first song always drew the carrier).
-      const at = segmenter.at(p); seg = at.segment;
+      // must not swallow the first segment's change.
+      seg = segmenter.at(p);
       if (seg.index !== plannedSeg) {
         plannedSeg = seg.index;
         segBase = { t, onTargetS, clearKilled, clearTotal, perfects, airResolved, eliteCleared, eliteSeen };
@@ -541,7 +539,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       { const target = routeS() + spanDistance(aheadSpans(seg.t1), expectSpeed);
         switchS = switchS < 0 ? target : switchS + clamp(target - switchS, -6 * dt, 6 * dt); }
       // No new enemies for the last 14 s, so the sky has emptied by the time the scorecard shows (last 6 s).
-      const breather = seg.t1 - seg.t0 > 60 && p >= seg.t1 - 14;
+      const breather = inBreather(seg);
       if (breather && !scorecard && p >= seg.t1 - 6 && t - segBase.t > 30) {
         const elapsed = Math.max(1, t - segBase.t - (segBase.t < tun.start() ? tun.start() : 0)), total = clearTotal - segBase.clearTotal, airs = airResolved - segBase.airResolved, es = eliteSeen - segBase.eliteSeen;
         const stats = { onTargetFrac: (onTargetS - segBase.onTargetS) / elapsed, clearRate: total ? (clearKilled - segBase.clearKilled) / total : 0,
@@ -561,10 +559,10 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
           const hp = Math.max(24, tun.bossHull()*0.1);
           enemies.push({id:++id,kind:'turret',parentId:boss.id,mountX,x:mountX,y:-496,hp,maxHp:hp,age:0,fireAt:3,bossStyle:0});
         }
-        bossStart = p; announce(`${SECTORS[(sector - 1) % 5].name} · flagship inbound`); emit('bossArrived');
+        bossStart = p; announce(`${SECTORS[(sector - 1) % 5]} · flagship inbound`); emit('bossArrived');
       }
       // The flagship leaves in time for the breather if it outlasts its fight window.
-      if (boss && (p - bossStart >= tun.bossTime() || seg.t1 - seg.t0 > 60 && p >= seg.t1 - 14)) {
+      if (boss && (p - bossStart >= tun.bossTime() || breather)) {
         const i = enemies.indexOf(boss); if (i >= 0) enemies.splice(i, 1);
         for(let i=enemies.length-1;i>=0;i--) if(enemies[i].parentId===boss.id) enemies.splice(i,1);
         escaped++; sector++; boss = null; bossAt = null; segBoss = 'escaped'; emit('bossEscaped'); announce('Flagship escaped · back to cruise');
@@ -592,7 +590,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       if (own.some(e => e.elite)) elitePursuitUntil = t + 6;
       const elite = enemies.find(e => e.elite && e.hp > 0 && !e.passing && e.y > -200);
       eliteHint = elite ? (Math.sign(stationOf(aimX(elite)) - station) || 0) as -1 | 0 | 1 : 0;
-      // Beat weapons: every craft fires its signature weapon on the music's grid (no painting, no waiting for a volley).
+      // Beat weapons: every craft fires its signature weapon on the music's grid.
       if (music.beat) beatCount++;
       const barLine = music.downbeat || !timeline?.downbeats.length && music.beat && beatCount % 4 === 1;
       const onBeat = music.beat || barLine, steadyFire = pedalling && quality >= 0.8, aimed = [...own, ...spill];
@@ -604,7 +602,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
           const full = barLine && new Set(aim).size >= Math.min(3, n);
           if (full) { fullLockAt = t; score += 25 * n; effect('volley', x, shipY); emit('fullLock', { locks: n }); }
           aim.forEach((e, i) => {
-            lasers.push({ id: ++id, targetId: e.id, sx: x, sy: shipY - 3, x: e.x, y: e.y, at: t + i * 0.03, hitAt, height: e.ground ? -3.5 : e.kind === 'boss' ? 13 : 12,
+            lasers.push({ id: ++id, targetId: e.id, sx: x, sy: shipY - 3, x: e.x, y: e.y, at: t + i * 0.03, hitAt, height: aimHeight(e),
               side: (i % 2 ? 1 : -1) * (8 + (i >> 1) * 3), damage: DAMAGE.missile(gunLevel) * (full ? 1.5 : 1) * ampMul, hit: false, tier: gunLevel, full, amp });
             emit('lockAcquired', { target: e.id, count: i + 1 });
           });
@@ -612,13 +610,13 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         } else if (kind === 'arc' && onBeat) {
           // Escort: arc lightning strikes the lead target on each beat and jumps through its neighbours (one more on the bar).
           const chain = arcChain(aimed[0], candidates, arcHops(gunLevel) + (barLine ? 1 : 0), 16), pts = [x, shipY - 3, 11];
-          chain.forEach((e, hop) => { e.hp -= DAMAGE.arc(gunLevel, hop) * ampMul * armour(e); pts.push(e.x, e.y, e.ground ? -3.5 : e.kind === 'boss' ? 13 : 12); effect('intercept', e.x, e.y, 0.8); });
+          chain.forEach((e, hop) => { e.hp -= DAMAGE.arc(gunLevel, hop) * ampMul * armour(e); pts.push(e.x, e.y, aimHeight(e)); effect('intercept', e.x, e.y, 0.8); });
           arcs.push({ id: ++id, at: t, pts, tier: gunLevel, ...(barLine ? { major: true } : {}) }); emit('arc', { hops: chain.length }); volleys++; if (barLine) volleyAt = t;
         } else if (kind === 'rail' && music.eighth) {
           // Striker: twin rails fire instantly on every eighth note, alternating cannons.
           spread(aimed, railCount(gunLevel, pk.salvo)).forEach(e => {
             railSide = -railSide; e.hp -= DAMAGE.rail(gunLevel) * ampMul * armour(e); effect('intercept', e.x, e.y, 0.7);
-            rails.push({ id: ++id, at: t, sx: x + railSide * 1.8, sy: shipY - 4, x: e.x, y: e.y, height: e.ground ? -3.5 : e.kind === 'boss' ? 13 : 12, tier: gunLevel });
+            rails.push({ id: ++id, at: t, sx: x + railSide * 1.8, sy: shipY - 4, x: e.x, y: e.y, height: aimHeight(e), tier: gunLevel });
           });
           emit('rail'); volleys++; if (barLine) volleyAt = t;
         } else if (kind === 'flak' && onBeat) {
@@ -626,7 +624,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
           const hitAt = impactAt(), radius = pk.flakRadius; let pool = own.length ? own : spill;
           for (let k = 0; k < 1 + (barLine ? 1 + pk.salvo : 0); k++) {
             const a = flakAim(pool, radius) ?? aimed[0];
-            shells.push({ id: ++id, targetId: a.id, sx: x, sy: shipY - 3, x: a.x, y: a.y, height: a.ground ? -3.5 : a.kind === 'boss' ? 13 : 12, at: t, hitAt, radius, tier: gunLevel, hit: false });
+            shells.push({ id: ++id, targetId: a.id, sx: x, sy: shipY - 3, x: a.x, y: a.y, height: aimHeight(a), at: t, hitAt, radius, tier: gunLevel, hit: false });
             const rest = pool.filter(e => Math.hypot(e.x - a.x, e.y - a.y) > radius); pool = rest.length ? rest : aimed;
           }
           emit('flakFired'); volleys++; if (barLine) volleyAt = t;
@@ -645,25 +643,24 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         for (let i = 0; i < pk.wingmen; i++) shot(x + WING_OFFSETS[i], 'wing', targets[i % Math.max(1, targets.length)], 2.5);
         fireIn = (rapid ? 0.2 : 0.45) / Math.max(0.1, quality) / clamp(1 + 0.5 * (amp - ampMean), 0.8, 1.2);
       }
-      const steady = pedalling && quality >= 0.8;
       // Heavy escort (craft level 7): a homing missile from behind the ship at the toughest target, on the beat.
       heavyIn -= dt;
-      if (pk.heavy && steady && heavyIn <= 0 && (music.beat || heavyIn < -0.6) && own.length + spill.length) {
+      if (pk.heavy && steadyFire && heavyIn <= 0 && (music.beat || heavyIn < -0.6) && own.length + spill.length) {
         const target = [...own, ...spill].sort((a, b) => Number(!!b.parentId) - Number(!!a.parentId) || b.hp - a.hp)[0];
         lasers.push({ id: ++id, targetId: target.id, sx: x, sy: shipY + 6, x: target.x, y: target.y, at: t, hitAt: impactAt(), height: target.ground ? -3.5 : 12, side: 22, damage: 40, hit: false, tier: gunLevel, heavy: true });
         heavyIn = 3.2;
       }
       if (strikeRun && t > strikeRun.until + 0.1) strikeRun = null;
-      if (strikeRun && t >= strikeRun.from && steady) {
+      if (strikeRun && t >= strikeRun.from && steadyFire) {
         if (!strikeTrail) strikeTrail = { x0: x, x1: x, from: strikeRun.from, until: strikeRun.until };
         strikeTrail.x1 = x;
         for (const e of enemies) if (inCombat(e) && !strikeRun.hit.has(e.id) && Math.abs(e.x - x) < pk.strikeWidth) {
           strikeRun.hit.add(e.id); strikeHits++; score += 20;
-          e.hp -= (40 + gunLevel * 8) * pk.strike * ampMul * (e.kind === 'boss' ? (enemies.some(m => m.parentId === e.id && m.hp > 0) ? 0.2 : 0.65) : 1);
+          e.hp -= (40 + gunLevel * 8) * pk.strike * ampMul * armour(e);
           effect('strike', e.x, e.y, 1.6); emit('strike'); // the slash marks the hit; no extra flash (a column of hits would flare)
         }
       }
-      if (craft === 'escort' && steady) {
+      if (craft === 'escort' && steadyFire) {
         // Escort signature 1: wingmen shoot down nearby bullets for score.
         eatIn -= dt;
         if (eatIn <= 0) {
@@ -679,7 +676,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         if ((music.phrase || !timeline?.phrases.length && t - lastBeam >= 16) && t - lastBeam > 4) {
           lastBeam = t; effect('beam', x, SHIP_Y, pk.beamWidth); emit('beam');
           for (const e of enemies) if (inCombat(e) && Math.abs(e.x - x) < pk.beamWidth) {
-            e.hp -= (45 + gunLevel * 6) * (e.kind === 'boss' ? (enemies.some(m => m.parentId === e.id && m.hp > 0) ? 0.2 : 0.65) : 1);
+            e.hp -= (45 + gunLevel * 6) * armour(e);
             effect('intercept', e.x, e.y);
           }
         }
@@ -691,14 +688,14 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         if (e.ground && e.wx !== undefined) {
           // World-anchored: follow the ground as it scrolls and swings beneath the ship.
           const l = toLocal(world.pose(routeS()), e.wx, e.wz!); e.x = l.lx; e.y = SHIP_Y - l.ahead;
-          if (e.passing) { if (e.y > 140 || Math.abs(e.x) > 110) { e.hp = -1; e.fled = true; } continue; }
+          if (e.passing) { if (e.y > 140 || Math.abs(e.x) > 110) e.hp = -1; continue; }
         }
         if (e.passing) {
           // Escaped enemies peel away around the ship and leave the screen instead of vanishing beside it.
-          e.y += dt * (e.ground ? speed : (24 + Math.min(20, (e.y - SHIP_Y) * 0.8)) * rel());
-          if (!e.ground) e.x += (e.x >= x ? 1 : -1) * dt * 16;
+          e.y += dt * ((24 + Math.min(20, (e.y - SHIP_Y) * 0.8)) * rel());
+          e.x += (e.x >= x ? 1 : -1) * dt * 16;
           e.heading = Math.atan2(e.x - oldX, e.y - oldY);
-          if (e.y > 140 || Math.abs(e.x) > 110) { e.hp = -1; e.fled = true; }
+          if (e.y > 140 || Math.abs(e.x) > 110) e.hp = -1;
           continue;
         }
         if (e.parentId) { if (!boss || boss.id !== e.parentId) { e.hp=-1;e.y=SHIP_Y;continue; } e.x=boss.x+(e.mountX??0);e.y=boss.y+4; }
@@ -706,7 +703,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
           if (e.elite) e.y += dt * 14 * rel();
           else
           if(e.kind==='boss') {e.x=Math.sin((e.age-7)*(0.3+e.bossStyle*0.08))*8;e.y=16+Math.sin((e.age-7)*0.4)*3;}
-          else if(!e.ground){e.y+=dt*(e.kind==='armor'?7:10)*rel();if(e.kind==='weaver')e.x+=Math.cos(e.age*1.4+e.id)*dt*9;else if(e.kind==='tank')e.x+=Math.sin(e.age*0.6)*dt*2;}
+          else if(!e.ground){e.y+=dt*(e.kind==='armor'?7:10)*rel();if(e.kind==='weaver')e.x+=Math.cos(e.age*1.4+e.id)*dt*9;}
         }
         e.heading=Math.atan2(e.x-oldX,e.y-oldY);
         if (wall?.id === e.id) {
@@ -764,7 +761,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         if (e && !laser.hit) { laser.x = e.x; laser.y = e.y; }
         if (!laser.hit && t >= laser.hitAt) {
           laser.hit = true;
-          if (e) { e.hp -= laser.damage * (e.kind === 'boss' ? (enemies.some(m=>m.parentId===e.id && m.hp>0) ? 0.2 : 0.65) : 1); effect('intercept', e.x, e.y, laser.heavy ? 2 : 1 + laser.tier * 0.15 + (laser.full ? 0.4 : 0)); }
+          if (e) { e.hp -= laser.damage * armour(e); effect('intercept', e.x, e.y, laser.heavy ? 2 : 1 + laser.tier * 0.15 + (laser.full ? 0.4 : 0)); }
         }
       }
       for (let i = lasers.length - 1; i >= 0; i--) if (t - lasers[i].hitAt > 0.8) lasers.splice(i, 1);
@@ -811,15 +808,15 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         }
       }
       for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i].hp <= 0) {
-        const e = enemies[i], killedIt = e.y < SHIP_Y && !e.fled && !e.passing;
-        if (killedIt) kill(e); else if (!e.fled && !e.passing) combo = 0;
+        const e = enemies[i], killedIt = e.y < SHIP_Y && !e.passing;
+        if (killedIt) kill(e); else if (!e.passing) combo = 0;
         if (!e.resolved) resolve(e, killedIt);
         enemies.splice(i, 1);
       }
       for (let i = shots.length - 1; i >= 0; i--) if (shots[i].y < -30 || Math.abs(shots[i].x) > 70) shots.splice(i, 1);
       for (let i = bolts.length - 1; i >= 0; i--) if (bolts[i].y > 120 || bolts[i].y < -100 || Math.abs(bolts[i].x) > 100) bolts.splice(i, 1);
       // Blasts stay a little longer so their smoke can thin out (a flagship's chain lasts about four seconds).
-      for (let i = fx.length - 1; i >= 0; i--) if (t - fx[i].at > (fx[i].kind !== 'boom' ? 1.6 : (fx[i].size ?? 1) >= 2.5 ? 4.3 : 3)) fx.splice(i, 1);
+      for (let i = fx.length - 1; i >= 0; i--) if (t - fx[i].at > (fx[i].kind !== 'boom' ? 1.6 : fx[i].size >= 2.5 ? 4.3 : 3)) fx.splice(i, 1);
       if (quality > 0.8 && pedalling) shield = Math.min(100, shield + dt * 3);
       if (t - saveAt > 30) persist();
       if (!opts.endless && timeline && p >= timeline.durationS) { done = true; emit('setDone'); persist(); ctx.resistance.clear('squadron'); }
@@ -833,31 +830,31 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       const ons = timeline?.onsets ?? [];
       const hits = [0, 0, 0]; for (let i = Math.max(0, onsetIndex(p) - 40); i < ons.length && ons[i].t <= p; i++) { const o = ons[i], age = p - o.t; if (age <= 0.45) hits[o.band] = Math.max(hits[o.band], o.s * Math.exp(-age * 7)); }
       const band = (j: 0 | 1 | 2) => clamp((timeline?.bands[j]?.[bk] ?? music.intensity) * 0.25 + hits[j] * 0.62, 0, 1);
-      return { t, bar: music.barPulse, beatIndex: bi, bands: [band(0), band(1), band(2)], selectedGroup, eliteHint, station: station as -1 | 0 | 1, elites: { cleared: eliteCleared, seen: eliteSeen }, phase: menu ? 'hangar' : 'run', done, craft, escortUnlocked: unlockCheck(), ergAvailable, tester: tester(),
+      return { t, bar: music.barPulse, beatIndex: bi, bands: [band(0), band(1), band(2)], selectedGroup, eliteHint, station: station as -1 | 0 | 1, phase: menu ? 'hangar' : 'run', craft, ergAvailable, tester: tester(),
         crafts: Object.fromEntries(CRAFTS.map(c => { const info = craftLevel(pendingS(c)), level = levelOf(c);
           return [c, { level, progress: tester() ? 1 : info.progress, next: level < MAX_LEVEL ? rewardFor(c, level + 1) : null,
             minutesToNext: tester() || info.nextAtS === null ? null : Math.max(1, Math.ceil((info.nextAtS - pendingS(c)) / 60)),
             unlocked: unlockedCraft(c), arsenalCap: perks(c, level).arsenalCap }]; })) as SfSnapshot['crafts'],
-        heavy: pk.heavy, ace: pk.ace, amp, lift, pattern: weaveAt.pattern(p), roll, evade: t < evadeUntil ? Math.max(0.05, Math.sin(Math.PI * clamp((t - evadeFrom) / Math.max(0.1, evadeUntil - evadeFrom), 0, 1))) : 0, evadeAt: evadeFrom, fullLock: Math.max(0, 1 - (t - fullLockAt) / 1.2), eaten,
-        menuLeft: Math.max(0, 20 - menuT), sector, sectorName: SECTORS[theme].name, section: music.kind, intensity: music.intensity, beat: music.beatPulse,
-        song: music.song, shipX: x, shipY, bank, dodge, hull, shield, quality, effort,
+        heavy: pk.heavy, ace: pk.ace, amp, lift, roll, evade: t < evadeUntil ? Math.max(0.05, Math.sin(Math.PI * clamp((t - evadeFrom) / Math.max(0.1, evadeUntil - evadeFrom), 0, 1))) : 0, evadeAt: evadeFrom, fullLock: Math.max(0, 1 - (t - fullLockAt) / 1.2), eaten,
+        menuLeft: Math.max(0, 20 - menuT), sector, sectorName: SECTORS[theme], section: music.kind, intensity: music.intensity, beat: music.beatPulse,
+        song: music.song, shipX: x, shipY, bank, dodge, shield, quality, effort,
         upcoming: driveNow.next && started && !(coverLeft > 0 || rejoinLeft > 0) ? { label: driveNow.next.level === 'burn' ? 'Burn' : driveNow.next.level === 'push' ? 'Push' : 'Cruise', level: driveNow.next.level, left: Math.max(0, driveNow.next.at - p),
           watts: ergCraft() ? Math.round(Math.min(ctx.profile.settings.ergCapFtpFraction, ergFor(driveNow.next.level) * difficulty()) * ctx.profile.ftp) : null,
           rpm: craft !== 'escort' && driveNow.next.level !== 'cruise' ? spinAsk(driveNow.next.level) : null } : null,
-        drive: { level, speed, met: driveMet, exposed, rpm: rpmAsk, rel: rel(), ...(() => { const u = clamp((pace - tun.speedCruise()) / Math.max(1, tun.speedBurn() - tun.speedCruise()), 0, 1); return { dip: tun.dip() * u, fov: tun.fovAdd() * u, tilt: tun.tilt() * u }; })() }, charge, coverLeft, rejoinLeft, gunLevel, wingmen: pk.wingmen, missiles: pk.heavy,
-        score: Math.round(score), kills, salvage, combo, deaths, selectedId, locks: [...locks], lockCapacity: lockCapacity(), lockProgress: clamp(1 - music.beatPulse, 0, 1), volleyFlash: Math.max(0, 1 - (t - volleyAt) / 0.8), lasers, weapon: weapon(), arcs, rails, shells, enemies, shots, bolts, fx, beams,
+        drive: { level, speed, met: driveMet, exposed, rpm: rpmAsk, ...(() => { const u = clamp((pace - tun.speedCruise()) / Math.max(1, tun.speedBurn() - tun.speedCruise()), 0, 1); return { dip: tun.dip() * u, fov: tun.fovAdd() * u, tilt: tun.tilt() * u }; })() }, charge, coverLeft, rejoinLeft, gunLevel, wingmen: pk.wingmen,
+        score: Math.round(score), kills, salvage, combo, deaths, selectedId, locks: [...locks], lockCapacity: lockCapacity(), volleyFlash: Math.max(0, 1 - (t - volleyAt) / 0.8), lasers, weapon: weapon(), arcs, rails, shells, enemies, shots, bolts, fx, beams,
         boss: boss ? { stage: enemies.some(e=>e.parentId===boss!.id && e.hp>0) ? 'Destroy the batteries' : 'Reactor exposed', name: ['Iron Dreadnought', 'Hive Carrier', 'Twin Lancer', 'Spiral Core', 'The Maw'][boss.bossStyle], hp: boss.hp, maxHp: boss.maxHp, left: Math.max(0, tun.bossTime() - (p - bossStart)) } : null,
         bossIn: !boss && bossAt !== null ? Math.max(0, bossAt - p) : null,
-        clear: { rate: clearTotal ? clearKilled / clearTotal : 0, perfects, streak: perfectStreak, last: lastClear },
-        ...(() => { const s = routeS(), pose = world.pose(s), cur = seg ?? segmenter.at(p).segment, next = segmenter.peek(), sw = !next ? s + 1e5 : switchS > 0 ? switchS : s + Math.max(0, cur.t1 - p) * speed, np = world.pose(sw);
+        clear: { rate: clearTotal ? clearKilled / clearTotal : 0, streak: perfectStreak, last: lastClear },
+        ...(() => { const s = routeS(), pose = world.pose(s), cur = seg ?? segmenter.at(p), next = segmenter.peek(), sw = !next ? s + 1e5 : switchS > 0 ? switchS : s + Math.max(0, cur.t1 - p) * speed, np = world.pose(sw);
           // Samples at fixed route distances (multiples of 30) from behind the camera to past the haze, so the city's
           // "near the route" test never flickers as the ship moves. The ends sit well outside the view (even where the
           // route curls back) so samples joining or leaving never move a ship's route clearance on screen.
           const ahead: number[] = []; for (let q = Math.floor((s - 420) / 30) * 30; q <= s + 1500; q += 30) { const w = world.pose(q); ahead.push(w.x, w.z); }
           return { world: { ...pose, turn: world.curvature(s) * speed, s }, routeAhead: ahead,
             frames: { cur: curFrame, next: { ...np, s: sw, biome: next?.biome ?? cur.biome, seed: next?.seed ?? cur.seed } } }; })(),
-        segment: (() => { const cur = seg ?? segmenter.at(p).segment, next = segmenter.peek();
-          return { index: cur.index, title: cur.title, biome: cur.biome, seed: cur.seed, nextBiome: next?.biome ?? cur.biome, nextSeed: next?.seed ?? cur.seed, switchIn: Math.max(0, cur.t1 - p), breather: cur.t1 - cur.t0 > 60 && p >= cur.t1 - 14 }; })(),
+        segment: (() => { const cur = seg ?? segmenter.at(p), next = segmenter.peek();
+          return { index: cur.index, title: cur.title, biome: cur.biome, seed: cur.seed, nextBiome: next?.biome ?? cur.biome }; })(),
         scorecard,
         banner: t < bannerUntil ? banner : '', strike: strikeTrail && t - strikeTrail.until < 0.6 ? { ...strikeTrail } : null, shakeScale: tun.shake(), hooks: hooks() };
     },
@@ -886,6 +883,8 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   function novaReady(): boolean { return charge >= 100 && coverLeft <= 0 && rejoinLeft <= 0; }
   /** Impact time for a volley fired now: the next beat when it is a natural flight time away. */
   function impactAt() { const nb = timeline?.beats.length ? beatAfter(t + 0.35) : t + 0.52; return nb - t <= 0.95 && nb > t + 0.3 ? nb : t + 0.52; }
+  function inBreather(s: Segment) { return s.t1 - s.t0 > 60 && p >= s.t1 - 14; }
+  function aimHeight(e: EnemyView) { return e.ground ? -3.5 : e.kind === 'boss' ? 13 : 12; }
   /** Damage taken by an enemy: a flagship shrugs most off while its batteries stand. */
   function armour(e: EnemyView) { return e.kind === 'boss' ? (enemies.some(m => m.parentId === e.id && m.hp > 0) ? 0.2 : 0.65) : 1; }
   /** Index of the first onset after program time q (binary search). */

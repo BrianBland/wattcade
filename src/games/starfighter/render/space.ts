@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { geometries } from './models';
-import { GROUND_SPEED } from '../sim/encounters';
+import { fwd, toLocal, toWorld } from '../sim/route';
 import { isOpenBiome } from '../sim/segments';
 import { biomeParams, mulberry, riverX, cityRoads, seaIslands, type BiomeParams, type SeaIsland } from './terrain';
 import { curtain, dithered, foliage, lawn, magma, plated, sceneryMusic, sceneryPose, sceneryWave, strata, windowed } from './shading';
@@ -8,11 +8,11 @@ import { clearFade, inView, viewFade } from './fade';
 import { bendHalf, laneAt, type LaneIsland } from './lanes';
 import { cloudTexture, kit } from './kit';
 /** Horizon haze per biome (carrier sky, city dusk, canyon warm dust, ocean sea mist, polar white, volcanic smoke). */
-export const HAZE = ['#8ec9ef', '#2a3a5c', '#c89a86', '#6fa9cf', '#dce7f0', '#3a1d17'];
+const HAZE = ['#8ec9ef', '#2a3a5c', '#c89a86', '#6fa9cf', '#dce7f0', '#3a1d17'];
 const noise = `float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float cloud(vec2 p){return noise(p)*0.55+noise(p*2.03)*0.28+noise(p*4.07)*0.12+noise(p*8.11)*0.05;}`;
-/** Ground colour per biome (0 carrier/cloud sea, 1 city, 2 canyon, 3 ocean fleet), driven by seeded params P. */
+/** Ground colour per biome (0 carrier/cloud sea, 1 city, 2 canyon, 3 ocean fleet, 4 arctic, 5 lava), driven by seeded params P. */
 const biomeColor = `
   // Water: layered directional swells + noise chop, Fresnel sky reflection, sharp sun glints, crest subsurface and foam.
   float waveH(vec2 q,float t){return sin(dot(q,vec2(0.12,0.05))+t*1.3)*0.5+sin(dot(q,vec2(-0.07,0.11))+t*1.1)*0.4+sin(dot(q,vec2(0.21,-0.17))+t*2.0)*0.22
@@ -134,13 +134,13 @@ const biomeColor = `
     c*=1.0-sh;
     if(from<0.0){float back=-from,wake=exp(-abs(p.x)/(10.0+back*0.12))*exp(-back/320.0)*(0.6+0.4*noise(p*vec2(0.15,0.03)+vec2(0.0,time*0.5)));c=mix(c,vec3(0.95,0.97,1.0),wake*0.6);}
     return c;}
-  vec3 biomeColor(float b,vec4 P,vec2 p,float n,vec3 water,float grid,float pulse,vec3 wpos,vec2 deck){vec3 c;
+  vec3 biomeColor(float b,vec4 P,vec2 p,float n,float grid,float pulse,vec3 wpos,vec2 deck){vec3 c;
   if(b<0.5){c=carrierDeck(p,deck,grid,pulse);}
-  else if(b<1.5){float grain=noise(p*1.3)*0.04;c=vec3(0.10,0.19,0.25)+n*0.07+grain;bool harbour=false; // the city fills every direction (turns would otherwise drift it over water)if(harbour)c=waterShade(vec3(0.02,0.14,0.28),vec3(0.05,0.28,0.4),0.7,p,wpos,0.55,smoothstep(122.0,118.5,abs(p.x))*0.8);
-    float rx=abs(mod(p.x-P.y,P.x)-P.x*0.5),ry=abs(mod(p.y-P.w,P.z)-P.z*0.5),road=max(step(rx,2.6),step(ry,3.2));if(harbour)road=0.0;
-    c=mix(c,vec3(0.035,0.07,0.12)+grain,road);if(!harbour)c=mix(c,vec3(0.2,0.25,0.3)+grain,(1.0-road)*max(step(rx,3.6),step(ry,4.2))); // sidewalks
-    if(!harbour)c+=step(rx,2.6)*step(ry,5.5)*step(3.2,ry)*step(0.5,fract(p.x*0.9))*vec3(0.25); // crosswalks
-    if(!harbour)c+=grid*vec3(0.01,0.05,0.06);
+  else if(b<1.5){float grain=noise(p*1.3)*0.04;c=vec3(0.10,0.19,0.25)+n*0.07+grain; // the city fills every direction (turns would otherwise drift it over water)
+    float rx=abs(mod(p.x-P.y,P.x)-P.x*0.5),ry=abs(mod(p.y-P.w,P.z)-P.z*0.5),road=max(step(rx,2.6),step(ry,3.2));
+    c=mix(c,vec3(0.035,0.07,0.12)+grain,road);c=mix(c,vec3(0.2,0.25,0.3)+grain,(1.0-road)*max(step(rx,3.6),step(ry,4.2))); // sidewalks
+    c+=step(rx,2.6)*step(ry,5.5)*step(3.2,ry)*step(0.5,fract(p.x*0.9))*vec3(0.25); // crosswalks
+    c+=grid*vec3(0.01,0.05,0.06);
     float dash=step(rx,0.12)*step(0.5,fract(p.y/6.0))*step(4.0,ry);c+=dash*vec3(0.5,0.45,0.2)*(0.6+pulse*0.6);}
   else if(b<2.5){c=mix(vec3(0.27,0.11,0.18),vec3(0.67,0.36,0.24),n);c*=0.92+0.1*smoothstep(0.35,0.65,fract(n*7.0+noise(p*0.05)*0.6)); // strata contours
     c*=0.93+0.1*noise(p*0.9)+0.03*sin(p.x*0.7+p.y*0.25+noise(p*0.08)*7.0); // grit and wind ripples
@@ -155,18 +155,16 @@ const biomeColor = `
     c=waterShade(vec3(0.01,0.07,0.2),vec3(0.03,0.2,0.36),0.6+0.4*swell,p,wpos,1.0,caps*0.7);c=islandShade(c,p);}
   if(b>3.5&&b<4.5)c=arctic(p,P,wpos,pulse);else if(b>4.5)c=lavaField(p,P,pulse);
   return c;}`;
-export interface Frame { x: number; z: number; h: number; s: number; biome: number; seed: number }
+interface Frame { x: number; z: number; h: number; s: number; biome: number; seed: number }
 /** Ship pose (route point), the current and next biome frames, and route samples ahead (world x,z pairs). */
-export interface BiomeEnv { pose: { x: number; z: number; h: number }; f0: Frame; f1: Frame; routeAhead: number[] }
-const fwdOf = (h: number) => [-Math.sin(h), -Math.cos(h)], rightOf = (h: number) => [Math.cos(h), -Math.sin(h)];
-const ISO = isOpenBiome;
+interface BiomeEnv { pose: { x: number; z: number; h: number }; f0: Frame; f1: Frame; routeAhead: number[] }
 /**
- * Seeded biomes streamed beyond the camera. Each segment (song) has a biome and seed; the next one takes over at
- * `switchTravel` (route distance, snapped to a tile edge), cross-faded in the ground shader. Tiles are generated from
- * (seed, tile index), so a place looks the same each time it scrolls past and the same song gives the same place.
+ * Seeded biomes streamed beyond the camera. Each segment (song) has a biome and seed; the next one takes over at its
+ * frame's start line, along a wandering coastline. Tiles are generated from (seed, tile index), so a place looks the
+ * same each time it scrolls past and the same song gives the same place.
  */
 export function createSpace(scene: THREE.Scene) {
-  const uniforms={time:{value:0},pulse:{value:0},speed:{value:GROUND_SPEED},wave:{value:-9999},waveFade:{value:0},
+  const uniforms={time:{value:0},pulse:{value:0},wave:{value:-9999},waveFade:{value:0},
     uPose:{value:new THREE.Vector4()},uF0:{value:new THREE.Vector4()},uF1:{value:new THREE.Vector4()},uB0:{value:0},uB1:{value:0},uP0:{value:new THREE.Vector4()},uP1:{value:new THREE.Vector4()},uHaze0:{value:new THREE.Color(HAZE[0])},uHaze1:{value:new THREE.Color(HAZE[0])},uIsl:{value:Array.from({length:16},()=>new THREE.Vector4())},uSnow:{value:0},uDeck0:{value:new THREE.Vector2()},uDeck1:{value:new THREE.Vector2()}};
   // Objects share the haze through scene fog (same range as the ground).
   scene.fog=new THREE.Fog(HAZE[0],380,1150);const fogTarget=new THREE.Color(HAZE[0]);
@@ -175,19 +173,19 @@ export function createSpace(scene: THREE.Scene) {
   // The ground never outputs a negative colour (the bloom would turn it into NaN and blank the frame).
   const surface=new THREE.Mesh(new THREE.PlaneGeometry(1500,1800),new THREE.ShaderMaterial({uniforms,
     vertexShader:'varying vec3 world;void main(){world=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(world,1.0);}',
-    fragmentShader:`varying vec3 world;uniform float time;uniform float pulse;uniform float speed;uniform float wave;uniform float waveFade;
+    fragmentShader:`varying vec3 world;uniform float time;uniform float pulse;uniform float wave;uniform float waveFade;
     uniform float uB0;uniform float uB1;uniform vec4 uP0;uniform vec4 uP1;uniform vec3 uHaze0;uniform vec3 uHaze1;uniform vec4 uIsl[16];uniform float uSnow;uniform vec2 uDeck0;uniform vec2 uDeck1;uniform vec4 uPose;uniform vec4 uF0;uniform vec4 uF1;${noise}${biomeColor}
     vec2 fwdV(float h){return vec2(-sin(h),-cos(h));} vec2 rightV(float h){return vec2(cos(h),-sin(h));}
     // Biome coords: open biomes (city, ocean) use world axes; straight ones (carrier, canyon) their frame (lateral, route distance).
     vec2 frameP(float b,vec4 F,vec2 W){if(abs(b-1.0)<0.5||abs(b-3.0)<0.5||abs(b-4.0)<0.5)return vec2(W.x,-W.y);vec2 d=W-F.xy;return vec2(dot(d,rightV(F.z)),dot(d,fwdV(F.z))+F.w);}
-    vec3 shadeAt(float b,vec4 P,vec2 p,float band,vec2 deck){float n=cloud(p*0.025);vec3 water=mix(vec3(0.015,0.27,0.62),vec3(0.05,0.7,0.88),n)+vec3(0.22,0.32,0.36)*band;
-      float grid=step(0.96,fract(p.x/18.0))+step(0.97,fract(p.y/20.0));return biomeColor(b,P,p,n,water,grid,pulse,world,deck);}
+    vec3 shadeAt(float b,vec4 P,vec2 p,vec2 deck){float n=cloud(p*0.025);
+      float grid=step(0.96,fract(p.x/18.0))+step(0.97,fract(p.y/20.0));return biomeColor(b,P,p,n,grid,pulse,world,deck);}
     void main(){float ahead=34.0-world.z;vec2 W=uPose.xy+rightV(uPose.z)*world.x+fwdV(uPose.z)*ahead;
     float band=exp(-abs(world.z-wave)/16.0)*waveFade;
     // Biome seam: a wandering coastline (not a straight crossfade) with a rim: surf where either side is open water,
     // a dark rubble edge between land biomes. Scenery tapers or keeps clear of it (render/space.ts add()).
     float sd=dot(W-uF1.xy,fwdV(uF1.z)),coast=sd+(noise(W*0.012)-0.5)*70.0+(noise(W*0.06)-0.5)*14.0;
-    float k=smoothstep(-2.5,2.5,coast);vec3 c=k<0.999?shadeAt(uB0,uP0,frameP(uB0,uF0,W),band,uDeck0):vec3(0.0);if(k>0.001)c=mix(c,shadeAt(uB1,uP1,frameP(uB1,uF1,W),band,uDeck1),k);
+    float k=smoothstep(-2.5,2.5,coast);vec3 c=k<0.999?shadeAt(uB0,uP0,frameP(uB0,uF0,W),uDeck0):vec3(0.0);if(k>0.001)c=mix(c,shadeAt(uB1,uP1,frameP(uB1,uF1,W),uDeck1),k);
     float rim=exp(-abs(coast)/2.5)*step(abs(sd),140.0);
     bool wet=abs(uB0-3.0)<0.5||abs(uB1-3.0)<0.5||abs(uB0-4.0)<0.5||abs(uB1-4.0)<0.5;
     c=wet?mix(c,vec3(0.78,0.86,0.9)*(0.75+0.25*noise(W*0.4+vec2(time*0.3,-time*0.2))),rim*0.75):mix(c,c*0.45+vec3(0.02),rim*0.8*(0.7+0.3*noise(W*0.3)));
@@ -210,9 +208,8 @@ export function createSpace(scene: THREE.Scene) {
   const shade=make(geometries.box,new THREE.MeshBasicMaterial({color:'#000814',transparent:true,opacity:0.28,depthWrite:false}),2400);
   // Soft oval shadows for organic shapes (rocks): a flattened sphere, so no hard rectangle edges on the ground.
   const softShade=make(geometries.sphere,new THREE.MeshBasicMaterial({color:'#1c0d14',transparent:true,opacity:0.2,depthWrite:false}),1200);
-  const glassMat=new THREE.MeshBasicMaterial({color:'#28c9ff'}),trimMat=new THREE.MeshBasicMaterial({color:'#ffbb42'});
-  const glassBase=glassMat.color.clone(),trimBase=trimMat.color.clone(),white=new THREE.Color('#ffffff');
-  const glass=make(geometries.box,glassMat,2400);
+  const trimMat=new THREE.MeshBasicMaterial({color:'#ffbb42'});
+  const trimBase=trimMat.color.clone(),white=new THREE.Color('#ffffff');
   const trim=make(geometries.box,trimMat,1400);
   const domes=make(geometries.sphere,material('#3ba5ba'),160);
   const grass=make(geometries.box,lawn(new THREE.MeshStandardMaterial({color:'#3d7a4a',metalness:0,roughness:0.95})),240);
@@ -231,7 +228,7 @@ export function createSpace(scene: THREE.Scene) {
   // Wakes: additive white V fans (fade baked into vertex colours) so they read as foam on any water.
   const wakes=make(K.wake,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,opacity:0.5}),96);
   // Cloud banks: soft textured sheets drifting below the ship at several heights (altitude and speed cues).
-  const cloudTex=cloudTexture(),clouds=make(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:cloudTex,color:cloudTex?'#ffffff':'#000000',transparent:true,opacity:cloudTex?0.85:0,depthWrite:false,fog:true}),80);
+  const cloudTex=cloudTexture(),clouds=make(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:cloudTex,transparent:true,opacity:0.85,depthWrite:false,fog:true}),80);
   // Scale anchors: familiar-sized things moving on the ground (parked jets, cars, boats, ships), regular runway lights,
   // and sparse cloud wisps between the ship and the ground, so speed and altitude read correctly.
   const jets=make(K.jet,kitMat(),240);
@@ -243,7 +240,7 @@ export function createSpace(scene: THREE.Scene) {
   const skiJumps=make(K.skiJump,(()=>{const m=kitMat();m.side=THREE.DoubleSide;return m;})(),2),helis=make(K.helicopter,kitMat(),80),trucks=make(K.fuelTruck,kitMat(),80);
   // Open sea: islets with surf, lighthouses, oil platforms, buoys (fishing boats reuse the river boats).
   // Surf: the soft cloud texture on a flat plane (additive), so foam fades out instead of ending in a hard edge.
-  const surfTex=cloudTexture(),surf=make(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:surfTex,color:surfTex?'#ffffff':'#000000',transparent:true,opacity:surfTex?0.55:0,blending:THREE.AdditiveBlending,depthWrite:false}),160);
+  const surfTex=cloudTexture(),surf=make(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:surfTex,transparent:true,opacity:0.55,blending:THREE.AdditiveBlending,depthWrite:false}),160);
   // Islands (the ground shader draws coast, lagoon and beach; these stand on them) and merchant shipping.
   const hills=make(K.islandHill,new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,roughness:0.95}),40),volcanos=make(K.volcano,new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,roughness:0.95}),24);
   const palms=make(K.palm,foliage(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,roughness:0.9})),1100),huts=make(K.hut,new THREE.MeshStandardMaterial({vertexColors:true,metalness:0,roughness:0.9}),240);
@@ -256,7 +253,7 @@ export function createSpace(scene: THREE.Scene) {
   const ashCones=make(K.ashCone,lavaMat(),24),lavaPebbles=make(K.basaltA,lavaMat(),600),lavaBoulders=make(K.basaltB,lavaMat(),160),lavaCrags=make(K.basaltCrag,lavaMat(),1000),columns=make(K.columns,lavaMat(),220);
   const stationMat=()=>plated(new THREE.MeshStandardMaterial({vertexColors:true,metalness:0.15,roughness:0.7}));
   const stations=make(K.station,stationMat(),12),outposts=make(K.outpost,stationMat(),16);
-  const ashTex=cloudTexture(),ash=make(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:ashTex,color:ashTex?'#4a403c':'#000000',transparent:true,opacity:ashTex?0.6:0,depthWrite:false,fog:true}),120);
+  const ashTex=cloudTexture(),ash=make(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:ashTex,color:'#4a403c',transparent:true,opacity:0.6,depthWrite:false,fog:true}),120);
   const lights=make(K.lighthouse,stationMat(),30),rigs=make(K.oilRig,stationMat(),12),buoys=make(K.buoy,stationMat(),160);
   // Rooftops: water tanks, air-handling clusters, helipads.
   const tanks=make(K.waterTank,kitMat(),300),acs=make(K.acUnits,kitMat(),900),pads=make(K.helipad,kitMat(),60);
@@ -265,10 +262,10 @@ export function createSpace(scene: THREE.Scene) {
   const runway=make(geometries.box,new THREE.MeshBasicMaterial({color:'#ffffff'}),1000);
   const tails=make(geometries.box,new THREE.MeshBasicMaterial({color:'#ff3b55'}),4000);
   edgeMods.forEach((m,i)=>m.name=`edge${i}`);
-  tinted(ashCones,lavaPebbles,lavaBoulders,lavaCrags,columns,runway,glass,jets,...edgeMods,islands,islandsB,islandsC,walls,roofTops,pebbles,boulders,spires,mesas,crags);
-  for(const [k,v] of Object.entries({skiJumps,bergs,icebreakers,ashCones,lavaPebbles,lavaBoulders,lavaCrags,columns,stations,outposts,ash,hills,volcanos,palms,huts,containers,tankers,sails,surf,lights,rigs,buoys,roofTops,towers,tanks,acs,pads,islandsB,islandsC,helis,trucks,shade,softShade,pebbles,boulders,spires,mesas,crags,scrub,walls,roofs,glass,trim,domes,grass,paths,trees,carriers,battleships,destroyers,boats,barges,tractors,islands,jets,bodies,lamps,tails,wakes,clouds,runway}))v.name=k;
-  const pools=[skiJumps,bergs,icebreakers,ashCones,lavaPebbles,lavaBoulders,lavaCrags,columns,stations,outposts,ash,hills,volcanos,palms,huts,containers,tankers,sails,surf,lights,rigs,buoys,roofTops,towers,tanks,acs,pads,...edgeMods,islandsB,islandsC,helis,trucks,shade,softShade,pebbles,boulders,spires,mesas,crags,scrub,walls,roofs,glass,trim,domes,grass,paths,trees,carriers,battleships,destroyers,boats,barges,tractors,islands,jets,bodies,lamps,tails,wakes,clouds,runway],counts=new Map<THREE.InstancedMesh,number>();
-  const matrix=new THREE.Object3D(),probe=new THREE.Matrix4(),lightColor=new THREE.Color(),warm=new THREE.Color('#fff1c2');
+  tinted(ashCones,lavaPebbles,lavaBoulders,lavaCrags,columns,runway,jets,...edgeMods,islands,islandsB,islandsC,walls,roofTops,pebbles,boulders,spires,mesas,crags);
+  const named={skiJumps,bergs,icebreakers,ashCones,lavaPebbles,lavaBoulders,lavaCrags,columns,stations,outposts,ash,hills,volcanos,palms,huts,containers,tankers,sails,surf,lights,rigs,buoys,roofTops,towers,tanks,acs,pads,islandsB,islandsC,helis,trucks,shade,softShade,pebbles,boulders,spires,mesas,crags,scrub,walls,roofs,trim,domes,grass,paths,trees,carriers,battleships,destroyers,boats,barges,tractors,islands,jets,bodies,lamps,tails,wakes,clouds,runway};for(const [k,v] of Object.entries(named))v.name=k;
+  const pools=[...Object.values(named),...edgeMods],counts=new Map<THREE.InstancedMesh,number>();
+  const matrix=new THREE.Object3D(),lightColor=new THREE.Color(),warm=new THREE.Color('#fff1c2');
   // Ships and boats come and go in view: each instance carries a fade (aFade) that dissolves it in and out
   // (view edges, the route ahead, islands) instead of popping. See render/fade.ts.
   const FADES=new Map<THREE.InstancedMesh,THREE.InstancedBufferAttribute>();
@@ -280,12 +277,10 @@ export function createSpace(scene: THREE.Scene) {
   // Placement frame: tile code works in "virtual" coords (x = frame lateral, z = 34 − (frame distance − ship's frame distance)),
   // as if the frame ran straight through the ship; add() maps them through the world into the ship's local frame and
   // drops anything that belongs to the other biome.
-  const F={ox:0,oz:0,h:0,s:0,T:0,dh:0,biome:0,pose:{x:0,z:0,h:0},f1:{x:0,z:0,h:0,s:0} as Frame,isNext:false};
-  const vWorld=(x:number,z:number):[number,number]=>{const t=F.T+34-z-F.s,[fx,fz]=fwdOf(F.h),[rx,rz]=rightOf(F.h);return [F.ox+rx*x+fx*t,F.oz+rz*x+fz*t];};
-  const wLocal=(wx:number,wz:number)=>{const dx=wx-F.pose.x,dz=wz-F.pose.z,[fx,fz]=fwdOf(F.pose.h),[rx,rz]=rightOf(F.pose.h);return [dx*rx+dz*rz,dx*fx+dz*fz];};
+  const F={x:0,z:0,h:0,s:0,T:0,dh:0,pose:{x:0,z:0,h:0},f1:{x:0,z:0,h:0,s:0} as Frame,isNext:false};
+  const vWorld=(x:number,z:number)=>toWorld(F,x,F.T+34-z-F.s);
   /** Signed distance past the next biome's start line (≥ 0 = the next biome's side). */
-  const seamDist=(wx:number,wz:number)=>{const [fx,fz]=fwdOf(F.f1.h);return (wx-F.f1.x)*fx+(wz-F.f1.z)*fz;};
-  const beyondNext=(wx:number,wz:number)=>seamDist(wx,wz)>=0;
+  const seamDist=(wx:number,wz:number)=>{const f=fwd(F.f1.h);return (wx-F.f1.x)*f.x+(wz-F.f1.z)*f.z;};
   /** Seam band: rock scenery tapers over `taper`; other scenery keeps `clear` away (the shader's coastline wanders ±40). */
   const SEAM={taper:170,clear:48};
   /** Carrier deck: open cloud sea for `stern` units after the biome starts, and `bow` units before the next one. */
@@ -293,7 +288,7 @@ export function createSpace(scene: THREE.Scene) {
   const TAPER=new Set<THREE.InstancedMesh>([pebbles,boulders,spires,mesas,crags,volcanos,ashCones,lavaPebbles,lavaBoulders,lavaCrags,columns,hills,bergs,shade,softShade]),FLAT=new Set<THREE.InstancedMesh>([shade,softShade]),ATMOS=new Set<THREE.InstancedMesh>([clouds,ash,surf,wakes,runway]);
   const add=(pool:THREE.InstancedMesh,x:number,y:number,z:number,sx:number,sy:number,sz:number,angle=0,fade=1)=>{
     const i=counts.get(pool)??0;if(i>=pool.instanceMatrix.count){dropped++;overflowed.add(pool.name);return false;}
-    const [wx,wz]=vWorld(x,z),sd=seamDist(wx,wz);if((sd>=0)!==F.isNext)return false;
+    const {x:wx,z:wz}=vWorld(x,z),sd=seamDist(wx,wz);if((sd>=0)!==F.isNext)return false;
     // Near a biome switch: rock scenery shrinks to nothing toward the seam (and rises from it on the far side);
     // everything else except atmosphere stays clear of the seam's coastline band.
     const asd=Math.abs(sd);
@@ -301,7 +296,7 @@ export function createSpace(scene: THREE.Scene) {
       if(TAPER.has(pool)){const tp=asd/SEAM.taper,e=tp*tp*(3-2*tp);if(e<0.12)return false;sy*=e;const k=FLAT.has(pool)?e:0.3+0.7*e;sx*=k;sz*=k;} // footprints shrink too, so squashed slabs never read as flat tiles
       else if(asd<SEAM.clear&&!ATMOS.has(pool))return false;
     }
-    const [lx,ahead]=wLocal(wx,wz);if(!inView(lx,ahead))return false;
+    const {lx,ahead}=toLocal(F.pose,wx,wz);if(!inView(lx,ahead))return false;
     const fa=FADES.get(pool);if(fa){const f=fade*viewFade(lx,ahead);if(f<0.01)return false;fa.array[i]=f;}
     if(audit&&pool===walls)audit.push(Math.round(wx*10),Math.round(wz*10),Math.round(sy*10),Math.round(lx),Math.round(ahead));
     matrix.position.set(lx,y,34-ahead);matrix.rotation.set(0,angle+F.dh,0);matrix.scale.set(sx,sy,sz);matrix.updateMatrix();pool.setMatrixAt(i,matrix.matrix);counts.set(pool,i+1);return true;
@@ -309,7 +304,7 @@ export function createSpace(scene: THREE.Scene) {
   /** Place at a world point (open-biome movers); `ang` is the world yaw. */
   const addW=(pool:THREE.InstancedMesh,wx:number,y:number,wz:number,sx:number,sy:number,sz:number,ang=0,fade=1)=>add(pool,wx,y,F.T+34+wz,sx,sy,sz,ang,fade);
   /** View fade at a world point (for a faded hull's shadow and wake). */
-  const viewFadeW=(wx:number,wz:number)=>{const [lx,ah]=wLocal(wx,wz);return viewFade(lx,ah);};
+  const viewFadeW=(wx:number,wz:number)=>{const {lx,ahead}=toLocal(F.pose,wx,wz);return viewFade(lx,ahead);};
   /** Route-aware city: blocks near the path ahead stay low so the ship never flies through a tower. */
   let routePts:number[]=[];
   const nearRoute=(wx:number,wz:number,r:number)=>{for(let i=0;i<routePts.length;i+=2){const dx=wx-routePts[i],dz=wz-routePts[i+1];if(dx*dx+dz*dz<r*r)return true;}return false;};
@@ -317,8 +312,6 @@ export function createSpace(scene: THREE.Scene) {
   const BEND_MAX=95+35+20;
   const routeDist=(wx:number,wz:number)=>{let m=Infinity;for(let i=0;i<routePts.length;i+=2){const dx=wx-routePts[i],dz=wz-routePts[i+1];m=Math.min(m,dx*dx+dz*dz);}return Math.sqrt(m);};
   const wrap=(v:number,m:number)=>((v%m)+m)%m;
-  /** The camera's ground footprint: narrow under the ship, widening toward the haze (with a margin for tall objects). */
-  // inView (render/fade.ts): the camera's ground footprint, narrow under the ship, widening toward the haze.
   /** Pool health for the dev page: instances dropped for lack of space (should stay 0), and the fullest pool. */
   let dropped=0,peakFill=0;const overflowed=new Set<string>(),peaks=new Map<string,number>();
   /** Dev audit (off by default): world position and height of every building drawn this frame, with its view position. */
@@ -366,13 +359,13 @@ export function createSpace(scene: THREE.Scene) {
     }
   };
   /** Facade colours for city walls (dusk): navy, slate, brick, sandstone, teal, charcoal, concrete cream, plum. */
+  const FACADES=['#28486a','#3b4555','#5e3530','#7d6a52','#21515b','#25292f','#8c8576','#43344f'].map(c=>new THREE.Color(c));
   /** Roof finishes: steel blue, dark membrane, concrete, slate, gravel, green roof. */
+  const ROOFS=['#5f7c93','#3a4148','#7b7f82','#47545c','#857d6c','#4c5f48'].map(c=>new THREE.Color(c));
   /** Plaza paving: pale granite, warm sandstone, cool concrete. */
+  const PAVING=['#c9c4b6','#d2bfa0','#b5bec4'].map(c=>new THREE.Color(c));
   /** Park surfaces: running-track red; allotment plots (greens, tilled soil). */
   const TRACK=new THREE.Color('#9a4a3a'),PLOTS=['#4f7a3a','#6b8f45','#6a4e34','#7d6a3f','#3f6a3a'].map(c=>new THREE.Color(c));
-  const PAVING=['#c9c4b6','#d2bfa0','#b5bec4'].map(c=>new THREE.Color(c));
-  const ROOFS=['#5f7c93','#3a4148','#7b7f82','#47545c','#857d6c','#4c5f48'].map(c=>new THREE.Color(c));
-  const FACADES=['#28486a','#3b4555','#5e3530','#7d6a52','#21515b','#25292f','#8c8576','#43344f'].map(c=>new THREE.Color(c));
   /** One city tile: blocks between the seeded street grid, a low-rise core under the play lane, a varied skyline beyond. */
   const cityTile=(tile:number,z:number,P:BiomeParams,lo:number,hi:number)=>{
     // The city fills every direction; blocks over the route stay low. Every block's content is a pure function of
@@ -384,7 +377,7 @@ export function createSpace(scene: THREE.Scene) {
       // Seed by the street's absolute index (not its position in this frame's list), so blocks keep their buildings as
       // streets scroll in and out of range.
       const street=Math.round((xs[b]-P.u[1]-P.u[0]/2)/P.u[0]);
-      const r=mulberry(P.seed^(tile*2654435761)^(street*40503)),cx=(x0+x1)/2,[bwx,bwz]=vWorld(cx,z),[blx,bah]=wLocal(bwx,bwz);
+      const r=mulberry(P.seed^(tile*2654435761)^(street*40503)),cx=(x0+x1)/2,{x:bwx,z:bwz}=vWorld(cx,z),{lx:blx,ahead:bah}=toLocal(F.pose,bwx,bwz);
       if(!inView(blx,bah))continue;
       const core=nearRoute(bwx,bwz,42+bw/2),roll=r(),far=Math.abs(blx)>260||bah>800;
       // Parks are rare and never side by side: a block yields its park to a neighbouring block that also rolled one lower.
@@ -448,7 +441,7 @@ export function createSpace(scene: THREE.Scene) {
         zz+=d+(gap?2:0);
       }
     }
-    if(P.highway&&P.highwayX>lo&&P.highwayX<hi&&!nearRoute(...vWorld(P.highwayX,z),20)){const hx=P.highwayX;add(roofs,hx,3,z,8,0.9,64);add(trim,hx-3.6,3.6,z,0.25,0.3,64);add(trim,hx+3.6,3.6,z,0.25,0.3,64);for(const k of [-20,12])if(add(walls,hx,-1.5,z+k,2.2,9,2.2))setColor(walls,FACADES[6]);}
+    if(P.highway&&P.highwayX>lo&&P.highwayX<hi&&!nearRoute(vWorld(P.highwayX,z).x,vWorld(P.highwayX,z).z,20)){const hx=P.highwayX;add(roofs,hx,3,z,8,0.9,64);add(trim,hx-3.6,3.6,z,0.25,0.3,64);add(trim,hx+3.6,3.6,z,0.25,0.3,64);for(const k of [-20,12])if(add(walls,hx,-1.5,z+k,2.2,9,2.2))setColor(walls,FACADES[6]);}
   };
   /** Rock tints: sun-bleached, rust, ochre, mauve-grey; multiplied over the kit's strata. */
   const ROCK_TINTS=['#ffffff','#ffd7c4','#f4dcae','#e2cbd8','#ffc9b0','#ece4d6'].map(c=>new THREE.Color(c));
@@ -518,16 +511,15 @@ export function createSpace(scene: THREE.Scene) {
   return {
     /**
      * `since` = seconds since the last bar line: each bar line sends a light wave from the horizon toward the camera,
-     * chasing runway lights, sweeping window strips and rippling water. `env` places the next biome along the route.
+     * chasing runway lights and rippling water. `e` places the next biome along the route.
      * `ground` = ground-unit positions (they ride barges at sea).
      */
-    update(time:number,_intensity:number,_color:string,beat=0,bar=0,since=9,env?:BiomeEnv,ground:Array<{x:number;z:number}>=[],music?:{beatIndex:number;bands:[number,number,number]}){
+    update(time:number,beat:number,bar:number,since:number,e:BiomeEnv,ground:Array<{x:number;z:number}>,music:{beatIndex:number;bands:[number,number,number]}){
       // Window lights: beat count for the flicker; band levels with a quick rise and a slower fall, like a VU meter.
-      if(music){const m=sceneryMusic.value;m.x=music.beatIndex;const fall=(c:number,v:number)=>v>c?c+(v-c)*0.5:c+(v-c)*0.08;m.y=fall(m.y,music.bands[0]);m.z=fall(m.z,music.bands[1]);m.w=fall(m.w,music.bands[2]);}
+      {const m=sceneryMusic.value;m.x=music.beatIndex;const fall=(c:number,v:number)=>v>c?c+(v-c)*0.5:c+(v-c)*0.08;m.y=fall(m.y,music.bands[0]);m.z=fall(m.z,music.bands[1]);m.w=fall(m.w,music.bands[2]);}
       uniforms.time.value=time;uniforms.pulse.value=bar*0.8+beat*0.2;
       const waveZ=-620+since*1300,waveFade=Math.exp(-since*1.4);uniforms.wave.value=waveZ;uniforms.waveFade.value=waveFade;sceneryWave.value.set(waveZ,waveFade);
       const band=(z:number)=>Math.exp(-Math.abs(z-waveZ)/16)*waveFade;
-      const e:BiomeEnv=env??{pose:{x:0,z:0,h:0},f0:{x:0,z:0,h:0,s:126,biome:0,seed:1},f1:{x:0,z:-1e7,h:0,s:1e7,biome:0,seed:1},routeAhead:[]};
       const k=`${e.f0.biome}:${e.f0.seed}:${e.f1.biome}:${e.f1.seed}`;
       if(k!==key){key=k;params0=biomeParams(e.f0.biome,e.f0.seed);params1=biomeParams(e.f1.biome,e.f1.seed);}
       uniforms.uB0.value=e.f0.biome;uniforms.uB1.value=e.f1.biome;
@@ -537,22 +529,23 @@ export function createSpace(scene: THREE.Scene) {
       uniforms.uPose.value.set(e.pose.x,e.pose.z,e.pose.h,0);uniforms.uF0.value.set(e.f0.x,e.f0.z,e.f0.h,e.f0.s);uniforms.uF1.value.set(e.f1.x,e.f1.z,e.f1.h,e.f1.s);
       uniforms.uHaze0.value.set(HAZE[e.f0.biome]??HAZE[0]);uniforms.uHaze1.value.set(HAZE[e.f1.biome]??HAZE[0]);
       uniforms.uP0.value.set(params0.u[0],params0.u[1],params0.u[2],params0.u[3]);uniforms.uP1.value.set(params1.u[0],params1.u[1],params1.u[2],params1.u[3]);
-      glassMat.color.copy(glassBase).lerp(white,bar*0.12+beat*0.03);trimMat.color.copy(trimBase).lerp(white,bar*0.12);counts.clear();
+      trimMat.color.copy(trimBase).lerp(white,bar*0.12);counts.clear();
       routePts=e.routeAhead;F.pose=e.pose;F.f1=e.f1;sceneryPose.value.set(e.pose.x,e.pose.z,e.pose.h);
       // Object fog follows the biome under the ship.
-      F.isNext=true;fogTarget.set(HAZE[beyondNext(e.pose.x,e.pose.z)?e.f1.biome:e.f0.biome]??HAZE[0]);(scene.fog as THREE.Fog).color.lerp(fogTarget,0.02);
+      fogTarget.set(HAZE[seamDist(e.pose.x,e.pose.z)>=0?e.f1.biome:e.f0.biome]??HAZE[0]);(scene.fog as THREE.Fog).color.lerp(fogTarget,0.02);
       // Visible region in the ship's frame (lateral, ahead) → world corners, for tile ranges.
-      const corners=[[-650,-220],[650,-220],[-650,1150],[650,1150]].map(([lx,ah])=>{const [fx,fz]=fwdOf(e.pose.h),[rx,rz]=rightOf(e.pose.h);return [e.pose.x+rx*lx+fx*ah,e.pose.z+rz*lx+fz*ah];});
+      const corners=[[-650,-220],[650,-220],[-650,1150],[650,1150]].map(([lx,ah])=>toWorld(e.pose,lx,ah));
+      let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const {x:wx,z:wz} of corners){x0=Math.min(x0,wx);x1=Math.max(x1,wx);z0=Math.min(z0,wz);z1=Math.max(z1,wz);}
       let seaSet=false;
       for(const [frame,P,isNext] of [[e.f0,params0,false],[e.f1,params1,true]] as const){
-        const b=frame.biome,iso=ISO(b);
+        const b=frame.biome,iso=isOpenBiome(b);
         // Open biomes are laid out on world axes; straight ones along their frame from its origin.
-        if(iso){F.ox=0;F.oz=0;F.h=0;F.s=0;}else{F.ox=frame.x;F.oz=frame.z;F.h=frame.h;F.s=frame.s;}
-        F.isNext=isNext;F.biome=b;F.dh=F.h-e.pose.h;
-        { const [fx,fz]=fwdOf(F.h),dx=e.pose.x-F.ox,dz=e.pose.z-F.oz;F.T=dx*fx+dz*fz+F.s; }
+        if(iso){F.x=0;F.z=0;F.h=0;F.s=0;}else{F.x=frame.x;F.z=frame.z;F.h=frame.h;F.s=frame.s;}
+        F.isNext=isNext;F.dh=F.h-e.pose.h;
+        F.T=toLocal(F,e.pose.x,e.pose.z).ahead+F.s;
         // Frame-coordinate bounds of the visible region.
         let lo=1e9,hi=-1e9,tlo=1e9,thi=-1e9;
-        for(const [wx,wz] of corners){const [fx,fz]=fwdOf(F.h),[rx,rz]=rightOf(F.h),dx=wx-F.ox,dz=wz-F.oz,lat=dx*rx+dz*rz,tr=dx*fx+dz*fz+F.s;lo=Math.min(lo,lat);hi=Math.max(hi,lat);tlo=Math.min(tlo,tr);thi=Math.max(thi,tr);}
+        for(const {x:wx,z:wz} of corners){const {lx:lat,ahead}=toLocal(F,wx,wz),tr=ahead+F.s;lo=Math.min(lo,lat);hi=Math.max(hi,lat);tlo=Math.min(tlo,tr);thi=Math.max(thi,tr);}
         if(!iso){tlo=Math.max(tlo,F.T-200);thi=Math.min(thi,F.T+1150);}
         const [deckLo,deckHi]=deckOf(frame,isNext);
         const scroll=F.T-126,zAt=(travel:number)=>F.T+34-travel,anchored=(at:number,span:number)=>scroll-10+wrap(at-scroll+10,span);
@@ -580,7 +573,6 @@ export function createSpace(scene: THREE.Scene) {
           if(add(boats,xr,-6,zz,1.3,1.3,1.3,c%3?0:Math.PI,f))add(wakes,xr,-5.9,zz+(c%3?3.5:-3.5),3.2*f,1,(c%3?7:-7)*f);}
         if(b===4){
           // Arctic: world-anchored icebergs (ringed with surf), ice rubble, the odd research station, low fog wisps.
-          let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const [wx,wz] of corners){x0=Math.min(x0,wx);x1=Math.max(x1,wx);z0=Math.min(z0,wz);z1=Math.max(z1,wz);}
           const C=150;
           for(let i=Math.floor(x0/C);i<=Math.ceil(x1/C);i++)for(let j=Math.floor(z0/C);j<=Math.ceil(z1/C);j++){
             const r=mulberry(P.seed^Math.imul(i,0x2c1b3c6d)^Math.imul(j,0x297a2d39)^0xa4c7),cx=(i+0.15+r()*0.7)*C,cz=(j+0.15+r()*0.7)*C,k=r(),near=nearRoute(cx,cz,40);
@@ -592,7 +584,7 @@ export function createSpace(scene: THREE.Scene) {
           }
           // Icebreakers plough steady lanes through the pack, leaving a wake.
           const ang=(P.seed%628)/100,dx=-Math.sin(ang),dz=-Math.cos(ang),nx=-dz,nz=dx,spacing=220,gap=420,speed=3;
-          let j0=1e9,j1=-1e9,u0=1e9,u1=-1e9;for(const [wx,wz] of corners){const o=wx*nx+wz*nz,u=wx*dx+wz*dz;j0=Math.min(j0,o);j1=Math.max(j1,o);u0=Math.min(u0,u);u1=Math.max(u1,u);}
+          let j0=1e9,j1=-1e9,u0=1e9,u1=-1e9;for(const {x:wx,z:wz} of corners){const o=wx*nx+wz*nz,u=wx*dx+wz*dz;j0=Math.min(j0,o);j1=Math.max(j1,o);u0=Math.min(u0,u);u1=Math.max(u1,u);}
           for(let j=Math.floor(j0/spacing);j<=Math.ceil(j1/spacing);j++)for(let kk=Math.floor((u0-speed*time)/gap)-1;kk<=Math.ceil((u1-speed*time)/gap);kk++){
             const r=mulberry(P.seed^(j*7919)^(kk*104729)^0x1ce);if(r()<0.5)continue;
             const u=kk*gap+r()*gap*0.5+speed*time,o=j*spacing+(r()-0.5)*60,wx=dx*u+nx*o,wz=dz*u+nz*o; // sails on under the flight path
@@ -601,7 +593,7 @@ export function createSpace(scene: THREE.Scene) {
         }
         // Islands in view (shared with the ground shader through uIsl, nearest 16 to the ship).
         let isl:SeaIsland[]=[],islAll:SeaIsland[]=[];
-        if(b===3){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const [wx,wz] of corners){x0=Math.min(x0,wx);x1=Math.max(x1,wx);z0=Math.min(z0,wz);z1=Math.max(z1,wz);}
+        if(b===3){
           islAll=seaIslands(P.seed,x0,x1,z0,z1);isl=[...islAll].sort((a,c)=>Math.hypot(a.x-e.pose.x,a.z-e.pose.z)-Math.hypot(c.x-e.pose.x,c.z-e.pose.z)).slice(0,16);
           uniforms.uIsl.value.forEach((v,i)=>{const I=isl[i];if(I)v.set(I.x,-I.z,I.r,I.kind);else v.set(0,0,0,0);});seaSet=true;}
         const onIsland=(wx:number,wz:number,pad:number)=>islAll.some(I=>Math.hypot(wx-I.x,wz-I.z)<I.r+pad);
@@ -612,7 +604,7 @@ export function createSpace(scene: THREE.Scene) {
           // so none wraps in view. Ships never vanish mid-sea: they steer around islands (render/lanes.ts) and sail on
           // under the flight path. Only carriers, whose mast reaches flying height, dissolve near the route ahead.
           const merchant=fam===2,ang=(P.seed%628)/100+fam*2.1,dx=-Math.sin(ang),dz=-Math.cos(ang),nx=-dz,nz=dx,spacing=merchant?150:170,gap=merchant?300:360,speed=merchant?4.8:3.5+fam;
-          let j0=1e9,j1=-1e9,u0=1e9,u1=-1e9;for(const [wx,wz] of corners){const o=wx*nx+wz*nz,u=wx*dx+wz*dz;j0=Math.min(j0,o);j1=Math.max(j1,o);u0=Math.min(u0,u);u1=Math.max(u1,u);}
+          let j0=1e9,j1=-1e9,u0=1e9,u1=-1e9;for(const {x:wx,z:wz} of corners){const o=wx*nx+wz*nz,u=wx*dx+wz*dz;j0=Math.min(j0,o);j1=Math.max(j1,o);u0=Math.min(u0,u);u1=Math.max(u1,u);}
           for(let j=Math.floor(j0/spacing)-1;j<=Math.ceil(j1/spacing)+1;j++)for(let kk=Math.floor((u0-speed*time)/gap)-1;kk<=Math.ceil((u1-speed*time)/gap);kk++){
             // (one extra lane each side: an island bend can carry a ship ~150 sideways into view)
             const r=mulberry(P.seed^(j*7919)^(kk*104729)^(fam*31));if(r()<(merchant?0.3:0.35))continue;
@@ -657,7 +649,6 @@ export function createSpace(scene: THREE.Scene) {
         }
         if(b===3){
           // World-anchored sea features on a 200-unit grid, seeded per cell, kept off the route ahead.
-          let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const [wx,wz] of corners){x0=Math.min(x0,wx);x1=Math.max(x1,wx);z0=Math.min(z0,wz);z1=Math.max(z1,wz);}
           const C=200;
           for(let i=Math.floor(x0/C);i<=Math.ceil(x1/C);i++)for(let j=Math.floor(z0/C);j<=Math.ceil(z1/C);j++){
             const r=mulberry(P.seed^Math.imul(i,73856093)^Math.imul(j,19349663)^0x0cea),cx=(i+0.2+r()*0.6)*C,cz=(j+0.2+r()*0.6)*C,kind=r();
@@ -678,12 +669,10 @@ export function createSpace(scene: THREE.Scene) {
           }
         }
         // Ground units ride barges at sea (they are world-anchored; drawn at their local position).
-        if(b===3)for(const g of ground){const [fx,fz]=fwdOf(e.pose.h),[rx,rz]=rightOf(e.pose.h),ah=34-g.z,wx=e.pose.x+rx*g.x+fx*ah,wz=e.pose.z+rz*g.x+fz*ah;
+        if(b===3)for(const g of ground){const {x:wx,z:wz}=toWorld(e.pose,g.x,34-g.z);
           addW(barges,wx,-6,wz,1,1,1,0);addW(wakes,wx,-5.9,wz+6.5,5,1,3,0);}
       }
       if(!seaSet)for(const v of uniforms.uIsl.value)v.set(0,0,0,0);
-      // Window strips brighten as the wave passes them.
-      for(let i=0;i<(counts.get(glass)??0);i++){glass.getMatrixAt(i,probe);glass.setColorAt(i,lightColor.setScalar(0.6+0.25*band(probe.elements[14]))); /* stays ≤ 1: the wave reads without blooming */}
       // Tints change every frame (setColorAt does not mark the buffer dirty), so re-upload every tinted pool.
       for(const pool of pools)if(pool.instanceColor)pool.instanceColor.needsUpdate=true;
       for(const a of FADES.values())a.needsUpdate=true;

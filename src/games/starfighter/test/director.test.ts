@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createDirector, cadenceFor } from '../sim/director';
+import { createDirector } from '../sim/director';
 import { longMusic } from './rig';
 
 describe('music director revisions and rhythm', () => {
@@ -9,8 +9,5 @@ describe('music director revisions and rhythm', () => {
     tl.sections[1] = { t0: 12, t1: 30, kind: 'break', energy: 0.1 }; tl.revision = 1;
     expect(d.step(4).upcoming).toMatchObject({ at: 10, kind: 'drop' }); expect(d.step(4).beat).toBe(false);
     expect(d.step(10).kind).toBe('drop');
-  });
-  it('chooses comfortable subdivisions and skips unsuitable tempos', () => {
-    expect(cadenceFor(120)).toBe(90); expect(cadenceFor(174)).toBe(87); expect(cadenceFor(30)).toBeNull();
   });
 });

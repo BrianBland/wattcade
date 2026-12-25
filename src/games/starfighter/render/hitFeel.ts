@@ -13,11 +13,11 @@ export function hitPulse(age: number): number {
 }
 /** Scale multiplier for an enemy that was just hit: a quick swell that settles back to exactly 1. */
 export function hitPopScale(age: number, motion: number): number {
-  return 1 + 0.16 * hitPulse(age) * clamp01(motion);
+  return 1 + 0.16 * hitPulse(age) * motion;
 }
 /** Extra brightness for an enemy's running lights while it is being hit (0 at rest). */
 export function hitFlash(age: number, motion: number): number {
-  return 1.6 * hitPulse(age) * clamp01(motion);
+  return 1.6 * hitPulse(age) * motion;
 }
 /**
  * Downward kick for the player craft's squash spring when the shield takes `lost` points (0 for a graze-sized
@@ -25,5 +25,5 @@ export function hitFlash(age: number, motion: number): number {
  */
 export function hurtKick(lost: number, motion: number): number {
   if (!(lost > 0.5)) return 0;
-  return -(2.2 + 2.6 * clamp01(lost / 30)) * clamp01(motion);
+  return -(2.2 + 2.6 * clamp01(lost / 30)) * motion;
 }

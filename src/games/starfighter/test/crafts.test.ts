@@ -34,7 +34,7 @@ describe('craft selection and save migration', () => {
     expect(perks('escort', 1).wingmen).toBe(2);
     expect(arsenalTier(60 * 60, 5)).toBe(5); expect(arsenalTier(60 * 60, 8)).toBe(8); expect(arsenalTier(5 * 60, 8)).toBe(2);
     const t = rig({ craft: 'escort', skipHangar: false }); t.s.tuning.set('starfighter.testerUnlockAll', 1); t.s.step(1);
-    expect(t.snap()).toMatchObject({ tester: true, escortUnlocked: true }); expect(t.snap().crafts.cruiser.level).toBe(10);
+    expect(t.snap()).toMatchObject({ tester: true }); expect(t.snap().crafts.cruiser.level).toBe(10);
     t.s.tuning.set('starfighter.arsenalPace', 20); t.s.sim.receive!({ type: 'launch' }); t.seconds(200);
     expect(t.snap().gunLevel).toBe(8); expect(t.snap().heavy).toBe(true); expect(t.snap().lockCapacity).toBe(14);
   });

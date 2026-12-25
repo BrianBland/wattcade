@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BoltView } from '../sim/types';
+import { instancedQuads } from './vfx';
 /**
  * Enemy bullets as shaped, camera-facing sprites (one instanced draw for bodies and trails):
  *  - pink: an orb with a white-hot core, a coloured ring and a soft halo;
@@ -20,7 +21,6 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
  * craft): the larger of the distance ramp (DANGER_FAR..DANGER_NEAR) and the time-to-impact ramp. Pure, no allocation. */
 export function bulletDanger(dx: number, dy: number, vx = 0, vy = 0): number {
   const d = Math.hypot(dx, dy);
-  if (!(d === d)) return 0;
   let k = d >= DANGER_FAR ? 0 : d <= DANGER_NEAR ? 1 : smooth((DANGER_FAR - d) / (DANGER_FAR - DANGER_NEAR));
   const v2 = vx * vx + vy * vy;
   if (k < 1 && v2 > 1e-6) {
@@ -85,15 +85,7 @@ const underFragment = /* glsl */ `
     gl_FragColor = vec4(mix(vec3(0.05, 0.02, 0.08), vColor * 0.15, 0.3), a);
   }`;
 export function createBullets(scene: THREE.Scene) {
-  const quad = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry();
-  geo.index = quad.index; geo.setAttribute('position', quad.getAttribute('position'));
-  const center = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 3), 3), dir = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 2), 2);
-  const size = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 2), 2), color = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 3), 3);
-  const shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2), 1), danger = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2), 1);
-  const attrs = [center, dir, size, color, shape, danger];
-  for (const a of attrs) a.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('aCenter', center); geo.setAttribute('aDir', dir); geo.setAttribute('aSize', size); geo.setAttribute('aColor', color); geo.setAttribute('aShape', shape); geo.setAttribute('aDanger', danger);
-  geo.instanceCount = 0;
+  const { geo, A } = instancedQuads(MAX * 2, { aCenter: 3, aDir: 2, aSize: 2, aColor: 3, aShape: 1, aDanger: 1 });
   const uniforms = { uBeat: { value: 0 }, uGrow: { value: 1 } }, underUniforms = { uBeat: uniforms.uBeat, uGrow: { value: 1.25 } };
   const material = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const mesh = new THREE.Mesh(geo, material); mesh.frustumCulled = false; mesh.renderOrder = 5; scene.add(mesh);
@@ -102,11 +94,11 @@ export function createBullets(scene: THREE.Scene) {
   const PINK = [1.0, 0.16, 0.62], AMBER = [1.0, 0.5, 0.06];
   let n = 0;
   const put = (x: number, y: number, z: number, dx: number, dz: number, len: number, wid: number, c: number[], s: number, k = 0) => {
-    center.setXYZ(n, x, y, z); dir.setXY(n, dx, dz); size.setXY(n, len, wid); color.setXYZ(n, c[0], c[1], c[2]); shape.setX(n, s); danger.setX(n, k); n++;
+    A.aCenter.setXYZ(n, x, y, z); A.aDir.setXY(n, dx, dz); A.aSize.setXY(n, len, wid); A.aColor.setXYZ(n, c[0], c[1], c[2]); A.aShape.setX(n, s); A.aDanger.setX(n, k); n++;
   };
   return {
-    /** `shipX`,`shipY`: the craft in sim units (as bolts), for the danger outline; omit (NaN) to skip it. */
-    update(bolts: readonly BoltView[], beat: number, shipX = NaN, shipY = NaN) {
+    /** `shipX`,`shipY`: the craft in sim units (as bolts), for the danger outline. */
+    update(bolts: readonly BoltView[], beat: number, shipX: number, shipY: number) {
       uniforms.uBeat.value = beat;
       n = 0;
       for (let i = 0, count = Math.min(bolts.length, MAX); i < count; i++) {
@@ -118,8 +110,8 @@ export function createBullets(scene: THREE.Scene) {
         put(b.x, b.height, b.y - 50, dx, dz, (s === SHAPE.needle ? 4.6 : 4.3) * k, (s === SHAPE.needle ? 2.4 : 4.3) * k, c, s, bulletDanger(b.x - shipX, b.y - shipY, b.vx, b.vy));
       }
       geo.instanceCount = n;
-      for (const a of attrs) a.needsUpdate = true;
+      for (const a of Object.values(A)) a.needsUpdate = true;
     },
-    dispose() { quad.dispose(); geo.dispose(); material.dispose(); underMaterial.dispose(); scene.remove(mesh); scene.remove(under); },
+    dispose() { geo.dispose(); material.dispose(); underMaterial.dispose(); scene.remove(mesh); scene.remove(under); },
   };
 }

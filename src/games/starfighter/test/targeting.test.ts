@@ -16,7 +16,7 @@ describe('musical locks and paddle targeting', () => {
     const tl = longMusic(), r = rig({}, 'z2', tl); r.seconds(12);
     const lane = () => { const s = r.snap(); return s.station; };
     const start = lane(), dir = start <= 0 ? 1 : -1, x0 = r.snap().shipX, t0 = r.snap().t;
-    r.s.sim.receive!({ type: 'target', direction: dir }); r.s.step(1);
+    r.s.sim.receive!({ type: 'flank', direction: dir }); r.s.step(1);
     expect(lane()).toBe(start + dir);
     // The roll starts this frame (no wait for a beat), protects, and lands a flank (22 units) over in under half a second.
     expect(r.snap().roll?.at).toBeLessThanOrEqual(t0 + 1 / 30 + 1e-6); expect(r.snap().evade).toBeGreaterThan(0);
@@ -24,13 +24,13 @@ describe('musical locks and paddle targeting', () => {
     r.seconds(0.45); expect(Math.abs(r.snap().shipX - x0)).toBeGreaterThan(15); r.seconds(0.2); expect(r.snap().evade).toBe(0);
     // From an edge, a double press goes all the way across.
     const edge = rig({}, 'z2', tl); edge.seconds(12);
-    for (let k = 0; k < 3; k++) { edge.s.sim.receive!({ type: 'target', direction: -1 }); edge.s.step(1); }
+    for (let k = 0; k < 3; k++) { edge.s.sim.receive!({ type: 'flank', direction: -1 }); edge.s.step(1); }
     edge.seconds(6); expect(edge.snap().station).toBe(-1); expect(edge.snap().shipX).toBeLessThan(-12);
-    edge.s.sim.receive!({ type: 'target', direction: 1 }); edge.s.step(1); edge.s.sim.receive!({ type: 'target', direction: 1 }); edge.s.step(1);
+    edge.s.sim.receive!({ type: 'flank', direction: 1 }); edge.s.step(1); edge.s.sim.receive!({ type: 'flank', direction: 1 }); edge.s.step(1);
     expect(edge.snap().station).toBe(1); edge.seconds(7); expect(edge.snap().shipX).toBeGreaterThan(12);
     // Pressing into the edge leans out a little and comes back; the station does not change.
     const leans: string[] = []; edge.s.ctx.emit = ((e: { type: string }) => { if (e.type === 'lean') leans.push(e.type); }) as typeof edge.s.ctx.emit;
-    edge.s.sim.receive!({ type: 'target', direction: 1 }); edge.s.step(1); expect(leans).toHaveLength(1); expect(edge.snap().station).toBe(1);
+    edge.s.sim.receive!({ type: 'flank', direction: 1 }); edge.s.step(1); expect(leans).toHaveLength(1); expect(edge.snap().station).toBe(1);
   });
   it('both shifters change Cruiser gears; analog paddles move flanks; Z dives to an elite wing', () => {
     const input = new TimelineInput([{ t: 20.1, press: 'shiftUpR' }, { t: 20.2, release: 'shiftUpR' }, { t: 20.4, press: 'shiftUpL' }, { t: 20.5, release: 'shiftUpL' },
@@ -63,7 +63,7 @@ describe('musical locks and paddle targeting', () => {
     // A two-flank pilot move is two steps at once; decisions are at least about four bars apart.
     const bar = 4 * 60 / 130; for (let i = 1; i < moves.length; i++) expect(moves[i] - moves[i - 1]).toBeGreaterThan(bar * 3);
     const quiet: number[] = []; r.s.ctx.emit = ((e: { type: string; data?: Record<string, unknown> }) => { if (e.type === 'flank' && !e.data?.rider) quiet.push(r.snap().t); }) as typeof r.s.ctx.emit;
-    r.s.sim.receive!({ type: 'target', direction: 1 }); r.seconds(15); expect(quiet).toHaveLength(0);
+    r.s.sim.receive!({ type: 'flank', direction: 1 }); r.seconds(15); expect(quiet).toHaveLength(0);
   }, 20_000);
   it('evasive rolls let enemy fire pass through, with a cooldown so mashing is not permanent cover', () => {
     const steer = (gap: number, until: number) => { const ev: Array<{ t: number; press?: 'left' | 'right'; release?: 'left' | 'right' }> = []; let k = 0;

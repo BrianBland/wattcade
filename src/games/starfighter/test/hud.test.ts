@@ -9,7 +9,7 @@ function base(overrides: Partial<StatusInput> = {}): StatusInput {
     boss: null,
     bossIn: null,
     upcoming: null,
-    drive: { level: 'cruise', speed: 22, met: true, exposed: false, rpm: null, rel: 1, dip: 0, fov: 0, tilt: 0 },
+    drive: { level: 'cruise', speed: 22, met: true, exposed: false, rpm: null, dip: 0, fov: 0, tilt: 0 },
     effort: { status: 'on', targetWatts: 130, floorWatts: 112, ceilingWatts: 150, erg: false },
     quality: 1,
     ...overrides,
@@ -19,7 +19,7 @@ function base(overrides: Partial<StatusInput> = {}): StatusInput {
 describe('statusPresentation priority and effort honesty', () => {
   it('shows spin-up prompt when on-band during an unmet Push/Burn (positive baseline)', () => {
     const view = statusPresentation(base({
-      drive: { level: 'push', speed: 22, met: false, exposed: true, rpm: 92, rel: 1, dip: 0, fov: 0, tilt: 0 },
+      drive: { level: 'push', speed: 22, met: false, exposed: true, rpm: 92, dip: 0, fov: 0, tilt: 0 },
     }));
     expect(view.text).toBe('Spin up · 92 RPM · shots getting through');
     expect(view.warn).toBe(true);
@@ -28,7 +28,7 @@ describe('statusPresentation priority and effort honesty', () => {
   it('prioritizes Keep the pedals turning over spin-up or upcoming countdown when idle/under', () => {
     const duringPush = statusPresentation(base({
       effort: { status: 'under', targetWatts: 130, floorWatts: 112, ceilingWatts: 150, erg: false },
-      drive: { level: 'push', speed: 22, met: false, exposed: true, rpm: 92, rel: 1, dip: 0, fov: 0, tilt: 0 },
+      drive: { level: 'push', speed: 22, met: false, exposed: true, rpm: 92, dip: 0, fov: 0, tilt: 0 },
       upcoming: { label: 'Burn', level: 'burn', left: 3, watts: null, rpm: 96 },
       quality: 0.2,
     }));
@@ -40,7 +40,7 @@ describe('statusPresentation priority and effort honesty', () => {
     const overTarget = statusPresentation(base({
       effort: { status: 'over', targetWatts: 130, floorWatts: 112, ceilingWatts: 150, erg: false },
       upcoming: { label: 'Cruise', level: 'cruise', left: 5, watts: null, rpm: null },
-      drive: { level: 'burn', speed: 31, met: false, exposed: false, rpm: 97, rel: 1.4, dip: 1, fov: 1, tilt: 0.05 },
+      drive: { level: 'burn', speed: 31, met: false, exposed: false, rpm: 97, dip: 1, fov: 1, tilt: 0.05 },
     }));
     expect(overTarget.text).toBe('Ease off · back to Zone 2');
     expect(overTarget.warn).toBe(true);

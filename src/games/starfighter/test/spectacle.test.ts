@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { synthTimeline } from '../../../media/synth/queue';
 import { inCombat, MAX_BOLTS, bulletPattern, wallPattern } from '../sim/encounters';
-import { newRoute, extendRoute, choreograph, missDistance, routeX, ROUTE } from '../sim/flight';
+import { newRoute, commandMove, choreograph, missDistance, routeX, ROUTE } from '../sim/flight';
 import { createWeave } from '../sim/weave';
 import { isOpenBiome } from '../sim/segments';
 import { longMusic, rig } from './rig';
@@ -41,7 +41,7 @@ describe('spectacle encounters', () => {
   }, 30_000);
   it('choreographed patterns keep clearance from the route, opening gates when rotation cannot', () => {
     let seed=7;const rand=()=>(seed=(seed*16807)%2147483647)/2147483647;
-    const route=newRoute();extendRoute(route,0,rand,()=>0);
+    const route=newRoute();for(let i=0;i<4;i++)commandMove(route,1+i*2,1,(rand()-0.5)*60);
     for(let i=0;i<300;i++){
       const t=rand()*2,ex=(rand()-0.5)*80,ey=-20+rand()*60,kind=(['drone','gunner','weaver','turret','tank','boss'] as const)[i%6];
       const e={id:1,kind,x:ex,y:ey,hp:1,maxHp:1,age:rand()*20,fireAt:0,bossStyle:0};
@@ -49,7 +49,7 @@ describe('spectacle encounters', () => {
     }
   });
   it('walls open a wide gate on the route, and formations report clears and perfects', () => {
-    const route=newRoute();extendRoute(route,0,()=>0.5,()=>0);
+    const route=newRoute();for(let i=0;i<4;i++)commandMove(route,1+i*2,1,i%2?22:-22);
     const e={id:1,kind:'gunner' as const,x:0,y:0,hp:1,maxHp:1,age:0,fireAt:0,bossStyle:0};
     const raw=wallPattern(e,routeX(route,0),84),gated=choreograph(route,0,0,0,raw,84,true);
     expect(gated.length).toBeLessThan(raw.length);expect(gated.length).toBeGreaterThan(raw.length/2);

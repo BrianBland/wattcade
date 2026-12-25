@@ -9,7 +9,7 @@ import { assemble, ball, Builder, box, cyl, flip, materials, ribbon, slab, templ
  * with per-instance materials. Model space: nose to −z for fighters (the renderer turns them to face the player); ground
  * units face +z (toward the player, unturned). Turret tops are a `barrel` group pivoting about their own centre.
  */
-export type FleetKind = 'drone' | 'armor' | 'weaver' | 'gunner' | 'turret' | 'tank' | 'heavy';
+type FleetKind = 'drone' | 'armor' | 'weaver' | 'gunner' | 'turret' | 'tank' | 'heavy';
 /** A nacelle and a glowing exhaust bulb that reads from above. No additive plume: each material is a draw call, and fighters come in dozens. */
 const jet = (b: Builder, x: number, y: number, z: number, r: number, len: number) => { b.add('dark', cyl(r * 0.85, r, len, 12), [x, y, z + len / 2], [1, 1, 1], [Math.PI / 2, 0, 0]).add('glow', ball(10), [x, y + r * 0.2, z + len + 0.3], [r * 0.75, r * 0.55, r * 1.6]); };
 const builds: Record<FleetKind, (b: Builder) => void> = {

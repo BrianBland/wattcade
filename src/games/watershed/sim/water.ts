@@ -64,13 +64,16 @@ const REF_VOL = 0.35;
 
 interface WaterStats { eroded: number; deposited: number; toSea: number; spawned: number; dropped: number }
 
-/** Math.hypot of two finite numbers, bit for bit (it scales by the larger one too), without the call's overhead. */
+/**
+ * Math.hypot of two finite numbers, bit for bit (it scales by the larger one too), without the call's overhead. No branch
+ * on the signs or on which is larger: for a parcel of water those are coin flips, and guessing wrong costs more than the sum.
+ */
 export function hyp(a: number, b: number): number {
-  a = a < 0 ? -a : a; b = b < 0 ? -b : b;
-  if (a < b) { const m = a; a = b; b = m; }
-  if (a === 0) return 0;
-  b /= a;
-  return Math.sqrt(1 + b * b) * a;
+  a = Math.abs(a); b = Math.abs(b);
+  const m = Math.max(a, b);
+  if (m === 0) return 0;
+  const k = Math.min(a, b) / m;
+  return Math.sqrt(1 + k * k) * m;
 }
 
 export class Water {
@@ -268,21 +271,25 @@ export class Water {
   private addAt(x: number, y: number, amt: number, r: number): void {
     const { nx, ny, h } = this.t, x0 = Math.ceil(x - r), y0 = Math.ceil(y - r);
     if (r > 2 || x0 < 0 || y0 < 0 || x0 > nx - 4 || y0 > ny - 4) { this.addWide(x, y, amt, r); return; }
-    // Up to radius 2 the brush fits in 4 × 4 cells. Every cell is weighed, without a branch per cell (this runs for
-    // every parcel every substep, and those branches are coin flips); same order and rounding as addWide, so same bits.
+    // Up to radius 2 the brush fits in 4 × 4 cells, and mostly in 3 of the 4 columns and rows (at 1.6, four times in
+    // five): the last ones are skipped when they lie outside. Every other cell is weighed, without a branch per cell (this
+    // runs for every parcel every substep, and those branches are coin flips); same order and rounding as addWide, so same bits.
     const xa = x0 - x, xb = x0 + 1 - x, xc = x0 + 2 - x, xd = x0 + 3 - x, a2 = xa * xa, b2 = xb * xb, c2 = xc * xc, d2 = xd * xd;
-    const bw = this.bw;
+    const bw = this.bw, wide = xd < r, rows = y0 + 3 - y < r ? 4 : 3;
     let sum = 0;
-    for (let j = 0; j < 4; j++) {
+    for (let j = 0; j < rows; j++) {
       const dy = y0 + j - y, dy2 = dy * dy, m = j * 4;
-      let a = r - Math.sqrt(a2 + dy2), b = r - Math.sqrt(b2 + dy2), c = r - Math.sqrt(c2 + dy2), d = r - Math.sqrt(d2 + dy2);
-      a = (a + Math.abs(a)) * 0.5; b = (b + Math.abs(b)) * 0.5; c = (c + Math.abs(c)) * 0.5; d = (d + Math.abs(d)) * 0.5;   // max(0, ·)
-      sum += a; sum += b; sum += c; sum += d;
-      bw[m] = a; bw[m + 1] = b; bw[m + 2] = c; bw[m + 3] = d;
+      const a = Math.max(0, r - Math.sqrt(a2 + dy2)), b = Math.max(0, r - Math.sqrt(b2 + dy2)), c = Math.max(0, r - Math.sqrt(c2 + dy2));
+      sum += a; sum += b; sum += c;
+      bw[m] = a; bw[m + 1] = b; bw[m + 2] = c;
+      if (wide) { const d = Math.max(0, r - Math.sqrt(d2 + dy2)); sum += d; bw[m + 3] = d; }
     }
     if (sum <= 0) return;
     const f = amt / sum;
-    for (let m = 0, k = y0 * nx + x0; m < 16; m += 4, k += nx) { h[k] += bw[m] * f; h[k + 1] += bw[m + 1] * f; h[k + 2] += bw[m + 2] * f; h[k + 3] += bw[m + 3] * f; }
+    for (let m = 0, k = y0 * nx + x0; m < rows * 4; m += 4, k += nx) {
+      h[k] += bw[m] * f; h[k + 1] += bw[m + 1] * f; h[k + 2] += bw[m + 2] * f;
+      if (wide) h[k + 3] += bw[m + 3] * f;
+    }
   }
   /** addAt for any radius (up to 3 cells) and at the grid's edges. */
   private addWide(x: number, y: number, amt: number, r: number): void {

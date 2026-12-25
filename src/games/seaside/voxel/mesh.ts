@@ -1,9 +1,11 @@
 // Culled-face voxel mesher with baked per-vertex ambient occlusion and per-voxel brightness jitter.
 // Pure: returns typed arrays; the Three.js wrapper lives in three.ts.
 import { CHUNK, VoxelGrid } from './grid';
+import type { Rects } from './rects';
 
-export interface MeshData { positions: Float32Array; normals: Float32Array; colors: Float32Array; indices: Uint32Array; faces: number; /** baked sun visibility per vertex (greedy + sunVis only) */ sunVis?: Float32Array;
-  /** graded road only: per-vertex voxel-frame coords (lateral d, height h, route s; m) and route tangent (x, z) */ voxL?: Float32Array; voxT?: Float32Array }
+export interface MeshData { positions: Float32Array; /** x, y, z each, or normalized bytes in fours (rects.ts `small`) */ normals: Float32Array | Int8Array; colors: Float32Array; indices: Uint32Array | Uint16Array; faces: number; /** baked sun visibility per vertex (greedy + sunVis only) */ sunVis?: Float32Array;
+  /** graded road only: per-vertex voxel-frame coords (lateral d, height h, route s; m) and route tangent (x, z) */ voxL?: Float32Array; voxT?: Float32Array;
+  /** streamed voxel tiles only: the vertices are not written out yet (the arrays are empty); mergeMeshData does it */ rects?: Rects }
 export interface MeshOpts {
   /** Linear RGB per palette index, 256 × 3. */
   palette: Float32Array;

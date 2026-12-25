@@ -92,7 +92,7 @@ export function voxelMaterial(opts: { size: number; jitter: number; origin?: rea
 export function geometryFrom(m: MeshData): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+  geo.setAttribute('normal', m.normals instanceof Int8Array ? new THREE.BufferAttribute(m.normals, 4, true) : new THREE.BufferAttribute(m.normals, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(m.colors, 3));
   if (m.sunVis) geo.setAttribute('sunVis', new THREE.BufferAttribute(m.sunVis, 1));
   if (m.voxL && m.voxT) { geo.setAttribute('voxL', new THREE.BufferAttribute(m.voxL, 3)); geo.setAttribute('voxT', new THREE.BufferAttribute(m.voxT, 2)); }

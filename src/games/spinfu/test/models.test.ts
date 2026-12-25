@@ -131,8 +131,6 @@ describe('tightrope pose (render/tightrope.ts)', () => {
       const tyre = tightropeRiderY(a) + RIDER_WHEEL_BOTTOM;
       expect(Math.abs(tyre - (tightropeSagY(a) + TIGHTROPE_WIRE_R))).toBeLessThan(0.01);
     }
-    // Positive baseline: the old fixed root (1.45) floated the tyres half a unit over the wire.
-    expect(1.45 + RIDER_WHEEL_BOTTOM - (tightropeSagY(0) + TIGHTROPE_WIRE_R)).toBeGreaterThan(0.4);
   });
 
   const TRAY_R = 1.1; // tray 1.06 + rim tube

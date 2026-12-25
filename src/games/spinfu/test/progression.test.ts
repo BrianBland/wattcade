@@ -137,7 +137,7 @@ describe('Spin-Fu progression keys', () => {
   });
 
   // The arcade curve (PROMOTION.md §2/§5, tuned 2026-12-13): no hard achievement without riding the cue.
-  it('no hard achievement on a 30-minute z2, grind, spin, z2-drift or mash ride; follow-cue earns Heavyweight and Spin Doctor', () => {
+  it('no hard achievement on a 30-minute grind, spin, z2-drift or mash ride (z2 and follow-cue: scenarios.test.ts)', () => {
     const HARD = ['fu_heavyweight', 'fu_spin_doctor', 'fu_encore', 'fu_wrangler', 'fu_prime_time'];
     const ride = (script: string, seed = 1) => {
       const s = session(script, seed, {});
@@ -145,10 +145,8 @@ describe('Spin-Fu progression keys', () => {
       const rec = { ...s.finish(), id: 'r', profileId: 'p', startedAt: 0 };
       return achievements.filter((a) => a.check?.(testProfile(), rec, [])).map((a) => a.id);
     };
-    const good = ride('follow-cue');
-    expect(good).toEqual(expect.arrayContaining(['fu_heavyweight', 'fu_spin_doctor']));
-    for (const script of ['z2', 'grind', 'spin', 'z2-drift', 'mash']) {
+    for (const script of ['grind', 'spin', 'z2-drift', 'mash']) {
       expect(ride(script).filter((id) => HARD.includes(id)), script).toEqual([]);
     }
-  }, 30_000); // six 30-minute rides: ~1.3 s alone, past the 5 s default under a loaded parallel check:fast
+  }, 30_000); // four 30-minute rides, past the 5 s default under a loaded parallel check:fast
 });

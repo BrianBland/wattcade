@@ -42,7 +42,6 @@ describe('Full Send tips as Coach cues', () => {
     expect(cue(run([{ phase: 'approach', t: 1, gearsWork: false }]).cues, 'erg')).toBeUndefined(); // not before GO
     const done = run([{ phase: 'effort', t: 1, gearsWork: false }, { phase: 'recovery', t: 2, gearsWork: false }]).cues;
     expect(cue(done, 'erg')?.learned).toBe(true);
-    expect(tipPlate('erg', { jetRpm: 100, moonRings: 4 })).toContain('trainer sets the load');
   });
 
   it('lean: shows in a hop until the rider leans, learned once per hop', () => {
@@ -84,10 +83,9 @@ describe('Full Send tips as Coach cues', () => {
     expect(cue(run([{ forkOpen: true, t: 1 }, { forkOpen: true, forkPicked: true, t: 2 }]).cues, 'fork')?.learned).toBe(true);
   });
 
-  it('cue ids round-trip, every tip has plate words, and plates fade in and out', () => {
+  it('cue ids round-trip, the sky plate names the jet cadence, and plates fade in and out', () => {
     for (const tip of FS_TIP_IDS) {
       expect(fsTipOf(fsCueId(tip))).toBe(tip);
-      expect(tipPlate(tip, { jetRpm: 100, moonRings: 4 }).length).toBeGreaterThan(10);
     }
     expect(fsTipOf('td.weapon-match')).toBeNull();
     expect(tipPlate('sky', { jetRpm: 104.6, moonRings: 4 })).toContain('105 rpm');

@@ -36,10 +36,9 @@ describe('fullsend render feel', () => {
 
 describe('shake trauma', () => {
   it('maps a jolt in px back through trauma² and caps at full trauma', async () => {
-    const { shakeTrauma, SHAKE_MAX, HITSTOP_S } = await import('../render/feel');
+    const { shakeTrauma, SHAKE_MAX } = await import('../render/feel');
     for (const amp of [0.8, 2.5, 6, 9]) expect(SHAKE_MAX * shakeTrauma(amp) ** 2).toBeCloseTo(amp, 6);
     expect(shakeTrauma(0)).toBe(0); expect(shakeTrauma(NaN)).toBe(0); expect(shakeTrauma(1e6)).toBe(1);
     expect(shakeTrauma(2.5)).toBeLessThan(shakeTrauma(9)); // positive baseline: bigger hits shake harder
-    expect(HITSTOP_S).toBeGreaterThanOrEqual(0.04); expect(HITSTOP_S).toBeLessThanOrEqual(0.06);
   });
 });

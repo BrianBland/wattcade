@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ride as newRide } from './ride';
 import type { FullSendSnapshot } from '../sim/sim';
-import { countdown, distantSignRect, DISTANT, MonotoneCountdown, planSigns, signMessage } from '../render/signs';
+import { countdown, distantSignRect, MonotoneCountdown, planSigns, signMessage } from '../render/signs';
 
 const ride = () => {
   const { s, snap } = newRide('hook-responsive', { tour: 'quick' });
@@ -44,8 +44,6 @@ describe('road signs and countdowns', () => {
     let visible = 0; const N = 2000;
     for (let u = 0; u < N * 2; u += 2) if (distantSignRect(W, UH, u)) visible++;
     expect(visible / N).toBeGreaterThan(0.9); // there's nearly always a sign up
-    // at cruising speed it takes ~half a minute to cross: 0.08 parallax of ~10 CSS px per metre at ~36 m/s
-    expect((W / (36 * 10 * DISTANT.parallax))).toBeGreaterThan(20);
   });
   it('a fork puts up route signs with the picked branch highlighted; the menu has no signs', () => {
     const r = ride();

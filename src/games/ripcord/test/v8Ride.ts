@@ -22,6 +22,8 @@ export type Ride = {
   autopilot?: string; minutes?: 12 | 20 | 32 | 45; seed?: number; v8?: boolean; erg?: boolean; taps?: [number, string][];
   /** The rider has a power curve on record (else only an FTP). */
   curve?: boolean;
+  /** Stop at this ride time, s (default the whole ride). */
+  until?: number;
   /** Ticks between looks (default every tick). */
   every?: number;
 };
@@ -51,7 +53,7 @@ export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => voi
     sets.push(e);
     set(e);
   };
-  for (let i = 0; i < minutes * 60 * 30 && !s.sim.isOver(); i += every) {
+  for (let i = 0; i < (o.until ?? minutes * 60) * 30 && !s.sim.isOver(); i += every) {
     sets = [];
     s.step(every);
     each?.(s.sim.snapshot() as State, sets);

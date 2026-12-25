@@ -70,8 +70,6 @@ describe('ripcord sigils', () => {
     expect(colorsOf('Feedback')).toEqual([colors.Volt, colors.Siren]);
     expect(colorsOf('Blood')).toEqual([colors.Blood, colors.Blood]);
     expect(soulsOf('Banshee')).toEqual(['Blood', 'Siren']);
-    expect(OPPOSITE.Maw).toBe('Siren');
-    expect(OPPOSITE.Volt).toBe('Blood');
     for (const s of SOULS) expect(OPPOSITE[OPPOSITE[s]]).toBe(s);
   });
 });

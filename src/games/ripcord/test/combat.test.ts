@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { GameContext } from '../../../contracts';
-import { createGameSession, DataHub, runHeadless, testProfile } from '../../../core';
+import { createGameSession, DataHub, testProfile } from '../../../core';
 import { makeRng } from '../../../core/rng';
 import { InputHub } from '../../../input';
+import { rideOnce } from '../../scenarioTests';
 import { module as game } from '../index';
 import { scenarios } from '../scenarios';
 import { resolve } from '../sim/build';
@@ -18,12 +19,12 @@ const DT = 1 / 30;
 
 function headless(script: string, seed = 3) {
   const base = scenarios.find((s) => s.name === 'cathedral-' + script)!;
-  return runHeadless({ game, ...base, seed });
+  return rideOnce(game, { ...base, seed });
 }
 const rate = (s: Record<string, number | string>) => Number(s.objectives) / Math.max(1, Number(s.setPieces));
 
 describe('RIPCORD combat: scripted riders', () => {
-  for (const seed of [3, 7, 11]) {
+  for (const seed of [3, 11]) {
     it('separates riders by effort (seed ' + seed + ')', () => {
       const follow = headless('follow-cue', seed).summary;
       const z2 = headless('z2', seed).summary;

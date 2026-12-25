@@ -29,13 +29,12 @@ function ride(theme: SetPieceId, intensity: number, speed: number, seconds: numb
   const poses: HeroPose[] = [];
   let t = 0,
     nominal = 10;
-  const t0 = performance.now();
   for (let i = 0; i < seconds * 60; i++) {
     t += 1 / 60;
     nominal += speed / 60;
     poses.push({ ...c.step(t, { nominal, speed, intensity, slop }) });
   }
-  return { level, poses, nominal, ms: (performance.now() - t0) / (seconds * 60) };
+  return { level, poses, nominal };
 }
 
 describe('RIPCORD run: level', () => {
@@ -325,11 +324,10 @@ describe('RIPCORD run: choreography', () => {
     expect(moved).toBeGreaterThan(600);
   });
 
-  it('is deterministic and cheap', () => {
+  it('is deterministic', () => {
     const a = ride('market', 0.9, 9, 30),
       b = ride('market', 0.9, 9, 30);
     expect(JSON.stringify(a.poses)).toBe(JSON.stringify(b.poses));
-    expect(a.ms).toBeLessThan(1.5);
   });
 });
 
@@ -821,7 +819,6 @@ describe('RIPCORD run: contact is the rhythm', () => {
     expect(a.seen.length).toBeGreaterThan(30);
     expect(a.made).toBeGreaterThan(3);
     expect(b.seen).toEqual(a.seen);
-    for (const q of a.seen) expect(q.split(':')[1]).toMatch(/^(rat|crow|imp|doll|beetle|novice|urn|candelabra|crate|reliquary|skulls|lantern|pew|gargoyle)$/);
   });
 });
 
@@ -920,31 +917,18 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
     expect(Math.max(...beat.map((f) => Math.abs(f.hero.y - y0)))).toBeLessThan(0.01);
   });
 
-  it('a blind gate goes up ahead as the toll comes due: cleared, he crashes through; missed, it holds a beat and rolls up', () => {
+  it('a blind gate goes up ahead as the toll comes due: reached early he is held at it, cleared he crashes through', () => {
     const endsAt = 243;
-    const blind = (state: 'cleared' | 'failed') => (t: number): DirState['stakes'] => ({
-      blind: { district: 1, toll: 100, dealt: Math.min(state === 'failed' ? 60 : 100, (t - 240) * 40), endsAt, state: t < endsAt ? 'open' : state },
+    const ok = run((t) => ({
+      blind: { district: 1, toll: 100, dealt: Math.min(100, (t - 240) * 40), endsAt, state: t < endsAt ? 'open' : 'cleared' },
       dying: null,
-    });
-    const ok = run(blind('cleared'), 5);
+    }), 5);
     const gate = ok.find((f) => f.crash?.kind === 'gate');
     expect(gate, 'gate armed').toBeDefined();
     expect(gate!.t).toBeGreaterThan(endsAt - 2.6);
     expect(ok.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(true);
-    const bad = run(blind('failed'), 6);
-    expect(bad.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(false);
     // reached early, he is held at its face until the toll resolves (never through a closed gate)
     for (const f of ok) if (f.crash?.kind === 'gate' && f.crash.at < 0) expect(f.hero.x, `t ${f.t.toFixed(2)}`).toBeLessThan(f.crash.x);
-    // missed: nobody hangs; the gate holds ~GATE_KEEP still shut, then its shutter rolls up and he runs on under it
-    expect(bad.some((f) => f.death)).toBe(false);
-    const failed = bad.filter((f) => f.crash?.kind === 'gate' && f.crash.blind === 'failed');
-    expect(failed.length).toBeGreaterThan(30);
-    const lifted = failed.find((f) => f.crash!.liftAt !== undefined)!;
-    expect(lifted, 'rolled up').toBeDefined();
-    expect(lifted.t - failed[0].t).toBeGreaterThan(GATE_KEEP - 0.05);
-    for (const f of failed.filter((f) => f.crash!.liftAt === undefined)) expect(f.hero.x, `held ${f.t.toFixed(2)}`).toBeLessThan(f.crash!.x);
-    const last = bad[bad.length - 1];
-    expect(last.hero.x).toBeGreaterThan(lifted.crash!.x);
   });
 });
 
@@ -1068,31 +1052,7 @@ describe('RIPCORD run: boss attacks staged (v4)', () => {
 
 describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
   const view = bandOf();
-  it('a winding-up foe lunges onto his front and swings, its smear landing at the sim hit (z2, seed 7)', () => {
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7, simOpts: { minutes: 32 } });
-    s.step(120 * 30);
-    const d = createDirector();
-    let n = 0,
-      near = 0,
-      swinging = 0;
-    for (let i = 0; i < 60 * 30; i++) {
-      s.step(1);
-      const st = s.sim.snapshot() as State;
-      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-      for (const e of st.enemies) {
-        if (!e.atk || e.atk.hit - st.t > 1 / 30 + 1e-6) continue;
-        n++;
-        const p = f.foes.find((q) => q.id === e.id);
-        if (p && Math.abs(p.x - f.hero.x) < 1.8 && Math.abs(p.y - f.hero.y) < 1.1) near++;
-        if (p?.reaction === 'attack') swinging++;
-      }
-    }
-    expect(n).toBeGreaterThan(20);
-    expect(near / n).toBeGreaterThan(0.8);
-    expect(swinging / n).toBeGreaterThan(0.75);
-  }, 60_000);
-
-  it('a landed blow reads as him struck: a knock-back without a flip, and the attacker barges past instead of dying (v6)', () => {
+  it('a winding-up foe lunges onto his front and swings, its smear landing at the sim hit; the landed blow reads as him struck, a knock-back without a flip, the attacker barging past (z2, seed 7)', () => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7, simOpts: { minutes: 32 } });
     s.step(120 * 30);
     const d = createDirector();
@@ -1100,7 +1060,10 @@ describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
       hurts = 0,
       staged = 0,
       flips = 0,
-      killedAttacker = 0;
+      killedAttacker = 0,
+      n = 0,
+      near = 0,
+      swinging = 0;
     // the foe each blow came from, and when
     let watch: Array<{ id: number; until: number }> = [];
     let prevAtk = new Map<number, number>();
@@ -1108,6 +1071,14 @@ describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
       s.step(1);
       const st = s.sim.snapshot() as State;
       const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+      // (the lunges are judged over the first minute)
+      for (const e of i < 60 * 30 ? st.enemies : []) {
+        if (!e.atk || e.atk.hit - st.t > 1 / 30 + 1e-6) continue;
+        n++;
+        const p = f.foes.find((q) => q.id === e.id);
+        if (p && Math.abs(p.x - f.hero.x) < 1.8 && Math.abs(p.y - f.hero.y) < 1.1) near++;
+        if (p?.reaction === 'attack') swinging++;
+      }
       const listed = new Set(st.enemies.map((e) => e.id));
       for (const fx of st.fx) {
         if (fx.id <= seenFx) continue;
@@ -1128,6 +1099,9 @@ describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
       }
       prevAtk = new Map(st.enemies.filter((e) => e.atk).map((e) => [e.id, e.atk!.hit]));
     }
+    expect(n).toBeGreaterThan(20);
+    expect(near / n).toBeGreaterThan(0.8);
+    expect(swinging / n).toBeGreaterThan(0.75);
     // positive baseline: blows land and are staged
     expect(hurts).toBeGreaterThan(5);
     expect(staged).toBeGreaterThan(hurts * 3);

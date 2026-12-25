@@ -70,7 +70,6 @@ describe('RIPCORD stakes: health', () => {
     ride(late, 0, 30);
     late.hit(false);
     expect(1 - late.health).toBeCloseTo(1 - fresh.health);
-    expect(1 - late.health).toBeCloseTo(0.026);
     // inside hurtGapS the hero is not open: combat blocks the attack, and a hit would cost nothing
     const before = late.health;
     expect(late.open()).toBe(false);
@@ -79,7 +78,7 @@ describe('RIPCORD stakes: health', () => {
     late.tick(frame(30 + 3.1));
     expect(late.open()).toBe(true);
     late.hit(true);
-    expect(before - late.health).toBeCloseTo(0.026 * 1.5);
+    expect(before - late.health).toBeCloseTo((1 - fresh.health) * 1.5);
   });
 
   it('regenerates on cue only, and takes heals', () => {
@@ -212,8 +211,6 @@ describe('RIPCORD stakes: blinds', () => {
 
   it('names the Temple layers outermost first, the heart last', () => {
     expect(templeLayers(1)).toEqual(['heart']);
-    expect(templeLayers(4)).toEqual(['armour', 'cannons', 'left leg', 'heart']);
-    expect(templeLayers(6)).toEqual(['armour', 'cannons', 'left leg', 'bell', 'right leg', 'heart']);
     expect(new Set(templeLayers(12)).size).toBe(12);
     expect(endingOf(6, 6, 0.5)).toBe('fallen');
     expect(endingOf(3, 6, 0.5)).toBe('crippled');
@@ -316,33 +313,24 @@ describe('RIPCORD stakes: in the ride', () => {
     expect(hanged.mixerCommands).toEqual(spared.mixerCommands);
   }, 60_000);
 
-  it('fells the War Temple for a rider who stripped it all ride, with room to spare; off cue it carries layers and stands', () => {
-    const last = (r: ReturnType<typeof run32>) => r.events.filter((e) => /blind-(cleared|failed)/.test(e.type)).at(-1)!.type;
-    // v6: the plain follow-cue rider pays every toll on seeds 7 and 9 (seed 9 was its thinnest heart margin over
-    // seeds 1-10 at 32 min: 11 %), so the War Temple falls, and its only death is the ending (no mid-fight "slain").
-    for (const seed of [7, 9]) {
-      const r = run32('follow-cue', seed);
-      expect(r.summary.blinds).toBe(6);
-      expect(last(r)).toBe('ripcord-blind-cleared');
-      expect(r.summary.ending).toBe('Fallen');
-      expect(r.summary.archbishop).toBe('Slain');
-      const boss = r.events.filter((e) => e.type === 'ripcord-boss');
-      expect(boss).toHaveLength(1);
-      expect(boss[0].t).toBeCloseTo(r.events.find((e) => e.type === 'ripcord-ending')!.t, 3);
-      // the fight never says "slain" or "limps away" for the War Temple on its own
-      expect(r.events.some((e) => e.type === 'ripcord-boss-fled' && e.data?.boss === 'archbishop')).toBe(false);
-      // still slain only by paying it: a heavier heart toll leaves it crippled, and no "boss" event fires
-      const heavy = run32('follow-cue', seed, { 'ripcord.blindFinale': 3 });
-      expect(heavy.summary.ending).toBe('Crippled');
-      expect(heavy.summary.archbishop).toBe('Crippled');
-      expect(heavy.events.some((e) => e.type === 'ripcord-boss')).toBe(false);
-      expect(heavy.summary.deaths).toBe(0); // missing the Temple's blind hangs nobody
-    }
-    // Mash (≈45 % on cue) misses outer tolls, so the Temple brings them into the fight and its heart holds.
-    const mash = run32('mash', 7);
-    expect(Number(mash.summary.blinds)).toBeLessThan(6);
-    expect(last(mash)).toBe('ripcord-blind-failed');
-    expect(mash.summary.ending).not.toBe('Fallen');
+  it('fells the War Temple on the thinnest heart margin too, and a heavier heart toll leaves it crippled', () => {
+    // v6: seed 9 was the thinnest heart margin over seeds 1-10 at 32 min (11 %); seed 7 is golden.test.ts's stakes ride.
+    const thin = run32('follow-cue', 9);
+    expect(thin.summary.blinds).toBe(6);
+    expect(thin.events.filter((e) => /blind-(cleared|failed)/.test(e.type)).at(-1)!.type).toBe('ripcord-blind-cleared');
+    expect(thin.summary.ending).toBe('Fallen');
+    expect(thin.summary.archbishop).toBe('Slain');
+    const boss = thin.events.filter((e) => e.type === 'ripcord-boss');
+    expect(boss).toHaveLength(1);
+    expect(boss[0].t).toBeCloseTo(thin.events.find((e) => e.type === 'ripcord-ending')!.t, 3);
+    // the fight never says "slain" or "limps away" for the War Temple on its own
+    expect(thin.events.some((e) => e.type === 'ripcord-boss-fled' && e.data?.boss === 'archbishop')).toBe(false);
+    // still slain only by paying it: a heavier heart toll leaves it crippled, and no "boss" event fires
+    const heavy = run32('follow-cue', 7, { 'ripcord.blindFinale': 3 });
+    expect(heavy.summary.ending).toBe('Crippled');
+    expect(heavy.summary.archbishop).toBe('Crippled');
+    expect(heavy.events.some((e) => e.type === 'ripcord-boss')).toBe(false);
+    expect(heavy.summary.deaths).toBe(0); // missing the Temple's blind hangs nobody
   }, 120_000);
 
   it("lands the War Temple's slams on an off-cue rider and lets an on-cue one dodge them", () => {

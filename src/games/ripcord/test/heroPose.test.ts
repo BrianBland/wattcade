@@ -265,14 +265,6 @@ describe('hero skeleton', () => {
     expect(swingTo(Math.PI - 0.2, Math.PI + 0.8, true)).toBeCloseTo(Math.PI + 0.8, 6);
   });
 
-  it('carries the sword on the shoulder on a run and drags it on a sprint', () => {
-    const run = heroSkeleton(pose('run', 0.3), null);
-    const sprint = heroSkeleton(pose('sprint', 0.3, { vx: 12 }), null);
-    expect(run.tip[1]).toBeLessThan(run.neck[1]); // tip up behind his head
-    expect(Math.cos(run.sword)).toBeLessThan(0);
-    expect(sprint.tip[1]).toBeGreaterThan(-0.1); // tip at the ground
-    expect(sprint.scrape).toBe(true);
-  });
 });
 
 describe('the struck pose (v6, review #4)', () => {

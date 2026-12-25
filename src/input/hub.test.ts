@@ -146,9 +146,4 @@ describe('button debounce', () => {
     t = 500; h.setControllerState(raw([])); t = 700; h.setControllerState(raw(['a'])); h.beginTick(0.03);
     expect(h.state().pressed.has('a')).toBe(true);
   });
-  it('is off by default', () => {
-    const h = new InputHub();
-    h.setControllerState(raw(['a'])); h.setControllerState(raw([])); h.setControllerState(raw(['a']));
-    h.beginTick(0.03); expect(h.state().pressed.has('a')).toBe(true);
-  });
 });

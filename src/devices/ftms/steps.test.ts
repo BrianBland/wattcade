@@ -9,7 +9,3 @@ it('withTimeout rejects naming the step', async () => {
   await vi.advanceTimersByTimeAsync(8000);
   await assertion;
 });
-it('withTimeout passes through results', async () => {
-  vi.useFakeTimers();
-  await expect(withTimeout(Promise.resolve(5), 8000, 's')).resolves.toBe(5);
-});

@@ -319,7 +319,7 @@ export function createSpace(scene: THREE.Scene) {
   /** Drop shadow for a box of footprint w×d and height h standing at (x, z). */
   const shadow=(x:number,z:number,w:number,d:number,h:number)=>{if(h<0.5)return;const l=Math.min(14,h*0.45);add(shade,x+l*0.45,-5.96,z+l*0.55,w+l*0.35,0.02,d+l*0.6);};
   const softShadow=(x:number,z:number,w:number,d:number,h:number)=>{const l=Math.min(16,h*0.45);add(softShade,x+l*0.4,-5.97,z+l*0.5,(w+l*0.4)*0.62,0.02,(d+l*0.6)*0.62);};
-  let params0:BiomeParams=biomeParams(0,1),params1:BiomeParams=params0,key='';
+  let params0:BiomeParams=biomeParams(0,1),params1:BiomeParams=params0,key='',drawn=false;
 
   /** Hull greys and jet liveries, multiplied over the kit colours. */
   const HULL_TINTS=['#ffffff','#eef2f6','#dfe6ee','#f4f0e8','#d7dee6'].map(c=>new THREE.Color(c)),JET_TINTS=['#ffffff','#c9d2dc','#9aa8b8','#e8dcc2','#b4c4d6'].map(c=>new THREE.Color(c));
@@ -673,10 +673,15 @@ export function createSpace(scene: THREE.Scene) {
           addW(barges,wx,-6,wz,1,1,1,0);addW(wakes,wx,-5.9,wz+6.5,5,1,3,0);}
       }
       if(!seaSet)for(const v of uniforms.uIsl.value)v.set(0,0,0,0);
-      // Tints change every frame (setColorAt does not mark the buffer dirty), so re-upload every tinted pool.
-      for(const pool of pools)if(pool.instanceColor)pool.instanceColor.needsUpdate=true;
-      for(const a of FADES.values())a.needsUpdate=true;
-      for(const pool of pools){pool.count=counts.get(pool)??0;pool.instanceMatrix.needsUpdate=true;peakFill=Math.max(peakFill,pool.count/pool.instanceMatrix.count);peaks.set(pool.name,Math.max(peaks.get(pool.name)??0,pool.count));}
+      // Send only the slots in use (places, tints and fades): all of them, every frame, and no others are drawn, so nothing
+      // old can show when a pool grows or comes back after sitting empty. An empty pool sends nothing and is skipped, except
+      // on the first frame, which builds any shader the warm-up didn't.
+      for(const pool of pools){
+        const n=pool.count=counts.get(pool)??0;pool.visible=n>0||!drawn;
+        if(n)for(const a of [pool.instanceMatrix,pool.instanceColor,FADES.get(pool)])if(a){a.clearUpdateRanges();a.addUpdateRange(0,n*a.itemSize);a.needsUpdate=true;}
+        peakFill=Math.max(peakFill,n/pool.instanceMatrix.count);peaks.set(pool.name,Math.max(peaks.get(pool.name)??0,n));
+      }
+      drawn=true;
     },
     stats(){return {dropped,peakFill:Math.round(peakFill*100)/100,overflowed:[...overflowed].join(','),peaks:[...peaks].filter(([,v])=>v>100).map(([k,v])=>k+':'+v).join(' ')};},
     auditBuildings(on:boolean){const out=audit;audit=on?[]:null;return out;},

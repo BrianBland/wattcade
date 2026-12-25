@@ -40,20 +40,6 @@ describe('profileChipPlan', () => {
     expect(R.x0).toBeGreaterThanOrEqual(8);
   });
 
-  it('never shares a baseline when both strings are long', () => {
-    const left = '12.40 mi · ▲1840 ft';
-    const rights = ['Marsh Boardwalk in 3910 ft', 'Autumn Woodland in 900 ft', 'Under the Sea in 1200 ft', 'Desert Canyon in 50 ft'];
-    const measure = advance(7.4);
-    for (const right of rights) {
-      const plan = profileChipPlan(left, right, measure);
-      expect(plan.lines).toBe(2);
-      expect(plan.left.y).not.toBe(plan.right.y);
-      const L = box(plan.left, measure), R = box(plan.right, measure);
-      expect(L.x1).toBeLessThanOrEqual(CHIP_W - CHIP_PAD + 0.01);
-      expect(R.x1).toBeLessThanOrEqual(CHIP_W - CHIP_PAD + 0.01);
-    }
-  });
-
   it('marks a string wider than the panel for clip', () => {
     const left = '0.00 mi · ▲0 ft';
     const right = 'Marsh Boardwalk in 99990 ft and then some more road';

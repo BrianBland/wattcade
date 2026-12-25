@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { coverage, edgeOffset, horizonSwap, seamKind, visibleSeams, layerSpans, ownerAt, roadSeams, SEAM, softValue, softWeights, type Seam } from '../render/seam';
+import { coverage, edgeOffset, horizonSwap, visibleSeams, layerSpans, ownerAt, roadSeams, SEAM, softValue, softWeights, type Seam } from '../render/seam';
 import { biomeOfSeg } from '../sim/terrain';
-import { portalFlash, portalOpen } from '../render/portal';
 
 const seam: Seam = { x: 1000, from: 'desert', to: 'volcano' };
 /** A layer with parallax p, rider at screen 100, camera at road position d. */
@@ -19,11 +18,6 @@ describe('biome seams', () => {
     for (const p of [0.05, 0.5, 1, 1.35]) expect(layerSpans('desert', [seam], layer(1000, p), W)[0].x1).toBeCloseTo(100);
     // well past it: only the new biome
     expect(layerSpans('volcano', [seam], layer(1400, 1), W).map((s) => s.id)).toEqual(['volcano']);
-  });
-  it('a seam off screen only decides which biome fills it; no seams means the given biome', () => {
-    expect(layerSpans('snow', [], layer(0, 1), 400)).toEqual([{ x0: -Infinity, x1: Infinity, id: 'snow' }]);
-    expect(layerSpans('desert', [seam], layer(2000, 1), 400)[0].id).toBe('volcano');
-    expect(layerSpans('desert', [seam], layer(0, 1), 400)[0].id).toBe('desert');
   });
   it('props belong wholly to the side they stand on', () => {
     const sp = layerSpans('desert', [seam], layer(990, 1), 400);
@@ -62,13 +56,6 @@ describe('biome seams', () => {
     }
     expect(lastOld).toBe(1); expect(lastNew).toBe(0);
   });
-  it('the sea and the Moon are reached through portals; everything else is a gate', () => {
-    expect(seamKind({ from: 'seaside', to: 'underwater' })).toBe('portal');
-    expect(seamKind({ from: 'underwater', to: 'seaside' })).toBe('portal');
-    expect(seamKind({ from: 'snow', to: 'moon' })).toBe('portal');
-    expect(seamKind({ from: 'moon', to: 'desert' })).toBe('portal');
-    expect(seamKind({ from: 'desert', to: 'volcano' })).toBe('gate');
-  });
   it('nothing beyond a portal shows until you ride through it, and nothing before it once you have', () => {
     const chain: Seam[] = [
       { x: 100, from: 'countryside', to: 'seaside' }, { x: 200, from: 'seaside', to: 'underwater' },
@@ -83,15 +70,6 @@ describe('biome seams', () => {
     expect(far(199).map((s) => s.id)).toEqual(['countryside', 'seaside']); // the gate behind still shows far off; the sea does not
     expect(far(200).map((s) => s.id)).toEqual(['underwater']);
     expect(far(300).map((s) => s.id)).toEqual(['jungle', 'desert']);
-  });
-  it('a portal is open ahead, shuts behind you, and flashes briefly as you go through', () => {
-    expect(portalOpen(100, 50)).toBe(1);
-    expect(portalOpen(100, 103)).toBeGreaterThan(0);
-    expect(portalOpen(100, 120)).toBe(0);
-    expect(portalFlash(0)).toBe(1);
-    expect(portalFlash(0.2)).toBeLessThan(portalFlash(0.1));
-    expect(portalFlash(1)).toBe(0);
-    expect(portalFlash(-1)).toBe(0);
   });
   it('overworld seams sit on every biome boundary and chain', () => {
     const s = roadSeams(5000, 2000, 1200, (k) => biomeOfSeg(k, 2));

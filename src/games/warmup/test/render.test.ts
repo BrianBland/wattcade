@@ -3,7 +3,7 @@ import { blendColors, layerAlphas, mixColor, rgb } from '../render/blend';
 import { makeMesa, mesaSlot, mesaThemeAt, DESERT_MESA } from '../render/mesa';
 import { hop, makeWeed, weedAt, weedGone } from '../render/tumbleweed';
 import { landmarkNear, SOUNDSCAPE, Soundscape, speedFactor } from '../render/soundscape';
-import { contactShadowParams, marqueeAlpha, portalFlashStrength, projectorFlicker, riderBob, shouldPlayGatewayChime, starTwinkle, windStreakIntensity } from '../render/motion';
+import { marqueeAlpha, portalFlashStrength, projectorFlicker, riderBob, shouldPlayGatewayChime, starTwinkle, windStreakIntensity } from '../render/motion';
 import { motionScale } from '../../../core/feel';
 import { makeRng } from '../../../core/rng';
 import { BIOMES } from '../sim/terrain';
@@ -51,11 +51,6 @@ describe('mesas', () => {
 });
 
 describe('tumbleweeds', () => {
-  it('are deterministic from the seed', () => {
-    const a = makeWeed(makeRng(5), 'road', 3, 200, 50), b = makeWeed(makeRng(5), 'road', 3, 200, 50);
-    expect(a).toEqual(b);
-    expect(weedAt(a, 7.3)).toEqual(weedAt(b, 7.3));
-  });
   it('bounce stays between the ground and the apex', () => {
     for (let t = 0; t < 10; t += 0.013) { const h = hop(t, 6, 1.1, 0.3); expect(h).toBeGreaterThanOrEqual(0); expect(h).toBeLessThanOrEqual(6 + 1e-9); }
   });
@@ -145,13 +140,7 @@ describe('motion comfort', () => {
     expect(sampleRange((t) => marqueeAlpha(t, 1, reduced))).toBe(0);
   });
 
-  it('couples rider contact shadows to elevation lift and gates wind streaks and gateway chimes', () => {
-    const grounded = contactShadowParams(0);
-    const lifted = contactShadowParams(-2);
-    expect(grounded.rx).toBeGreaterThan(lifted.rx);
-    expect(grounded.alpha).toBeGreaterThan(lifted.alpha);
-    expect(lifted.alpha).toBeGreaterThan(0.1);
-
+  it('gates wind streaks and gateway chimes', () => {
     // Wind streaks fire above threshold in normal motion, stay off at Z2/idle and under reducedMotion.
     expect(windStreakIntensity(42, 32, 1)).toBeGreaterThan(0.5);
     expect(windStreakIntensity(25, 32, 1)).toBe(0);

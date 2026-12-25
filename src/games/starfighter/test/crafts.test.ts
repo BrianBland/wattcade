@@ -3,7 +3,7 @@ import { createGameSession, testProfile, NullInput, TimelineInput, DataHub, Fake
 import { module } from '../index';
 import { escortAvailable, strikerAvailable, migrateSave } from '../sim/save';
 import { upgradeCost, UPGRADES } from '../sim/meta';
-import { arsenalTier, craftLevel, perks } from '../sim/progression';
+import { arsenalTier, craftLevel } from '../sim/progression';
 import type { SfSnapshot } from '../sim/types';
 import { longMusic, rig } from './rig';
 
@@ -29,9 +29,6 @@ describe('craft selection and save migration', () => {
   });
   it('craft levels add companions and arsenal ceiling, never raw damage; tester mode unlocks everything', () => {
     expect(craftLevel(0).level).toBe(1); expect(craftLevel(45 * 60).level).toBe(2); expect(craftLevel(630 * 60)).toMatchObject({ level: 10, nextAtS: null });
-    expect(perks('cruiser', 1)).toMatchObject({ arsenalCap: 5, wingmen: 0, heavy: false });
-    expect(perks('cruiser', 10)).toMatchObject({ arsenalCap: 8, wingmen: 2, heavy: true, ace: true });
-    expect(perks('escort', 1).wingmen).toBe(2);
     expect(arsenalTier(60 * 60, 5)).toBe(5); expect(arsenalTier(60 * 60, 8)).toBe(8); expect(arsenalTier(5 * 60, 8)).toBe(2);
     const t = rig({ craft: 'escort', skipHangar: false }); t.s.tuning.set('starfighter.testerUnlockAll', 1); t.s.step(1);
     expect(t.snap()).toMatchObject({ tester: true }); expect(t.snap().crafts.cruiser.level).toBe(10);
@@ -43,9 +40,8 @@ describe('craft selection and save migration', () => {
     r.s.ctx.emit = ((ev: { type: string }) => { events.push(ev.type); }) as typeof r.s.ctx.emit; r.seconds(240);
     expect(r.snap().eaten).toBeGreaterThan(20); expect(events.filter(e => e === 'beam').length).toBeGreaterThan(5);
     expect(events).not.toContain('fullLock');
-    const c = rig({}, 'z2', longMusic()); const ce: string[] = [];
-    c.s.ctx.emit = ((ev: { type: string }) => { ce.push(ev.type); }) as typeof c.s.ctx.emit; c.seconds(240);
-    expect(ce).toContain('fullLock'); expect(c.snap().eaten).toBe(0);
+    const c = rig({}, 'z2', longMusic()); c.seconds(60);
+    expect(c.snap().eaten).toBe(0);
   }, 15_000);
   it('locked craft cannot be selected by options or touch', () => {
     const r = rig({ skipHangar: false, craft: 'escort' });

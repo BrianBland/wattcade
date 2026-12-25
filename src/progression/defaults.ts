@@ -18,15 +18,15 @@ export function defaultSettings(): ProfileSettings {
 
 const COLORS = ['#ff2e93', '#00e5ff', '#b6ff00', '#ffb300', '#a46bff', '#ff5a3c'];
 
-export function newId(prefix = 'p'): string {
+export function newId(): string {
   const c = (globalThis as { crypto?: Crypto }).crypto;
-  if (c?.randomUUID) return `${prefix}_${c.randomUUID()}`;
-  return `${prefix}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`;
+  if (c?.randomUUID) return `p_${c.randomUUID()}`;
+  return `p_${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`;
 }
 
 export function defaultProfile(name = 'Rider'): Profile {
   return {
-    id: newId('p'),
+    id: newId(),
     name,
     color: COLORS[Math.floor(Math.random() * COLORS.length)],
     ftp: 200,

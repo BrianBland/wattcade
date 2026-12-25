@@ -1,11 +1,11 @@
 # progression (Agent D)
 
-Exports (`src/progression/index.ts`): `ProfileStore`, `SessionStore`, `awardSession`, `updateCounters`, `defaultProfile(name?)`, `defaultSettings()`, `levelForXp`, `xpForLevel`, `ACHIEVEMENTS`, `ACHIEVEMENT_GAME` (id → game), `CORE_ACHIEVEMENTS`, `achievementValue`, `achievementProgress`.
+Exports (`src/progression/index.ts`): `ProfileStore`, `SessionStore`, `awardSession`, `defaultProfile(name?)`, `defaultSettings()`, `levelForXp`, `xpForLevel`, `ACHIEVEMENTS`, `ACHIEVEMENT_GAME` (id → game), `achievementValue`, `achievementProgress`.
 
 - Wardrobe migration: `cosmetics/migrate.ts` maps old reward picks, drops retired equipment and ownership snapshots, and persists once. Old/new profiles use current unlock rules; import/export strips retired ownership. Achievement goals and XP are unchanged.
-- `ProfileStore(dbName?)`: `list/get/create(name, init?)/update/delete/getLastProfileId/setLastProfileId/exportJson/importJson` (import merges by id, returns count). Settings are merged over defaults on read. `updateGameData` writes one game slot. `award` writes XP and cosmetics and keeps game slots already stored.
-- `SessionStore(dbName?)`: `save(record)`, `list(profileId, limit?)` newest first, `clear`; keeps last 200 per profile.
-- `awardSession(profile, record) -> { profile, xpGained, baseXp, levelUps: number[], newAchievements: {id,name,bonusXp}[] }` (pure; does not mutate input; caller persists).
+- `ProfileStore(dbName?)`: `list/get/create(name)/update/delete/getLastProfileId/setLastProfileId/exportJson/importJson` (import merges by id, returns count). Settings are merged over defaults on read. `updateGameData` writes one game slot. `award` writes XP and cosmetics and keeps game slots already stored.
+- `SessionStore(dbName?)`: `save(record)`, `list(profileId)` newest first; keeps last 200 per profile.
+- `awardSession(profile, record) -> { profile, xpGained, baseXp, newAchievements: {id,name,desc,bonusXp}[] }` (pure; does not mutate input; caller persists).
 - XP = round(kJ) + 2*activeMin (samples with cadence>20 at 1 Hz) + round(zone2 min) + 5*sprints + achievement bonuses. Zone 2 = `stats.zoneSeconds[1]` (index 0 = zone 1).
 - `MIN_AWARD_ACTIVE_S` = 120: shorter rides (by duration or pedalling samples) earn no XP/achievements and do not advance lifetime, calendar, variety or game counters. The shell uses the same minimum for warm-up credit; previews and saved awards share this gate.
 

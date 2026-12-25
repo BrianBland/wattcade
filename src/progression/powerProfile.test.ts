@@ -136,7 +136,7 @@ describe('powerCurve', () => {
     expect(c.best(5)!.formW).toBe(Math.round(1000 * formFactor(100 * DAY)));
     expect(c.best(5)!.allTimeW).toBe(1000);
     expect(powerCurve({ ftp: 250, power: p }).at(5).w).toBe(c.at(5).w);
-    expect(powerCurve({ ftp: 250, power: p }, { now: 1300 * DAY }).at(5).w).toBe(800); // faded to the floor
+    expect(powerCurve({ ftp: 250, power: p }, 1300 * DAY).at(5).w).toBe(800); // faded to the floor
   });
   it('keeps the curve non-increasing across rides', () => {
     let p = updatePowerProfile(undefined, ride(steady(600, 70), 1000 * DAY)).power; // 600 W for a minute

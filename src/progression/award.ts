@@ -6,16 +6,15 @@ import { activeSeconds, addDay, localDay } from './rideStats';
 /** Minimum pedalling needed for a ride to earn XP or advance achievements. */
 export const MIN_AWARD_ACTIVE_S = 120;
 
-export interface AwardResult {
+interface AwardResult {
   profile: Profile;
   xpGained: number;
   baseXp: number;
-  levelUps: number[];          // each new level reached
-  newAchievements: Array<{ id: string; name: string; bonusXp: number }>;
+  newAchievements: Array<{ id: string; name: string; desc: string; bonusXp: number }>;
 }
 
 /** Fold this ride into the counters every `count` achievement reads (once per key). */
-export function updateCounters(p: Readonly<Profile>, record: Readonly<SessionRecord>, list: readonly AchievementDef[] = ACHIEVEMENTS): Record<string, number> {
+function updateCounters(p: Readonly<Profile>, record: Readonly<SessionRecord>, list: readonly AchievementDef[] = ACHIEVEMENTS): Record<string, number> {
   const out = { ...migratedCounters(p) };
   const seen = new Set<string>();
   for (const a of list) {
@@ -40,7 +39,7 @@ function migratedCounters(p: Readonly<Profile>): Record<string, number> {
 export function awardSession(profile: Profile, record: SessionRecord, list: readonly AchievementDef[] = ACHIEVEMENTS): AwardResult {
   const activeS = activeSeconds(record);
   if (Math.min(record.durationS, activeS) < MIN_AWARD_ACTIVE_S) {
-    return { profile, xpGained: 0, baseXp: 0, levelUps: [], newAchievements: [] };
+    return { profile, xpGained: 0, baseXp: 0, newAchievements: [] };
   }
   const activeMin = activeS / 60;
   const z2Min = (record.stats.zoneSeconds[1] ?? 0) / 60;
@@ -70,14 +69,11 @@ export function awardSession(profile: Profile, record: SessionRecord, list: read
     if (!ok) continue;
     p.achievements.push(a.id);
     earned.push(a.id);
-    newAchievements.push({ id: a.id, name: a.name, bonusXp: a.bonusXp });
+    newAchievements.push({ id: a.id, name: a.name, desc: a.desc, bonusXp: a.bonusXp });
   }
   const bonus = newAchievements.reduce((s, a) => s + a.bonusXp, 0);
   const xpGained = baseXp + bonus;
   p.xp = profile.xp + xpGained;
-  const oldLevel = levelForXp(profile.xp);
   p.level = levelForXp(p.xp);
-  const levelUps: number[] = [];
-  for (let l = oldLevel + 1; l <= p.level; l++) levelUps.push(l);
-  return { profile: p, xpGained, baseXp, levelUps, newAchievements };
+  return { profile: p, xpGained, baseXp, newAchievements };
 }

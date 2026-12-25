@@ -27,13 +27,13 @@ export function virtualRide(samples: readonly SessionSample[], riderKg: number):
   return { km: m / 1000, climbM: climb };
 }
 
-/** Best average of `key` over any `windowS` consecutive samples (0 if the ride is shorter). */
-export function peakAvg(samples: readonly SessionSample[], windowS: number, key: 'power' | 'cadence' = 'power'): number {
+/** Best average power over any `windowS` consecutive samples (0 if the ride is shorter). */
+export function peakAvg(samples: readonly SessionSample[], windowS: number): number {
   if (samples.length < windowS) return 0;
   let sum = 0, best = 0;
   for (let i = 0; i < samples.length; i++) {
-    sum += samples[i][key];
-    if (i >= windowS) sum -= samples[i - windowS][key];
+    sum += samples[i].power;
+    if (i >= windowS) sum -= samples[i - windowS].power;
     if (i >= windowS - 1) best = Math.max(best, sum / windowS);
   }
   return best;
@@ -84,10 +84,10 @@ export function weekStreak(days: readonly number[]): number {
   return n;
 }
 
-/** Add `day` to a sorted unique day list, keeping the most recent `keep`. */
-export function addDay(days: readonly number[] | undefined, day: number, keep = 120): number[] {
+/** Add `day` to a sorted unique day list, keeping the most recent 120. */
+export function addDay(days: readonly number[] | undefined, day: number): number[] {
   const s = new Set(days ?? []); s.add(day);
-  return [...s].sort((a, b) => a - b).slice(-keep);
+  return [...s].sort((a, b) => a - b).slice(-120);
 }
 
 export const popcount = (n: number): number => { let c = 0; for (let x = n >>> 0; x; x &= x - 1) c++; return c; };

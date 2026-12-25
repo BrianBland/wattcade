@@ -10,7 +10,7 @@ import type { PowerEffort, PowerProfile, Profile, SessionRecord, SessionSample, 
 
 /** The durations the profile tracks (seconds). Sprint (5–30 s), anaerobic (1 min), VO2 (5 min), threshold (20 min). */
 export const POWER_DURATIONS = [5, 15, 30, 60, 300, 1200] as const;
-export type PowerDuration = typeof POWER_DURATIONS[number];
+type PowerDuration = typeof POWER_DURATIONS[number];
 
 /**
  * A typical mean-max curve shape as FTP multiples. Only the ratios between durations matter: they extend a measured
@@ -21,30 +21,21 @@ export const TYPICAL_SHAPE: Readonly<Record<PowerDuration, number>> = { 5: 2.3, 
  * An effort counts as **hard** (close to the rider's limit, so it is safe to set targets from) when it reaches this
  * FTP multiple. Below it the number is only a lower bound: an easy ride also has a "best 5 s".
  */
-export const HARD_FTP: Readonly<Record<PowerDuration, number>> = { 5: 1.5, 15: 1.3, 30: 1.15, 60: 1.0, 300: 0.9, 1200: 0.88 };
+const HARD_FTP: Readonly<Record<PowerDuration, number>> = { 5: 1.5, 15: 1.3, 30: 1.15, 60: 1.0, 300: 0.9, 1200: 0.88 };
 
-export interface PowerOptions {
-  /** Samples above this are sensor glitches and ignored (W). */
-  maxW?: number;
-  /** Efforts older than this (days before the last ride) leave `recent`; `allTime` keeps the best forever. */
-  keepDays?: number;
-  /** Form: a best keeps full value for this many days... */
-  graceDays?: number;
-  /** ...then loses this share per day... */
-  fadePerDay?: number;
-  /** ...down to this share of what you rode. */
-  fadeFloor?: number;
-  /** Most `recent` efforts kept per duration. */
-  maxRecent?: number;
-}
-export const POWER_DEFAULTS: Required<PowerOptions> = { maxW: 2500, keepDays: 365, graceDays: 42, fadePerDay: 0.003, fadeFloor: 0.8, maxRecent: 48 };
+/** Samples above this are sensor glitches and ignored (W). */
+const MAX_W = 2500;
+/** Efforts older than this (days before the last ride) leave `recent`, at most MAX_RECENT per duration; `allTime` keeps the best forever. */
+const KEEP_DAYS = 365, MAX_RECENT = 48;
+/** Form: a best keeps full value for GRACE_DAYS, then loses FADE_PER_DAY of it per day, down to FADE_FLOOR of what you rode. */
+const GRACE_DAYS = 42, FADE_PER_DAY = 0.003, FADE_FLOOR = 0.8;
 const DAY_MS = 86_400_000;
 
 // ---------- measuring a ride ----------
 
-/** Clean 1 Hz power: glitch samples (non-finite, negative, above `maxW`) and lone spikes become their neighbours' mean. */
-export function cleanPower(samples: readonly SessionSample[], maxW = POWER_DEFAULTS.maxW): number[] {
-  const raw = samples.map((s) => (Number.isFinite(s.power) && s.power >= 0 && s.power <= maxW ? s.power : NaN));
+/** Clean 1 Hz power: glitch samples (non-finite, negative, above `MAX_W`) and lone spikes become their neighbours' mean. */
+export function cleanPower(samples: readonly SessionSample[]): number[] {
+  const raw = samples.map((s) => (Number.isFinite(s.power) && s.power >= 0 && s.power <= MAX_W ? s.power : NaN));
   const at = (i: number) => (i >= 0 && i < raw.length && Number.isFinite(raw[i]) ? raw[i] : NaN);
   const neighbours = (i: number) => { const a = at(i - 1), b = at(i + 1); return Number.isFinite(a) && Number.isFinite(b) ? (a + b) / 2 : Number.isFinite(a) ? a : Number.isFinite(b) ? b : 0; };
   return raw.map((p, i) => {
@@ -60,15 +51,15 @@ export function cleanPower(samples: readonly SessionSample[], maxW = POWER_DEFAU
  * Best mean power over each duration (W), from 1 Hz samples. A window never spans a gap in the recording (a pause or
  * a dropped second), so a 5 min best is 5 min of real riding. Durations longer than every stretch are left out.
  */
-export function meanMax(samples: readonly SessionSample[], durations: readonly number[] = POWER_DURATIONS, maxW?: number): Record<number, number> {
-  const p = cleanPower(samples, maxW);
+export function meanMax(samples: readonly SessionSample[]): Record<number, number> {
+  const p = cleanPower(samples);
   const out: Record<number, number> = {};
   let start = 0;
   const segment = (a: number, b: number) => { // [a, b)
     const n = b - a;
     const pre = new Float64Array(n + 1);
     for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + p[a + i];
-    for (const d of durations) {
+    for (const d of POWER_DURATIONS) {
       if (n < d) continue;
       let best = 0;
       for (let i = d; i <= n; i++) best = Math.max(best, pre[i] - pre[i - d]);
@@ -83,15 +74,15 @@ export function meanMax(samples: readonly SessionSample[], durations: readonly n
 
 // ---------- updating the profile ----------
 
-export interface PowerImprovement { durationS: PowerDuration; w: Watts; prevW: Watts; allTime: boolean }
+interface PowerImprovement { durationS: PowerDuration; w: Watts; prevW: Watts; allTime: boolean }
 
 /** Keep only efforts that can still be a window's best: oldest first, each strictly higher than every later one. */
-function frontier(list: PowerEffort[], newest: number, o: Required<PowerOptions>): PowerEffort[] {
-  const sorted = list.filter((e) => newest - e.at <= o.keepDays * DAY_MS).sort((a, b) => a.at - b.at);
+function frontier(list: PowerEffort[], newest: number): PowerEffort[] {
+  const sorted = list.filter((e) => newest - e.at <= KEEP_DAYS * DAY_MS).sort((a, b) => a.at - b.at);
   const kept: PowerEffort[] = [];
   let top = -Infinity;
   for (let i = sorted.length - 1; i >= 0; i--) if (sorted[i].w > top) { kept.push(sorted[i]); top = sorted[i].w; }
-  return kept.reverse().slice(-o.maxRecent);
+  return kept.reverse().slice(-MAX_RECENT);
 }
 
 /**
@@ -99,21 +90,20 @@ function frontier(list: PowerEffort[], newest: number, o: Required<PowerOptions>
  * bike). Returns the new profile (the old one is not changed) and the durations where this ride set a best: `allTime`
  * when it beat every ride, otherwise a best for your current form.
  */
-export function updatePowerProfile(prev: Readonly<PowerProfile> | undefined, record: Readonly<SessionRecord>, opts: PowerOptions = {}): { power: PowerProfile; improved: PowerImprovement[] } {
-  const o = { ...POWER_DEFAULTS, ...opts };
+export function updatePowerProfile(prev: Readonly<PowerProfile> | undefined, record: Readonly<SessionRecord>): { power: PowerProfile; improved: PowerImprovement[] } {
   const base: PowerProfile = prev ? { ...prev, bests: { ...prev.bests } } : { v: 1, bests: {}, rides: 0, lastRideAt: 0 };
-  const mm = meanMax(record.samples, POWER_DURATIONS, o.maxW);
+  const mm = meanMax(record.samples);
   const at = record.startedAt;
   const newest = Math.max(base.lastRideAt, at);
-  const before = prev ? powerCurve({ ftp: 0, power: prev }, { ...o, now: newest }) : null;
+  const before = prev ? powerCurve({ ftp: 0, power: prev }, newest) : null;
   const improved: PowerImprovement[] = [];
   for (const d of POWER_DURATIONS) {
     const w = Math.round(mm[d] ?? 0);
     const slot = base.bests[String(d)];
-    if (!(w > 0)) { if (slot) base.bests[String(d)] = { ...slot, recent: frontier(slot.recent, newest, o) }; continue; }
+    if (!(w > 0)) { if (slot) base.bests[String(d)] = { ...slot, recent: frontier(slot.recent, newest) }; continue; }
     const e: PowerEffort = { w, at, gameId: record.gameId };
     const allTime = !slot || w > slot.allTime.w ? e : slot.allTime;
-    base.bests[String(d)] = { allTime, recent: frontier([...(slot?.recent ?? []), e], newest, o) };
+    base.bests[String(d)] = { allTime, recent: frontier([...(slot?.recent ?? []), e], newest) };
     const prevForm = before?.best(d)?.formW ?? 0;
     if (w > prevForm) improved.push({ durationS: d, w, prevW: Math.round(prevForm), allTime: allTime === e });
   }
@@ -123,21 +113,21 @@ export function updatePowerProfile(prev: Readonly<PowerProfile> | undefined, rec
 
 // ---------- reading the profile ----------
 
-export interface PowerBest extends PowerEffort {
-  /** What this effort is worth now: `w` faded by its age (see `PowerOptions`). Targets should use this. */
+interface PowerBest extends PowerEffort {
+  /** What this effort is worth now: `w` faded by its age (see `formFactor`). Targets should use this. */
   formW: Watts;
   /** Close to the rider's limit (`HARD_FTP`), so targets can be set from it. */
   hard: boolean;
   allTimeW: Watts;
 }
-export interface PowerEstimate {
+interface PowerEstimate {
   w: Watts;
   /** measured = this exact duration; interpolated = between two measured ones; extrapolated = from the nearest one by the typical shape; ftp = no data, FTP × typical shape. */
   source: 'measured' | 'interpolated' | 'extrapolated' | 'ftp';
   /** Every measured point it comes from is a hard effort. False for `ftp`. */
   hard: boolean;
 }
-export interface PowerCurve {
+interface PowerCurve {
   /** The FTP the curve is relative to: the profile's, or the estimate when that is higher. */
   ftp: Watts;
   /** 95 % of a hard 20 min best (for your form), else null. Never lowered by easy rides. */
@@ -146,8 +136,6 @@ export interface PowerCurve {
   best(d: PowerDuration): PowerBest | null;
   /** Your power for any duration (seconds) from the measured points; never null. */
   at(durationS: number): PowerEstimate;
-  /** `at(d).w` as a fraction of `ftp`. */
-  fraction(durationS: number): number;
   /** True when a hard effort is on record for some tracked duration in [minS, maxS]. */
   hasHard(minS: number, maxS: number): boolean;
   /** Every tracked duration, for display. */
@@ -166,26 +154,24 @@ export function typicalShape(d: number): number {
   return Math.exp(lg(TYPICAL_SHAPE[a]) + f * (lg(TYPICAL_SHAPE[b]) - lg(TYPICAL_SHAPE[a])));
 }
 
-/** Age fade: full value for `graceDays`, then `fadePerDay`, down to `fadeFloor`. */
-export function formFactor(ageMs: number, o: PowerOptions = {}): number {
-  const { graceDays, fadePerDay, fadeFloor } = { ...POWER_DEFAULTS, ...o };
-  const days = Math.max(0, ageMs / DAY_MS - graceDays);
-  return Math.max(fadeFloor, 1 - fadePerDay * days);
+/** Age fade: full value for GRACE_DAYS, then FADE_PER_DAY, down to FADE_FLOOR. */
+export function formFactor(ageMs: number): number {
+  const days = Math.max(0, ageMs / DAY_MS - GRACE_DAYS);
+  return Math.max(FADE_FLOOR, 1 - FADE_PER_DAY * days);
 }
 
 /**
- * Read a rider's power curve. `opts.now` (epoch ms) measures form from that time; by default it is the last ride, so a
+ * Read a rider's power curve. `now` (epoch ms) measures form from that time; by default it is the last ride, so a
  * sim gets the same answer every time. Rides you haven't done yet are filled in from the ones you have.
  */
-export function powerCurve(profile: Pick<Profile, 'ftp' | 'power'> | Readonly<Pick<Profile, 'ftp' | 'power'>>, opts: PowerOptions & { now?: number } = {}): PowerCurve {
+export function powerCurve(profile: Readonly<Pick<Profile, 'ftp' | 'power'>>, now = profile.power?.lastRideAt ?? 0): PowerCurve {
   const power = profile.power;
-  const now = opts.now ?? power?.lastRideAt ?? 0;
   const raw: Partial<Record<PowerDuration, PowerEffort & { formW: number; allTimeW: number }>> = {};
   for (const d of POWER_DURATIONS) {
     const slot = power?.bests[String(d)];
     if (!slot) continue;
-    let pick: PowerEffort = slot.allTime, form = slot.allTime.w * formFactor(now - slot.allTime.at, opts);
-    for (const e of slot.recent) { const f = e.w * formFactor(now - e.at, opts); if (f > form) { form = f; pick = e; } }
+    let pick: PowerEffort = slot.allTime, form = slot.allTime.w * formFactor(now - slot.allTime.at);
+    for (const e of slot.recent) { const f = e.w * formFactor(now - e.at); if (f > form) { form = f; pick = e; } }
     raw[d] = { ...pick, formW: form, allTimeW: slot.allTime.w };
   }
   // a mean-max curve never rises with duration: a 600 W minute means at least 600 W for 30 s too
@@ -222,7 +208,6 @@ export function powerCurve(profile: Pick<Profile, 'ftp' | 'power'> | Readonly<Pi
   };
   return {
     ftp, ftpEstimate, best, at,
-    fraction: (d) => at(d).w / ftp,
     hasHard: (minS, maxS) => anchors.some((a) => a.hard && a.d >= minS && a.d <= maxS),
     table: () => POWER_DURATIONS.map((d) => ({ durationS: d, best: best(d) })),
   };

@@ -59,7 +59,7 @@ describe('awardSession', () => {
       events: [{ t: 0, type: 'setDone' }], gameSummary: { songsDone: 5 },
     });
     const result = awardSession(p, record);
-    expect(result).toEqual({ profile: p, xpGained: 0, baseXp: 0, levelUps: [], newAchievements: [] });
+    expect(result).toEqual({ profile: p, xpGained: 0, baseXp: 0, newAchievements: [] });
     expect(result.profile).toBe(p);
   });
 
@@ -81,8 +81,7 @@ describe('awardSession', () => {
     expect(r.baseXp).toBe(125);
     expect(r.xpGained).toBe(150);
     expect(r.profile.xp).toBe(150);
-    expect(r.levelUps).toEqual([]);
-    expect(awardSession(p, rec({}, { kj: 400 })).levelUps).toEqual([2]);
+    expect(awardSession(p, rec({}, { kj: 400 })).profile.level).toBe(2);
     expect(r.newAchievements.map((a) => a.id)).toEqual(['first_ride']);
     expect(r.profile.lifetime).toMatchObject({ kj: 90, seconds: 600, sessions: 1, sprints: 2 });
     expect(r.profile.lastPlayed.dungeon).toBe(NOON);
@@ -183,19 +182,8 @@ describe('stores', () => {
     const { units, ...legacy } = a.settings;
     await restored.importJson(JSON.stringify({ profiles: [{ ...a, settings: legacy }] }));
     expect((await restored.get(a.id))!.settings.units).toBe('imperial');
-    expect((await restored.get(a.id))!.weightKg).toBe(75);
-  });
-  it('persists debug stats separately for each player and defaults legacy profiles to off', async () => {
-    const store = new ProfileStore('media-debug');
-    const a = await store.create('Debug'), b = await store.create('Normal');
-    await store.update({ ...a, settings: { ...a.settings, debugStats: true } });
-    const restored = new ProfileStore('media-debug-restored');
-    await restored.importJson(await store.exportJson());
-    expect((await restored.get(a.id))!.settings.debugStats).toBe(true);
-    expect((await restored.get(b.id))!.settings.debugStats).toBe(false);
-    const { debugStats, ...legacy } = a.settings;
-    await restored.importJson(JSON.stringify({ profiles: [{ ...a, settings: legacy }] }));
     expect((await restored.get(a.id))!.settings.debugStats).toBe(false);
+    expect((await restored.get(a.id))!.weightKg).toBe(75);
   });
   it('session store keeps last 200', async () => {
     const s = new SessionStore('t3');

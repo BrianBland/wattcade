@@ -38,8 +38,8 @@ export class ProfileStore {
     if (!p) return undefined;
     return this.readNormalized(p);
   }
-  async create(name: string, init: Partial<Profile> = {}): Promise<Profile> {
-    const p: Profile = this.norm({ ...defaultProfile(name), ...init, name });
+  async create(name: string): Promise<Profile> {
+    const p: Profile = this.norm({ ...defaultProfile(name), name });
     await set(p.id, p, this.store);
     return p;
   }
@@ -122,11 +122,8 @@ export class SessionStore {
     for (const old of ks.slice(0, Math.max(0, ks.length - MAX_SESSIONS))) await del(old, this.store);
   }
   /** Newest first. */
-  async list(profileId: string, limit = MAX_SESSIONS): Promise<SessionRecord[]> {
-    const ks = (await this.keysFor(profileId)).reverse().slice(0, limit);
+  async list(profileId: string): Promise<SessionRecord[]> {
+    const ks = (await this.keysFor(profileId)).reverse();
     return (await getMany<SessionRecord>(ks, this.store)).filter((r): r is SessionRecord => !!r).map(migrateSessionRecord);
-  }
-  async clear(profileId: string): Promise<void> {
-    for (const k of await this.keysFor(profileId)) await del(k, this.store);
   }
 }

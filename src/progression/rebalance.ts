@@ -1,4 +1,4 @@
-import type { AchievementDef, Profile } from '../contracts';
+import type { Profile } from '../contracts';
 import { ACHIEVEMENTS, achievementValue } from './achievements';
 import { RULES_VERSION, levelForXp } from './levels';
 
@@ -49,10 +49,10 @@ type ProgressionData = { rules?: number; stormsWeathered?: number };
 const dataOf = (p: Readonly<Profile>): ProgressionData => (p.gameData?.['_progression'] as ProgressionData | undefined) ?? {};
 
 /** Re-grade a profile saved under older rules (no-op, same object, when it's current). */
-export function rebalanceProfile(p: Profile, list: readonly AchievementDef[] = ACHIEVEMENTS): Profile {
+export function rebalanceProfile(p: Profile): Profile {
   const data = dataOf(p);
   if ((data.rules ?? 1) >= RULES_VERSION) return p;
-  const byId = new Map(list.map((a) => [a.id, a]));
+  const byId = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
   const steps = STEPS.filter((s) => s.v > (data.rules ?? 1));
   const changed = new Set(steps.flatMap((s) => s.changed));
   const retired: Record<string, number> = Object.assign({}, ...steps.map((s) => s.retired ?? {}));

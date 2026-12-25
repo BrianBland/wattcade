@@ -2,9 +2,6 @@ import type { AchievementDef, Profile, SessionRecord } from '../contracts';
 import { allGames, games, isWip } from '../games/registry';
 import { activeSeconds, localDay, localHour, longestRun, peakAvg, popcount, variabilityIndex, virtualRide, weekday, weekOf, weekStreak } from './rideStats';
 
-/** Kept for existing imports: the achievement shape lives in contracts. */
-export type Achievement = AchievementDef;
-
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 const ARCADE = games.map((g) => g.id);
 const isArcade = (id: string) => ARCADE.includes(id);
@@ -24,7 +21,7 @@ const kmTotal = sum('ride.km', (r, p) => km(r, p).km);
 const climbTotal = sum('ride.climbM', (r, p) => km(r, p).climbM);
 
 /** Rides anywhere: cross-game, lifetime totals, calendar, and one-ride fitness feats. */
-export const CORE_ACHIEVEMENTS: AchievementDef[] = [
+const CORE_ACHIEVEMENTS: AchievementDef[] = [
   { id: 'first_ride', name: 'First Ride', desc: 'Finish any session', bonusXp: 25, check: () => true },
   // --- variety ---
   total('triple_threat', 'Triple Threat', 'Play 3 different games', 50, 3, ' games', playedGames),

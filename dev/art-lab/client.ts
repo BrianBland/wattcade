@@ -9,13 +9,13 @@ const revision = import.meta.env.ART_REVISION as string | undefined;
 const QUEUE = 'art-lab:queue';
 type Pending = { study: string; entry: Entry; revision?: string };
 
-export const studyModules = import.meta.glob<{ default: Study }>('./studies/*/*/study.{ts,tsx}');
+const studyModules = import.meta.glob<{ default: Study }>('./studies/*/*/study.{ts,tsx}');
 
 export function studyIds(): string[] {
   return Object.keys(studyModules).map(pathToId).sort();
 }
 
-export function pathToId(p: string): string {
+function pathToId(p: string): string {
   return p.replace(/^\.\/studies\//, '').replace(/\/study\.tsx?$/, '');
 }
 

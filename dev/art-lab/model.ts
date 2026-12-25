@@ -2,7 +2,7 @@
 // Feedback is an append-only log (feedback.jsonl next to the study); the latest verdict / attribute vote wins.
 
 export type Verdict = 'love' | 'keep' | 'reject';
-export type Author = 'human' | 'agent';
+type Author = 'human' | 'agent';
 
 /** Everything needed to see what the reviewer saw when they wrote a note. */
 export interface ViewState {

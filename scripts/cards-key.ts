@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 /** Bump to re-record every clip (e.g. after changing the encoder settings in capture-cards.ts). */
-export const CAPTURE_VERSION = 1;
+const CAPTURE_VERSION = 1;
 
 /** Public assets fetched at runtime (URLs, not imports), relative to the repo root. */
 const ASSETS = ['public/fonts'];

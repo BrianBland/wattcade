@@ -63,7 +63,7 @@ export interface Variant3D extends VariantBase {
 }
 
 /** Shared scenery drawn with every variant; each item can be toggled so you can judge the asset in context. */
-export interface Context2D {
+interface Context2D {
   id: string;
   label: string;
   layer: Layer;
@@ -73,7 +73,7 @@ export interface Context2D {
   draw(g: CanvasRenderingContext2D, env: Env2D): void;
 }
 
-export interface Context3D {
+interface Context3D {
   id: string;
   label: string;
   layer: Layer;

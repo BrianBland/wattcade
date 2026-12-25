@@ -4,7 +4,7 @@ import type { Env2D, Study2D, Variant2D } from './api';
 import type { Pin } from './model';
 import type { Tile } from './stage3d';
 
-export interface Look2D {
+interface Look2D {
   bg: string;
   pixelated: boolean;
 }

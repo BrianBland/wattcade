@@ -10,7 +10,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type AssetIndex = Record<string, number>;
+type AssetIndex = Record<string, number>;
 
 /** Which files to keep: the current deploy's (stamped `now`), then earlier ones still inside the window, newest first. */
 export function planKeep(index: AssetIndex, current: string[], now: number, days: number, maxFiles: number) {

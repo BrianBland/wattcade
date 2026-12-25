@@ -4,19 +4,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { GameModule } from '../src/contracts';
 import { runHeadless, SCRIPTS } from '../src/core';
 import { allGames, getGame } from '../src/games/registry';
+import { args } from './args';
 import type { Scenario } from '../src/games/scenario';
 
 const here = dirname(fileURLToPath(import.meta.url));
-
-function args(argv: string[]): Record<string, string | true> {
-  const out: Record<string, string | true> = {};
-  for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith('--')) continue;
-    const k = argv[i].slice(2); const v = argv[i + 1];
-    if (v === undefined || v.startsWith('--')) out[k] = true; else { out[k] = v; i++; }
-  }
-  return out;
-}
 
 async function loadScenarios(game: GameModule): Promise<Scenario[] | null> {
   const f = resolve(here, '..', 'src', 'games', game.id, 'scenarios.ts');
@@ -25,7 +16,7 @@ async function loadScenarios(game: GameModule): Promise<Scenario[] | null> {
   return mod.scenarios as Scenario[];
 }
 
-export async function runAll(log: (s: string) => void = console.log, gameId?: string, scenarioPattern?: string): Promise<number> {
+async function runAll(gameId?: string, scenarioPattern?: string): Promise<number> {
   const targets = gameId ? allGames.filter((g) => g.id === gameId) : allGames;
   if (gameId && targets.length === 0) {
     console.error(`sim:all: unknown game "${gameId}" (valid: ${allGames.map((g) => g.id).join('|')})`);
@@ -48,7 +39,7 @@ export async function runAll(log: (s: string) => void = console.log, gameId?: st
         line = { ...line, ...rest, mixerCommands: mixerCommands.length, events: events.length };
       } catch (e) { failures = [`threw: ${(e as Error).stack ?? e}`]; }
       if (failures.length) failed++;
-      log(JSON.stringify({ ...line, ok: failures.length === 0, failures }));
+      console.log(JSON.stringify({ ...line, ok: failures.length === 0, failures }));
     }
   }
   console.error(`sim:all: ${ran} scenario(s) run, ${failed} failed`);
@@ -58,11 +49,7 @@ export async function runAll(log: (s: string) => void = console.log, gameId?: st
 async function main() {
   const a = args(process.argv.slice(2));
   if (a.all) {
-    process.exit(await runAll(
-      console.log,
-      typeof a.game === 'string' ? a.game : undefined,
-      typeof a.scenario === 'string' ? a.scenario : undefined,
-    ));
+    process.exit(await runAll(typeof a.game === 'string' ? a.game : undefined, typeof a.scenario === 'string' ? a.scenario : undefined));
   }
   const id = String(a.game ?? ''), script = String(a.script ?? 'z2');
   const game = getGame(id);
@@ -75,6 +62,4 @@ async function main() {
   console.log(JSON.stringify({ ...rest, eventCount: events.length }));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main().catch((e) => { console.error(e); process.exit(1); });
-}
+main().catch((e) => { console.error(e); process.exit(1); });

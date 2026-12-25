@@ -19,7 +19,7 @@ export interface Tile {
   clipX1?: number;
 }
 
-export interface Look3D {
+interface Look3D {
   light: string;
   exposure: number;
   tone: string;

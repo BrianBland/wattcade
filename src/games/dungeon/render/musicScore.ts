@@ -16,7 +16,7 @@ export type DungeonCue =
   | 'sweeper'
   | 'victory';
 
-export type Instrument =
+type Instrument =
   | 'lute'
   | 'harp'
   | 'harpsi'
@@ -26,7 +26,6 @@ export type Instrument =
   | 'strings'
   | 'brass'
   | 'bass'
-  | 'lead'
   | 'flute'
   | 'fiddle'
   | 'reed'
@@ -58,7 +57,7 @@ export interface ScoreNote {
   minIntensity?: number; // 0..1 dynamic layer threshold (fades in smoothly as combat heats up)
 }
 
-export interface ScoreContext {
+interface ScoreContext {
   ambush?: boolean;
   archetype?: ArchetypeId;
   bossPhase?: number;
@@ -96,8 +95,7 @@ export const beatS = (cue: DungeonCue, tempoScale = 1): number =>
   60 / (CUE_BPM[cue] * Math.max(0.8, Math.min(1.2, tempoScale)));
 
 /** Pick active soundtrack cue, mastering output gain, tempo scale, intensity, and adaptive flags. Pure. */
-export function musicFor(s: DungeonSnapshot): MusicWant | null {
-  if (!s.world) return null;
+export function musicFor(s: DungeonSnapshot): MusicWant {
   const archetype: ArchetypeId = s.archetype?.id ?? 'rouleur';
 
   if (s.phase === 'camp') {
@@ -189,14 +187,6 @@ export function layerGain(minIntensity: number | undefined, intensity: number): 
 
 // ---------- Musical Theory & Humanization Helpers ----------
 
-/** Deterministic hash in [-1, 1] for micro-timing & velocity humanization (100% pure & repeatable). */
-function detJitter(seed: number): number {
-  let x = (seed ^ 0x9e3779b9) >>> 0;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
-  return ((x ^ (x >>> 16)) / 0xffffffff) * 2 - 1;
-}
-
 /** Natural phrase velocity contour: gently swells toward bars 4/8/16/32 and breathes in C breakdowns. */
 function phraseArc(bar: number): number {
   const in8 = bar % 8;
@@ -206,8 +196,17 @@ function phraseArc(bar: number): number {
   return swell;
 }
 
+/** Where `beat` falls in the 32-bar form. `push` (ambush / exposed) skips the breakdown and holds the climax; `late` only holds the climax. */
+function phraseAt(beat: number, push = false, late = false) {
+  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4);
+  return {
+    b, bar, step: b % 4, pass: Math.floor(beat / PHRASE_BEATS), arc: phraseArc(bar),
+    breakdown: bar >= 16 && bar < 24 && !push, climax: bar >= 24 || push || late, bSection: bar >= 8 && bar < 16,
+  };
+}
+
 /** Scale-aware diatonic harmony: steps strictly within `scalePcs` so twin leads NEVER play out-of-key clashes. */
-export function diatonicHarmony(midi: number, scalePcs: readonly number[], stepsDown = 2): number {
+export function diatonicHarmony(midi: number, scalePcs: readonly number[]): number {
   const pc = ((midi % 12) + 12) % 12;
   let bestIdx = 0;
   let bestDist = 99;
@@ -216,10 +215,9 @@ export function diatonicHarmony(midi: number, scalePcs: readonly number[], steps
     if (d < bestDist) { bestDist = d; bestIdx = i; }
   }
   const n = scalePcs.length;
-  let idx = bestIdx - stepsDown;
+  let idx = bestIdx - 2;
   let octShift = 0;
   while (idx < 0) { idx += n; octShift -= 12; }
-  while (idx >= n) { idx -= n; octShift += 12; }
   const targetPc = scalePcs[idx];
   const baseOct = midi - pc;
   let out = baseOct + targetPc + octShift;
@@ -257,9 +255,7 @@ function harpGliss(
   midis: readonly number[],
   dur: number,
   vol: number,
-  startAt = 0,
-  stepAt = 0.065,
-  opts: Partial<ScoreNote> = {},
+  stepAt: number,
 ): void {
   for (let i = 0; i < midis.length; i++) {
     const pan = Math.max(-0.78, Math.min(0.78, ((i / Math.max(1, midis.length - 1)) * 2 - 1) * 0.72));
@@ -268,12 +264,11 @@ function harpGliss(
       midi: midis[i],
       dur,
       vol: vol * (0.82 + 0.18 * (i / Math.max(1, midis.length - 1))),
-      at: startAt + i * stepAt,
+      at: i * stepAt,
       pan,
       reverb: 0.56,
       delay: 0.36,
       room: 0.14,
-      ...opts,
     });
   }
 }
@@ -317,14 +312,13 @@ function addAmbushLayer(
   bar: number,
   step: number,
   root: number,
-  fifth: number,
 ): void {
   if (!ctx?.ambush) return;
   // Driving palm-muted guitar chug + double-time kick/hat + fierce brass stabs
   out.push({ inst: 'chug', midi: root + 12, dur: 0.26, vol: 0.26, pan: 0.48, room: 0.28, bright: 1.25 });
   out.push({ inst: 'chug', midi: root + 12, dur: 0.22, vol: 0.2, at: 0.5, pan: 0.48, room: 0.26, bright: 1.15 });
   if (step === 2 || step === 3) {
-    out.push({ inst: 'chug', midi: fifth, dur: 0.18, vol: 0.19, at: 0.75, pan: 0.52, room: 0.28, bright: 1.25 });
+    out.push({ inst: 'chug', midi: root + 19, dur: 0.18, vol: 0.19, at: 0.75, pan: 0.52, room: 0.28, bright: 1.25 });
   }
   if (step === 0 || step === 2) {
     out.push({ inst: 'kick', midi: 38, dur: 0.18, vol: 0.28, at: 0.5, room: 0.16 });
@@ -539,8 +533,7 @@ function campNotes(beat: number): ScoreNote[] {
   // Fingerpicked Karplus-Strong lute Travis groove (crisp wooden body, tight room, no delay smear)
   const pat = [0, 2, 4, 3, 1, 4, 5, 2];
   const p1 = ch.arp[pat[step * 2]], p2 = ch.arp[pat[step * 2 + 1]];
-  const j1 = detJitter(beat * 7 + 1) * 0.008;
-  out.push({ inst: 'lute', midi: p1, dur: 1.2, vol: (step === 0 ? 0.27 : 0.2) * arc, at: Math.max(0, j1), pan: -0.44, room: 0.32, reverb: 0.18, bright: 1.05 });
+  out.push({ inst: 'lute', midi: p1, dur: 1.2, vol: (step === 0 ? 0.27 : 0.2) * arc, pan: -0.44, room: 0.32, reverb: 0.18, bright: 1.05 });
   if (bar < 16 || bar >= 24 || step % 2 === 0) {
     out.push({ inst: 'lute', midi: p2, dur: 0.95, vol: 0.16 * arc, at: 0.5 + sw, pan: -0.34, room: 0.3, reverb: 0.18, bright: 0.96 });
   }
@@ -548,7 +541,7 @@ function campNotes(beat: number): ScoreNote[] {
   // Cascading Celtic harp sparkles on alternating downbeats & C interlude
   if (step === 0 && (bar % 2 === 0 || (bar >= 16 && bar < 24))) {
     const oct = pass % 2 === 1 && bar >= 24 ? 12 : 0;
-    harpGliss(out, [ch.arp[2], ch.arp[4], ch.arp[5], ch.arp[3] + 12].map((m) => m + oct), 1.9, 0.16 * arc, 0, 0.07);
+    harpGliss(out, [ch.arp[2], ch.arp[4], ch.arp[5], ch.arp[3] + 12].map((m) => m + oct), 1.9, 0.16 * arc, 0.07);
   }
   if (step === 3 && bar % 4 === 3) {
     out.push({ inst: 'bell', midi: ch.arp[5] + 12, dur: 2.8, vol: 0.11, at: 0.5 + sw, pan: 0.56, reverb: 0.8, delay: 0.42 });
@@ -666,12 +659,8 @@ const KEEP_FIDDLE: ReadonlyArray<MelEvent> = [
 ];
 
 function keepNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat, ctx?.ambush);
   const info = KEEP_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24 && !ctx?.ambush;
-  const climax = bar >= 24 || !!ctx?.ambush;
-  const bSection = bar >= 8 && bar < 16;
   const out: ScoreNote[] = [];
 
   if (step === 0) {
@@ -689,7 +678,7 @@ function keepNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
   }
   // Sparkling harp arpeggio in C breakdown
   if (breakdown && step === 0 && bar % 2 === 0) {
-    harpGliss(out, [...ch, ch[0] + 12], 1.8, 0.16 * arc, 0, 0.06);
+    harpGliss(out, [...ch, ch[0] + 12], 1.8, 0.16 * arc, 0.06);
   }
 
   // Driving syncopated bass with smooth turnaround pickups
@@ -732,7 +721,7 @@ function keepNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
     if (climax && bar >= 24) {
       out.push({
         inst: 'fiddle',
-        midi: diatonicHarmony(lm[0], D_MIN_PCS, 2),
+        midi: diatonicHarmony(lm[0], D_MIN_PCS),
         dur: lm[1],
         vol: 0.14 * arc,
         at: lm[2] ?? 0,
@@ -746,7 +735,7 @@ function keepNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
   }
 
   addArchetypeAccent(out, ctx, bar, step, info.root, info.chord[3], breakdown);
-  addAmbushLayer(out, ctx, bar, step, info.root, info.root + 19);
+  addAmbushLayer(out, ctx, bar, step, info.root);
   return out;
 }
 
@@ -835,12 +824,8 @@ const CRYPT_REED: ReadonlyArray<MelEvent> = [
 ];
 
 function cryptNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat, ctx?.ambush);
   const info = CRYPT_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24 && !ctx?.ambush;
-  const climax = bar >= 24 || !!ctx?.ambush;
-  const bSection = bar >= 8 && bar < 16;
   const out: ScoreNote[] = [];
 
   if (step === 0) {
@@ -861,7 +846,7 @@ function cryptNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
   }
 
   if (breakdown && step === 0 && bar % 2 === 0) {
-    harpGliss(out, t, 2.0, 0.16 * arc, 0, 0.065);
+    harpGliss(out, t, 2.0, 0.16 * arc, 0.065);
   }
 
   // Deep pulsing gothic bass
@@ -898,7 +883,7 @@ function cryptNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
     if (climax && bar >= 24) {
       out.push({
         inst: 'fiddle',
-        midi: diatonicHarmony(lm[0], C_HMIN_PCS, 2),
+        midi: diatonicHarmony(lm[0], C_HMIN_PCS),
         dur: lm[1],
         vol: 0.14 * arc,
         pan: -0.34,
@@ -909,7 +894,7 @@ function cryptNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
   }
 
   addArchetypeAccent(out, ctx, bar, step, info.root, info.triad[3], breakdown);
-  addAmbushLayer(out, ctx, bar, step, info.root, info.root + 19);
+  addAmbushLayer(out, ctx, bar, step, info.root);
   return out;
 }
 
@@ -998,12 +983,8 @@ const CATA_OUD: ReadonlyArray<MelEvent> = [
 ];
 
 function catacombsNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat, ctx?.ambush);
   const info = CATA_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24 && !ctx?.ambush;
-  const climax = bar >= 24 || !!ctx?.ambush;
-  const bSection = bar >= 8 && bar < 16;
   const sw = 0.032; // subtle Middle-Eastern/Spanish groove sway
   const out: ScoreNote[] = [];
 
@@ -1063,7 +1044,7 @@ function catacombsNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
     if (climax && bar >= 24) {
       out.push({
         inst: 'fiddle',
-        midi: diatonicHarmony(lm[0], E_PHRYG_PCS, 2),
+        midi: diatonicHarmony(lm[0], E_PHRYG_PCS),
         dur: lm[1],
         vol: 0.15 * arc,
         pan: -0.38,
@@ -1074,7 +1055,7 @@ function catacombsNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
   }
 
   addArchetypeAccent(out, ctx, bar, step, info.root, info.arp[4], breakdown);
-  addAmbushLayer(out, ctx, bar, step, info.root, info.root + 19);
+  addAmbushLayer(out, ctx, bar, step, info.root);
   return out;
 }
 
@@ -1162,12 +1143,8 @@ const DEEP_GUITAR: ReadonlyArray<MelEvent> = [
 ];
 
 function deepNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat, ctx?.ambush);
   const info = DEEP_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24 && !ctx?.ambush;
-  const climax = bar >= 24 || !!ctx?.ambush;
-  const bSection = bar >= 8 && bar < 16;
   const out: ScoreNote[] = [];
 
   if (step === 0) {
@@ -1219,7 +1196,7 @@ function deepNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
     if (climax && bar >= 24) {
       out.push({
         inst: 'guitar',
-        midi: diatonicHarmony(lm[0], B_MIN_PCS, 2),
+        midi: diatonicHarmony(lm[0], B_MIN_PCS),
         dur: lm[1],
         vol: 0.16 * arc,
         at: lm[2] ?? 0,
@@ -1234,7 +1211,7 @@ function deepNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
   }
 
   addArchetypeAccent(out, ctx, bar, step, info.root, info.org[3], breakdown);
-  addAmbushLayer(out, ctx, bar, step, info.root, info.root + 19);
+  addAmbushLayer(out, ctx, bar, step, info.root);
   return out;
 }
 
@@ -1324,12 +1301,8 @@ const BOSS_GUITAR: ReadonlyArray<MelEvent> = [
 ];
 
 function bossNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat, ctx?.exposed, (ctx?.bossPhase ?? 1) >= 3);
   const info = BOSS_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24 && !ctx?.exposed;
-  const climax = bar >= 24 || !!ctx?.exposed || (ctx?.bossPhase ?? 1) >= 3;
-  const bSection = bar >= 8 && bar < 16;
   const out: ScoreNote[] = [];
 
   if (step === 0) {
@@ -1364,7 +1337,7 @@ function bossNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
 
   addKit(out, bar, step, pass, { breakdown, climax, bSection, kickMidi: 38, doubleKick: true });
 
-  // Soaring overdriven twin-guitar solo — 100% DIATONIC chord-aware harmony (fixes the parallel-4th bug!)
+  // Soaring overdriven twin-guitar solo — 100% DIATONIC chord-aware harmony
   const lm = BOSS_GUITAR[b];
   if (lm) {
     const scalePcs = info.hmin ? A_HMIN_PCS : info.root === 34 ? [10, 0, 2, 3, 5, 7, 9] : A_MIN_PCS;
@@ -1381,7 +1354,7 @@ function bossNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
       delay: 0.34,
       bright: 1.28,
     });
-    const harmMidi = diatonicHarmony(lm[0], scalePcs, 2); // Clean diatonic 3rd below!
+    const harmMidi = diatonicHarmony(lm[0], scalePcs); // Clean diatonic 3rd below!
     out.push({
       inst: 'guitar',
       midi: harmMidi,
@@ -1486,12 +1459,8 @@ const WYRM_LEAD: ReadonlyArray<MelEvent> = [
 ];
 
 function wyrmNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat, ctx?.exposed, (ctx?.bossPhase ?? 1) >= 3);
   const info = WYRM_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24 && !ctx?.exposed;
-  const climax = bar >= 24 || !!ctx?.exposed || (ctx?.bossPhase ?? 1) >= 3;
-  const bSection = bar >= 8 && bar < 16;
   const out: ScoreNote[] = [];
 
   if (step === 0) {
@@ -1538,7 +1507,7 @@ function wyrmNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
       const pcs = info.root === 35 ? [4, 6, 7, 9, 11, 0, 3] : E_DOR_PCS;
       out.push({
         inst: 'fiddle',
-        midi: diatonicHarmony(lm[0], pcs, 2),
+        midi: diatonicHarmony(lm[0], pcs),
         dur: lm[1],
         vol: 0.17 * arc,
         at: lm[2] ?? 0,
@@ -1638,12 +1607,8 @@ const SWEEPER_LEAD: ReadonlyArray<MelEvent> = [
 ];
 
 function sweeperNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat, ctx?.exposed, (ctx?.bossPhase ?? 1) >= 2);
   const info = SWEEPER_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24 && !ctx?.exposed;
-  const climax = bar >= 24 || !!ctx?.exposed || (ctx?.bossPhase ?? 1) >= 2;
-  const bSection = bar >= 8 && bar < 16;
   const out: ScoreNote[] = [];
 
   if (step === 0) {
@@ -1688,7 +1653,7 @@ function sweeperNotes(beat: number, ctx?: ScoreContext): ScoreNote[] {
     });
     out.push({
       inst: 'guitar',
-      midi: diatonicHarmony(lm[0], pcs, 2),
+      midi: diatonicHarmony(lm[0], pcs),
       dur: lm[1],
       vol: 0.18 * arc,
       at: lm[2] ?? 0,
@@ -1790,12 +1755,8 @@ const VIC_MEL: ReadonlyArray<MelEvent> = [
 ];
 
 function victoryNotes(beat: number): ScoreNote[] {
-  const b = beat % PHRASE_BEATS, bar = Math.floor(b / 4), step = b % 4, pass = Math.floor(beat / PHRASE_BEATS);
+  const { b, bar, step, pass, arc, breakdown, climax, bSection } = phraseAt(beat);
   const info = VIC_BARS[bar];
-  const arc = phraseArc(bar);
-  const breakdown = bar >= 16 && bar < 24;
-  const climax = bar >= 24;
-  const bSection = bar >= 8 && bar < 16;
   const out: ScoreNote[] = [];
 
   if (step === 0) {
@@ -1804,7 +1765,7 @@ function victoryNotes(beat: number): ScoreNote[] {
       out.push({ inst: 'brass', midi: info.chord[0], dur: 1.8, vol: 0.2 * arc, pan: -0.44, reverb: 0.62, bright: 1.18 });
       out.push({ inst: 'brass', midi: info.chord[2], dur: 1.8, vol: 0.18 * arc, pan: 0.44, reverb: 0.62, bright: 1.18 });
     }
-    harpGliss(out, [...info.chord, info.chord[0] + 12], 1.8, 0.16 * arc, 0, 0.055);
+    harpGliss(out, [...info.chord, info.chord[0] + 12], 1.8, 0.16 * arc, 0.055);
   }
 
   out.push({ inst: 'bass', midi: info.root, dur: breakdown ? 1.8 : 0.65, vol: 0.28 * arc, pan: 0, room: 0.12 });
@@ -1832,7 +1793,7 @@ function victoryNotes(beat: number): ScoreNote[] {
     if (climax) {
       out.push({
         inst: 'fiddle',
-        midi: diatonicHarmony(vm[0], D_MAJ_PCS, 2),
+        midi: diatonicHarmony(vm[0], D_MAJ_PCS),
         dur: vm[1],
         vol: 0.15 * arc,
         pan: -0.36,

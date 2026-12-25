@@ -3,13 +3,13 @@
 
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
 let BUF: { n: number; g: Float64Array; prev: Int32Array; stamp: Uint32Array; shut: Uint32Array; gen: number } | null = null;
-/** 8-directional A* from (sx,sy) to (tx,ty) over walkable tiles, then string-pulled (smooth: false keeps every tile).
- *  Returns waypoints (tile centres), excluding the start. */
 /** A*'s open list, reused across calls (findPath is not re-entrant): re-planning every 0.75-1.5 s made three fresh
  *  arrays per search that lived just long enough to be promoted to old space. */
 const HEAP_I: number[] = [], HEAP_F: number[] = [], HEAP_S: number[] = [];
+/** 8-directional A* from (sx,sy) to (tx,ty) over walkable tiles. Returns every tile centre on the way, excluding the start.
+ *  `wallCost`: extra cost per orthogonal wall next to a tile (keeps paths off walls in rooms). */
 export function findPath(w: number, h: number, solid: (x: number, y: number) => boolean, sx: number, sy: number, tx: number, ty: number,
-  opts: { smooth?: boolean; clearance?: number; /** extra cost per orthogonal wall next to a tile (keeps paths off walls in rooms) */ wallCost?: number } = {}): Array<{ x: number; y: number }> {
+  wallCost = 0): Array<{ x: number; y: number }> {
   if (sx < 0 || sy < 0 || sx >= w || sy >= h || tx < 0 || ty < 0 || tx >= w || ty >= h) return [];
   const start = sy * w + sx, goal = ty * w + tx;
   if (start === goal) return [];
@@ -47,7 +47,7 @@ export function findPath(w: number, h: number, solid: (x: number, y: number) => 
       if (!open(nx, ny)) continue;
       if (dx && dy && (!open(cx + dx, cy) || !open(cx, cy + dy))) continue; // no corner cutting
       const ni = ny * w + nx; if (closed.get(ni)) continue; touch(ni);
-      const wc = opts.wallCost ? opts.wallCost * ((open(nx + 1, ny) ? 0 : 1) + (open(nx - 1, ny) ? 0 : 1) + (open(nx, ny + 1) ? 0 : 1) + (open(nx, ny - 1) ? 0 : 1)) : 0;
+      const wc = wallCost ? wallCost * ((open(nx + 1, ny) ? 0 : 1) + (open(nx - 1, ny) ? 0 : 1) + (open(nx, ny + 1) ? 0 : 1) + (open(nx, ny - 1) ? 0 : 1)) : 0;
       const ng = g[c] + (dx && dy ? Math.SQRT2 : 1) + wc;
       if (ng < g[ni]) { g[ni] = ng; prev[ni] = c; push(ni, ng + hfn(nx, ny)); }
     }
@@ -56,7 +56,7 @@ export function findPath(w: number, h: number, solid: (x: number, y: number) => 
   const out: Array<{ x: number; y: number }> = [];
   for (let c = goal; c !== start; c = prev[c]) out.push({ x: (c % w) + 0.5, y: Math.floor(c / w) + 0.5 });
   out.reverse();
-  return opts.smooth === false ? out : smoothPath(out, solid, sx + 0.5, sy + 0.5, opts.clearance ?? 0.3);
+  return out;
 }
 
 /** True if a body of radius `r` can travel the straight segment a->b without touching a solid tile. */
@@ -69,19 +69,6 @@ export function clearLine(solid: (x: number, y: number) => boolean, ax: number, 
   return true;
 }
 
-/** String-pulling: keep only the waypoints needed so each leg is a clear straight line (from the start point). */
-export function smoothPath(path: Array<{ x: number; y: number }>, solid: (x: number, y: number) => boolean, sx: number, sy: number, r = 0.3): Array<{ x: number; y: number }> {
-  if (path.length < 2) return path.slice();
-  const out: Array<{ x: number; y: number }> = [];
-  let ax = sx, ay = sy, i = 0;
-  while (i < path.length) {
-    let j = i; // greedy forward: extend the leg while the next waypoint is still in clear line of sight
-    while (j + 1 < path.length && clearLine(solid, ax, ay, path[j + 1].x, path[j + 1].y, r)) j++;
-    out.push(path[j]); ax = path[j].x; ay = path[j].y; i = j + 1;
-  }
-  return out;
-}
-
 /** Preferred stand-off distance (tiles) from a target, by weapon range and enemy type. */
 export function standoff(weaponRange: number, enemy: { kind: string; elite: string | null }): number {
   const reach = Math.min(5, Math.max(1.8, weaponRange * 0.6)); // flamers fight up close
@@ -91,12 +78,11 @@ export function standoff(weaponRange: number, enemy: { kind: string; elite: stri
 }
 
 /** Safety-net potion: the AI drinks only when very low and the rider hasn't drunk recently, so the rider's Potion stays meaningful. */
-export function shouldAutoPotion(hpFrac: number, potions: number, sinceLastPotionS: number, threshold: number, riderGraceS = 10): boolean {
-  return potions > 0 && hpFrac < threshold && sinceLastPotionS >= riderGraceS;
+export function shouldAutoPotion(hpFrac: number, potions: number, sinceLastPotionS: number, threshold: number): boolean {
+  return potions > 0 && hpFrac < threshold && sinceLastPotionS >= 10;
 }
 
 export type ActionId = 'strike' | 'ward' | 'rally' | 'potion';
-export { readyFrac, type Cooldown } from '../../../core/cooldown';
 
 /**
  * Hero move speed from cadence (piecewise linear over `pts`). Normal riding (60-90 rpm) is flat, so style doesn't

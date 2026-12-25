@@ -3,7 +3,7 @@ import { ZONE_STARTS, startFloors } from './descent';
 /** Shortcut levels: one per zone after the Keep. Older saves (Delver, up to 15 levels) are refunded above this. */
 export const DELVE_MAX = ZONE_STARTS.length - 1;
 export type UpgradeId = 'vitality' | 'might' | 'regen' | 'flask' | 'fortune' | 'luck' | 'scholar' | 'delve';
-export interface UpgradeDef { id: UpgradeId; name: string; desc: string; max: number; base: number; growth: number }
+interface UpgradeDef { id: UpgradeId; name: string; desc: string; max: number; base: number; growth: number }
 
 export const UPGRADES: UpgradeDef[] = [
   { id: 'might',    name: 'Might',         desc: '+15% damage',                        max: 30, base: 250,  growth: 1.28 },
@@ -20,12 +20,11 @@ export type Levels = Partial<Record<UpgradeId, number>>;
 export const lvl = (l: Levels, id: UpgradeId) => l[id] ?? 0;
 export function upgradeCost(def: UpgradeDef, level: number): number { return Math.round(def.base * Math.pow(def.growth, level)); }
 
-export interface MetaMods { hpMult: number; dmgMult: number; speedMult: number; regen: number; potionCap: number; coinMult: number; dropMult: number; rarityBumpChance: number; xpMult: number; maxStartFloor: number; startFloors: number[] }
+export interface MetaMods { hpMult: number; dmgMult: number; regen: number; potionCap: number; coinMult: number; dropMult: number; rarityBumpChance: number; xpMult: number; maxStartFloor: number; startFloors: number[] }
 export function metaMods(l: Levels, bestFloor: number): MetaMods {
   return {
     hpMult: 1 + 0.18 * lvl(l, 'vitality'),
     dmgMult: 1 + 0.15 * lvl(l, 'might'),
-    speedMult: 1,
     regen: 0.4 * lvl(l, 'regen'),
     potionCap: 3 + lvl(l, 'flask'),
     coinMult: 1 + 0.1 * lvl(l, 'fortune'),

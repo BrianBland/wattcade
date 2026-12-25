@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { DungeonSnapshot } from '../sim/types';
-import { HANDLED_CUES, cueMeaning, type CuePrev } from '../render/sound';
+import { cueMeaning, type CuePrev } from '../render/sound';
 
 const dir = join(__dirname, '..');
 const simSrc = readFileSync(join(dir, 'sim/sim.ts'), 'utf8');
@@ -15,6 +15,9 @@ function emittedCues(): Set<string> {
   for (const m of simSrc.matchAll(/investCue = ([^;]*);/g)) for (const q of m[1].matchAll(/(?<!=== )'([a-zA-Z]+)'/g)) out.add(q[1]);
   return out;
 }
+
+/** Cue names handleCue maps to a recipe (its `case 'x':` labels). */
+const handled = new Set([...soundSrc.matchAll(/^ {6}case '([a-zA-Z]+)':/gm)].map((m) => m[1]));
 
 /** Preset recipe names in playDungeonSfx (the `case 'x':` labels after its switch). */
 function presetKinds(): Set<string> {
@@ -34,7 +37,7 @@ describe('Purgatour cue-to-recipe mapping', () => {
     expect(cues.has('bossStart')).toBe(true);
     const presets = presetKinds();
     expect(presets.has('door')).toBe(true);
-    const orphans = [...cues].filter((c) => !HANDLED_CUES.includes(c) && !presets.has(c));
+    const orphans = [...cues].filter((c) => !handled.has(c) && !presets.has(c));
     expect(orphans).toEqual([]);
   });
 

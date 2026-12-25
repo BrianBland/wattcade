@@ -10,7 +10,7 @@ const ENEMY_TINT: Record<string, string> = {
   brute: '#c84', bomber: '#f72', summoner: '#a5f', boss: '#ff4da6',
 };
 
-export interface MinimapCache {
+interface MinimapCache {
   canvas: HTMLCanvasElement | null;
 }
 

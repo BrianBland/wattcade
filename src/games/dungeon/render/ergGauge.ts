@@ -2,7 +2,7 @@
 // holds the surge cadence (snapshot `player.ergSurge`, null in Grade mode, absent on older sims).
 // Pure spec + a tiny allocation-free draw.
 
-export interface ErgSurgeView { frac: number; cdLeft: number; armed: boolean }
+interface ErgSurgeView { frac: number; cdLeft: number; armed: boolean }
 
 export interface ErgGaugeSpec {
   /** 0..1 fill. */
@@ -35,7 +35,7 @@ export function ergGaugeSpec(raw: unknown, t: number, reduced: boolean, out: Erg
 }
 
 /** Bar geometry in world pixels, centred under the hero's feet. */
-export const ERG_GAUGE_W = 18, ERG_GAUGE_H = 3;
+const ERG_GAUGE_W = 18, ERG_GAUGE_H = 3;
 
 export function drawErgGauge(g: CanvasRenderingContext2D, cx: number, footY: number, spec: ErgGaugeSpec): void {
   const x = Math.round(cx - ERG_GAUGE_W / 2), y = Math.round(footY + 3);

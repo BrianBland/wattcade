@@ -1,21 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { linePixels, pixelViewport, paddleZoom, pinchZoom, rotateRows, squareRows, type ZoomState } from '../render/pixel';
-import { ELEMENTS, WEAPON_STYLES, weaponArt, weaponPalette } from '../render/weapons';
-import { projectileArt } from '../render/effects';
-import { BOSS_ART, frameRows } from '../render/sprites';
-import { ART } from '../render/art';
-import { makeWeapon, pickWeaponStyle, weaponElement, weaponScore, type Rarity } from '../sim/loot';
+import { linePixels, pixelViewport, paddleZoom, pinchZoom, type ZoomState } from '../render/pixel';
+import { makeWeapon, pickWeaponStyle, weaponElement, weaponScore } from '../sim/loot';
 import { ARCHETYPES, ARCHETYPE_ORDER } from '../sim/archetypes';
 import { makeRng } from '../../../core';
 describe('shared native pixel grid', () => {
-  it('centers long projectile masks before rotation to keep their pivot at the hit position', () => {
-    const square = squareRows(['hhhhhhhhhh']);
-    expect(square).toHaveLength(10);
-    expect(square[4]).toBe('hhhhhhhhhh');
-    expect(square.slice(0, 4).every(r => r === '..........')).toBe(true);
-    expect(square.slice(5).every(r => r === '..........')).toBe(true);
-    expect(rotateRows(square, Math.PI).join('')).toContain('hhhhhhhhhh');
-  });
   it('covers portrait, landscape, phones and DPR 2 without fractional display pixels', () => {
     for (const [w, h] of [[1280, 800], [1024, 768], [820, 1180], [390, 844], [844, 390], [2732, 2048]]) {
       const v = pixelViewport(w, h);
@@ -36,9 +24,6 @@ describe('shared native pixel grid', () => {
         expect(Math.max(Math.abs(pts[i][0] - pts[i - 1][0]), Math.abs(pts[i][1] - pts[i - 1][1]))).toBe(1);
       }
     }
-    const rows = rotateRows(['...h', '..he', '.he.', 'he..'], Math.PI / 4);
-    expect(rows.every(r => /^[.he]+$/.test(r))).toBe(true);
-    expect(rows.every(r => r.length === rows.length)).toBe(true);
   });
   it('keeps the same actor size and view area when a phone or tablet rotates', () => {
     for (const [w, h] of [[390, 844], [390, 636], [844, 326], [768, 1024], [820, 1180], [1280, 800]]) {
@@ -81,31 +66,7 @@ describe('shared native pixel grid', () => {
   });
 });
 describe('weapon art and modifier identity', () => {
-  it('all ten families have three distinct silhouettes and complete palettes in all six modifiers', () => {
-    expect(WEAPON_STYLES).toHaveLength(10);
-    for (const base of WEAPON_STYLES) {
-      const tiers = new Set<string>();
-      for (let variant = 0; variant < 3; variant++) for (const element of ELEMENTS) {
-        const art = weaponArt({
-          base,
-          element,
-          variant,
-          rarity: variant * 2 as Rarity
-        });
-        expect(art.rows.every(r => r.length === 12), base).toBe(true);
-        for (const row of art.rows) for (const ch of row) if (ch !== '.') expect(art.pal[ch], `${base}: ${ch}`).toBeTruthy();
-        tiers.add(art.rows.join('\n'));
-        for (let frame = 0; frame < 3; frame++) {
-          const shot = projectileArt(base, art.pal.e, frame, variant);
-          for (const row of shot.rows) for (const ch of row) if (ch !== '.') expect(shot.pal[ch], `${base} projectile: ${ch}`).toBeTruthy();
-        }
-      }
-      expect(tiers.size, base).toBe(3);
-    }
-  });
   it('offers normal steel loot alongside every element, with neutral family names', () => {
-    expect(ELEMENTS).toContain('normal');
-    expect(ELEMENTS).toHaveLength(6);
     const rolls = Array.from({
       length: 1000
     }, (_, i) => weaponElement(i / 1000));
@@ -115,66 +76,6 @@ describe('weapon art and modifier identity', () => {
       const w = makeWeapon(() => .19, 3, rarity, base);
       expect(w.element).toBe('normal');
       expect(w.name).not.toMatch(/flame|pyre|storm|thunder|tesla/i);
-      expect(weaponPalette(w).e).toBe('#b9c5d2');
-    }
-  });
-  it('animates hostile glints, metal and energy without changing the hostile shot footprint', () => {
-    for (const style of ['enemy', 'pellet', 'orb', 'flame', 'spark'] as const) {
-      const frames = Array.from({
-        length: 4
-      }, (_, i) => projectileArt(style, style === 'enemy' ? '#ff5a5a' : '#b9c5d2', i));
-      expect(new Set(frames.map(f => JSON.stringify(f))).size, style).toBeGreaterThan(1);
-      if (style === 'enemy') for (const f of frames) {
-        expect(f.rows).toHaveLength(7);
-        expect(f.rows.every(r => r.length === 7)).toBe(true);
-        expect(f.rows[3][3]).not.toBe('.');
-      }
-    }
-    for (let tier = 0; tier < 3; tier++) {
-      const rows = projectileArt('star', '#b9c5d2', 0, tier).rows;
-      expect(rows[5][5]).not.toBe('.'); // solid hub, rather than a donut
-      expect(rows[0].replaceAll('.', '')).toHaveLength(1); // a sharp north tip
-      expect(rows[5].replaceAll('.', '')).toHaveLength(11); // long east/west blades
-    }
-  });
-  it('element, rarity, shrine upgrades and uniques have independent visual meanings', () => {
-    const frost = weaponPalette({
-        base: 'knife',
-        element: 'frost',
-        rarity: 2
-      }),
-      fire = weaponPalette({
-        base: 'knife',
-        element: 'fire',
-        rarity: 2
-      }),
-      epic = weaponPalette({
-        base: 'knife',
-        element: 'fire',
-        rarity: 3
-      });
-    expect(frost.e).not.toBe(fire.e);
-    expect(frost.t).toBe(fire.t);
-    expect(fire.t).not.toBe(epic.t);
-    expect(fire.e).toBe(epic.e);
-    const plain = weaponArt({
-      base: 'knife'
-    }).rows;
-    expect(weaponArt({
-      base: 'knife',
-      plus: 2
-    }).rows).not.toEqual(plain);
-    expect(weaponArt({
-      base: 'knife',
-      unique: 'homing'
-    }).rows).not.toEqual(plain);
-  });
-  it('all six bosses have native 32px art and authored attack silhouettes', () => {
-    expect(new Set(BOSS_ART.map(b => b.art)).size).toBe(6);
-    for (const b of BOSS_ART) {
-      expect(b.scale).toBe(1);
-      expect(ART[b.art].rows).toHaveLength(32);
-      expect(frameRows(b.art, 'attack')).not.toEqual(frameRows(b.art));
     }
   });
 });

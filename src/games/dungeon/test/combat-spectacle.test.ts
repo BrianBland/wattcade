@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile, TuningRegistry } from '../../../core';
-import type { Button, InputState } from '../../../contracts';
+import { PadInput } from './padInput';
 import { module } from '../index';
 import {
   ARCHETYPE_STRIKE,
@@ -11,17 +11,6 @@ import {
 } from '../sim/elementProcs';
 import { bossTelegraphSpec } from '../render/combatFx';
 import type { DungeonSnapshot } from '../sim/types';
-
-class PadInput {
-  private queued = new Set<Button>();
-  private st: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' };
-  press(b: Button) { this.queued.add(b); }
-  beginTick() {
-    this.st = { ...this.st, pressed: new Set(this.queued), held: new Set(this.queued), released: new Set() };
-    this.queued.clear();
-  }
-  state(): InputState { return this.st; }
-}
 
 const mk = (id: number, x: number, y: number, overrides: Partial<ProcTarget> = {}): ProcTarget => ({
   id, x, y, r: 0.4, alive: true, kind: 'chaser', slowT: 0, dotT: 0, dotDps: 0, ...overrides,
@@ -75,8 +64,7 @@ describe('elemental combat procs & archetype Strike specs (pure)', () => {
 describe('Ward Parry counter-bolts & archetype-flavored Strike (sim)', () => {
   it('fires golden counter-bolts and shockwave when Ward parries a boss big attack', () => {
     const reg = new TuningRegistry({ profileId: 'combat-parry' });
-    reg.scoped('dungeon').num('bossBigEveryS', 20, 6, 60, 1);
-    reg.set('dungeon.bossBigEveryS', 6);
+    reg.applyDefaults('dungeon', { bossBigEveryS: { d: 6 } });
     const pad = new PadInput();
     const s = createGameSession({
       game: module, profile: testProfile(), input: pad, fake: { script: 'z2' },

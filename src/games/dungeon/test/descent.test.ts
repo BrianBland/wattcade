@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, testProfile, NullInput, TuningRegistry } from '../../../core';
+import { createGameSession, testProfile, NullInput } from '../../../core';
 import { module } from '../index';
 import { BOSS_NAMES, DESCENT, FLOORS, SWEEPER, TIERS, ZONE_STARTS, planFor, startFloors, unlockAfterWin } from '../sim/descent';
 import { runResultLine } from '../render/runResult';
@@ -35,13 +35,11 @@ describe('the descent (pure)', () => {
 
 describe('finishing a descent (sim)', () => {
   it('beating the Grim Sweeper and riding through the finish wins: camp, Cat 3 unlocked, save and event', () => {
-    const reg = new TuningRegistry();
-    reg.set('dungeon.bossHp', 400); // a short fight; the rules under test are the floor plan and the win
     let saved: any = null;
     const profile = testProfile();
     (profile.gameData as Record<string, unknown>).dungeon = { ver: 3, bank: 0, upgrades: {}, bestFloor: 7, runs: 0, autoInvest: false };
-    const s = createGameSession({ game: module, profile, input: new NullInput(), fake: { script: 'z2' }, seed: 4, tuningRegistry: reg,
-      simOpts: { autopilot: true, floor: 7, invulnerable: true, perks: 'none' }, onSave: (d) => { saved = d; } });
+    const s = createGameSession({ game: module, profile, input: new NullInput(), fake: { script: 'z2' }, seed: 4,
+      simOpts: { autopilot: true, floor: 7, invulnerable: true }, onSave: (d) => { saved = d; } });
     const snap = () => s.sim.snapshot() as DungeonSnapshot;
     expect(snap().run).toMatchObject({ floors: 7, final: true, tier: 'Cat 4' });
     expect(snap().world.rooms.length).toBe(4);

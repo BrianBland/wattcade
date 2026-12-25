@@ -1,5 +1,3 @@
-import { fillText, pixelFont } from './font';
-
 // Stepped game frames and meters live at display resolution so small text remains sharp.
 /** Mix two #rrggbb colours (alpha suffixes ignored). */
 export function mixHex(a: string, b: string, k: number): string {
@@ -56,13 +54,4 @@ export function pixelMeter(g: CanvasRenderingContext2D, x: number, y: number, w:
   if (h > 3 * q) g.fillRect(x, y + h - q, fill, q);
   g.fillStyle = '#0d0b1838';
   for (let xx = q * 8; xx < w; xx += q * 8) g.fillRect(x + xx, y, q, h);
-}
-export function pixelText(g: CanvasRenderingContext2D, text: string, x: number, y: number, scale: number, color: string, center = false) {
-  g.save();
-  g.font = pixelFont(Math.max(1, Math.round(scale)) * 10);
-  g.textAlign = center ? 'center' : 'left';
-  g.textBaseline = 'top';
-  g.fillStyle = color;
-  fillText(g, text.toUpperCase(), x, y);
-  g.restore();
 }

@@ -1,25 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, makeRng, NullInput, testProfile, TuningRegistry } from '../../../core';
-import type { Button, InputState } from '../../../contracts';
+import { createGameSession, makeRng, testProfile, TuningRegistry } from '../../../core';
+import { PadInput } from './padInput';
 import { module } from '../index';
 import { makeGear, makeUnique, makeWeapon, starterWeapon } from '../sim/loot';
 import { describeGearDelta, describeWeaponDelta, evaluateLootOffer } from '../sim/lootOffer';
 import type { DungeonSnapshot } from '../sim/types';
 
-class PadInput {
-  private queued = new Set<Button>();
-  private st: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' };
-  press(b: Button) { this.queued.add(b); }
-  beginTick() {
-    this.st = { ...this.st, pressed: new Set(this.queued), held: new Set(this.queued), released: new Set() };
-    this.queued.clear();
-  }
-  state(): InputState { return this.st; }
-}
-
 describe('lootOffer (pure)', () => {
   it('computes stat deltas for weapons and gear', () => {
-    const base = starterWeapon(1);
+    const base = starterWeapon();
     const strong = makeWeapon(makeRng(7), 5, 3, 'arrow');
     const deltas = describeWeaponDelta(strong, base);
     expect(deltas.some((d) => d.text.startsWith('PWR +') && d.tone === 'good')).toBe(true);
@@ -50,10 +39,7 @@ describe('lootOffer (pure)', () => {
 describe('Loot Choice UX & contextual Y (sim)', () => {
   function setupHuman(seed = 5) {
     const reg = new TuningRegistry({ profileId: `loot-ux-${seed}` });
-    reg.scoped('dungeon').num('itemDropPct', 10, 0, 100, 1);
-    reg.set('dungeon.itemDropPct', 100);
-    reg.scoped('dungeon').num('lootPromptS', 8, 2, 20, 0.5);
-    reg.set('dungeon.lootPromptS', 4);
+    reg.applyDefaults('dungeon', { itemDropPct: { d: 100 }, lootPromptS: { d: 4 } });
     const pad = new PadInput();
     const s = createGameSession({ game: module, profile: testProfile(), input: pad, fake: { script: 'z2' }, seed, simOpts: { skipCamp: true, invulnerable: true }, tuningRegistry: reg });
     return { s, pad, snap: () => s.sim.snapshot() as DungeonSnapshot };

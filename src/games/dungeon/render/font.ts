@@ -1,3 +1,4 @@
+import { mixHex } from './chrome';
 // Original bitmap alphabet shared by the dungeon UI and display lettering.
 export const GLYPHS: Record<string, string> = {
   A: '01110/10001/10001/11111/10001/10001/10001',
@@ -212,10 +213,6 @@ export function fillTextShadow(g: CanvasRenderingContext2D, text: string, x: num
 
 // ---- Display face: a heavy capital style for titles, banners and boss names. Built from the same alphabet with each
 // stroke doubled to the right, filled top-lit to base to shaded, then a dark outline with a one-pixel drop.
-const mix = (a: string, b: string, k: number) => {
-  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), x = p(a), y = p(b);
-  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, '0')).join('');
-};
 const displayCache = new Map<string, HTMLCanvasElement>();
 const boldWidth = (c: string) => glyph(c).width + (c === ' ' ? 0 : 1);
 /** Width in screen pixels of `text` in the display face at integer `scale` (outline included). */
@@ -237,7 +234,7 @@ function displaySprite(text: string, color: string, outline: string): HTMLCanvas
     x0 += boldWidth(c) + 1;
   }
   cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const g = cv.getContext('2d')!, lit = mix(color, '#ffffff', 0.45), dim = mix(color, '#000000', 0.3);
+  const g = cv.getContext('2d')!, lit = mixHex(color, '#ffffff', 0.45), dim = mixHex(color, '#000000', 0.3);
   const at = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && on[y * W + x] === 1;
   g.fillStyle = outline;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -248,7 +245,7 @@ function displaySprite(text: string, color: string, outline: string): HTMLCanvas
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (at(x, y)) {
     const r = y - 1; g.fillStyle = r <= 1 ? lit : r >= 5 ? dim : color;
-    if (r === 0 && !at(x, y - 1) && at(x - 1, y)) g.fillStyle = mix(color, '#ffffff', 0.7);   // glint along the top edges
+    if (r === 0 && !at(x, y - 1) && at(x - 1, y)) g.fillStyle = mixHex(color, '#ffffff', 0.7);   // glint along the top edges
     g.fillRect(x, y, 1, 1);
   }
   if (displayCache.size > 128) displayCache.delete(displayCache.keys().next().value!);

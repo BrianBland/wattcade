@@ -2,7 +2,7 @@
 // the boss EXPOSED (stunned, takes extra damage), and a Turning Tide assist for long fights so a tired rider at Z2
 // still wins, just more slowly. The sim owns positions and bullets; this owns the clock.
 
-export type BossCycle = 'idle' | 'windup' | 'exposed' | 'stagger';
+type BossCycle = 'idle' | 'windup' | 'exposed' | 'stagger';
 export interface BossCfg {
   phaseSplits: [number, number];  // HP fractions where phase 2 and 3 begin
   bigEveryS: number;              // seconds of idle before the next big attack (phase 1)
@@ -23,7 +23,7 @@ export const DEFAULT_BOSS: BossCfg = {
 };
 
 export interface BossState { phase: 1 | 2 | 3; cycle: BossCycle; cycleT: number; left: number; fightT: number; parried: boolean; struck: boolean }
-export type BossEvent = 'phase' | 'windup' | 'bigAttack' | 'exposed' | 'exposedEnd' | 'tide';
+type BossEvent = 'phase' | 'windup' | 'bigAttack' | 'exposed' | 'exposedEnd' | 'tide';
 
 export const newBoss = (cfg: BossCfg = DEFAULT_BOSS): BossState => ({ phase: 1, cycle: 'idle', cycleT: 0, left: cfg.bigEveryS * 0.6, fightT: 0, parried: false, struck: false });
 
@@ -33,7 +33,7 @@ export const bigEvery = (phase: number, cfg: BossCfg = DEFAULT_BOSS) => Math.max
 export const tideBonus = (fightT: number, cfg: BossCfg = DEFAULT_BOSS) => Math.max(0, Math.min(cfg.tideMax, (fightT - cfg.tideAfterS) * cfg.tideRate));
 /** Damage multiplier on the boss right now. */
 export const bossDamageMult = (s: BossState, cfg: BossCfg = DEFAULT_BOSS) => (s.cycle === 'exposed' ? cfg.exposedMult : 1) * (1 + tideBonus(s.fightT, cfg));
-/** The boss neither moves nor attacks while winding up? It telegraphs (moves slowly), and is helpless when exposed or staggered. */
+/** Helpless while exposed or staggered; during a wind-up it only moves slower. */
 export const bossStunned = (s: BossState) => s.cycle === 'exposed' || s.cycle === 'stagger';
 
 /** Advance. `wardUp` = the rider's Ward is active (a parry if the big attack lands now). Mutates `s`. */
@@ -68,9 +68,8 @@ export function strikeBoss(s: BossState, cfg: BossCfg = DEFAULT_BOSS): boolean {
 
 /** A sprint started while the boss is idle breaks its guard: a short Exposed window right now
  *  (the next big attack is pushed back by the normal idle gap). Returns true if it broke. */
-export function sprintBreak(s: BossState, breakS: number, cfg: BossCfg = DEFAULT_BOSS): boolean {
+export function sprintBreak(s: BossState, breakS: number): boolean {
   if (s.cycle !== 'idle' || breakS <= 0) return false;
-  void cfg;
   s.cycle = 'exposed'; s.cycleT = 0; s.left = breakS; s.parried = false; s.struck = false;
   return true;
 }

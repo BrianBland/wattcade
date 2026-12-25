@@ -30,13 +30,7 @@ export function pinchZoom(width: number, height: number, startScale: number, rat
   const scale = Number.isFinite(ratio) && ratio >= 0 ? Math.round(startScale * ratio) : startScale;
   return Math.max(view.minScale, Math.min(view.maxScale, scale)) - view.baseScale;
 }
-export type PixelPoint = readonly [number, number];
-/** Center narrow masks before rotating, so shots do not orbit around their collision point. */
-export function squareRows(rows: readonly string[], minSize = 0): string[] {
-  const width = Math.max(...rows.map(r => r.length)), size = Math.max(minSize, rows.length, width);
-  const top = Math.floor((size - rows.length) / 2), left = Math.floor((size - width) / 2);
-  return Array.from({ length: size }, (_, y) => '.'.repeat(left) + (rows[y - top] ?? '').padEnd(width, '.')).map(r => r.padEnd(size, '.'));
-}
+type PixelPoint = readonly [number, number];
 /** Bresenham: connected integer pixels, including for arbitrary simulation aim angles. */
 export function linePixels(ax: number, ay: number, bx: number, by: number): PixelPoint[] {
   let x = Math.round(ax),
@@ -100,37 +94,4 @@ export function pixelTarget(g: CanvasRenderingContext2D, x: number, y: number, r
     g.fillRect(x + dx * r - (dx > 0 ? n - 1 : 0), y + dy * r, n, 1);
     g.fillRect(x + dx * r, y + dy * r - (dy > 0 ? n - 1 : 0), 1, n);
   }
-}
-/** Inverse nearest-neighbour sampling of an ASCII mask. No canvas rotation/antialiasing. */
-export function rotateRows(rows: readonly string[], angle: number): string[] {
-  const n = rows.length;
-  const quarter = Math.round(angle / (Math.PI / 2));
-  if (rows.every(r => r.length === n) && Math.abs(angle - quarter * Math.PI / 2) < 1e-9) {
-    let result = [...rows];
-    for (let i = 0, turns = ((quarter % 4) + 4) % 4; i < turns; i++) {
-      result = Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) => result[n - 1 - x][y]).join(''));
-    }
-    return result;
-  }
-  let size = Math.ceil(Math.hypot(n, rows[0].length));
-  // Matching parity keeps the source and destination pivots on the same half-pixel lattice.
-  if (size % 2 !== n % 2) size++;
-  const out: string[] = [];
-  const ca = Math.cos(angle),
-    sa = Math.sin(angle),
-    half = (size - 1) / 2,
-    ox = (rows[0].length - 1) / 2,
-    oy = (n - 1) / 2;
-  for (let y = 0; y < size; y++) {
-    let row = '';
-    for (let x = 0; x < size; x++) {
-      const dx = x - half,
-        dy = y - half,
-        xx = Math.floor(dx * ca + dy * sa + ox + 0.5 + 1e-9),
-        yy = Math.floor(-dx * sa + dy * ca + oy + 0.5 + 1e-9);
-      row += rows[yy]?.[xx] ?? '.';
-    }
-    out.push(row);
-  }
-  return out;
 }

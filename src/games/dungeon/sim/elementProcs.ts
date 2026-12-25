@@ -16,13 +16,13 @@ export interface ProcTarget {
   dotDps: number;
 }
 
-export interface ChainResult {
+interface ChainResult {
   targets: ProcTarget[];
   pts: Array<{ x: number; y: number }>;
   dmgMult: number;
 }
 
-export interface AreaProcResult {
+interface AreaProcResult {
   kind: 'frost' | 'fire' | 'venom' | 'arcane';
   color: string;
   radius: number;
@@ -64,55 +64,21 @@ export function stormChainTargets(
   return { targets, pts, dmgMult: 0.45 };
 }
 
+const KILL_PROCS: Partial<Record<Element, Omit<AreaProcResult, 'targets' | 'pullTiles'> & { primedBy: 'slowT' | 'dotT' }>> = {
+  frost: { kind: 'frost', primedBy: 'slowT', color: '#7ef2ff', radius: 2.4, dmgMult: 0.38, applySlowS: 1.4, applyDotS: 0 },
+  fire: { kind: 'fire', primedBy: 'dotT', color: '#ff7a2a', radius: 2.1, dmgMult: 0.4, applySlowS: 0, applyDotS: 2.0 },
+  venom: { kind: 'venom', primedBy: 'dotT', color: '#6dff6d', radius: 2.5, dmgMult: 0.22, applySlowS: 0, applyDotS: 3.0 },
+};
+
 /**
  * Status-primed kill burst (Frost shatter / Fire death ignition / Venom spore cloud).
  * Returns null if the slain enemy wasn't primed or element has no on-kill detonation. Pure.
  */
-export function onKillElementProc(
-  slain: ProcTarget,
-  element: Element,
-  pool: readonly ProcTarget[],
-): AreaProcResult | null {
-  if (element === 'frost' && slain.slowT > 0) {
-    const r = 2.4;
-    return {
-      kind: 'frost',
-      color: '#7ef2ff',
-      radius: r,
-      dmgMult: 0.38,
-      targets: pool.filter((e) => e.alive && e.id !== slain.id && Math.hypot(e.x - slain.x, e.y - slain.y) <= r + e.r),
-      pullTiles: 0,
-      applySlowS: 1.4,
-      applyDotS: 0,
-    };
-  }
-  if (element === 'fire' && slain.dotT > 0) {
-    const r = 2.1;
-    return {
-      kind: 'fire',
-      color: '#ff7a2a',
-      radius: r,
-      dmgMult: 0.4,
-      targets: pool.filter((e) => e.alive && e.id !== slain.id && Math.hypot(e.x - slain.x, e.y - slain.y) <= r + e.r),
-      pullTiles: 0,
-      applySlowS: 0,
-      applyDotS: 2.0,
-    };
-  }
-  if (element === 'venom' && slain.dotT > 0) {
-    const r = 2.5;
-    return {
-      kind: 'venom',
-      color: '#6dff6d',
-      radius: r,
-      dmgMult: 0.22,
-      targets: pool.filter((e) => e.alive && e.id !== slain.id && Math.hypot(e.x - slain.x, e.y - slain.y) <= r + e.r),
-      pullTiles: 0,
-      applySlowS: 0,
-      applyDotS: 3.0,
-    };
-  }
-  return null;
+export function onKillElementProc(slain: ProcTarget, element: Element, pool: readonly ProcTarget[]): AreaProcResult | null {
+  const p = KILL_PROCS[element];
+  if (!p || slain[p.primedBy] <= 0) return null;
+  const targets = pool.filter((e) => e.alive && e.id !== slain.id && Math.hypot(e.x - slain.x, e.y - slain.y) <= p.radius + e.r);
+  return { ...p, targets, pullTiles: 0 };
 }
 
 /**
@@ -137,17 +103,15 @@ export function arcanePulseProc(
   };
 }
 
-export interface ArchetypeStrikeStyle {
+interface ArchetypeStrikeStyle {
   color: string;
-  accent: string;
-  tag: string;
   knockbackMult: number;
   shardCount: number;
 }
 
 /** Distinct visual & tactical flavor for Rider Action A (Strike) per Hero Archetype. Pure. */
 export const ARCHETYPE_STRIKE: Record<ArchetypeId, ArchetypeStrikeStyle> = {
-  rouleur:  { color: '#66d9ff', accent: '#c9f3ff', tag: 'AEGIS SLAM',  knockbackMult: 1.45, shardCount: 0 },
-  puncheur: { color: '#ffe45e', accent: '#ffffff', tag: 'VOLT VOLLEY', knockbackMult: 1.0,  shardCount: 5 },
-  grimpeur: { color: '#ff7a2a', accent: '#ffd84a', tag: 'COL CRUSHER', knockbackMult: 1.25, shardCount: 0 },
+  rouleur:  { color: '#66d9ff',  knockbackMult: 1.45, shardCount: 0 },
+  puncheur: { color: '#ffe45e', knockbackMult: 1.0,  shardCount: 5 },
+  grimpeur: { color: '#ff7a2a', knockbackMult: 1.25, shardCount: 0 },
 };

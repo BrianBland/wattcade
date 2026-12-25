@@ -21,8 +21,8 @@ export interface StrikeCfg {
   blastLen: number; blastHalf: number;
   burstRange: number; burstRadius: number;
 }
-export interface StrikeFoe { x: number; y: number; r: number }
-export interface StrikeAim<T> {
+interface StrikeFoe { x: number; y: number; r: number }
+interface StrikeAim<T> {
   /** Everyone hit; the enemy it was aimed at comes first. */
   hits: T[];
   angle: number;

@@ -2,7 +2,6 @@
 // down a line, a wide cone, or a burst on the target. Sizes match what the hit really covered. World pixels, stepped.
 import { drawShot32, weaponArt } from './actors32';
 import { rotated } from './art32';
-import { projectileSprite } from './effects';
 import { pixelDisc, pixelLine } from './pixel';
 import { colorRamp } from './weapons';
 import { ELEMENT_COLORS, type WeaponStyle } from '../sim/loot';
@@ -19,10 +18,9 @@ const shotView: BulletView = { x: 0, y: 0, r: 0.2, friendly: true, style: 'bolt'
 /** The weapon's own shot, as the hero fires it. */
 function shot(g: CanvasRenderingContext2D, f: Fx, x: number, y: number, angle: number, age: number, TS: number) {
   const b = shotView; b.x = x / TS; b.y = y / TS; b.style = f.style ?? 'bolt'; b.color = ELEMENT_COLORS[f.element ?? 'normal']; b.angle = angle; b.age = age; b.variant = f.variant;
-  if (drawShot32(g, b, TS)) return;
-  const c = projectileSprite(b); g.drawImage(c, Math.round(x - c.width / 2), Math.round(y - c.height / 2));
+  drawShot32(g, b, TS);
 }
-/** The weapon itself, thrown (blades and spears); its shot while the art is still loading. */
+/** The weapon itself, thrown (blades and spears). */
 function thrown(g: CanvasRenderingContext2D, f: Fx, x: number, y: number, angle: number, k: number, TS: number) {
   const a = weaponArt({ base: f.style ?? 'axe', element: f.element ?? 'normal', rarity: f.rarity ?? 0, variant: f.variant });
   if (!a) { shot(g, f, x, y, angle, k, TS); return; }

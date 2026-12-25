@@ -8,11 +8,10 @@ export type ArchetypeId = 'rouleur' | 'puncheur' | 'grimpeur';
 export type HeroChassis = 'vanguard' | 'skirmisher' | 'arcanist' | 'ranger';
 export type JerseyKit = 'yellow' | 'green' | 'polka' | 'rainbow';
 
-export interface ArchetypeDef {
+interface ArchetypeDef {
   id: ArchetypeId;
   name: string;
   shortName: string;
-  subtitle: string;
   jersey: string;
   kit: JerseyKit;
   chassis: HeroChassis;
@@ -21,7 +20,6 @@ export interface ArchetypeDef {
   ergLabel: string;
   gradeLabel: string;
   cadenceSweet: [number, number];
-  pitch: string;
   unlockedDefault: boolean;
   unlockReq: string;
   weaponStyles: WeaponStyle[];
@@ -50,7 +48,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
     id: 'rouleur',
     name: 'The Rouleur',
     shortName: 'Rouleur',
-    subtitle: 'Endurance Diesel · Aura Knight',
     jersey: 'Yellow Jersey',
     kit: 'yellow',
     chassis: 'vanguard',
@@ -59,7 +56,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
     ergLabel: '62-94% FTP',
     gradeLabel: '0.5-4.0%',
     cadenceSweet: [80, 95],
-    pitch: 'Smooth Zone 2/tempo base ride. High HP, Ward parries, thorns, orbiting chainrings, and deep bidon sustain.',
     unlockedDefault: true,
     unlockReq: 'Unlocked from start',
     weaponStyles: ['bolt', 'pellet', 'axe'],
@@ -92,7 +88,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
     id: 'puncheur',
     name: 'The Puncheur',
     shortName: 'Puncheur',
-    subtitle: 'Crit Sprinter · Storm Assassin',
     jersey: 'Green Jersey',
     kit: 'green',
     chassis: 'skirmisher',
@@ -101,7 +96,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
     ergLabel: '58-118% FTP',
     gradeLabel: '0.0-5.5%',
     cadenceSweet: [90, 108],
-    pitch: 'Polarized crit ride: easy Z2 cruise punctuated by short explosive Z5 sprints, chain lightning, and crit cascades.',
     unlockedDefault: true,
     unlockReq: 'Unlocked from start',
     weaponStyles: ['spark', 'star', 'knife', 'bolt'],
@@ -134,7 +128,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
     id: 'grimpeur',
     name: 'The Grimpeur',
     shortName: 'Grimpeur',
-    subtitle: 'Mountain Goat · Molten Siege',
     jersey: 'Polka-Dot Jersey',
     kit: 'polka',
     chassis: 'arcanist',
@@ -143,7 +136,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
     ergLabel: '72-106% FTP',
     gradeLabel: '2.0-7.5%',
     cadenceSweet: [60, 78],
-    pitch: 'Climbing workout: longer, steeper climbs where low-cadence heavy torque fuels molten slams, burn novas, and boss executes.',
     unlockedDefault: false,
     unlockReq: 'Reach Floor 4 or finish 10 climbs',
     weaponStyles: ['flame', 'orb', 'arrow', 'spear'],
@@ -176,13 +168,13 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
 
 export const ARCHETYPE_ORDER: readonly ArchetypeId[] = ['rouleur', 'puncheur', 'grimpeur'];
 
-export interface UnlockProgress {
+interface UnlockProgress {
   bestFloor: number;
   climbs: number;
 }
 
-export const GRIMPEUR_FLOOR_GOAL = 4;
-export const GRIMPEUR_CLIMB_GOAL = 10;
+const GRIMPEUR_FLOOR_GOAL = 4;
+const GRIMPEUR_CLIMB_GOAL = 10;
 
 export function isArchetypeUnlocked(id: ArchetypeId, p: UnlockProgress): boolean {
   if (ARCHETYPES[id].unlockedDefault) return true;

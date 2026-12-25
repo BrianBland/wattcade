@@ -2,24 +2,24 @@
 // pits, pools/mud/lava, baked decor and wall hangings. Rasterised lazily in chunks (same scheme as the 16 px background).
 import { TILE, type World } from '../sim/world';
 import { ATLAS, sheetImage, zoneOf, type ZoneId, type Rect } from './art32';
+import { BAY, hash } from './fx32';
 
-export const T32 = 32;
+const T32 = 32;
 const RISE = 16, FH = 48, TEX = 512, CHUNK = 8;
-const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 /** Wall-face torches: deterministic, spaced along faces. */
-export const torchAt32 = (x: number, y: number) => (x + y * 3) % 7 === 0 && hash(x, y) > 0.35;
+const torchAt32 = (x: number, y: number) => (x + y * 3) % 7 === 0 && hash(x, y) > 0.35;
 
 /** A standing prop baked into the floor: `cx`/`foot` are world px (centre and ground line). */
-export interface Decor { x: number; y: number; name: string; cx: number; foot: number }
+interface Decor { x: number; y: number; name: string; cx: number; foot: number }
 /** A flat detail painted on the floor, top-left at world px. */
-export interface Decal { name: string; px: number; py: number; ch?: number }
+interface Decal { name: string; px: number; py: number; ch?: number }
 /** Floor pieces that glow (lava fissures, rune seals): redrawn over the lighting. */
-export const GLOW_DECALS: Record<string, { c: [number, number, number]; r: number; i: number }> = {
+const GLOW_DECALS: Record<string, { c: [number, number, number]; r: number; i: number }> = {
   fissure: { c: [255, 120, 40], r: 70, i: 0.9 }, fissure2: { c: [255, 120, 40], r: 60, i: 0.85 }, rune: { c: [190, 120, 255], r: 90, i: 0.9 },
   shards: { c: [180, 130, 255], r: 70, i: 0.7 }, shards2: { c: [180, 130, 255], r: 56, i: 0.6 }, shards3: { c: [180, 130, 255], r: 90, i: 0.8 },
 };
 /** A prop that gives off its own light. */
-export interface PropLight { key: string; x: number; y: number; r: number; c: [number, number, number]; i: number; name: string; cx: number; foot: number }
+interface PropLight { key: string; x: number; y: number; r: number; c: [number, number, number]; i: number; name: string; cx: number; foot: number }
 export interface FloorInfo {
   zone: ZoneId; torches: Array<{ x: number; y: number }>; pillars: Array<{ x: number; y: number }>;
   swamp: Array<{ x: number; y: number }>; decor: Decor[]; decals: Decal[]; lit: PropLight[]; glow: Decal[];
@@ -192,7 +192,7 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
     const k = at(x, y), px = x * T32, py = y * T32;
     if (k === TILE.WALL) {
       if (face(x, y)) {
-        const fv = Z.faceVar && R.faceVar && at(x, y) === TILE.WALL && !torchAt32(x, y) && hash(x * 5 + 3, y * 7) < (info.zone === 'catacombs' ? 0.08 : 0.3) ? Math.floor(hash(x, y * 9) * Z.faceVar) : -1;
+        const fv = Z.faceVar && R.faceVar && !torchAt32(x, y) && hash(x * 5 + 3, y * 7) < (info.zone === 'catacombs' ? 0.08 : 0.3) ? Math.floor(hash(x, y * 9) * Z.faceVar) : -1;
         if (fv >= 0) blit(g, R.faceVar, fv * T32, 0, T32, FH, px, py - RISE);
         else blit(g, R.face, (x * T32) % TEX, 0, T32, FH, px, py - RISE);
         if (isW(x - 1, y) && !face(x - 1, y)) { g.fillStyle = ramp[2]; g.fillRect(px, py - RISE, 1, FH); g.fillStyle = ramp[3]; g.fillRect(px + 1, py - RISE, 1, FH); }
@@ -277,13 +277,12 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
 }
 
 /** Pool body ramps, deep → shallow → lip highlight: Keep slate water, Crypt teal ghost-water, Catacombs mud, Deep cooled crust. */
-export const POOL_RAMP: Record<ZoneId, string[]> = {
+const POOL_RAMP: Record<ZoneId, string[]> = {
   keep: ['#0b1628', '#10203a', '#16304e', '#24507a', '#5e8fc0'],
   crypt: ['#071a1c', '#0a2826', '#0f3a36', '#1c5e57', '#58b0a2'],
   catacombs: ['#140c07', '#1c120c', '#2e1f14', '#46301e', '#6e5440'],
   deep: ['#120402', '#1a0604', '#3a1008', '#5a1a0a', '#7a2a10'],
 };
-const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** Static base of a pool tile: depth-shaded body (dithered steps from the bank in), a dark stone lip, lit coping on the far bank. */
 function drawPoolBase(g: CanvasRenderingContext2D, zone: ZoneId, ramp: string[], x: number, y: number, sw: (dx: number, dy: number) => boolean, floor: (dx: number, dy: number, w: number, h: number) => void) {
   const px = x * T32, py = y * T32, P = POOL_RAMP[zone];
@@ -295,7 +294,7 @@ function drawPoolBase(g: CanvasRenderingContext2D, zone: ZoneId, ramp: string[],
     if (N) d = Math.min(d, yy * 0.6); if (S) d = Math.min(d, 31 - yy); if (Wn) d = Math.min(d, xx); if (E) d = Math.min(d, 31 - xx);
     if (cNW) d = Math.min(d, Math.hypot(xx, yy)); if (cNE) d = Math.min(d, Math.hypot(31 - xx, yy));
     if (cSW) d = Math.min(d, Math.hypot(xx, 31 - yy)); if (cSE) d = Math.min(d, Math.hypot(31 - xx, 31 - yy));
-    const v = Math.min(3, d / 4.5) + (BAYER4[(yy & 3) * 4 + (xx & 3)] / 16 - 0.5) * 0.9;
+    const v = Math.min(3, d / 4.5) + (BAY[(yy & 3) * 4 + (xx & 3)] / 16 - 0.5) * 0.9;
     const k = v < 0.3 ? 3 : v < 1.3 ? 2 : v < 2.5 ? 1 : 0;
     g.fillStyle = P[k]; g.fillRect(px + xx, py + yy, 1, 1);
   }
@@ -324,7 +323,7 @@ function drawPoolBase(g: CanvasRenderingContext2D, zone: ZoneId, ramp: string[],
 const LAVA = ['#5a1206', '#9a2a0a', '#d24a16', '#ff8a2a', '#ffc04a', '#ffe08a'];
 let lavaC: HTMLCanvasElement | null = null, lavaFrame = -1;
 /** 64x64 flowing lava texture for the current time (stepped ramp, sine-band flow); rebuilt at 12 fps. */
-export function lavaTexture(t: number): HTMLCanvasElement {
+function lavaTexture(t: number): HTMLCanvasElement {
   const f = Math.floor(t * 12);
   if (!lavaC) { lavaC = document.createElement('canvas'); lavaC.width = lavaC.height = 64; }
   if (f === lavaFrame) return lavaC;
@@ -367,34 +366,13 @@ export function drawLava(g: CanvasRenderingContext2D, tiles: Array<{ x: number; 
     if (E) g.fillRect(px + 29, py + (cNE ? 8 : 0), 4, T32 - (cNE ? 8 : 0) - (cSE ? 8 : 0));
 
     // World-space curved shoreline insets (continuous across tile seams!)
-    const leftEdge = (yy: number) => {
-      let l = Wn ? waveX(py + yy, 0.7) : 0;
-      if (cNW && yy < ROUND.length) l = Math.max(l, ROUND[yy]);
-      if (cSW && 31 - yy < ROUND.length) l = Math.max(l, ROUND[31 - yy]);
-      if (inNW && yy < 5) l = Math.max(l, 5 - yy);
-      if (inSW && 31 - yy < 5) l = Math.max(l, 5 - (31 - yy));
-      return l;
-    };
-    const rightEdge = (yy: number) => {
-      let r = E ? waveX(py + yy, 3.4) : 0;
-      if (cNE && yy < ROUND.length) r = Math.max(r, ROUND[yy]);
-      if (cSE && 31 - yy < ROUND.length) r = Math.max(r, ROUND[31 - yy]);
-      if (inNE && yy < 5) r = Math.max(r, 5 - yy);
-      if (inSE && 31 - yy < 5) r = Math.max(r, 5 - (31 - yy));
-      return r;
-    };
-    const topEdge = (xx: number) => {
-      let tp = N ? waveY(px + xx, 1.9) : 0;
-      if (cNW && xx < ROUND.length) tp = Math.max(tp, ROUND[xx]);
-      if (cNE && 31 - xx < ROUND.length) tp = Math.max(tp, ROUND[31 - xx]);
-      return tp;
-    };
-    const botEdge = (xx: number) => {
-      let bt = S ? waveY(px + xx, 4.6) : 0;
-      if (cSW && xx < ROUND.length) bt = Math.max(bt, ROUND[xx]);
-      if (cSE && 31 - xx < ROUND.length) bt = Math.max(bt, ROUND[31 - xx]);
-      return bt;
-    };
+    /** Shore inset at `v` along one side: wavy where it meets rock, rounded at outer corners, a small headland at concave ones. */
+    const edge = (wave: number, v: number, c0: boolean, c1: boolean, in0 = false, in1 = false) =>
+      Math.max(wave, c0 ? ROUND[v] ?? 0 : 0, c1 ? ROUND[31 - v] ?? 0 : 0, in0 ? 5 - v : 0, in1 ? v - 26 : 0);
+    const leftEdge = (yy: number) => edge(Wn ? waveX(py + yy, 0.7) : 0, yy, cNW, cSW, inNW, inSW);
+    const rightEdge = (yy: number) => edge(E ? waveX(py + yy, 3.4) : 0, yy, cNE, cSE, inNE, inSE);
+    const topEdge = (xx: number) => edge(N ? waveY(px + xx, 1.9) : 0, xx, cNW, cNE);
+    const botEdge = (xx: number) => edge(S ? waveY(px + xx, 4.6) : 0, xx, cSW, cSE);
 
     // Clip to organic flowing volcanic caldera silhouette and blit live lava texture
     g.beginPath();
@@ -460,12 +438,12 @@ export function drawLava(g: CanvasRenderingContext2D, tiles: Array<{ x: number; 
 }
 const hashF = (x: number, y: number) => hash(x * 31 + 7, y * 17 + 3);
 /** Live water: drifting ripple bands, glints, and drip rings now and then; mud just heaves slowly. Call before lighting. */
-export function drawPoolGlints(g: CanvasRenderingContext2D, zone: ZoneId, tiles: Array<{ x: number; y: number }>, t: number, isSwamp?: (x: number, y: number) => boolean) {
+export function drawPoolGlints(g: CanvasRenderingContext2D, zone: ZoneId, tiles: Array<{ x: number; y: number }>, t: number, isSwamp: (x: number, y: number) => boolean) {
   if (zone === 'deep') return;
   const P = POOL_RAMP[zone], mud = zone === 'catacombs';
   for (const q of tiles) {
-    const px = q.x * T32, py = q.y * T32, top = isSwamp && !isSwamp(q.x, q.y - 1) ? 6 : 0, bot = isSwamp && !isSwamp(q.x, q.y + 1) ? 3 : 0;
-    const lft = isSwamp && !isSwamp(q.x - 1, q.y) ? 2 : 0, rgt = isSwamp && !isSwamp(q.x + 1, q.y) ? 2 : 0;
+    const px = q.x * T32, py = q.y * T32, top = !isSwamp(q.x, q.y - 1) ? 6 : 0, bot = !isSwamp(q.x, q.y + 1) ? 3 : 0;
+    const lft = !isSwamp(q.x - 1, q.y) ? 2 : 0, rgt = !isSwamp(q.x + 1, q.y) ? 2 : 0;
     // ripple bands: short highlight dashes that slide sideways on a slow swell (world-space phase, so tiles join up)
     g.fillStyle = P[mud ? 3 : 4];
     for (let yy = top + 3; yy < T32 - bot - 1; yy += 5) {

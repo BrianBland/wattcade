@@ -8,7 +8,6 @@ import type { Rect } from './layout';
 import { pixelPanel, pixelMeter, pixelSocket, mixHex } from './chrome';
 import { fillText, fillTextShadow, displayText, pixelFont, textWidth as textW } from './font';
 import { runResultLine } from './runResult';
-import { artReady } from './art32';
 import { drawHero32 } from './actors32';
 import { drawSkillIcon } from './skillArt';
 
@@ -16,7 +15,7 @@ export type CampUiHit =
   | { rect: Rect; action: { type: 'selectArchetype'; id: ArchetypeId } }
   | { rect: Rect; action: { type: 'campRow'; row: number } };
 
-export interface CampLayout {
+interface CampLayout {
   titleY: number;
   bankY: number;
   ergBtn: Rect;
@@ -94,7 +93,6 @@ function drawHeroPortrait(
   gg.fillStyle = active ? mixHex(def.color, '#20182d', 0.55) : '#282136';
   gg.fillRect(Math.round(box.x + 4 * q), footY, Math.round(box.w - 8 * q), Math.max(2, 2 * q));
 
-  if (artReady()) {
     const scale = Math.max(1, Math.min(2, Math.floor((box.h - 10 * q) / 26)));
     gg.save();
     gg.beginPath();
@@ -114,10 +112,6 @@ function drawHeroPortrait(
       kick: 0,
     });
     gg.restore();
-  } else {
-    // Fallback emblem when chars.png is not loaded (e.g. headless unit test)
-    drawSkillIcon(gg, id, box.x + box.w / 2, box.y + box.h / 2, Math.min(box.w, box.h) - 6 * q, def.color, { dim: locked });
-  }
 
   if (locked) {
     drawSkillIcon(gg, 'lock', box.x + box.w / 2, box.y + box.h / 2 + 2 * q, Math.min(box.w, box.h) * 0.62, '#ffd84a');

@@ -54,10 +54,10 @@ describe('Purgatour AV soundscape (32-bar studio scores, adaptive routing & Node
     expect(treeOpen.muffled).toBe(true);
 
     // Distinct boss identities: standard boss, Headwind Wyrm, and final-floor Grim Sweeper
-    const bossP1: DungeonSnapshot = { ...run, boss: { name: 'King Gel', hp: 1000, maxHp: 1000, active: true, phase: 1, cycle: 'idle', left: 10, fightT: 15, tide: 0, splits: [0.66, 0.33] } };
-    const bossP3: DungeonSnapshot = { ...run, boss: { name: 'King Gel', hp: 200, maxHp: 1000, active: true, phase: 3, cycle: 'exposed', left: 4, fightT: 60, tide: 0, splits: [0.66, 0.33] } };
-    const wyrmBoss: DungeonSnapshot = { ...run, boss: { name: 'Headwind Wyrm', hp: 1200, maxHp: 1200, active: true, phase: 2, cycle: 'idle', left: 10, fightT: 25, tide: 0, splits: [0.66, 0.33] } };
-    const sweeperBoss: DungeonSnapshot = { ...run, run: { ...run.run!, final: true }, boss: { name: 'The Grim Sweeper', hp: 1500, maxHp: 1500, active: true, phase: 3, cycle: 'idle', left: 10, fightT: 40, tide: 0, splits: [0.66, 0.33] } };
+    const bossP1: DungeonSnapshot = { ...run, boss: { name: 'King Gel', hp: 1000, maxHp: 1000, active: true, phase: 1, cycle: 'idle', left: 10, tide: 0, splits: [0.66, 0.33] } };
+    const bossP3: DungeonSnapshot = { ...run, boss: { name: 'King Gel', hp: 200, maxHp: 1000, active: true, phase: 3, cycle: 'exposed', left: 4, tide: 0, splits: [0.66, 0.33] } };
+    const wyrmBoss: DungeonSnapshot = { ...run, boss: { name: 'Headwind Wyrm', hp: 1200, maxHp: 1200, active: true, phase: 2, cycle: 'idle', left: 10, tide: 0, splits: [0.66, 0.33] } };
+    const sweeperBoss: DungeonSnapshot = { ...run, run: { ...run.run!, final: true }, boss: { name: 'The Grim Sweeper', hp: 1500, maxHp: 1500, active: true, phase: 3, cycle: 'idle', left: 10, tide: 0, splits: [0.66, 0.33] } };
     expect(musicFor(bossP1)?.cue).toBe('boss');
     expect(musicFor(bossP3)!.tempoScale).toBeGreaterThan(musicFor(bossP1)!.tempoScale);
     expect(musicFor(bossP3)!.intensity).toBeGreaterThan(musicFor(bossP1)!.intensity);
@@ -69,7 +69,7 @@ describe('Purgatour AV soundscape (32-bar studio scores, adaptive routing & Node
       ...run,
       phase: 'camp',
       camp: {
-        bank: 0, sel: 0, autoStartS: 45, autoStartLeft: 45, startFloor: 1, maxStartFloor: 1, autoInvest: false,
+        bank: 0, sel: 0, autoStartLeft: 45, startFloor: 1,
         erg: true, selectedArchetype: 'rouleur', archetypes: [],
         grimpeur: { unlocked: false, climbs: 0, climbGoal: 3, floor: 1, floorGoal: 4, pct: 0 },
         rows: [], bestFloor: 1, runs: 1,
@@ -123,7 +123,7 @@ describe('Purgatour AV soundscape (32-bar studio scores, adaptive routing & Node
     // Diatonic harmony stays strictly inside the active scale (no parallel-4th out-of-key clashes)
     const aMin = [9, 11, 0, 2, 4, 5, 7];
     for (const m of [69, 71, 72, 74, 76, 77, 79, 81]) {
-      const h = diatonicHarmony(m, aMin, 2);
+      const h = diatonicHarmony(m, aMin);
       expect(aMin).toContain(((h % 12) + 12) % 12);
       expect(h).toBeLessThan(m);
     }
@@ -145,7 +145,7 @@ describe('Purgatour AV soundscape (32-bar studio scores, adaptive routing & Node
     const music = new DungeonMusic();
     const sound = new DungeonSound();
     expect(() => {
-      music.update(musicFor(snap), true);
+      music.update(musicFor(snap));
       music.triggerStinger('bossExposed');
       music.triggerStinger('bossPhase');
       music.triggerStinger('ambushStart');
@@ -192,7 +192,7 @@ describe('Purgatour visual juice engine', () => {
       ...snap,
       player: { ...snap.player, firedUpLeft: 42, warded: true, rallied: true, bulletTime: true },
       statuses: [{ kind: 'slimed', label: 'SLIMED', color: '#6dff6d', leftS: 3.5, totalS: 4.2, gradeAdd: 2.5 }],
-      terrain: { extraGrade: 2.5, demandedFtp: 0.85, bogged: true },
+      terrain: { extraGrade: 2.5, bogged: true },
     };
     const pills = activeBuffs(buffed);
     expect(pills.map((p) => p.id)).toEqual(['st_slimed', 'bogged', 'fired', 'bulletTime', 'ward', 'rally']);

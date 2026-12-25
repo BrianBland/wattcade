@@ -1,6 +1,6 @@
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { isReducedMotion } from '../../../core/feel';
-import type { DungeonSnapshot, EnemyView, BulletView, DropView, Fx, EliteMod, CampView } from '../sim/types';
+import type { DungeonSnapshot, EnemyView, DropView, Fx, EliteMod, CampView } from '../sim/types';
 import { runLayout, bossHudLayout, playerHudLayout } from './layout';
 import { createPlayerHudState, drawPlayerHud } from './playerHud';
 import { createMinimapCache, drawBoxlessMinimap } from './minimap';
@@ -9,17 +9,14 @@ import { drawBossTelegraph, drawHeroEffortFx, windupFrac } from './combatFx';
 import { drawErgGauge, ergGaugeSpec, type ErgGaugeSpec } from './ergGauge';
 import { DungeonSound } from './sound';
 import { JuiceEngine, activeBuffs, invulnAlpha } from './juice';
-import { TILE, type World } from '../sim/world';
-import { ELEMENT_COLORS, RARITY_COLORS, SLOTS, type Weapon } from '../sim/loot';
-import { BOSS_ART, anim, heroPalette, sprite, sprite2, type AnimState } from './sprites';
-import { heldWeapon, gearSprite, weaponGrip, colorRamp, type WeaponLook } from './weapons';
-import { holdPose } from './hold';
-import { drawProjectile, drawPixelFx, flameSprite } from './effects';
+import { TILE } from '../sim/world';
+import { ELEMENT_COLORS, RARITY_COLORS, SLOTS } from '../sim/loot';
+import { colorRamp, type WeaponLook } from './weapons';
+import { drawPixelFx } from './effects';
 import { drawStrikeFx } from './strikeFx';
-import { pixelPanel, pixelMeter, pixelText, pixelSocket, pixelGem, mixHex } from './chrome';
+import { pixelPanel, pixelMeter, pixelSocket, pixelGem, mixHex } from './chrome';
 import { fillText, fillTextShadow, displayText, displayWidth, strokeText, pixelFont, textWidth as textW, fitPixelText, fontScale } from './font';
-import { drawFlagstone, drawMarsh } from './terrain';
-import { loadArt, artReady, clearDerivedArtCache, ATLAS, hexRgb, sheetImage, zoneRect, cut, charFrame, anim as anim32 } from './art32';
+import { loadArt, clearDerivedArtCache, ATLAS, hexRgb, sheetImage, cut, charFrame, anim as anim32 } from './art32';
 import { drawPoolLights, drawFog, drawGrit, drawEmbers, drawRefracting, drawCrystalFloor, drawNumber32, isNumberText } from './fx32';
 import { buildBackground32, floorInfo, drawLava, drawPoolGlints, PROP_LIGHT, type FloorBg32, type FloorInfo } from './world32';
 import { muzzleTip, drawMuzzle32, wicks, drawItem32, drawHero32, type HeroLook, drawEnemy32, drawFlail32, weaponArt, FLAIL_HAND, drawShot32, drawWeaponIcon32, drawCoin32, drawPuff, drawShrine32, drawSigil, drawZoneProp, zonePropSize } from './actors32';
@@ -27,137 +24,28 @@ import { drawSkillOverlay, type SkillUiHit } from './skillTreeUi';
 import { clearSkillArtCache } from './skillArt';
 import { drawCampUi, type CampUiHit } from './campUi';
 import { lineOfSight, shade, LIGHT_SCALE, type Light, type Los } from './light32';
-import { TILE_PX, pixelViewport, paddleZoom, pinchZoom, pixelDisc, pixelLine, pixelRing, pixelTarget, type ZoomState } from './pixel';
+import { TILE_PX, pixelViewport, paddleZoom, pinchZoom, pixelDisc, pixelRing, pixelTarget, type ZoomState } from './pixel';
 import { drawWyrm32 } from './wyrm32';
 import { drawFinishBike, drawFinishLine } from './finish32';
 import { sliced } from '../../kit/sliced';
 
+/** Device px per HUD unit: grows with the canvas's short side. */
+const uiScale = (w: number, h: number, dpr: number) => (Math.max(1, Math.min(w, h) / dpr / 600) * 0.75 + 0.25) * dpr;
 const DNF_S = 2.1;
 const ACTION_COLOR: Record<string, string> = { strike: '#ffd84a', ward: '#7fe7ff', rally: '#8fd8ff', potion: '#ff6b8a' };
-const BT = 16;           // background px per tile
-const MM = 2;            // minimap px per tile
-const THEMES = [
-  { floor: ['#4a4552', '#433e4b', '#504a58'], grout: '#2c2832', wallTop: '#2a2533', wallFace: ['#5d5468', '#4a4256'], swamp: '#1e3a2c' },
-  { floor: ['#3e4d3f', '#384637', '#435443'], grout: '#243024', wallTop: '#1f2a20', wallFace: ['#55704f', '#435a3f'], swamp: '#1f3a1c' },
-  { floor: ['#6b5a44', '#62523e', '#74624a'], grout: '#3d3226', wallTop: '#33291e', wallFace: ['#8a7356', '#6f5c44'], swamp: '#3a4220' },
-  { floor: ['#3d3550', '#362f48', '#453c5a'], grout: '#221d30', wallTop: '#1a1626', wallFace: ['#584c78', '#463c62'], swamp: '#1c2f3e' },
-];
 // Effort-zone aura: Z1 none, Z2 faint blue … Z5 strong red.
 const AURA: Array<{ c: string; a: number; r: number } | null> = [null, null,
   { c: '#5aa0ff', a: 0.35, r: 1.3 }, { c: '#40e0c0', a: 0.45, r: 1.5 }, { c: '#ff9a2a', a: 0.6, r: 1.8 }, { c: '#ff2a2a', a: 0.85, r: 2.3 }];
-const ENEMY_TINT: Record<string, string> = { chaser: '#e66', bat: '#a7f', spitter: '#5d5', archer: '#eee', brute: '#c84', bomber: '#f72', summoner: '#a5f', boss: '#c0a' };
 const ELITE_COLORS: Record<EliteMod, string> = { undying: '#7dff5a', splitting: '#ffd84a', shielded: '#66ccff', swift: '#ff5af0', volatile: '#ff7a2a' };
 const ELITE_LABEL: Record<EliteMod, string> = { undying: 'Undying', splitting: 'Splitting', shielded: 'Warded', swift: 'Swift', volatile: 'Volatile' };
 const KIND_LABEL: Record<string, string> = { chaser: 'Coneling', bat: 'Saddle Sore', spitter: 'Gel Slime', archer: 'Lost Rider', brute: 'Wrench Troll', bomber: 'CO2 Gremlin', summoner: 'Directeur Sportif' };
 const SHRINE_COLORS = { fury: '#ff8c2a', endurance: '#5aa9ff', sprint: '#ffd84a', whirl: '#8fd8ff' } as const;
 
-const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-
-/** Wall-face torches: deterministic, spaced along faces. */
-const torchAt = (x: number, y: number) => (x + y * 3) % 7 === 0 && hash(x, y) > 0.35;
-let torches: Array<{ x: number; y: number }> = [];
-const NEIGH8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
-
-/** Floor background, rasterised lazily in CHUNK x CHUNK tile pieces. Drawing a whole floor at once (~10^4 canvas calls)
- *  took 17-31 ms, ~110 ms at 4x CPU, on the first frame of every floor; now that frame draws only the chunks in view and the
- *  rest are filled in a few at a time on later frames (prefill). */
-const CHUNK = 8;
-/** Chunk canvases are reused across floors: dropping a floor's ~180 canvases at once made a 40-50 ms (4x CPU) major GC
- *  about 2 s after every floor change. */
-const chunkPool: HTMLCanvasElement[] = [];
-export interface FloorBg { draw(gg: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number, k: number): void; prefill(budgetMs: number, fx?: number, fy?: number): void; release(): void; readonly built: number; readonly total: number }
-export function buildBackground(w: World): FloorBg {
-  const th = THEMES[w.theme % THEMES.length];
-  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w.w || y >= w.h ? TILE.WALL : w.tiles[y * w.w + x]);
-  torches = []; // found up front: chunks rasterise lazily, but the light map needs every torch from the first frame
-  for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) if (at(x, y) === TILE.WALL && at(x, y + 1) !== TILE.WALL && torchAt(x, y)) torches.push({ x, y });
-  const cw = Math.ceil(w.w / CHUNK), ch = Math.ceil(w.h / CHUNK);
-  const chunks: (HTMLCanvasElement | null)[] = new Array(cw * ch).fill(null);
-  let built = 0;
-  const sink = (() => { const k = document.createElement('canvas'); k.width = k.height = 1; return k.getContext('2d'); })();
-  const tile = (g: CanvasRenderingContext2D, x: number, y: number) => {
-    const k = at(x, y), px = x * BT, py = y * BT, r = hash(x, y);
-    if (k === TILE.WALL) {
-      const below = at(x, y + 1), isW = (dx: number, dy: number) => at(x + dx, y + dy) === TILE.WALL;
-      const nearFloor = NEIGH8.some(([dx, dy]) => !isW(dx, dy));
-      if (below !== TILE.WALL) { // wall face: shaded bricks, lit rim on top, dark foot
-        g.fillStyle = th.wallFace[0]; g.fillRect(px, py, BT, BT);
-        for (let row = 0; row < 4; row++) {
-          const off = row % 2 ? 4 : 0;
-          for (let bx = -off; bx < BT; bx += 8) { const v = hash(x * 4 + bx, y * 4 + row); g.fillStyle = v > 0.66 ? 'rgba(255,255,255,0.07)' : v < 0.25 ? 'rgba(0,0,0,0.14)' : 'rgba(0,0,0,0)'; g.fillRect(px+Math.max(0,bx),py+row*4,Math.min(7,BT-Math.max(0,bx)),3); if(v>.3){g.fillStyle='#ffffff15';g.fillRect(px+Math.max(0,bx)+1,py+row*4,Math.min(5,BT-Math.max(0,bx)-1),1);} }
-          g.fillStyle = th.wallFace[1];
-          for (let bx = -off; bx < BT; bx += 8) g.fillRect(px + bx + 7, py + row * 4, 1, 4);
-          g.fillRect(px, py + row * 4 + 3, BT, 1);
-        }
-        g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(px, py, BT, 1);
-        g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(px, py + BT - 2, BT, 2);
-        if (!isW(-1, 0)) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(px, py, 1, BT); }
-        if (!isW(1, 0)) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(px + BT - 1, py, 1, BT); }
-        if (torchAt(x, y)) { g.fillStyle = '#2a1e14'; g.fillRect(px + 7, py + 7, 2, 6); g.fillStyle = '#6b4a2a'; g.fillRect(px + 6, py + 6, 4, 2); } // torch bracket (flame drawn live)
-      } else if (nearFloor) { // wall top, autotiled: rim + outline on every edge that borders open floor
-        g.fillStyle = th.wallTop; g.fillRect(px, py, BT, BT);
-        g.fillStyle = 'rgba(255,255,255,0.04)'; if (hash(x, y) > 0.5) g.fillRect(px + 3, py + 3, 4, 2);
-        const rim = 'rgba(255,255,255,0.16)', edge = '#07060b';
-        if (!isW(0, -1)) { g.fillStyle = edge; g.fillRect(px, py, BT, 1); g.fillStyle = rim; g.fillRect(px, py + 1, BT, 1); }
-        if (!isW(-1, 0)) { g.fillStyle = edge; g.fillRect(px, py, 1, BT); g.fillStyle = rim; g.fillRect(px + 1, py, 1, BT); }
-        if (!isW(1, 0)) { g.fillStyle = edge; g.fillRect(px + BT - 1, py, 1, BT); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(px + BT - 2, py, 1, BT); }
-        for (const [dx, dy, cx2, cy2] of [[-1, -1, 0, 0], [1, -1, BT - 2, 0], [-1, 1, 0, BT - 2], [1, 1, BT - 2, BT - 2]]) if (isW(dx, 0) && isW(0, dy) && !isW(dx, dy)) { g.fillStyle = edge; g.fillRect(px + cx2, py + cy2, 2, 2); }
-      }
-      return;
-    }
-    drawFlagstone(g,x,y,th,at(x,y-1)===TILE.WALL);
-    if (k === TILE.PIT) {
-      g.fillStyle = '#030206'; g.fillRect(px, py, BT, BT);
-      if (at(x, y - 1) !== TILE.PIT) { g.fillStyle = th.grout; g.fillRect(px, py, BT, 3); g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(px, py + 3, BT, 3); }
-      return;
-    }
-    if (k === TILE.PILLAR) { // brazier pedestal (flame drawn live)
-      pixelDisc(g,px+8,py+13,7,'#100d1c66',0.4);
-      g.fillStyle = '#5a5262'; g.fillRect(px + 4, py + 4, 8, 9); g.fillStyle = '#3a3442'; g.fillRect(px + 3, py + 3, 10, 3); g.fillRect(px + 4, py + 11, 8, 2);
-      return;
-    }
-    if(k===TILE.SWAMP)drawMarsh(g,x,y,th,(dx,dy)=>at(x+dx,y+dy)===TILE.SWAMP);
-  };
-  const make = (i: number) => {
-    const cx = i % cw, cy = (i / cw) | 0, c = chunkPool.pop() ?? document.createElement('canvas');
-    if (c.width !== CHUNK * BT) c.width = c.height = CHUNK * BT;
-    const g = c.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.translate(-cx * CHUNK * BT, -cy * CHUNK * BT);
-    for (let y = cy * CHUNK; y < Math.min(w.h, (cy + 1) * CHUNK); y++) for (let x = cx * CHUNK; x < Math.min(w.w, (cx + 1) * CHUNK); x++) tile(g, x, y);
-    sink?.drawImage(c, 0, 0, 1, 1); // make the canvas rasterise now (inside the prefill budget), not on its first on-screen draw
-    chunks[i] = c; built++;
-    return c;
-  };
-  return {
-    get built() { return built; }, total: chunks.length,
-    /** Blit background px rect (sx,sy,sw,sh) at scale k, building any chunk in view that isn't ready. */
-    draw(gg, sx, sy, sw, sh, k) {
-      const S = CHUNK * BT;
-      for (let cy = Math.max(0, Math.floor(sy / S)); cy <= Math.min(ch - 1, Math.floor((sy + sh) / S)); cy++)
-        for (let cx = Math.max(0, Math.floor(sx / S)); cx <= Math.min(cw - 1, Math.floor((sx + sw) / S)); cx++) {
-          const c = chunks[cy * cw + cx] ?? make(cy * cw + cx);
-          const x0 = Math.round(cx * S * k), y0 = Math.round(cy * S * k); // whole-px edges: no seams between chunks
-          gg.drawImage(c, x0, y0, Math.round((cx + 1) * S * k) - x0, Math.round((cy + 1) * S * k) - y0);
-        }
-    },
-    /** Hand this floor's chunk canvases back to the pool (call once, when the floor is replaced). */
-    release() { for (let i = 0; i < chunks.length; i++) { const c = chunks[i]; if (c) { if (chunkPool.length < 400) chunkPool.push(c); chunks[i] = null; } } built = 0; },
-    /** Build not-yet-built chunks nearest background px (fx,fy) first, until budgetMs is spent. */
-    prefill(budgetMs, fx = 0, fy = 0) {
-      const t0 = performance.now(), S = CHUNK * BT;
-      while (built < chunks.length && performance.now() - t0 < budgetMs) {
-        let best = -1, bd = Infinity;
-        for (let i = 0; i < chunks.length; i++) if (!chunks[i]) { const d = Math.hypot((i % cw + 0.5) * S - fx, (((i / cw) | 0) + 0.5) * S - fy); if (d < bd) { bd = d; best = i; } }
-        make(best);
-      }
-    },
-  };
-}
-
 export function createRenderer(): GameRenderer {
   let canvas: HTMLCanvasElement | null = null;
   let g: CanvasRenderingContext2D | null = null;
   let color = '#4cc9f0';
-  let bg: FloorBg | null = null, bgFor: unknown = null;
+  let bgFor: unknown = null;
   let bg32: FloorBg32 | null = null, info: FloorInfo | null = null;
   const losCache = new Map<string, Los>();
   let litAt: { x: number; y: number } | null = null;
@@ -169,7 +57,6 @@ export function createRenderer(): GameRenderer {
     catacombs: { torch: [255, 190, 110], prop: [255, 190, 110], amb: [0.56, 0.5, 0.48] }, deep: { torch: [170, 110, 255], prop: [170, 110, 255], amb: [0.47, 0.43, 0.56] } };
   const miniCache = createMinimapCache();
   let biomeBanner: BiomeBannerState | null = null;
-  let pillars: Array<{ x: number; y: number }> = [];
   let worldCanvas: HTMLCanvasElement | null = null;
   let pixelScale = 1;
   type HeroPin = { x: number; y: number; scale: number; angle: number; stance: string };
@@ -222,7 +109,7 @@ export function createRenderer(): GameRenderer {
   const onPointer = (e: PointerEvent) => {
     if (!canvas) return;
     const r = canvas.getBoundingClientRect(), px = (e.clientX - r.left) * (canvas.width / r.width), py = (e.clientY - r.top) * (canvas.height / r.height);
-    // Directly tappable overlays (Skill Tree / Level-Up Picker / Camp / HUD SP & Pace chips) always take priority over pinch
+    // Directly tappable overlays (Skill Tree / Level-Up Picker / Camp / HUD SP chip) always take priority over pinch
     const sh = skillHits.find((h) => inRect(px, py, h.rect));
     if (sh) { e.preventDefault(); send?.(sh.action); return; }
     const ch = campHits.find((h) => inRect(px, py, h.rect));
@@ -240,23 +127,10 @@ export function createRenderer(): GameRenderer {
   };
   let dpr = 1;
   let camX = NaN, camY = NaN, camT = 0, camFor: unknown = null;
-  /** Dev measurement: boxes the dungeon HUD covers this frame (device px); read by dev-shot to report HUD area. */
+  /** Dev measurement: boxes the dungeon HUD covers this frame (device px); read by scripts/dungeon-render-smoke.mjs. */
   let hudBoxes: Array<[number, number, number, number]> = [];
   function hudBox(x: number, y: number, w: number, h: number) { if (w > 0 && h > 0) hudBoxes.push([x, y, w, h]); }
 
-  function drawSprite(name: string, x: number, y: number, ps: number, face = 1, flash = false, over?: Record<string, string>, bob = 0) {
-    const s = sprite(name, over, flash), gg = g!;
-    const w = s.width * ps, h = s.height * ps;
-    gg.save(); gg.translate(Math.round(x), Math.round(y + bob));
-    if (face < 0) gg.scale(-1, 1);
-    gg.drawImage(s, -w / 2, -h, w, h);
-    gg.restore();
-  }
-  function drawCanvas(c: HTMLCanvasElement, x: number, y: number, ps: number, face = 1, bob = 0) {
-    const gg = g!, w = c.width * ps, h = c.height * ps;
-    gg.save(); gg.translate(Math.round(x), Math.round(y + bob)); if (face < 0) gg.scale(-1, 1);
-    gg.drawImage(c, -Math.floor(w / 2), -h, w, h); gg.restore();
-  }
   const moved = new Map<number, { x: number; y: number }>();
   // render-only juice: coins fly to the HUD counter; a ring pulses on the hero when an action becomes ready
   const coinSeen = new Map<number, { x: number; y: number; gen: number }>(); let coinGen = 0; // records reused, swept by generation
@@ -274,14 +148,12 @@ export function createRenderer(): GameRenderer {
     gg.globalAlpha=old;
   }
 
-  function drawBullet(b: BulletView, TS: number, _t: number) { drawProjectile(g!,b,TS); }
-
   function drawFx(f: Fx, t: number, TS: number) {
     const gg=g!,k=(t-f.t0)/f.life;if(k<0||k>1)return;
     if(f.kind!=='text'){drawPixelFx(gg,f,t,TS);return;}
     const pop=f.big?1+0.5*Math.max(0,1-k/0.18):1;
     gg.globalAlpha=1-k*k;gg.font = pixelFont(Math.round(TS*(f.big?0.32:0.22)*pop));gg.textAlign='center';
-    gg.lineWidth=3;gg.strokeStyle='#100d1c';strokeText(gg, f.text!,f.x*TS,f.y*TS-k*TS*0.7);gg.fillStyle=f.color;fillText(gg, f.text!,f.x*TS,f.y*TS-k*TS*0.7);
+    gg.strokeStyle='#100d1c';strokeText(gg, f.text!,f.x*TS,f.y*TS-k*TS*0.7);gg.fillStyle=f.color;fillText(gg, f.text!,f.x*TS,f.y*TS-k*TS*0.7);
     gg.globalAlpha=1;gg.textAlign='left';
   }
 
@@ -299,27 +171,15 @@ export function createRenderer(): GameRenderer {
     x.drawImage(c, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#d8cfe0'; x.fillRect(0, 0, c.width, c.height);
     silCache.set(c, o); return o;
   }
-  function weaponIcon(gg: CanvasRenderingContext2D, w: WeaponLook, x: number, y: number, size: number, _col: string) {
-    const c=heldWeapon(w),sc=Math.max(1,Math.floor(size/14));gg.drawImage(c,Math.round(x-c.width*sc/2),Math.round(y-c.height*sc/2),c.width*sc,c.height*sc);
-  }
-  function gearIcon(gg: CanvasRenderingContext2D, slot: string, x: number, y: number, size: number, col: string) {
-    const c=gearSprite(slot,col),sc=Math.max(1,Math.floor(size/10));gg.drawImage(c,Math.round(x-c.width*sc/2),Math.round(y-c.height*sc/2),c.width*sc,c.height*sc);
-  }
 
   function drawDrop(d: DropView, TS: number, t: number) {
     const gg=g!,x=Math.round(d.x*TS),y=Math.round(d.y*TS),bob=Math.floor(Math.sin(t*4+d.id)*1.2);
-    if(d.kind==='coin'&&drawCoin32(gg,x,y+bob,t,d.id))return;
-    if(d.kind==='coin'){
-      const c=sprite('coin'),edge=Math.floor(t*5+d.id)%4===0,w=edge?2:c.width;
-      gg.drawImage(c,x-Math.floor(w/2),y-c.height+bob,w,c.height);return;
-    }
-    if(d.kind==='potion'&&drawItem32(gg,'potion',x,y+2+bob))return;
-    if(d.kind==='potion'){drawSprite('potion',x,y,1,1,false,undefined,bob);return;}
+    if(d.kind==='coin'){drawCoin32(gg,x,y+bob,t,d.id);return;}
+    if(d.kind==='potion'){drawItem32(gg,'potion',x,y+2+bob);return;}
     const col=RARITY_COLORS[d.rarity];
     if(d.rarity>=2){pixelRing(gg,x,y,6,col,true,0.4);gg.fillStyle=col;gg.fillRect(x-1,y-13+bob,1,2);if(d.rarity===5){gg.fillRect(x-4,y-18+bob,1,1);gg.fillRect(x+4,y-16-bob,1,1);}}
-    if(d.kind==='weapon'&&drawWeaponIcon32(gg,{base:d.style!,element:d.element,rarity:d.rarity,variant:d.variant,unique:d.unique,plus:d.plus},x,y-8+bob))return;
-    if(d.kind==='weapon')weaponIcon(gg,{base:d.style!,element:d.element,rarity:d.rarity,variant:d.variant,unique:d.unique,plus:d.plus},x,y-5+bob,14,col);
-    else if(!drawItem32(gg,d.slot!,x,y+1+bob))gearIcon(gg,d.slot!,x,y-5+bob,10,col);
+    if(d.kind==='weapon')drawWeaponIcon32(gg,{base:d.style!,element:d.element,rarity:d.rarity,variant:d.variant,unique:d.unique,plus:d.plus},x,y-8+bob);
+    else drawItem32(gg,d.slot!,x,y+1+bob);
   }
 
   /** The Gear Masher's chain and chainring; the fist position matches the boss2.free sprite. */
@@ -364,20 +224,7 @@ export function createRenderer(): GameRenderer {
     if (e.tell > 0) { gg.globalCompositeOperation = 'lighter'; glowAt(e.kind === 'bomber' ? '#ff7a2a' : '#ff3b3b', x, y - e.r * TS, e.r * TS * (1.5 + e.tell), 0.3 + e.tell * 0.6); gg.globalCompositeOperation = 'source-over'; }
     if (e.exposed) pixelRing(gg,x,y-e.r*TS,e.r*TS*1.9,'#ffe08a',true);
     if (e.exposed) { gg.globalCompositeOperation = 'lighter'; glowAt('#ffe08a', x, y - e.r * TS, e.r * TS * 2.6, 0.75 + Math.sin(t * 9) * 0.2); gg.globalCompositeOperation = 'source-over'; }
-    let artH = 0;
-    if (artReady()) artH = drawEnemy32(gg, x, y + (e.kind === 'bat' ? bob - TS * 0.35 : 0), { kind: e.kind, variant: e.variant, moving: mv, tell: e.tell, flash, face: e.face, t, id: e.id, free: isBoss && !!lastFlail && lastFlail.mode !== 'hand' });
-    if (!artH) {
-      const ba = isBoss ? BOSS_ART[e.variant % BOSS_ART.length] : undefined;
-      const name = ba ? ba.art : e.kind, scale = ba?.scale ?? 1, pal = ba?.pal;
-      const st: AnimState = e.tell > 0.05 ? 'attack' : e.hurt < 0.12 ? 'hurt' : mv ? 'walk' : 'idle';
-      const fr = anim(name, st, t + e.id * 0.13, e.kind === 'bat' ? 10 : 7);
-      const def = sprite2(name, fr.state, fr.idx, pal, false, scale);
-      artH = def.height;
-      gg.save();
-      drawCanvas(def, x, y, 1, e.face, bob);
-      if (flash) { gg.globalAlpha = 0.4; drawCanvas(sprite2(name, fr.state, fr.idx, pal, true, scale), x, y, 1, e.face, bob); gg.globalAlpha = 1; }
-      gg.restore();
-    }
+    const artH = drawEnemy32(gg, x, y + (e.kind === 'bat' ? bob - TS * 0.35 : 0), { kind: e.kind, variant: e.variant, moving: mv, tell: e.tell, flash, face: e.face, t, id: e.id, free: isBoss && !!lastFlail && lastFlail.mode !== 'hand' });
     if(e.shieldFrac>0)pixelRing(gg,x,y-e.r*TS,e.r*TS*1.5,'#7fe7ff',false,1,e.shieldFrac);
     if (e.elite) {
       eliteLabels.push({ x, y: y - artH - 3,
@@ -427,7 +274,7 @@ export function createRenderer(): GameRenderer {
       const dtJ = Math.max(0, Math.min(0.1, s.t - juiceT)); juiceT = s.t;
       if (++motionFrames >= 60) { motionFrames = 0; reducedMotion = isReducedMotion(motionProfile); juice.reduced = reducedMotion; }
       if (!hideHero) { sound.update(s); juice.update(s, dtJ); }
-      if (prevPhase === 'run' && s.phase === 'camp' && s.camp?.lastDeath && lastHero && artReady()) {
+      if (prevPhase === 'run' && s.phase === 'camp' && s.camp?.lastDeath && lastHero) {
         if (lastRun) { hideHero = true; this.render(lastRun.s, lastRun.bike, lastRun.input); hideHero = false; }
         const img = document.createElement('canvas'); img.width = canvas.width; img.height = canvas.height; img.getContext('2d')!.drawImage(canvas, 0, 0);
         dnf = { t0: s.t, img, hero: lastHero };
@@ -453,25 +300,19 @@ export function createRenderer(): GameRenderer {
       const gg=g,W=V.width,H=V.height,TS=TILE_PX;
       gg.imageSmoothingEnabled = false;
       gg.fillStyle = '#07060b'; gg.fillRect(0, 0, W, H);
-      if (bgFor !== w || (!bg32 && artReady())) {
-        if (bgFor !== w) { bg?.release(); bg = artReady() ? null : buildBackground(w); miniCache.canvas = null; }
-        bgFor = w; pillars = []; goo.length = 0; gooLast.clear(); bg32?.release(); info = floorInfo(w); bg32 = buildBackground32(w, info); losCache.clear();
-        if (bg32 && bg) { bg.release(); bg = null; }
-        for (let i = 0; i < w.tiles.length; i++) if (w.tiles[i] === TILE.PILLAR) pillars.push({ x: i % w.w, y: Math.floor(i / w.w) });
+      if (bgFor !== w) {
+        miniCache.canvas = null; bgFor = w; goo.length = 0; gooLast.clear(); bg32?.release(); info = floorInfo(w); bg32 = buildBackground32(w, info); losCache.clear();
       }
-      const uiU=(Math.max(1,Math.min(OW,OH)/dpr/600)*0.75+0.25)*dpr;
-      const VH=runLayout(OW,OH,insetCss*dpr,uiU,3).playH/pixelScale;
+      const uiU=uiScale(OW,OH,dpr);
+      const VH=runLayout(OW,OH,insetCss*dpr,uiU).playH/pixelScale;
       const fx0 = bossE ? p.x + (bossE.x - p.x) * 0.45 : p.x, fy0 = bossE ? p.y + (bossE.y - p.y) * 0.45 : p.y;
       if (camFor !== w || !Number.isFinite(camX)) { camX = fx0; camY = fy0; camFor = w; }
       else { const kf = 1 - Math.exp(-dtR * 6); camX += (fx0 - camX) * kf; camY += (fy0 - camY) * kf; }
       const shakeX = reducedMotion ? 0 : juice.shakeX, shakeY = reducedMotion ? 0 : juice.shakeY;
       const cx = camX * TS - W / 2 + shakeX, cy = camY * TS - VH / 2 + shakeY;
       gg.save(); gg.translate(-Math.round(cx), -Math.round(cy));
-      const k = TS / BT;
-      const sx = Math.max(0, cx / k), sy = Math.max(0, cy / k), sw = Math.min(w.w * BT - sx, W / k + 1), sh = Math.min(w.h * BT - sy, H / k + 1);
       const Zn = info?.zone ?? 'keep', Zr = ATLAS.zones[Zn];
-      if (bg32) { bg32.draw(gg, Math.max(0, cx), Math.max(0, cy), W, H); bg32.prefill(3, cx + W / 2, cy + H / 2); }
-      else { if (sw > 0 && sh > 0) bg!.draw(gg, sx, sy, sw, sh, k); bg!.prefill(3, sx + sw / 2, sy + sh / 2); }
+      bg32?.draw(gg, Math.max(0, cx), Math.max(0, cy), W, H); bg32?.prefill(3, cx + W / 2, cy + H / 2);
       const openFloorClip = (c: CanvasRenderingContext2D = gg) => { c.beginPath();
         for (let ty = Math.max(0, Math.floor(cy / TS)); ty <= Math.min(w.h - 1, Math.floor((cy + H) / TS)); ty++) {
           let run = -1;
@@ -489,7 +330,7 @@ export function createRenderer(): GameRenderer {
         const near = (x: number, y: number) => vis.some((q) => Math.abs(q.x + 0.5 - x) < 2.2 && q.y + 0.5 - y > -0.5 && q.y + 0.5 - y < 3.5);
         const who: Array<{ fy: number; d: () => void }> = [];
         if (near(p.x, p.y)) { const fy = Math.round(p.y * TS + p.r * TS * 1.1); who.push({ fy, d: () => drawHero32(gg, p.x * TS, fy, { angle: s.aim.angle, moving: p.moving, t, stance: s.archetype.chassis, hurt: false, weapon: s.weapon, kick: 0, kit: s.archetype.kit, ovs: s.archetype.overlays }) }); }
-        if (artReady()) for (const e of s.enemies) if (e.kind !== 'bat' && near(e.x, e.y)) { const fy = Math.round(e.y * TS + e.r * TS * 0.9); who.push({ fy, d: () => drawEnemy32(gg, e.x * TS, fy, { kind: e.kind, variant: e.variant, moving: false, tell: 0, flash: false, face: e.face, t, id: e.id }) }); }
+        for (const e of s.enemies) if (e.kind !== 'bat' && near(e.x, e.y)) { const fy = Math.round(e.y * TS + e.r * TS * 0.9); who.push({ fy, d: () => drawEnemy32(gg, e.x * TS, fy, { kind: e.kind, variant: e.variant, moving: false, tell: 0, flash: false, face: e.face, t, id: e.id }) }); }
         if (who.length) {
           gg.save(); gg.beginPath();
           for (const q of vis) { const bank = isSwamp(q.x, q.y - 1) ? 0 : 5; gg.rect(q.x * TS, q.y * TS + bank, TS, TS - bank); }
@@ -502,7 +343,7 @@ export function createRenderer(): GameRenderer {
         const cm = Zr.rects.crystalMask, zsheet = sheetImage(Zn);
         if (bg32 && cm && zsheet && litC && litAt) drawCrystalFloor(gg, zsheet, cm, litC, litAt.x, litAt.y, Math.round(cx), Math.round(cy), W, H, t, (c) => openFloorClip(c));
       }
-      if (bg32 && artReady()) { // Gel Slimes leave fading goo where they land
+      if (bg32) { // Gel Slimes leave fading goo where they land
         for (const e of s.enemies) if (e.kind === 'spitter') {
           const L = gooLast.get(e.id);
           if (!L || (t - L.t > 0.32 && Math.hypot(e.x - L.x, e.y - L.y) > 0.25)) { gooLast.set(e.id, { t, x: e.x, y: e.y }); goo.push({ x: e.x * TS, y: e.y * TS + e.r * TS * 0.9, t }); }
@@ -535,42 +376,20 @@ export function createRenderer(): GameRenderer {
         } else if (kk === TILE.STAIRS && bg32) {
           drawZoneProp(gg, Zn, 'stairs', x * TS, y * TS);
           if (s.stairsOpen) { gg.globalCompositeOperation = 'lighter'; glowAt('#ffd84a', x * TS + TS / 2, y * TS + TS / 2, TS * (1.2 + Math.sin(t * 3) * 0.2), 0.7); gg.globalCompositeOperation = 'source-over'; }
-        } else if (kk === TILE.DOOR) {
-          const locked = w.rooms[w.doorRoom[y * w.w + x]]?.locked;
-          if (locked) {
-            gg.fillStyle = '#3a2a1a'; gg.fillRect(x * TS, y * TS, TS, TS);
-            gg.fillStyle='#9aa3b5';for(let i=1;i<5;i++)gg.fillRect(x*TS+i*3,y*TS,1,TS);
-            gg.globalCompositeOperation = 'lighter'; glowAt('#ff3b3b', x * TS + TS / 2, y * TS + TS / 2, TS * 0.8, 0.35); gg.globalCompositeOperation = 'source-over';
-          } else { gg.fillStyle = 'rgba(122,90,42,0.5)'; gg.fillRect(x * TS, y * TS, TS, 2); gg.fillRect(x * TS, y * TS + TS * 0.88, TS, 2); }
-        } else if (kk === TILE.STAIRS) {
-          for (let i = 0; i < 4; i++) { gg.fillStyle = ['#1a1622', '#110e18', '#0a0810', '#040306'][i]; gg.fillRect(x*TS+i,y*TS+i*3,TS-i*2,TS-i*3); }
-          pixelTarget(gg,x*TS+8,y*TS+8,8,'#8a7a5a');
-          if (s.stairsOpen) { gg.globalCompositeOperation = 'lighter'; glowAt('#ffd84a', x * TS + TS / 2, y * TS + TS / 2, TS * (1.2 + Math.sin(t * 3) * 0.2), 0.7); gg.globalCompositeOperation = 'source-over'; }
         }
       }
       for(const r of w.rooms)if(r.chest&&bg32){
         const x=Math.round(r.chest.x*TS),y=Math.round(r.chest.y*TS);shadow(x,y,11);drawZoneProp(gg,Zn,'chest',x-12,y-15);
         if(r.chest.opened){gg.fillStyle='#211820';gg.fillRect(x-11,y-16,22,4);}
-      } else if(r.chest){
-        const x=Math.round(r.chest.x*TS),y=Math.round(r.chest.y*TS);
-        gg.fillStyle='#35251f';gg.fillRect(x-7,y-10,14,10);gg.fillStyle='#975f38';gg.fillRect(x-6,y-9,12,8);
-        gg.fillStyle='#c48b50';gg.fillRect(x-5,y-9,10,2);gg.fillStyle='#e8bf65';gg.fillRect(x-6,y-5,12,1);gg.fillRect(x-1,y-6,2,3);
-        if(r.chest.opened){gg.fillStyle='#211820';gg.fillRect(x-6,y-11,12,4);}
       }
       // fog over unseen rooms
       gg.fillStyle = '#07060b';
       for (const r of w.rooms) if (!r.seen) gg.fillRect((r.x0 - 1) * TS, (r.y0 - 1) * TS, (r.w + 2) * TS, (r.h + 2) * TS);
 
-      // Authored 8px flame frames replace blurry torch and brazier dots.
-      if(!bg32)for(const q of pillars){if(q.x<x0-1||q.x>x1||q.y<y0-1||q.y>y1)continue;const f=flameSprite(t+q.x*.13);gg.drawImage(f,q.x*TS+3,q.y*TS-3);}
-      if(!bg32)for(const q of torches){if(q.x<x0-1||q.x>x1||q.y<y0-1||q.y>y1)continue;const f=flameSprite(t+q.y*.17);gg.drawImage(f,q.x*TS+3,q.y*TS-1);}
       for(const sh of s.shrines){
         if(!w.rooms[sh.room].seen)continue;
         const x=Math.round(sh.x*TS),y=Math.round(sh.y*TS),col=sh.state==='failed'?'#777080':SHRINE_COLORS[sh.kind];
-        if(artReady()){pixelRing(gg,x,y,16,col,true,0.4);if(sh.state==='active')pixelRing(gg,x,y-20,22,col,false,1,sh.progress);continue;}
-        pixelRing(gg,x,y,12,col,true,0.4);gg.fillStyle='#2d293d';gg.fillRect(x-5,y-3,11,5);gg.fillStyle='#675b79';gg.fillRect(x-3,y-15,7,13);gg.fillRect(x-1,y-18,3,3);
-        gg.fillStyle='#8a7b9e';gg.fillRect(x-3,y-15,1,11);gg.fillStyle=col;gg.fillRect(x,y-12,1,6);
-        if(sh.state==='active')pixelRing(gg,x,y-8,15,col,false,1,sh.progress);
+        pixelRing(gg,x,y,16,col,true,0.4);if(sh.state==='active')pixelRing(gg,x,y-20,22,col,false,1,sh.progress);
       }
       for(const h of s.hazards){const k=1-h.left/h.total,x=h.x*TS,y=h.y*TS;pixelDisc(gg,x,y,h.r*TS*k,'#f45f3433');pixelRing(gg,x,y,h.r*TS,'#ff8a4a',true);}
       for (const d of s.drops) drawDrop(d, TS, t);
@@ -615,7 +434,7 @@ export function createRenderer(): GameRenderer {
         gg.globalCompositeOperation = 'source-over';
       }
 
-      // Build-specific ground auras (Caldera, Blazing Halo, Mountain King, Pace Bias edge)
+      // Build-specific ground auras (Caldera, Blazing Halo, Mountain King)
       if (p.caldera) {
         const cr = (2.1 + Math.sin(t * 5) * 0.18) * TS;
         pixelRing(gg, p.x * TS, p.y * TS, cr, Math.floor(t * 8) % 2 ? '#ff6b4a' : '#ffaa3c', true, 0.55);
@@ -668,17 +487,16 @@ export function createRenderer(): GameRenderer {
       }));
       lastFlail = s.flail;
       const fb = s.flail && s.enemies.find((e) => e.kind === 'boss');
-      if (s.flail && fb && artReady() && s.flail.mode !== 'hand') { const f = s.flail; actors.push({ y: Math.max(f.y, fb.y + 0.01), d: () => drawFlail(f, fb, TS) }); }
+      if (s.flail && fb && s.flail.mode !== 'hand') { const f = s.flail; actors.push({ y: Math.max(f.y, fb.y + 0.01), d: () => drawFlail(f, fb, TS) }); }
       actors.push({ y: p.y, d: () => { if (hideHero) return;
         if (s.finishSeq && s.finishSeq.stage !== 'findBike') {
           drawFinishBike(gg, p.x, p.y, TS, t, color, s.finishSeq.stage);
           return;
         }
-        const px = p.x * TS, py = p.y * TS + p.r * TS * 1.1, face = Math.cos(s.aim.angle) >= 0 ? 1 : -1;
+        const px = p.x * TS, py = p.y * TS + p.r * TS * 1.1;
         const bob = p.moving ? -Math.abs(Math.sin(t * 10)) * TS * 0.07 : 0;
         let shot = false;
         for (const b of s.bullets) if (b.friendly && b.age < 0.12 && Math.hypot(b.x - p.x, b.y - p.y) < 1.6) { shot = true; break; }
-        if (artReady()) {
           shadow(px, py, TS * 0.3);
           const kick = shot ? 2 : 0;
           const hl = heroLook;
@@ -700,24 +518,6 @@ export function createRenderer(): GameRenderer {
             pixelRing(gg, p.x * TS, p.y * TS - 8, TS * (0.58 + Math.sin(t * 6) * 0.03), '#66e0ff', true, 0.72, shFrac);
           }
           if (p.warded) pixelRing(gg, p.x * TS, p.y * TS - 10, TS * 0.72, '#7fe7ff', false);
-          return;
-        }
-        shadow(px, py, TS * 0.32);
-        const held = holdPose(p.x * TS, p.y * TS, s.aim.angle, weaponGrip(s.weapon), shot ? 1 : 0);
-        const drawHeld = () => { const ws = heldWeapon(s.weapon, s.aim.angle); gg.drawImage(ws, Math.round(held.x) - Math.floor(ws.width / 2), Math.round(held.y + bob) - Math.floor(ws.height / 2)); };
-        if (held.behind) drawHeld();
-        const hst: AnimState = p.hurt < 0.12 ? 'hurt' : shot ? 'attack' : p.moving ? 'walk' : 'idle';
-        const hf = anim('hero',hst,t,9),hs=1,hpal=heroPalette(color);
-        if (p.rolling || p.bulletTime || p.phantom) { gg.globalAlpha = 0.32; drawCanvas(sprite2('hero', 'walk', 0, hpal), px - Math.cos(s.aim.angle) * TS * 0.3, py, hs, face); gg.globalAlpha = 1; }
-        gg.globalAlpha = p.invuln && Math.floor(t * 12) % 2 ? 0.45 : 1;
-        drawCanvas(sprite2('hero', hf.state, hf.idx, hpal), px, py, hs, face, bob);
-        if (p.hurt < 0.08) { gg.globalAlpha = 0.5; drawCanvas(sprite2('hero', hf.state, hf.idx, undefined, true), px, py, hs, face, bob); }
-        gg.globalAlpha = 1;
-        { const eg = ergGaugeSpec(p.ergSurge, t, reducedMotion, ergSpec); if (eg) drawErgGauge(gg, px, py, eg); }
-        if (p.shield > 0.5) pixelRing(gg, p.x * TS, p.y * TS, TS * 0.65, '#66e0ff', true, 0.7);
-        if (p.warded) pixelRing(gg, p.x * TS, p.y * TS, TS * 0.8, '#7fe7ff', false);
-        // weapon gripped at its handle by the facing hand, pointing along the aim
-        if (!held.behind) drawHeld();
       } });
       if (bg32 && info) {
         const lr = zonePropSize(Zn, 'light');
@@ -747,16 +547,15 @@ export function createRenderer(): GameRenderer {
           gg.fillStyle = '#0a0810'; gg.fillRect(ax - 3, ay - 7, 7, 8); gg.fillStyle = '#ffd84a'; gg.fillRect(ax - 2, ay - 6, 5, 6); gg.fillStyle = '#fff4c0'; gg.fillRect(ax - 2, ay - 6, 1, 6);
         }
         drawHeroEffortFx(gg, s, TS, t);
-        for (const b of s.bullets) if (!(artReady() && drawShot32(gg, b, TS))) drawBullet(b, TS, t);
+        for (const b of s.bullets) drawShot32(gg, b, TS);
         for (const f of s.fx) {
-          if (f.kind === 'death' && artReady()) drawPuff(gg, f.x * TS, f.y * TS + 8, (t - f.t0) / f.life);
-          else if (f.kind === 'muzzle' && artReady()) { const tip = muzzleTip(p.x * TS, p.y * TS + p.r * TS * 1.1, s.aim.angle, s.weapon); drawMuzzle32(gg, tip.x, tip.y, s.aim.angle, f.color, (t - f.t0) / f.life); }
+          if (f.kind === 'death') drawPuff(gg, f.x * TS, f.y * TS + 8, (t - f.t0) / f.life);
+          else if (f.kind === 'muzzle') { const tip = muzzleTip(p.x * TS, p.y * TS + p.r * TS * 1.1, s.aim.angle, s.weapon); drawMuzzle32(gg, tip.x, tip.y, s.aim.angle, f.color, (t - f.t0) / f.life); }
           else if (f.kind === 'text' && isNumberText(f.text)) { const k = (t - f.t0) / f.life; if (k >= 0 && k <= 1) drawNumber32(gg, f.text!, f.color, f.x * TS, f.y * TS, k, !!f.big, Math.round(f.t0 * 1000)); }
           else if (f.kind === 'strike') drawStrikeFx(gg, f, t, TS);
           else if (f.kind !== 'text') drawFx(f, t, TS);
         }
       };
-      if (!bg32) emissive();
       // Orbiting Chainring Sawblades (Drafting Blades / Turbine Ring / Blazing Halo) or unique orbit weapon
       for (const o of s.orbit) {
         const ox = Math.round(o.x * TS), oy = Math.round(o.y * TS);
@@ -882,17 +681,6 @@ export function createRenderer(): GameRenderer {
         gg.globalAlpha = 1;
         for (const r of w.rooms) if (!r.seen) { gg.fillStyle = '#07060b'; gg.fillRect((r.x0 - 1) * TS, (r.y0 - 1) * TS - 16, (r.w + 2) * TS, (r.h + 2) * TS + 16); }
         gg.restore();
-      } else {
-      // (fallback before the art sheets load) Restrained stepped darkness, drawn at native resolution. No smoothed light-map upscale.
-      const dark=s.curse?.kind==='darkness';
-      if(!lightC)lightC=document.createElement('canvas');
-      if(lightC.width!==W||lightC.height!==H){lightC.width=W;lightC.height=H;}
-      const lg=lightC.getContext('2d')!;lg.globalCompositeOperation='source-over';lg.clearRect(0,0,W,H);lg.fillStyle=dark?'#07060bf5':'#07060b38';lg.fillRect(0,0,W,H);
-      lg.globalCompositeOperation='destination-out';
-      const lamp=(x:number,y:number,r:number)=>{for(const [f,a] of [[1,.25],[.8,.35],[.6,.55],[.35,1]]){lg.globalAlpha=a;pixelDisc(lg,x-Math.round(cx),y-Math.round(cy),r*f,'#ffffff');}};
-      lamp(p.x*TS,p.y*TS,TS*(dark?3:5));
-      if(!dark){for(const q of torches)if(q.x>=x0-3&&q.x<=x1+3&&q.y>=y0-3&&q.y<=y1+3)lamp((q.x+.5)*TS,(q.y+.5)*TS,TS*3);for(const q of pillars)if(q.x>=x0-3&&q.x<=x1+3&&q.y>=y0-3&&q.y<=y1+3)lamp((q.x+.5)*TS,(q.y+.5)*TS,TS*3);}
-      lg.globalAlpha=1;lg.globalCompositeOperation='source-over';gg.drawImage(lightC,0,0);
       }
       if(s.curse){gg.fillStyle=s.curse.color+'12';gg.fillRect(0,0,W,H);}
       if (p.hurt < 0.3 || (p.hp > 0 && p.hp < p.maxHp * 0.35)) {
@@ -921,7 +709,7 @@ export function createRenderer(): GameRenderer {
         skillHits = drawSkillOverlay(output, s.skillTree, s.archetype, OW, OH, insetCss * dpr, uiU, dpr, t);
       } else {
         skillHits = [];
-        drawHud(s, OW, OH, bike);
+        drawHud(s, OW, OH);
       }
     },
     unmount() {
@@ -934,7 +722,7 @@ export function createRenderer(): GameRenderer {
       canvas?.removeEventListener('lostpointercapture', endTouch);
       window.removeEventListener('blur', clearPinch);
       canvas?.remove(); canvas = null; g = null;
-      bg?.release(); bg = null; bg32?.release(); bg32 = null; bgFor = null; info = null;
+      bg32?.release(); bg32 = null; bgFor = null; info = null;
       losCache.clear(); flashAt.clear(); hpSeen.clear(); moved.clear();
       coinSeen.clear(); readyPrev.clear(); gooLast.clear(); goo.length = 0; flyers.length = 0; pulses.length = 0;
       clearDerivedArtCache();
@@ -978,14 +766,14 @@ export function createRenderer(): GameRenderer {
     if (k > DNF_S - 0.45) { gg.fillStyle = '#07060b'; gg.globalAlpha = Math.min(1, (k - (DNF_S - 0.45)) / 0.45); gg.fillRect(0, 0, W, H); gg.globalAlpha = 1; }
   }
   function drawCamp(c: CampView, W: number, H: number, t: number, chassis: string, kit: string, campWeapon: WeaponLook) {
-    const gg = g!, u = (Math.max(1, Math.min(W, H) / dpr / 600) * 0.75 + 0.25) * dpr;
+    const gg = g!, u = uiScale(W, H, dpr);
     const V = pixelViewport(W, H), scale = V.scale;
     if (!worldCanvas) worldCanvas = document.createElement('canvas');
     if (worldCanvas.width !== V.width || worldCanvas.height !== V.height) { worldCanvas.width = V.width; worldCanvas.height = V.height; }
     const cg = worldCanvas.getContext('2d')!; cg.imageSmoothingEnabled = false; cg.fillStyle = '#15111f'; cg.fillRect(0, 0, V.width, V.height);
     const fy = Math.round(V.height * 0.8), hx = Math.round(V.width / 2 - 26), hy = fy, fx = Math.round(V.width / 2), ground = fy;
     const kim = sheetImage('keep'), KR = ATLAS.zones.keep.rects;
-    if (kim && artReady()) {
+    if (kim) {
       const fl = KR.floor; for (let yy = 0; yy < V.height; yy += fl[3]) for (let xx = 0; xx < V.width; xx += fl[2]) cg.drawImage(kim, fl[0], fl[1], fl[2], fl[3], xx, yy, fl[2], fl[3]);
       const wallY = Math.max(0, Math.round(Math.min(ground - 60, 6 * u / scale))), fc = KR.face;
       cg.fillStyle = '#07060b'; cg.fillRect(0, 0, V.width, wallY);
@@ -1010,10 +798,6 @@ export function createRenderer(): GameRenderer {
       if (!campSnap) campSnap = document.createElement('canvas'); if (campSnap.width !== Wd || campSnap.height !== Hd) { campSnap.width = Wd; campSnap.height = Hd; }
       const sg = campSnap.getContext('2d')!; sg.clearRect(0, 0, Wd, Hd); sg.drawImage(worldCanvas!, 0, 0); cg.drawImage(campSnap, 0, 0); cg.globalCompositeOperation = 'source-over';
       const vg = cg.createRadialGradient(fx, fy, 20, fx, fy, Math.max(Wd, Hd) * 0.75); vg.addColorStop(0, 'rgba(8,6,12,0.18)'); vg.addColorStop(1, 'rgba(8,6,12,0.72)'); cg.fillStyle = vg; cg.fillRect(0, 0, Wd, Hd);
-    } else {
-      for (let yy = ground; yy < V.height; yy += 16) for (let xx = 0; xx < V.width; xx += 16) { cg.fillStyle = hash(xx, yy) > 0.5 ? '#302737' : '#2a2332'; cg.fillRect(xx, yy, 15, 15); }
-      const fc = flameSprite(t); const hero = sprite2('hero', 'idle', 0, heroPalette(color)); cg.drawImage(hero, hx - 9, hy - 18);
-      cg.fillStyle = '#704830'; cg.fillRect(Math.round(V.width / 2) - 5, hy - 2, 11, 2); cg.drawImage(fc, Math.round(V.width / 2) - 5, hy - 10);
     }
     gg.imageSmoothingEnabled = false; gg.drawImage(worldCanvas, 0, 0, V.width * scale, V.height * scale);
     campHits = drawCampUi(gg, c, W, H, insetCss * dpr, u, dpr, t);
@@ -1054,7 +838,7 @@ export function createRenderer(): GameRenderer {
     }
     gg.restore();
   }
-  function bar(x: number, y: number, w: number, h: number, frac: number, col: string, label: string) {
+  function bar(x: number, y: number, w: number, h: number, frac: number, col: string) {
     const gg = g!, q = Math.max(1, Math.round(dpr)), r = colorRamp(col);
     x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
     pixelPanel(gg, x - 2 * q, y - 2 * q, w + 4 * q, h + 4 * q, '#82718f', '#120e18', q);
@@ -1064,20 +848,16 @@ export function createRenderer(): GameRenderer {
     gg.fillStyle = r.dark; gg.fillRect(x, y + h - 2 * q, fw, 2 * q);
     gg.fillStyle = '#0d0b1855'; for (let xx = 16 * q; xx < fw; xx += 16 * q) gg.fillRect(x + xx, y + 2 * q, q, h - 4 * q);
     if (fw > 2 * q && fw < w) { gg.fillStyle = '#ffffff'; gg.fillRect(x + fw - q, y, q, h); }
-    if (label) { gg.font = pixelFont(Math.round(h * 0.75)); gg.fillStyle = '#0a0810'; fillText(gg, label, x + 6 + q, y + h * 0.78 + q, w - 12); gg.fillStyle = '#fff'; fillText(gg, label, x + 6, y + h * 0.78, w - 12); }
   }
 
-
-  /** Dev measurement: boxes the dungeon HUD covers this frame (device px); read by dev-shot to report HUD area. */
-  function drawHud(s: DungeonSnapshot, W: number, H: number, _bike: Readonly<BikeState>) {
+  function drawHud(s: DungeonSnapshot, W: number, H: number) {
     hudBoxes = []; hudHits = []; (globalThis as { __dgHud?: unknown }).__dgHud = { boxes: hudBoxes, W, H };
-    const gg = g!, p = s.player, u = (Math.max(1, Math.min(W, H) / dpr / 600) * 0.75 + 0.25) * dpr;
-    const L = 14 * u, fs = Math.round(13 * u);
+    const gg = g!, p = s.player, hu = uiScale(W, H, dpr);
+    const L = 14 * hu, fs = Math.round(13 * hu);
     gg.textAlign = 'left';
-    const hu = (Math.max(1, Math.min(W, H) / dpr / 600) * 0.75 + 0.25) * dpr;
     const hasSkillBadge = p.unspentSP > 0 || s.skillTree.spentSP > 0;
     const buffs = activeBuffs(s);
-    const PH = playerHudLayout(W, H, hu, hasSkillBadge, buffs.length > 0);
+    const PH = playerHudLayout(W, hu, hasSkillBadge, buffs.length > 0);
     {
       const phRes = drawPlayerHud(gg, s, PH, hu, dpr, coinPulseT, playerHud);
       for (const b of phRes.boxes) hudBox(b.x, b.y, b.w, b.h);
@@ -1087,18 +867,17 @@ export function createRenderer(): GameRenderer {
         const f = flyers[i], k = (s.t - f.t0) / 0.45;
         if (k >= 1 || k < 0) { flyers.splice(i, 1); if (k >= 1) coinPulseT = s.t; continue; }
         const e = k * k * (3 - 2 * k), fx2 = f.x + (tx - f.x) * e, fy2 = f.y + (ty - f.y) * e - Math.sin(k * Math.PI) * 40 * hu;
-        const cf = artReady() ? charFrame('coin', Math.floor(s.t * 8 + i)) : null;
+        const cf = charFrame('coin', Math.floor(s.t * 8 + i));
         if (cf) { const sc = Math.max(1, Math.round((1.4 - 0.6 * k) * hu)); gg.drawImage(cf, Math.round(fx2 - cf.width * sc / 2), Math.round(fy2 - cf.height * sc / 2), cf.width * sc, cf.height * sc); }
-        else drawSprite('coin', fx2, fy2 + 3 * hu, (1.4 - 0.6 * k) * hu);
       }
     }
 
     // bottom-left row: Archetype + Weapon Card and 4 Gear sockets
-    const LY = runLayout(W, H, insetCss * dpr, u, 0,
+    const LY = runLayout(W, H, insetCss * dpr, hu,
       W > H && W / dpr > 700 && H / dpr > 500
         ? hudOcclusions?.map(r => ({ x: r.x * dpr, y: r.y * dpr, w: r.w * dpr, h: r.h * dpr })) : undefined);
     {
-      const q = Math.max(1, Math.round(dpr * Math.max(1, u / dpr))), arch = s.archetype, wcol = RARITY_COLORS[s.weapon.rarity], R = LY.card;
+      const q = Math.max(1, Math.round(dpr * Math.max(1, hu / dpr))), arch = s.archetype, wcol = RARITY_COLORS[s.weapon.rarity], R = LY.card;
       pixelPanel(gg, R.x, R.y, R.w, R.h, mixHex(arch.color, '#3a3243', 0.35), '#171320f0', q); hudBox(R.x, R.y, R.w, R.h);
       const bs = R.h - 4 * q, bx = R.x + 2 * q, by = R.y + 2 * q;
       pixelPanel(gg, bx, by, bs, bs, mixHex(arch.color, '#000000', 0.25), arch.color, q);
@@ -1109,7 +888,7 @@ export function createRenderer(): GameRenderer {
       iconFit(gg, weaponArt(s.weapon)?.c, sx + sw / 2, by + bs / 2, sw - 3 * q, bs - 3 * q);
       pixelGem(gg, sx + sw - 4 * q, by + 4 * q, wcol, q);
       const tx = sx + sw + 3 * q, room = R.x + R.w - 3 * q - tx;
-      const f1 = Math.round(11 * u), sc1 = fontScale(f1), twoLines = R.h - 4 * q >= 16 * sc1;
+      const f1 = Math.round(11 * hu), sc1 = fontScale(f1), twoLines = R.h - 4 * q >= 16 * sc1;
       gg.textAlign = 'left'; gg.font = pixelFont(f1);
       const name = fitPixelText(s.weapon.name, sc1, room), tail = `Lv${s.weapon.level}${s.weapon.plus ? '+' + s.weapon.plus : ''} ${s.weapon.element}`;
       if (twoLines) {
@@ -1132,12 +911,12 @@ export function createRenderer(): GameRenderer {
           const rc = RARITY_COLORS[it.rarity];
           iconFit(gg, charFrame('item.' + sl, 0), gx + gw / 2, G.y + G.h / 2, gw - 6 * q, G.h - 6 * q);
           pixelGem(gg, gx + 5 * q, G.y + 5 * q, rc, q);
-          gg.fillStyle = '#fff'; gg.font = pixelFont(Math.round(8.5 * u)); gg.textAlign = 'right';
+          gg.fillStyle = '#fff'; gg.font = pixelFont(Math.round(8.5 * hu)); gg.textAlign = 'right';
           fillTextShadow(gg, String(it.level), gx + gw - 3 * q, G.y + G.h - 3 * q); gg.textAlign = 'left';
         } else {
           gg.globalAlpha = 0.18; iconFit(gg, charFrame('item.' + sl, 0), gx + gw / 2, G.y + G.h / 2, gw - 6 * q, G.h - 6 * q, true); gg.globalAlpha = 1;
         }
-        gx += gw + 3 * u;
+        gx += gw + 3 * hu;
       }
     }
 
@@ -1145,20 +924,20 @@ export function createRenderer(): GameRenderer {
     const act = s.shrines.find((x) => x.state === 'active');
     const infoTop=s.boss?.active?bossHudLayout(W,H,insetCss*dpr,hu).y+78*hu:L+28*hu;
     if (act) {
-      const bw = Math.min(W * 0.4, 420 * u), bx = W / 2 - bw / 2, by=infoTop;
-      bar(bx, by, bw, 14 * u, act.progress, SHRINE_COLORS[act.kind], '');
+      const bw = Math.min(W * 0.4, 420 * hu), bx = W / 2 - bw / 2, by=infoTop;
+      bar(bx, by, bw, 14 * hu, act.progress, SHRINE_COLORS[act.kind]);
       gg.fillStyle = '#fff'; gg.textAlign = 'center'; gg.font = pixelFont(fs);
-      fillText(gg, `${act.label} — ${Math.ceil(act.leftS)}s`, W / 2, by - 6 * u); gg.textAlign = 'left';
+      fillText(gg, `${act.label} — ${Math.ceil(act.leftS)}s`, W / 2, by - 6 * hu); gg.textAlign = 'left';
     }
     // active curse
     if (s.curse) {
-      const c = s.curse, bw = Math.min(W * 0.4, 420 * u), bx = W / 2 - bw / 2;
+      const c = s.curse, bw = Math.min(W * 0.4, 420 * hu), bx = W / 2 - bw / 2;
       const by=infoTop+(act?50*hu:0);
-      bar(bx, by, bw, 14 * u, c.left / c.total, c.color, '');
+      bar(bx, by, bw, 14 * hu, c.left / c.total, c.color);
       gg.fillStyle = c.color; gg.textAlign = 'center'; gg.font = pixelFont(fs);
-      const sig = Math.max(2, Math.round(2 * u)), label = `${c.name}: ${c.desc} · ${Math.ceil(c.left)}s`;
-      if (artReady()) drawSigil(gg, c.kind, bx - 14 * sig - 4 * u, by - 6 * u - 10 * sig, sig);
-      fillText(gg, artReady() ? label : `☠ ${label}`, W / 2, by - 6 * u, bw + 60 * u); gg.textAlign = 'left';
+      const sig = Math.max(2, Math.round(2 * hu)), label = `${c.name}: ${c.desc} · ${Math.ceil(c.left)}s`;
+      drawSigil(gg, c.kind, bx - 14 * sig - 4 * hu, by - 6 * hu - 10 * sig, sig);
+      fillText(gg, label, W / 2, by - 6 * hu, bw + 60 * hu); gg.textAlign = 'left';
     }
     // big banners
     let bannerRow = 0;
@@ -1166,8 +945,7 @@ export function createRenderer(): GameRenderer {
       const k2 = (s.t - f.t0) / f.life; if (k2 < 0 || k2 > 1) continue;
       const row = bannerRow++;
       gg.globalAlpha = Math.min(1, (1 - k2) * 3); gg.textAlign = 'center';
-      gg.font = pixelFont(Math.round(30 * u)); gg.lineWidth = 6; gg.strokeStyle = '#000';
-      const by = LY.playH * 0.3 + row * 40 * u - Math.min(1, k2 * 6) * 10 * u;
+      const by = LY.playH * 0.3 + row * 40 * hu - Math.min(1, k2 * 6) * 10 * hu;
       { const q = Math.max(1, Math.min(Math.round(4 * dpr), Math.floor((W - 40 * hu) / displayWidth(f.text!, 1)))); displayText(gg, f.text!, W / 2, by - 8 * q, q, f.color, true); }
       gg.globalAlpha = 1; gg.textAlign = 'left';
     }
@@ -1175,10 +953,10 @@ export function createRenderer(): GameRenderer {
     for (let i = pulses.length - 1; i >= 0; i--) {
       const q = pulses[i], k = (s.t - q.t0) / 0.7;
       if (k < 0 || k > 1) { pulses.splice(i, 1); continue; }
-      gg.strokeStyle = q.color; gg.globalAlpha = 1 - k; gg.lineWidth = 3 * u;
-      gg.save();gg.scale(pixelScale,pixelScale);pixelRing(gg,heroScr.x/pixelScale,heroScr.y/pixelScale,(18+40*k)*u/pixelScale,q.color,true);gg.restore();
-      gg.font = pixelFont(Math.round(11 * u)); gg.textAlign = 'center'; gg.lineWidth = 3; gg.strokeStyle = '#000';
-      strokeText(gg, q.label, heroScr.x, heroScr.y - (34 + 14 * k) * u); gg.fillStyle = q.color; fillText(gg, q.label, heroScr.x, heroScr.y - (34 + 14 * k) * u);
+      gg.globalAlpha = 1 - k;
+      gg.save();gg.scale(pixelScale,pixelScale);pixelRing(gg,heroScr.x/pixelScale,heroScr.y/pixelScale,(18+40*k)*hu/pixelScale,q.color,true);gg.restore();
+      gg.font = pixelFont(Math.round(11 * hu)); gg.textAlign = 'center'; gg.strokeStyle = '#000';
+      strokeText(gg, q.label, heroScr.x, heroScr.y - (34 + 14 * k) * hu); gg.fillStyle = q.color; fillText(gg, q.label, heroScr.x, heroScr.y - (34 + 14 * k) * hu);
       gg.globalAlpha = 1; gg.textAlign = 'left';
     }
     // active workout & combat buff pills
@@ -1202,12 +980,12 @@ export function createRenderer(): GameRenderer {
     gg.font = pixelFont(Math.round(11 * hu));
     s.toasts.forEach((tt, i) => {
       const age = s.t - tt.t0; gg.globalAlpha = Math.max(0, Math.min(1, (6 - age) / 1.5));
-      gg.lineWidth = 3; gg.strokeStyle = '#000'; const ty0 = PH.toastY + (10 + i * 15) * hu; strokeText(gg, tt.text, L, ty0, W - 2 * L); gg.fillStyle = tt.color; fillText(gg, tt.text, L, ty0, W - 2 * L);
+      gg.strokeStyle = '#000'; const ty0 = PH.toastY + (10 + i * 15) * hu; strokeText(gg, tt.text, L, ty0, W - 2 * L); gg.fillStyle = tt.color; fillText(gg, tt.text, L, ty0, W - 2 * L);
     });
     gg.globalAlpha = 1;
 
     // boxless translucent minimap with silhouette halo (top-right)
-    const miniBox = drawBoxlessMinimap(gg, s, W, L, u, dpr, color, miniCache);
+    const miniBox = drawBoxlessMinimap(gg, s, W, L, hu, dpr, color, miniCache);
     hudBox(miniBox.x, miniBox.y, miniBox.w, miniBox.h);
 
     // Biome Arrival Title Card whenever entering a new stage
@@ -1225,17 +1003,17 @@ export function createRenderer(): GameRenderer {
       const B = s.boss, exp = B.cycle === 'exposed', wind = B.cycle === 'windup';
       hudBox(bx,by,bw,BR.h);
       drawBossBar(gg, bx, by, bw, hu, B, s.t, exp, B.tide > 0);
-      gg.textAlign = 'center'; gg.font = pixelFont(Math.round(11 * u));
+      gg.textAlign = 'center'; gg.font = pixelFont(Math.round(11 * hu));
       gg.fillStyle = exp ? '#ffe08a' : wind ? '#ff7a2a' : B.tide > 0 ? '#7dff5a' : '#ddd';
       fillText(gg, exp ? 'EXPOSED: x2 damage. Sprint and Strike now!' : wind ? 'Big attack coming: Ward to parry' : B.cycle === 'stagger' ? 'Staggered!' : B.tide > 0 ? `Turning Tide: boss takes +${Math.round(B.tide * 100)}%` : 'Watch for the big attack',bx+bw/2,by+43*hu,bw);
       gg.textAlign = 'left';
     } else if (s.finishSeq) {
       gg.fillStyle = '#ffd84a'; gg.textAlign = 'center'; gg.font = pixelFont(fs);
       const msg = s.finishSeq.stage === 'findBike' ? 'Find your bike!' : s.finishSeq.stage === 'rideToLine' ? 'Pedal across the Finish Line!' : 'VICTORY - STAGE COMPLETE!';
-      fillText(gg, msg, W / 2, L + 14 * u); gg.textAlign = 'left';
+      fillText(gg, msg, W / 2, L + 14 * hu); gg.textAlign = 'left';
     } else if (s.stairsOpen) {
       gg.fillStyle = '#ffd84a'; gg.textAlign = 'center'; gg.font = pixelFont(fs);
-      fillText(gg, 'Stairs open - descend!', W / 2, L + 14 * u); gg.textAlign = 'left';
+      fillText(gg, 'Stairs open - descend!', W / 2, L + 14 * hu); gg.textAlign = 'left';
     }
 
     // non-blocking Loot Choice card (anchored cleanly under the top-right boxless minimap, hidden while Skill Tree is open)

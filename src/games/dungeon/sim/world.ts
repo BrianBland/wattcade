@@ -6,7 +6,7 @@ export const TILE = { FLOOR: 0, WALL: 1, SWAMP: 2, DOOR: 3, STAIRS: 4, PIT: 5, P
 export type ShrineKind = 'fury' | 'endurance' | 'sprint' | 'whirl';
 
 export type EnemyKind = 'chaser' | 'spitter' | 'brute' | 'bat' | 'archer' | 'bomber' | 'summoner';
-export interface SpawnDef { kind: EnemyKind; x: number; y: number }
+interface SpawnDef { kind: EnemyKind; x: number; y: number }
 export interface Room {
   id: number; x0: number; y0: number; w: number; h: number;
   boss: boolean; cleared: boolean; locked: boolean; seen: boolean;
@@ -27,8 +27,8 @@ export interface World {
   theme: number;                      // palette index for the renderer
 }
 
-export const CELL_W = 27, CELL_H = 19, MARGIN = 2;
-export const GRID_W = 5, GRID_H = 4;
+const CELL_W = 27, CELL_H = 19, MARGIN = 2;
+const GRID_W = 5, GRID_H = 4;
 
 export function tileAt(world: World, tx: number, ty: number): number {
   if (tx < 0 || ty < 0 || tx >= world.w || ty >= world.h) return TILE.WALL;

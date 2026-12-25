@@ -2,7 +2,7 @@
 // Pure spec & envelope math (unit-tested) + crisp pixel-art banner renderer.
 import { displayText, displayWidth, fillText, pixelFont } from './font';
 
-export interface BiomeBannerSpec {
+interface BiomeBannerSpec {
   title: string;
   subtitle: string;
   color: string;
@@ -43,10 +43,10 @@ export function biomeBannerSpec(
 }
 
 /** Smooth 0..1 opacity envelope: fast fade-in (0.32 s), steady hold, gentle dissolve (0.65 s). Pure. */
-export function biomeBannerAlpha(ageS: number, totalS = BIOME_BANNER_DUR_S): number {
-  if (ageS < 0 || ageS >= totalS) return 0;
+export function biomeBannerAlpha(ageS: number): number {
+  if (ageS < 0 || ageS >= BIOME_BANNER_DUR_S) return 0;
   if (ageS < 0.32) return ageS / 0.32;
-  if (ageS > totalS - 0.65) return Math.max(0, (totalS - ageS) / 0.65);
+  if (ageS > BIOME_BANNER_DUR_S - 0.65) return Math.max(0, (BIOME_BANNER_DUR_S - ageS) / 0.65);
   return 1;
 }
 

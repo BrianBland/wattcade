@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, runHeadless, testProfile, NullInput, TimelineInput, TuningRegistry } from '../../../core';
-import type { Button } from '../../../contracts';
+import { PadInput } from './padInput';
 import { DELVE_MAX, UPGRADES, autoInvest, metaMods, upgradeCost } from '../sim/meta';
 import { FLOORS } from '../sim/descent';
-import { makeUnique, weaponScore } from '../sim/loot';
+import { makeUnique, makeWeapon, weaponScore } from '../sim/loot';
 import { module } from '../index';
+import type { DungeonSnapshot } from '../sim/types';
 import { migrateSave } from '../sim/sim';
 import { generateWorld, TILE } from '../sim/world';
 import { scenarios } from '../scenarios';
@@ -61,9 +62,9 @@ describe('swamp resistance (core mixer)', () => {
 describe('auto-move and hud', () => {
   it('moves the player with no D-pad input and exposes hud()', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 5, simOpts: { skipCamp: true } });
-    const p0 = (s.sim.snapshot() as any).player;
+    const p0 = (s.sim.snapshot() as DungeonSnapshot).player;
     s.step(300);
-    const p1 = (s.sim.snapshot() as any).player;
+    const p1 = (s.sim.snapshot() as DungeonSnapshot).player;
     expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeGreaterThan(3);
     const h = s.sim.hud!();
     expect(h.gears).toBe(true);
@@ -82,7 +83,7 @@ describe('hands-off input map', () => {
   };
   it('all four shifters change gear and trigger no action', () => {
     const s = run([{ t: 0.1, press: 'shiftUpR' }, { t: 0.15, release: 'shiftUpR' }, { t: 0.2, press: 'shiftUpL' }, { t: 0.25, release: 'shiftUpL' }], 15);
-    const snap = s.sim.snapshot() as any;
+    const snap = s.sim.snapshot() as DungeonSnapshot;
     expect(s.mixer.gear).toBe(8);
     expect(snap.actions.every((a: { ready: number }) => a.ready === 1)).toBe(true);
     const hints = new Map(s.sim.hud!().controls!.map((c) => [c.button, c.label]));
@@ -95,21 +96,16 @@ describe('hands-off input map', () => {
     const a = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 5, simOpts: { skipCamp: true } });
     const b = run([{ t: 0, press: 'down', paddleL: 1, paddleR: -1 }], 0);
     a.step(600); b.step(600);
-    const pa = (a.sim.snapshot() as any).player, pb = (b.sim.snapshot() as any).player;
+    const pa = (a.sim.snapshot() as DungeonSnapshot).player, pb = (b.sim.snapshot() as DungeonSnapshot).player;
     expect(pb.x).toBeCloseTo(pa.x, 6); expect(pb.y).toBeCloseTo(pa.y, 6);
-    expect((a.sim.snapshot() as any).ai.path.length + (a.sim.snapshot() as any).stats.kills).toBeGreaterThan(0);
+    expect((a.sim.snapshot() as DungeonSnapshot).ai.path.length + (a.sim.snapshot() as DungeonSnapshot).stats.kills).toBeGreaterThan(0);
   });
   it('Z drinks a potion when hurt, then cools down', () => {
-    class Pad { private next = new Set<Button>(); private st = { held: new Set<Button>(), pressed: new Set<Button>(), released: new Set<Button>(), paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' as const };
-      press(b: Button) { this.next.add(b); }
-      beginTick() { this.st.pressed = this.next; this.next = new Set(); }
-      state() { return this.st; } }
-    const pad = new Pad();
+    const pad = new PadInput();
     const reg = new TuningRegistry({ profileId: 'potion' });
-    reg.scoped('dungeon').num('autoPotionHpFrac', 0.25, 0, 0.9, 0.05); reg.set('dungeon.autoPotionHpFrac', 0);
-    reg.scoped('dungeon').num('enemyDamageScale', 1.3, 0.1, 3, 0.1); reg.set('dungeon.enemyDamageScale', 2);
+    reg.applyDefaults('dungeon', { autoPotionHpFrac: { d: 0 }, enemyDamageScale: { d: 2 } });
     const s = createGameSession({ game: module, profile: testProfile(), input: pad, fake: { script: 'z2' }, seed: 5, simOpts: { skipCamp: true }, tuningRegistry: reg });
-    const snap = () => s.sim.snapshot() as any;
+    const snap = () => s.sim.snapshot() as DungeonSnapshot;
     for (let i = 0; i < 30 * 600 && snap().player.hp > snap().player.maxHp * 0.7; i++) s.step(1);
     const p0 = snap().player;
     expect(p0.hp).toBeLessThan(p0.maxHp * 0.7);
@@ -122,7 +118,7 @@ describe('hands-off input map', () => {
   });
   it('Ward blocks damage and Strike needs an enemy in reach', () => {
     const s = run([{ t: 0.1, press: 'b' }, { t: 0.15, release: 'b' }, { t: 0.2, press: 'a' }, { t: 0.25, release: 'a' }], 10);
-    const snap = s.sim.snapshot() as any;
+    const snap = s.sim.snapshot() as DungeonSnapshot;
     const by = Object.fromEntries(snap.actions.map((a: { id: string; ready: number }) => [a.id, a.ready]));
     expect(snap.player.warded).toBe(true);
     expect(by.ward).toBeLessThan(0.1);
@@ -130,9 +126,9 @@ describe('hands-off input map', () => {
   });
   it('Rally is always usable off cooldown when no loot offer is active', () => {
     const s = run([{ t: 0.1, press: 'y' }, { t: 0.15, release: 'y' }], 10);
-    const snap = s.sim.snapshot() as any;
+    const snap = s.sim.snapshot() as DungeonSnapshot;
     expect(snap.player.rallied).toBe(true);
-    expect(snap.actions.find((a: { id: string }) => a.id === 'rally').ready).toBeLessThan(1);
+    expect(snap.actions.find((a) => a.id === 'rally')!.ready).toBeLessThan(1);
   });
 });
 
@@ -140,7 +136,7 @@ describe('effort-scaled action cooldowns', () => {
   const wardFill = (script: string, pressAt: number, after: number) => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: pressAt, press: 'b' }, { t: pressAt + 0.05, release: 'b' }]), fake: { script }, seed: 5, simOpts: { skipCamp: true, skills: 'none' } });
     s.step(Math.round(after * 30));
-    return (s.sim.snapshot() as any).actions.find((a: { id: string }) => a.id === 'ward').ready as number;
+    return (s.sim.snapshot() as DungeonSnapshot).actions.find((a) => a.id === 'ward')!.ready;
   };
   it('harder effort refills faster (zone 4 beats zone 2)', () => {
     const z2 = wardFill('z2', 1, 21), z4 = wardFill('intervals', 1, 21); // intervals opens with 3 min at 1.05 FTP
@@ -190,9 +186,9 @@ describe('meta progression', () => {
       { t: 0.8, press: 'b' }, { t: 0.9, release: 'b' },       // begin
     ]);
     const s = createGameSession({ game: module, profile, input, fake: { script: 'z2' }, seed: 3, onSave: (d) => { saved = d; } });
-    expect((s.sim.snapshot() as any).phase).toBe('camp');
+    expect((s.sim.snapshot() as DungeonSnapshot).phase).toBe('camp');
     s.step(40);
-    expect((s.sim.snapshot() as any).phase).toBe('run');
+    expect((s.sim.snapshot() as DungeonSnapshot).phase).toBe('run');
     expect(saved.upgrades.might).toBe(1);
     expect(saved.bank).toBe(750);
     expect(saved.runs).toBe(1);
@@ -205,14 +201,14 @@ describe('camp taps', () => {
     (profile.gameData as Record<string, unknown>).dungeon = { bank: 1000, upgrades: {}, bestFloor: 1, runs: 0, autoInvest: false };
     let saved: any = null;
     const s = createGameSession({ game: module, profile, input: new NullInput(), fake: { script: 'z2' }, seed: 3, onSave: (d) => { saved = d; } });
-    const rows = (s.sim.snapshot() as any).camp.rows as Array<{ kind: string; id?: string }>;
+    const rows = (s.sim.snapshot() as DungeonSnapshot).camp!.rows;
     s.sim.receive!({ type: 'campRow', row: rows.findIndex((r) => r.id === 'vitality') });
     s.step(1);
     expect(saved.upgrades.vitality).toBe(1);
-    expect((s.sim.snapshot() as any).phase).toBe('camp');
+    expect((s.sim.snapshot() as DungeonSnapshot).phase).toBe('camp');
     s.sim.receive!({ type: 'campRow', row: 0 });
     s.step(1);
-    expect((s.sim.snapshot() as any).phase).toBe('run');
+    expect((s.sim.snapshot() as DungeonSnapshot).phase).toBe('run');
   });
 });
 
@@ -225,7 +221,7 @@ describe('curses', () => {
     let seen = false, lifted = false;
     for (let i = 0; i < 30 * 600 && !lifted; i++) {
       s.step(1);
-      const snap = s.sim.snapshot() as any;
+      const snap = s.sim.snapshot() as DungeonSnapshot;
       if (snap.curse) seen = true;
       if (seen && snap.stats.curses > 0) lifted = true;
     }
@@ -239,21 +235,20 @@ describe('uniques', () => {
     const u = makeUnique(makeRng(9), 5);
     expect(u.rarity).toBe(5);
     expect(u.unique).toBeTruthy();
-    expect(weaponScore(u)).toBeGreaterThan(0);
+    expect(weaponScore(u)).toBeGreaterThan(weaponScore(makeWeapon(makeRng(9), 5, 4, u.base)));
   });
 });
 
 describe('death to camp, Second Wind, saves', () => {
   function fragile(opts: { swCd?: number; seed?: number; save?: unknown } = {}) {
     const reg = new TuningRegistry({ profileId: 'death' });
-    reg.set('dungeon.enemyDamageScale', 3);
-    reg.scoped('dungeon').num('playerHp', 100, 20, 500, 10); reg.set('dungeon.playerHp', 20);
+    reg.applyDefaults('dungeon', { playerHp: { d: 20 } });
     if (opts.swCd !== undefined) { reg.scoped('dungeon').num('secondWindCdS', 540, 30, 1800, 10); reg.set('dungeon.secondWindCdS', opts.swCd); }
     const profile = testProfile();
     if (opts.save) profile.gameData = { ...profile.gameData, dungeon: opts.save };
     const saves: any[] = [];
     const s = createGameSession({ game: module, profile, input: new NullInput(), fake: { script: 'z2' }, seed: opts.seed ?? 5, simOpts: { skipCamp: true, skills: 'none' }, tuningRegistry: reg, onSave: (d) => saves.push(d) });
-    return { s, saves, snap: () => s.sim.snapshot() as any };
+    return { s, saves, snap: () => s.sim.snapshot() as DungeonSnapshot };
   }
   it('a death sends the hero to camp, banks every run coin, and never reduces the bank', () => {
     const { s, saves, snap } = fragile();
@@ -264,7 +259,7 @@ describe('death to camp, Second Wind, saves', () => {
     }
     expect(died).toBe(true);
     expect(snap().phase).toBe('camp');
-    expect(snap().camp.bank).toBeGreaterThanOrEqual(bankBefore);
+    expect(snap().camp!.bank).toBeGreaterThanOrEqual(bankBefore);
     for (let k = 1; k < saves.length; k++) expect(saves[k].bank).toBeGreaterThanOrEqual(saves[k - 1].bank);
     expect(s.sim.isOver()).toBe(false);
   });

@@ -4,11 +4,6 @@
 
 import { mixHex } from './chrome';
 
-export interface PixelIcon {
-  rows: readonly string[];
-  accent?: string;
-}
-
 const BASE_PAL: Record<string, string> = {
   k: '#100c18',
   w: '#fff7e6',
@@ -702,8 +697,8 @@ export const RELIC_ICONS: Record<string, readonly string[]> = {
   grimpeur: SKILL_ICONS.g_r_t4,  // Col Crest Pinion
 };
 
-/** UI utility icons (padlock, fork split, keystone star, pace bias icons). */
-export const UI_ICONS: Record<'lock' | 'fork' | 'keystone' | 'cool' | 'cruise' | 'push', readonly string[]> = {
+/** UI utility icons (padlock, fork split, keystone star). */
+export const UI_ICONS: Record<'lock', readonly string[]> = {
   lock: [
     '....ssss....',
     '...s....s...',
@@ -715,76 +710,6 @@ export const UI_ICONS: Record<'lock' | 'fork' | 'keystone' | 'cool' | 'cruise' |
     '..gggkkggg..',
     '..gggggggg..',
     '..GGGGGGGG..',
-    '............',
-    '............',
-  ],
-  fork: [
-    '.ww......ww.',
-    'wwww....wwww',
-    '.cc......cc.',
-    '..cc....cc..',
-    '...cc..cc...',
-    '....cccc....',
-    '.....cc.....',
-    '.....cc.....',
-    '.....cc.....',
-    '.....dd.....',
-    '............',
-    '............',
-  ],
-  keystone: [
-    '.....gg.....',
-    '....gwwg....',
-    '...gwwwwg...',
-    '..ggwggwgg..',
-    '.ggwwggwwgg.',
-    'ggwwwwwwwwgg',
-    '.ggwwggwwgg.',
-    '..ggwggwgg..',
-    '...gwwwwg...',
-    '....gwwg....',
-    '.....gg.....',
-    '............',
-  ],
-  cool: [
-    '.....bb.....',
-    '..b..bb..b..',
-    '...b.ww.b...',
-    '....bwwb....',
-    'bbwwbwwbwwbb',
-    '....bwwb....',
-    '...b.ww.b...',
-    '..b..bb..b..',
-    '.....bb.....',
-    '............',
-    '............',
-    '............',
-  ],
-  cruise: [
-    '....gggg....',
-    '..ggwwwwgg..',
-    '.ggw....wgg.',
-    '.gw..gg..wg.',
-    'ggw.gwwg.wgg',
-    'ggw.gwwg.wgg',
-    '.gw..gg..wg.',
-    '.ggw....wgg.',
-    '..ggwwwwgg..',
-    '....gggg....',
-    '............',
-    '............',
-  ],
-  push: [
-    '.....oo.....',
-    '....ooor....',
-    '...ooworr...',
-    '..rrwwwrrr..',
-    '.rrwwgwwrrr.',
-    '.rrwgggwrrr.',
-    '..rrgggrrr..',
-    '...rrrrrr...',
-    '....RRRR....',
-    '............',
     '............',
     '............',
   ],
@@ -841,7 +766,7 @@ function compileIcon(rows: readonly string[], accent: string, dim: boolean, lock
   return c;
 }
 
-export function getSkillIconCanvas(
+function getSkillIconCanvas(
   id: string,
   accent: string,
   opts: { dim?: boolean; lockedOut?: boolean } = {},

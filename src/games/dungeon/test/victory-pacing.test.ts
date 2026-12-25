@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, NullInput, testProfile, TuningRegistry } from '../../../core';
+import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module } from '../index';
 import { FLOORS, TIERS, floorRoomCount } from '../sim/descent';
 import type { DungeonSnapshot } from '../sim/types';
@@ -30,12 +30,10 @@ describe('Category-scaled stage length', () => {
 
 describe('Find-Your-Bike & Cross-the-Finish-Line victory sequence', () => {
   it('walks to the reclaimed bike, mounts and sprints across the finish line, celebrates, and wins', () => {
-    const reg = new TuningRegistry({ profileId: 'victory-seq' });
-    reg.set('dungeon.bossHp', 350);
     const profile = testProfile();
     (profile.gameData as Record<string, unknown>).dungeon = { ver: 4, bank: 0, upgrades: {}, bestFloor: 7, runs: 0, autoInvest: false };
     const s = createGameSession({
-      game: module, profile, input: new NullInput(), fake: { script: 'z2' }, seed: 4, tuningRegistry: reg,
+      game: module, profile, input: new NullInput(), fake: { script: 'z2' }, seed: 4,
       simOpts: { skipCamp: true, floor: 7, invulnerable: true, skills: 'none' },
     });
     const stages = new Set<string>();

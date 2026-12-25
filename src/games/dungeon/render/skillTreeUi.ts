@@ -12,7 +12,7 @@ export type SkillUiHit =
   | { rect: Rect; action: { type: 'skillMode'; mode: 'quick' | 'full' } }
   | { rect: Rect; action: { type: 'skillClose' } };
 
-export interface QuickPickLayout {
+interface QuickPickLayout {
   titleY: number;
   subY: number;
   cards: Rect[];
@@ -61,7 +61,7 @@ export function quickPickLayout(W: number, H: number, insetBottom: number, u: nu
   return { titleY, subY, cards, modeBtn, closeBtn, timerY: base - 28 * u, hintY: base - 9 * u, stacked };
 }
 
-export interface FullTreeLayout {
+interface FullTreeLayout {
   header: Rect;
   modeBtn: Rect;
   closeBtn: Rect;

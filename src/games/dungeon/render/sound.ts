@@ -6,7 +6,7 @@ import { audioOut, claimAudioVoice, setAmbient, sfxGraph, stopAmbient } from '..
 import type { Element, WeaponStyle } from '../sim/loot';
 import { STRIKE_SHAPE } from '../sim/strike';
 import type { DungeonSnapshot } from '../sim/types';
-import { DungeonAudioBus, prebuildDungeonAudio } from './audioBus';
+import { DungeonAudioBus, makePanner, prebuildDungeonAudio } from './audioBus';
 import type { Work } from '../../kit/sliced';
 import { DungeonMusic } from './music';
 import { mtof, musicFor } from './musicScore';
@@ -38,7 +38,7 @@ const SFX_DUR: Readonly<Record<string, number>> = {
   bossStagger: 0.6, bossDie: 1.4, victory: 1.6,
 };
 
-export interface SfxOpts {
+interface SfxOpts {
   pan?: number;
   vol?: number;
   streak?: number;
@@ -99,7 +99,7 @@ export class DungeonSound {
     const a = audioOut();
     const rack = this.ensureRack();
     // 1. Adaptive multi-section music + subtle zone ambient bed (both auto-duck when external media plays)
-    this.music.update(musicFor(s), true);
+    this.music.update(musicFor(s));
     if (s.phase === 'run' && !s.skillTree?.offer) {
       const bed = ZONE_BED[s.world.theme % ZONE_BED.length] ?? ZONE_BED[0];
       setAmbient('dungeon-zone', s.boss?.active ? bed.vol * 0.45 : bed.vol, bed.freq, bed.q);
@@ -178,7 +178,7 @@ export class DungeonSound {
 
       // Fresh hero projectile sound matched to weapon style & element (rate-limited)
       if (rack && s.t - this.lastShotSfxT > 0.12) {
-        const fresh = s.bullets.find((bl) => bl.friendly && !bl.drone && bl.age < 0.05);
+        const fresh = s.bullets.find((bl) => bl.friendly && bl.age < 0.05);
         if (fresh && this.rateOk('weapon', 0.085)) {
           this.lastShotSfxT = s.t;
           const pan = Math.max(-0.5, Math.min(0.5, (fresh.x - s.player.x) * 0.18));
@@ -335,16 +335,10 @@ export function cueMeaning(name: string, s: DungeonSnapshot, prev: CuePrev): 'pl
   }
 }
 
-/** Every cue name handleCue maps to a recipe on purpose (anything else falls back to a same-named preset). */
-export const HANDLED_CUES: readonly string[] = [
-  'coin', 'shoot', 'shootHeavy', 'zap', 'flame', 'hit', 'crit', 'kill', 'explode', 'strike', 'hurt', 'bossStart', 'bossDie',
-  'upgrade', 'boltOn', 'payoffSting', 'unlock', 'uiMove', 'uiBack',
-];
-
 // ---------- Routing helper ----------
 
 function connectSfx(rack: DungeonAudioBus, src: AudioNode, pan = 0, revAmt = 0.28): void {
-  const out = pan ? rack.panner(pan) : src;
+  const out = pan ? makePanner(rack.ctx, pan) : src;
   if (out !== src) src.connect(out);
   out.connect(rack.sfxIn);
   if (revAmt > 0.01) {
@@ -355,9 +349,41 @@ function connectSfx(rack: DungeonAudioBus, src: AudioNode, pan = 0, revAmt = 0.2
   }
 }
 
+/** A fixed value, or `[from, to, atS, to2, at2S, ...]`: exponential sweeps, seconds counted from the voice's start. */
+type Sweep = number | readonly number[];
+/** `[peak, silentAtS, attackS]`: full at once unless attackS is given, then an exponential fall to silence. */
+type Envelope = readonly [number, number, number?];
+
+function sweep(p: AudioParam, v: Sweep, at: number): void {
+  if (typeof v === 'number') { p.value = v; return; }
+  p.setValueAtTime(v[0], at);
+  for (let i = 1; i < v.length; i += 2) p.exponentialRampToValueAtTime(v[i], at + v[i + 1]);
+}
+function play(c: BaseAudioContext, src: OscillatorNode | AudioBufferSourceNode, filter: BiquadFilterNode | null, out: AudioNode, [peak, silentAt, attack]: Envelope, at: number, stopS: number): void {
+  const g = c.createGain();
+  g.gain.setValueAtTime(attack ? 0.0001 : peak, at);
+  if (attack) g.gain.linearRampToValueAtTime(peak, at + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + silentAt);
+  if (filter) { src.connect(filter); filter.connect(g); } else src.connect(g);
+  g.connect(out); src.start(at); src.stop(at + stopS);
+}
+/** One oscillator voice, optionally through a lowpass. */
+function tone(c: BaseAudioContext, out: AudioNode, type: OscillatorType, hz: Sweep, env: Envelope, at: number, stopS: number, lowpassHz?: number): void {
+  const o = c.createOscillator(); o.type = type; sweep(o.frequency, hz, at);
+  const lp = lowpassHz ? c.createBiquadFilter() : null;
+  if (lp) { lp.type = 'lowpass'; lp.frequency.value = lowpassHz!; }
+  play(c, o, lp, out, env, at, stopS);
+}
+/** One filtered noise burst. */
+function noise(c: BaseAudioContext, out: AudioNode, buffer: AudioBuffer, type: BiquadFilterType, q: number, hz: Sweep, env: Envelope, at: number, stopS: number, loop = false): void {
+  const s = c.createBufferSource(); s.buffer = buffer; s.loop = loop;
+  const f = c.createBiquadFilter(); f.type = type; f.Q.value = q; sweep(f.frequency, hz, at);
+  play(c, s, f, out, env, at, stopS);
+}
+
 // ---------- 10 Bespoke Weapon Foley Recipes + 5 Elemental Overlays ----------
 
-export function playWeaponSfx(
+function playWeaponSfx(
   rack: DungeonAudioBus,
   style: WeaponStyle,
   element: Element = 'normal',
@@ -374,76 +400,35 @@ export function playWeaponSfx(
   switch (style) {
     case 'arrow': {
       // Taut bowstring twang + feathered air zip
-      const str = c.createOscillator(); str.type = 'triangle';
-      str.frequency.setValueAtTime(240 * j, t0);
-      str.frequency.exponentialRampToValueAtTime(118 * j, t0 + 0.08);
-      const sg = c.createGain();
-      sg.gain.setValueAtTime(0.24, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
-      str.connect(sg); sg.connect(sum); str.start(t0); str.stop(t0 + 0.11);
+      tone(c, sum, 'triangle', [240 * j, 118 * j, 0.08], [0.24, 0.095], t0, 0.11);
 
-      const zip = c.createBufferSource(); zip.buffer = rack.whiteNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.8;
-      bp.frequency.setValueAtTime(3400 * j, t0);
-      bp.frequency.exponentialRampToValueAtTime(1400 * j, t0 + 0.07);
-      const zg = c.createGain();
-      zg.gain.setValueAtTime(0.0001, t0); zg.gain.linearRampToValueAtTime(0.22, t0 + 0.012);
-      zg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.085);
-      zip.connect(bp); bp.connect(zg); zg.connect(sum); zip.start(t0); zip.stop(t0 + 0.1);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 1.8, [3400 * j, 1400 * j, 0.07], [0.22, 0.085, 0.012], t0, 0.1);
       break;
     }
     case 'bolt': {
       // Mechanical crossbow trigger latch click + heavy punchy release
-      const clk = c.createBufferSource(); clk.buffer = rack.whiteNoise;
-      const cf = c.createBiquadFilter(); cf.type = 'bandpass'; cf.frequency.value = 4200 * j; cf.Q.value = 3.5;
-      const cg = c.createGain(); cg.gain.setValueAtTime(0.28, t0); cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.02);
-      clk.connect(cf); cf.connect(cg); cg.connect(sum); clk.start(t0); clk.stop(t0 + 0.025);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 3.5, 4200 * j, [0.28, 0.02], t0, 0.025);
 
-      const body = c.createOscillator(); body.type = 'sawtooth';
-      body.frequency.setValueAtTime(290 * j, t0 + 0.006);
-      body.frequency.exponentialRampToValueAtTime(78 * j, t0 + 0.095);
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100;
-      const bg = c.createGain(); bg.gain.setValueAtTime(0.26, t0 + 0.006); bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
-      body.connect(lp); lp.connect(bg); bg.connect(sum); body.start(t0 + 0.006); body.stop(t0 + 0.12);
+      tone(c, sum, 'sawtooth', [290 * j, 78 * j, 0.089], [0.26, 0.104], t0 + 0.006, 0.114, 1100);
       break;
     }
     case 'flame': {
       // Turbulent flame jet whoosh (low roar + mid flame sweep + bright ember crackle)
-      const roar = c.createBufferSource(); roar.buffer = rack.pinkNoise; roar.loop = true;
-      const lp = c.createBiquadFilter(); lp.type = 'bandpass'; lp.Q.value = 0.7;
-      lp.frequency.setValueAtTime(420 * j, t0);
-      lp.frequency.exponentialRampToValueAtTime(1150 * j, t0 + 0.07);
-      lp.frequency.exponentialRampToValueAtTime(340 * j, t0 + 0.18);
-      const rg = c.createGain();
-      rg.gain.setValueAtTime(0.0001, t0); rg.gain.linearRampToValueAtTime(0.28, t0 + 0.025);
-      rg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.19);
-      roar.connect(lp); lp.connect(rg); rg.connect(sum); roar.start(t0); roar.stop(t0 + 0.21);
+      noise(c, sum, rack.pinkNoise, 'bandpass', 0.7, [420 * j, 1150 * j, 0.07, 340 * j, 0.18], [0.28, 0.19, 0.025], t0, 0.21, true);
 
-      const sub = c.createOscillator(); sub.type = 'sine';
-      sub.frequency.setValueAtTime(115 * j, t0); sub.frequency.exponentialRampToValueAtTime(52, t0 + 0.13);
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.16, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
-      sub.connect(sg); sg.connect(sum); sub.start(t0); sub.stop(t0 + 0.15);
+      tone(c, sum, 'sine', [115 * j, 52, 0.13], [0.16, 0.14], t0, 0.15);
       break;
     }
     case 'star': {
       // Metallic shuriken spin whirr + tight air slice
-      const whirr = c.createBufferSource(); whirr.buffer = rack.whiteNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3.2;
-      bp.frequency.setValueAtTime(4800 * j, t0); bp.frequency.exponentialRampToValueAtTime(2200 * j, t0 + 0.075);
-      const wg = c.createGain(); wg.gain.setValueAtTime(0.18, t0); wg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.08);
-      whirr.connect(bp); bp.connect(wg); wg.connect(sum); whirr.start(t0); whirr.stop(t0 + 0.09);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 3.2, [4800 * j, 2200 * j, 0.075], [0.18, 0.08], t0, 0.09);
 
-      const ring = c.createOscillator(); ring.type = 'sine';
-      ring.frequency.setValueAtTime(2650 * j, t0); ring.frequency.exponentialRampToValueAtTime(1900 * j, t0 + 0.07);
-      const rg = c.createGain(); rg.gain.setValueAtTime(0.11, t0); rg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.075);
-      ring.connect(rg); rg.connect(sum); ring.start(t0); ring.stop(t0 + 0.09);
+      tone(c, sum, 'sine', [2650 * j, 1900 * j, 0.07], [0.11, 0.075], t0, 0.09);
       break;
     }
     case 'spark': {
       // Tesla arc crackle + rapid FM electric snap
-      const arc = c.createBufferSource(); arc.buffer = rack.whiteNoise;
-      const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 4600 * j; hp.Q.value = 2.0;
-      const ag = c.createGain(); ag.gain.setValueAtTime(0.24, t0); ag.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.065);
-      arc.connect(hp); hp.connect(ag); ag.connect(sum); arc.start(t0); arc.stop(t0 + 0.075);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 2.0, 4600 * j, [0.24, 0.065], t0, 0.075);
 
       const car = c.createOscillator(); car.type = 'sawtooth';
       car.frequency.setValueAtTime(1650 * j, t0); car.frequency.exponentialRampToValueAtTime(340 * j, t0 + 0.085);
@@ -459,69 +444,36 @@ export function playWeaponSfx(
     case 'orb': {
       // Arcane crystalline pulse (warm sub bloom + harmonic chime pair)
       for (const [hz, amp, d] of [[330 * j, 0.16, 0.14], [495 * j, 0.12, 0.12], [990 * j, 0.07, 0.1]] as const) {
-        const o = c.createOscillator(); o.type = 'sine';
-        o.frequency.setValueAtTime(hz * 0.92, t0); o.frequency.exponentialRampToValueAtTime(hz * 1.08, t0 + d);
-        const g = c.createGain();
-        g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(amp, t0 + 0.014);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-        o.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + d + 0.02);
+        tone(c, sum, 'sine', [hz * 0.92, hz * 1.08, d], [amp, d, 0.014], t0, d + 0.02);
       }
       break;
     }
     case 'knife': {
       // Razor steel draw/swipe
-      const air = c.createBufferSource(); air.buffer = rack.whiteNoise;
-      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4200 * j;
-      const ag = c.createGain(); ag.gain.setValueAtTime(0.22, t0); ag.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.055);
-      air.connect(hp); hp.connect(ag); ag.connect(sum); air.start(t0); air.stop(t0 + 0.065);
+      noise(c, sum, rack.whiteNoise, 'highpass', 1, 4200 * j, [0.22, 0.055], t0, 0.065);
 
-      const steel = c.createOscillator(); steel.type = 'triangle';
-      steel.frequency.setValueAtTime(3400 * j, t0); steel.frequency.exponentialRampToValueAtTime(1600 * j, t0 + 0.06);
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.11, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.065);
-      steel.connect(sg); sg.connect(sum); steel.start(t0); steel.stop(t0 + 0.075);
+      tone(c, sum, 'triangle', [3400 * j, 1600 * j, 0.06], [0.11, 0.065], t0, 0.075);
       break;
     }
     case 'axe': {
       // Heavy spinning cleaver whoosh + low weight thump
-      const wh = c.createBufferSource(); wh.buffer = rack.pinkNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
-      bp.frequency.setValueAtTime(980 * j, t0); bp.frequency.exponentialRampToValueAtTime(280 * j, t0 + 0.14);
-      const wg = c.createGain(); wg.gain.setValueAtTime(0.0001, t0); wg.gain.linearRampToValueAtTime(0.3, t0 + 0.02);
-      wg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
-      wh.connect(bp); bp.connect(wg); wg.connect(sum); wh.start(t0); wh.stop(t0 + 0.16);
+      noise(c, sum, rack.pinkNoise, 'bandpass', 1.2, [980 * j, 280 * j, 0.14], [0.3, 0.15, 0.02], t0, 0.16);
 
-      const th = c.createOscillator(); th.type = 'sine';
-      th.frequency.setValueAtTime(155 * j, t0); th.frequency.exponentialRampToValueAtTime(55 * j, t0 + 0.11);
-      const tg = c.createGain(); tg.gain.setValueAtTime(0.24, t0); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-      th.connect(tg); tg.connect(sum); th.start(t0); th.stop(t0 + 0.13);
+      tone(c, sum, 'sine', [155 * j, 55 * j, 0.11], [0.24, 0.12], t0, 0.13);
       break;
     }
     case 'spear': {
       // Clean piercing lance thrust
-      const sw = c.createBufferSource(); sw.buffer = rack.whiteNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.4;
-      bp.frequency.setValueAtTime(1600 * j, t0); bp.frequency.exponentialRampToValueAtTime(3600 * j, t0 + 0.045);
-      bp.frequency.exponentialRampToValueAtTime(1100 * j, t0 + 0.1);
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.22, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
-      sw.connect(bp); bp.connect(sg); sg.connect(sum); sw.start(t0); sw.stop(t0 + 0.12);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 2.4, [1600 * j, 3600 * j, 0.045, 1100 * j, 0.1], [0.22, 0.11], t0, 0.12);
 
-      const snap = c.createOscillator(); snap.type = 'triangle';
-      snap.frequency.setValueAtTime(360 * j, t0); snap.frequency.exponentialRampToValueAtTime(135 * j, t0 + 0.06);
-      const ng = c.createGain(); ng.gain.setValueAtTime(0.18, t0); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
-      snap.connect(ng); ng.connect(sum); snap.start(t0); snap.stop(t0 + 0.08);
+      tone(c, sum, 'triangle', [360 * j, 135 * j, 0.06], [0.18, 0.07], t0, 0.08);
       break;
     }
     default: {
       // 'pellet' — crisp sling pop + punchy transient
-      const pop = c.createOscillator(); pop.type = 'triangle';
-      pop.frequency.setValueAtTime(340 * j, t0); pop.frequency.exponentialRampToValueAtTime(98 * j, t0 + 0.065);
-      const pg = c.createGain(); pg.gain.setValueAtTime(0.24, t0); pg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.075);
-      pop.connect(pg); pg.connect(sum); pop.start(t0); pop.stop(t0 + 0.085);
+      tone(c, sum, 'triangle', [340 * j, 98 * j, 0.065], [0.24, 0.075], t0, 0.085);
 
-      const whip = c.createBufferSource(); whip.buffer = rack.whiteNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200 * j; bp.Q.value = 1.6;
-      const wg = c.createGain(); wg.gain.setValueAtTime(0.16, t0); wg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
-      whip.connect(bp); bp.connect(wg); wg.connect(sum); whip.start(t0); whip.stop(t0 + 0.05);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 1.6, 2200 * j, [0.16, 0.04], t0, 0.05);
       break;
     }
   }
@@ -534,28 +486,15 @@ export function playWeaponSfx(
 function addElementFlavor(rack: DungeonAudioBus, dest: AudioNode, element: Element, t0: number, level: number): void {
   const c = rack.ctx, j = jitter(0.08);
   if (element === 'fire') {
-    const s = c.createBufferSource(); s.buffer = rack.pinkNoise;
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800 * j; bp.Q.value = 1.2;
-    const g = c.createGain(); g.gain.setValueAtTime(0.14 * level, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-    s.connect(bp); bp.connect(g); g.connect(dest); s.start(t0 + 0.01); s.stop(t0 + 0.14);
+    noise(c, dest, rack.pinkNoise, 'bandpass', 1.2, 1800 * j, [0.14 * level, 0.11], t0 + 0.01, 0.13);
   } else if (element === 'frost') {
-    const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = 2850 * j;
-    const g = c.createGain(); g.gain.setValueAtTime(0.09 * level, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
-    o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + 0.16);
+    tone(c, dest, 'sine', 2850 * j, [0.09 * level, 0.14], t0, 0.16);
   } else if (element === 'storm') {
-    const s = c.createBufferSource(); s.buffer = rack.whiteNoise;
-    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5400;
-    const g = c.createGain(); g.gain.setValueAtTime(0.15 * level, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05);
-    s.connect(hp); hp.connect(g); g.connect(dest); s.start(t0); s.stop(t0 + 0.06);
+    noise(c, dest, rack.whiteNoise, 'highpass', 1, 5400, [0.15 * level, 0.05], t0, 0.06);
   } else if (element === 'venom') {
-    const o = c.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(280 * j, t0); o.frequency.exponentialRampToValueAtTime(640 * j, t0 + 0.09);
-    const g = c.createGain(); g.gain.setValueAtTime(0.1 * level, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
-    o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + 0.12);
+    tone(c, dest, 'sine', [280 * j, 640 * j, 0.09], [0.1 * level, 0.11], t0, 0.12);
   } else if (element === 'arcane') {
-    const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = 1175 * j;
-    const g = c.createGain(); g.gain.setValueAtTime(0.08 * level, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
-    o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + 0.17);
+    tone(c, dest, 'triangle', 1175 * j, [0.08 * level, 0.15], t0, 0.17);
   }
 }
 
@@ -571,15 +510,9 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
   switch (kind) {
     case 'hit': {
       // Meaty muted impact thud + crisp transient slap
-      const thud = c.createOscillator(); thud.type = 'sine';
-      thud.frequency.setValueAtTime(145 * j, t0); thud.frequency.exponentialRampToValueAtTime(48 * j, t0 + 0.07);
-      const tg = c.createGain(); tg.gain.setValueAtTime(0.28, t0); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.08);
-      thud.connect(tg); tg.connect(sum); thud.start(t0); thud.stop(t0 + 0.09);
+      tone(c, sum, 'sine', [145 * j, 48 * j, 0.07], [0.28, 0.08], t0, 0.09);
 
-      const slap = c.createBufferSource(); slap.buffer = rack.whiteNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1950 * j; bp.Q.value = 1.4;
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.18, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.032);
-      slap.connect(bp); bp.connect(sg); sg.connect(sum); slap.start(t0); slap.stop(t0 + 0.04);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 1.4, 1950 * j, [0.18, 0.032], t0, 0.04);
 
       if (opts.element && opts.element !== 'normal') addElementFlavor(rack, sum, opts.element, t0, 0.45);
       connectSfx(rack, sum, pan, 0.18);
@@ -588,65 +521,36 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     case 'crit': {
       // Ringing steel clang + deep sub thump + crystalline ping
-      const sub = c.createOscillator(); sub.type = 'sine';
-      sub.frequency.setValueAtTime(170 * j, t0); sub.frequency.exponentialRampToValueAtTime(46, t0 + 0.11);
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.32, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-      sub.connect(sg); sg.connect(sum); sub.start(t0); sub.stop(t0 + 0.13);
+      tone(c, sum, 'sine', [170 * j, 46, 0.11], [0.32, 0.12], t0, 0.13);
 
       for (const [hz, amp, d] of [[1174.7 * j, 0.17, 0.22], [2349.3 * j, 0.11, 0.18], [3220 * j, 0.08, 0.11]] as const) {
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = clampF(c, hz);
-        const g = c.createGain(); g.gain.setValueAtTime(amp, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-        o.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + d + 0.02);
+        tone(c, sum, 'triangle', clampF(c, hz), [amp, d], t0, d + 0.02);
       }
-      const snap = c.createBufferSource(); snap.buffer = rack.whiteNoise;
-      const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 3800; hp.Q.value = 1.8;
-      const ng = c.createGain(); ng.gain.setValueAtTime(0.2, t0); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
-      snap.connect(hp); hp.connect(ng); ng.connect(sum); snap.start(t0); snap.stop(t0 + 0.05);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 1.8, 3800, [0.2, 0.04], t0, 0.05);
       connectSfx(rack, sum, pan, 0.36);
       return;
     }
 
     case 'kill': {
       // Crunchy burst + musical pentatonic confirmation chime (climbs with streak)
-      const cr = c.createBufferSource(); cr.buffer = rack.pinkNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.3;
-      bp.frequency.setValueAtTime(2200 * j, t0); bp.frequency.exponentialRampToValueAtTime(420, t0 + 0.12);
-      const cg = c.createGain(); cg.gain.setValueAtTime(0.22, t0); cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.13);
-      cr.connect(bp); bp.connect(cg); cg.connect(sum); cr.start(t0); cr.stop(t0 + 0.14);
+      noise(c, sum, rack.pinkNoise, 'bandpass', 1.3, [2200 * j, 420, 0.12], [0.22, 0.13], t0, 0.14);
 
-      const th = c.createOscillator(); th.type = 'sine';
-      th.frequency.setValueAtTime(160 * j, t0); th.frequency.exponentialRampToValueAtTime(42, t0 + 0.13);
-      const tg = c.createGain(); tg.gain.setValueAtTime(0.26, t0); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
-      th.connect(tg); tg.connect(sum); th.start(t0); th.stop(t0 + 0.15);
+      tone(c, sum, 'sine', [160 * j, 42, 0.13], [0.26, 0.14], t0, 0.15);
 
       const st = opts.streak ?? 0;
       const noteF = mtof(69 + PENTA[st % PENTA.length]);
-      const ch = c.createOscillator(); ch.type = 'triangle'; ch.frequency.value = noteF;
-      const chg = c.createGain(); chg.gain.setValueAtTime(0.0001, t0 + 0.02);
-      chg.gain.linearRampToValueAtTime(0.11, t0 + 0.032);
-      chg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
-      ch.connect(chg); chg.connect(sum); ch.start(t0 + 0.02); ch.stop(t0 + 0.22);
+      tone(c, sum, 'triangle', noteF, [0.11, 0.18, 0.012], t0 + 0.02, 0.2);
       connectSfx(rack, sum, pan, 0.3);
       return;
     }
 
     case 'explode': {
       // Cinema-grade explosion: sub drop + shockwave sweep + crackling debris + hall tail
-      const sub = c.createOscillator(); sub.type = 'sine';
-      sub.frequency.setValueAtTime(140, t0); sub.frequency.exponentialRampToValueAtTime(28, t0 + 0.34);
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.45, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
-      sub.connect(sg); sg.connect(sum); sub.start(t0); sub.stop(t0 + 0.42);
+      tone(c, sum, 'sine', [140, 28, 0.34], [0.45, 0.38], t0, 0.42);
 
-      const blast = c.createBufferSource(); blast.buffer = rack.pinkNoise; blast.loop = true;
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.4;
-      lp.frequency.setValueAtTime(2800, t0); lp.frequency.exponentialRampToValueAtTime(180, t0 + 0.42);
-      const bg = c.createGain(); bg.gain.setValueAtTime(0.42, t0); bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.46);
-      blast.connect(lp); lp.connect(bg); bg.connect(sum); blast.start(t0); blast.stop(t0 + 0.5);
+      noise(c, sum, rack.pinkNoise, 'lowpass', 1.4, [2800, 180, 0.42], [0.42, 0.46], t0, 0.5, true);
 
-      const crack = c.createBufferSource(); crack.buffer = rack.whiteNoise;
-      const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 3400; hp.Q.value = 1.0;
-      const cg = c.createGain(); cg.gain.setValueAtTime(0.28, t0); cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.06);
-      crack.connect(hp); hp.connect(cg); cg.connect(sum); crack.start(t0); crack.stop(t0 + 0.07);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 1.0, 3400, [0.28, 0.06], t0, 0.07);
       connectSfx(rack, sum, pan, 0.52);
       return;
     }
@@ -654,10 +558,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'strike': {
       // Under the weapon's own shot: a rising sweep (spin), a hard crack (pierce) or a deep blast (blast, burst)
       const shape = STRIKE_SHAPE[opts.weapon ?? 'bolt'], deep = shape === 'blast' || shape === 'burst';
-      const sub = c.createOscillator(); sub.type = 'sine';
-      sub.frequency.setValueAtTime(deep ? 150 : 190, t0); sub.frequency.exponentialRampToValueAtTime(deep ? 30 : 48, t0 + (deep ? 0.34 : 0.18));
-      const sg = c.createGain(); sg.gain.setValueAtTime(deep ? 0.45 : 0.36, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + (deep ? 0.38 : 0.22));
-      sub.connect(sg); sg.connect(sum); sub.start(t0); sub.stop(t0 + 0.42);
+      tone(c, sum, 'sine', [deep ? 150 : 190, deep ? 30 : 48, deep ? 0.34 : 0.18], [deep ? 0.45 : 0.36, deep ? 0.38 : 0.22], t0, 0.42);
 
       const n = c.createBufferSource(); n.buffer = shape === 'pierce' ? rack.whiteNoise : rack.pinkNoise; n.loop = true;
       const bp = c.createBiquadFilter(); bp.type = deep ? 'lowpass' : 'bandpass'; bp.Q.value = deep ? 1.2 : 1.6;
@@ -672,21 +573,11 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     case 'hurt': {
       // Visceral body impact + metallic armor crunch
-      const th = c.createOscillator(); th.type = 'sine';
-      th.frequency.setValueAtTime(125, t0); th.frequency.exponentialRampToValueAtTime(36, t0 + 0.18);
-      const tg = c.createGain(); tg.gain.setValueAtTime(0.38, t0); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
-      th.connect(tg); tg.connect(sum); th.start(t0); th.stop(t0 + 0.22);
+      tone(c, sum, 'sine', [125, 36, 0.18], [0.38, 0.2], t0, 0.22);
 
-      const gr = c.createOscillator(); gr.type = 'sawtooth';
-      gr.frequency.setValueAtTime(185, t0); gr.frequency.exponentialRampToValueAtTime(68, t0 + 0.16);
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 620;
-      const gg = c.createGain(); gg.gain.setValueAtTime(0.22, t0); gg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
-      gr.connect(lp); lp.connect(gg); gg.connect(sum); gr.start(t0); gr.stop(t0 + 0.2);
+      tone(c, sum, 'sawtooth', [185, 68, 0.16], [0.22, 0.18], t0, 0.2, 620);
 
-      const cr = c.createBufferSource(); cr.buffer = rack.pinkNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.2;
-      const cg = c.createGain(); cg.gain.setValueAtTime(0.22, t0); cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-      cr.connect(bp); bp.connect(cg); cg.connect(sum); cr.start(t0); cr.stop(t0 + 0.14);
+      noise(c, sum, rack.pinkNoise, 'bandpass', 1.2, 900, [0.22, 0.12], t0, 0.14);
       connectSfx(rack, sum, 0, 0.25);
       return;
     }
@@ -694,9 +585,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'wardBlock': {
       // Crystalline runic shield deflection ping
       for (const [hz, amp, d] of [[987.8, 0.18, 0.22], [1480, 0.14, 0.18], [2960, 0.08, 0.12]] as const) {
-        const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = hz * j;
-        const g = c.createGain(); g.gain.setValueAtTime(amp, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-        o.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + d + 0.02);
+        tone(c, sum, 'sine', hz * j, [amp, d], t0, d + 0.02);
       }
       connectSfx(rack, sum, 0, 0.42);
       return;
@@ -710,23 +599,17 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
       for (const [ratio, amp, d] of partials) {
         const pf = baseF * ratio * jitter(0.02);
         if (pf > c.sampleRate * 0.44) continue;
-        const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = pf;
-        const g = c.createGain(); g.gain.setValueAtTime(amp, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-        o.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + d + 0.02);
+        tone(c, sum, 'sine', pf, [amp, d], t0, d + 0.02);
       }
       // Second micro-clink bounce 42 ms later for real coin feel
-      const bounce = c.createOscillator(); bounce.type = 'sine'; bounce.frequency.value = clampF(c, baseF * 1.5);
-      const bg = c.createGain(); bg.gain.setValueAtTime(0.11, t0 + 0.042); bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
-      bounce.connect(bg); bg.connect(sum); bounce.start(t0 + 0.042); bounce.stop(t0 + 0.22);
+      tone(c, sum, 'sine', clampF(c, baseF * 1.5), [0.11, 0.158], t0 + 0.042, 0.178);
       connectSfx(rack, sum, pan, 0.3);
       return;
     }
 
     case 'pickup': {
       for (const [hz, d] of [[587.3, 0], [880, 0.055], [1174.7, 0.11]] as const) {
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
-        const g = c.createGain(); g.gain.setValueAtTime(0.15, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.18);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.2);
+        tone(c, sum, 'triangle', hz, [0.15, 0.18], t0 + d, 0.2);
       }
       connectSfx(rack, sum, pan, 0.35);
       return;
@@ -734,10 +617,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     case 'equip': {
       // Steel buckle click + warm confirming fifth
-      const clk = c.createBufferSource(); clk.buffer = rack.whiteNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = 3.2;
-      const cg = c.createGain(); cg.gain.setValueAtTime(0.2, t0); cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.025);
-      clk.connect(bp); bp.connect(cg); cg.connect(sum); clk.start(t0); clk.stop(t0 + 0.03);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 3.2, 3200, [0.2, 0.025], t0, 0.03);
 
       for (const [hz, d] of [[392, 0.02], [587.3, 0.08], [784, 0.14]] as const) {
         const o = c.createOscillator(); o.setPeriodicWave(rack.wave('lute')); o.frequency.value = hz;
@@ -754,11 +634,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
       const notes = [62, 66, 69, 74, 78, 81, 86];
       notes.forEach((m, i) => {
         const dt = i * 0.055;
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = mtof(m);
-        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0 + dt);
-        g.gain.linearRampToValueAtTime(0.16, t0 + dt + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.65);
-        o.connect(g); g.connect(sum); o.start(t0 + dt); o.stop(t0 + dt + 0.7);
+        tone(c, sum, 'triangle', mtof(m), [0.16, 0.65, 0.008], t0 + dt, 0.7);
       });
       connectSfx(rack, sum, 0, 0.65);
       return;
@@ -783,16 +659,10 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     case 'potion': {
       // Cork pop + bubbling liquid sweep + warm healing shimmer
-      const cork = c.createOscillator(); cork.type = 'sine';
-      cork.frequency.setValueAtTime(260, t0); cork.frequency.exponentialRampToValueAtTime(720, t0 + 0.045);
-      const cg = c.createGain(); cg.gain.setValueAtTime(0.22, t0); cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.055);
-      cork.connect(cg); cg.connect(sum); cork.start(t0); cork.stop(t0 + 0.065);
+      tone(c, sum, 'sine', [260, 720, 0.045], [0.22, 0.055], t0, 0.065);
 
       for (const [d, f0, f1] of [[0.06, 360, 620], [0.13, 440, 780], [0.21, 587, 1175]] as const) {
-        const o = c.createOscillator(); o.type = 'sine';
-        o.frequency.setValueAtTime(f0, t0 + d); o.frequency.exponentialRampToValueAtTime(f1, t0 + d + 0.12);
-        const g = c.createGain(); g.gain.setValueAtTime(0.14, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.22);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.24);
+        tone(c, sum, 'sine', [f0, f1, 0.12], [0.14, 0.22], t0 + d, 0.24);
       }
       connectSfx(rack, sum, 0, 0.42);
       return;
@@ -800,17 +670,9 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     case 'door': {
       // Heavy stone portcullis grind + low resonant latch thud
-      const grind = c.createBufferSource(); grind.buffer = rack.pinkNoise; grind.loop = true;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.6;
-      bp.frequency.setValueAtTime(280, t0); bp.frequency.exponentialRampToValueAtTime(140, t0 + 0.28);
-      const gg = c.createGain(); gg.gain.setValueAtTime(0.0001, t0); gg.gain.linearRampToValueAtTime(0.28, t0 + 0.04);
-      gg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
-      grind.connect(bp); bp.connect(gg); gg.connect(sum); grind.start(t0); grind.stop(t0 + 0.33);
+      noise(c, sum, rack.pinkNoise, 'bandpass', 1.6, [280, 140, 0.28], [0.28, 0.3, 0.04], t0, 0.33, true);
 
-      const th = c.createOscillator(); th.type = 'sine';
-      th.frequency.setValueAtTime(98, t0 + 0.22); th.frequency.exponentialRampToValueAtTime(38, t0 + 0.36);
-      const tg = c.createGain(); tg.gain.setValueAtTime(0.32, t0 + 0.22); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
-      th.connect(tg); tg.connect(sum); th.start(t0 + 0.22); th.stop(t0 + 0.4);
+      tone(c, sum, 'sine', [98, 38, 0.14], [0.32, 0.16], t0 + 0.22, 0.18);
       connectSfx(rack, sum, 0, 0.55);
       return;
     }
@@ -818,16 +680,11 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'stairs': {
       // 3 echoing stone footsteps + warm resolving descent chord
       [0, 0.13, 0.26].forEach((d, i) => {
-        const s = c.createBufferSource(); s.buffer = rack.pinkNoise;
-        const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520 - i * 80; bp.Q.value = 1.8;
-        const g = c.createGain(); g.gain.setValueAtTime(0.18 - i * 0.03, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.07);
-        s.connect(bp); bp.connect(g); g.connect(sum); s.start(t0 + d); s.stop(t0 + d + 0.08);
+        noise(c, sum, rack.pinkNoise, 'bandpass', 1.8, 520 - i * 80, [0.18 - i * 0.03, 0.07], t0 + d, 0.08);
       });
       [62, 57, 50].forEach((m, i) => {
         const d = 0.08 + i * 0.12;
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = mtof(m);
-        const g = c.createGain(); g.gain.setValueAtTime(0.14, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.5);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.55);
+        tone(c, sum, 'triangle', mtof(m), [0.14, 0.5], t0 + d, 0.55);
       });
       connectSfx(rack, sum, 0, 0.65);
       return;
@@ -836,11 +693,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'shrine': {
       // Mystical singing bowl + choral fifth bloom
       for (const [hz, amp] of [[293.7, 0.16], [440, 0.13], [587.3, 0.1], [880, 0.07]] as const) {
-        const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = hz;
-        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0);
-        g.gain.linearRampToValueAtTime(amp, t0 + 0.16);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.05);
-        o.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + 1.1);
+        tone(c, sum, 'sine', hz, [amp, 1.05, 0.16], t0, 1.1);
       }
       connectSfx(rack, sum, 0, 0.72);
       return;
@@ -849,9 +702,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'reward': {
       [62, 66, 69, 74].forEach((m, i) => {
         const d = i * 0.055;
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = mtof(m);
-        const g = c.createGain(); g.gain.setValueAtTime(0.16, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.34);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.38);
+        tone(c, sum, 'triangle', mtof(m), [0.16, 0.34], t0 + d, 0.38);
       });
       connectSfx(rack, sum, 0, 0.48);
       return;
@@ -882,10 +733,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.7);
         o.connect(lp); lp.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.75);
       }
-      const sub = c.createOscillator(); sub.type = 'sine';
-      sub.frequency.setValueAtTime(92, t0); sub.frequency.exponentialRampToValueAtTime(38, t0 + 0.35);
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.3, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.45);
-      sub.connect(sg); sg.connect(sum); sub.start(t0); sub.stop(t0 + 0.5);
+      tone(c, sum, 'sine', [92, 38, 0.35], [0.3, 0.45], t0, 0.5);
       connectSfx(rack, sum, 0, 0.7);
       return;
     }
@@ -893,10 +741,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'spinup': {
       // Spin-up call: three quickening rising ticks into a bright held note ("legs faster")
       for (const [hz, d, dur] of [[587.3, 0, 0.07], [740, 0.11, 0.07], [880, 0.2, 0.07], [1174.7, 0.28, 0.3]] as const) {
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
-        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0 + d); g.gain.linearRampToValueAtTime(0.15, t0 + d + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + dur);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + dur + 0.03);
+        tone(c, sum, 'triangle', hz, [0.15, dur, 0.008], t0 + d, dur + 0.03);
       }
       connectSfx(rack, sum, 0, 0.4);
       return;
@@ -904,10 +749,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     case 'select': {
       // Warm medieval wooden tap
-      const o = c.createOscillator(); o.type = 'triangle';
-      o.frequency.setValueAtTime(520 * j, t0); o.frequency.exponentialRampToValueAtTime(340 * j, t0 + 0.035);
-      const g = c.createGain(); g.gain.setValueAtTime(0.11, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.045);
-      o.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + 0.055);
+      tone(c, sum, 'triangle', [520 * j, 340 * j, 0.035], [0.11, 0.045], t0, 0.055);
       connectSfx(rack, sum, 0, 0.12);
       return;
     }
@@ -915,9 +757,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'buy': {
       playDungeonSfx(rack, 'coin', { streak: 3, vol: 0.75 * vol });
       for (const [hz, d] of [[587.3, 0.05], [880, 0.11]] as const) {
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
-        const g = c.createGain(); g.gain.setValueAtTime(0.14, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.22);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.24);
+        tone(c, sum, 'triangle', hz, [0.14, 0.22], t0 + d, 0.24);
       }
       connectSfx(rack, sum, 0, 0.35);
       return;
@@ -926,23 +766,14 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     case 'deny': {
       // Soft dull wooden double-thud
       for (const [hz, d] of [[170, 0], [135, 0.075]] as const) {
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
-        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 460;
-        const g = c.createGain(); g.gain.setValueAtTime(0.18, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.08);
-        o.connect(lp); lp.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.09);
+        tone(c, sum, 'triangle', hz, [0.18, 0.08], t0 + d, 0.09, 460);
       }
       connectSfx(rack, sum, 0, 0.12);
       return;
     }
 
     case 'dodgeRoll': {
-      const air = c.createBufferSource(); air.buffer = rack.pinkNoise;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.1;
-      bp.frequency.setValueAtTime(520, t0); bp.frequency.exponentialRampToValueAtTime(1600, t0 + 0.06);
-      bp.frequency.exponentialRampToValueAtTime(420, t0 + 0.16);
-      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.22, t0 + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.17);
-      air.connect(bp); bp.connect(g); g.connect(sum); air.start(t0); air.stop(t0 + 0.19);
+      noise(c, sum, rack.pinkNoise, 'bandpass', 1.1, [520, 1600, 0.06, 420, 0.16], [0.22, 0.17, 0.03], t0, 0.19);
       connectSfx(rack, sum, 0, 0.2);
       return;
     }
@@ -951,11 +782,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
       // Shimmering runic barrier activation
       [587.3, 880, 1174.7, 1760].forEach((hz, i) => {
         const d = i * 0.035;
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
-        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0 + d);
-        g.gain.linearRampToValueAtTime(0.14, t0 + d + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.36);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.4);
+        tone(c, sum, 'triangle', hz, [0.14, 0.36, 0.015], t0 + d, 0.4);
       });
       connectSfx(rack, sum, 0, 0.55);
       return;
@@ -1023,17 +850,12 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     case 'bossExposed': {
       // Dramatic guard-shatter crystal break + heroic punish chord
-      const sh = c.createBufferSource(); sh.buffer = rack.whiteNoise;
-      const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 4600; hp.Q.value = 1.6;
-      const sg = c.createGain(); sg.gain.setValueAtTime(0.24, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-      sh.connect(hp); hp.connect(sg); sg.connect(sum); sh.start(t0); sh.stop(t0 + 0.14);
+      noise(c, sum, rack.whiteNoise, 'bandpass', 1.6, 4600, [0.24, 0.12], t0, 0.14);
 
       const notes = opts.parried ? [523.3, 784, 1046.5, 1568] : [440, 659.3, 880];
       notes.forEach((hz, i) => {
         const d = i * 0.04;
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
-        const g = c.createGain(); g.gain.setValueAtTime(0.19, t0 + d); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.45);
-        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.48);
+        tone(c, sum, 'triangle', hz, [0.19, 0.45], t0 + d, 0.48);
       });
       connectSfx(rack, sum, 0, 0.6);
       return;
@@ -1078,9 +900,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
     default: {
       // Fallback soft chime for any unrecognized cue
-      const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = 660 * j;
-      const g = c.createGain(); g.gain.setValueAtTime(0.1, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-      o.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + 0.14);
+      tone(c, sum, 'triangle', 660 * j, [0.1, 0.12], t0, 0.14);
       connectSfx(rack, sum, pan, 0.25);
     }
   }

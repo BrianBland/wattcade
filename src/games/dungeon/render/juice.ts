@@ -3,11 +3,11 @@
 // - Elemental impact sparks, kill bursts, and victory confetti particles
 // - Pure-visual enemy knockback recoil on damage
 // - Screen-edge vignette flashes (hurt, Ward parry, Second Wind, Fired Up)
-// - Active HUD buff pills (Fired Up, In Rhythm, Ward, Rally)
+// - Active HUD buff pills (Fired Up, Ward, Rally)
 import { ELEMENT_COLORS } from '../sim/loot';
 import type { DungeonSnapshot } from '../sim/types';
 
-export interface JuiceParticle {
+interface JuiceParticle {
   x: number; y: number;   // world tile coords (or screen 0..1 when screen=true)
   vx: number; vy: number;
   life: number; maxLife: number;
@@ -16,14 +16,14 @@ export interface JuiceParticle {
   screen?: boolean;
 }
 
-export interface BuffPill {
+interface BuffPill {
   id: string;
   label: string;
   color: string;
   fill?: number; // 0..1 optional progress bar
 }
 
-export interface EdgeFlash {
+interface EdgeFlash {
   color: string;
   alpha: number;
 }

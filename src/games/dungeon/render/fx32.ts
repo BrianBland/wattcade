@@ -1,7 +1,7 @@
 // Zone atmosphere for the 32 px renderer: Crypt ground fog, falling grit, rising Deep embers, and refracting crystals.
 // All of it is pixel-stepped (dithered alpha, 1 px motes) so it matches the art; positions come from time and hashes only.
-const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+export const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 let fogC: HTMLCanvasElement | null = null;
 /** A 192x96 tileable fog sheet: soft banks rendered as ordered dither, so it reads as pixel fog, not a blur. */

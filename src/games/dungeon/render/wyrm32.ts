@@ -3,7 +3,7 @@
 // like a classic arcade snake, with horned dragon head, glowing storm dorsal spines, and forked tail.
 import { pixelDisc, pixelRing } from './pixel';
 
-export interface WyrmSeg {
+interface WyrmSeg {
   x: number;
   y: number;
   ang: number;

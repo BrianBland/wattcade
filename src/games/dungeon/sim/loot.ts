@@ -75,7 +75,7 @@ const PREFIX = [['Rusty', 'Plain', 'Worn'], ['Fine', 'Keen', 'Charged'], ['Runed
 const ELEMENT_SUFFIX: Record<Element, string> = { normal: 'of Steel', arcane: 'of Whispers', fire: 'of Embers', frost: 'of Rime', venom: 'of Blight', storm: 'of Thunder' };
 
 /** Item power growth per item level (enemy HP grows a bit faster, so upgrades matter). */
-export const levelMult = (lvl: number) => Math.pow(1.17, lvl - 1);
+const levelMult = (lvl: number) => Math.pow(1.17, lvl - 1);
 
 export function rollRarity(rng: () => number, bump = 0): Rarity {
   const r = rng();
@@ -118,8 +118,7 @@ export function makeUnique(rng: () => number, level: number): Weapon {
   return w;
 }
 
-export function starterWeapon(level = 1, rng?: () => number): Weapon {
-  if (level > 1 && rng) return makeWeapon(rng, level, 1, 'bolt');
+export function starterWeapon(): Weapon {
   const b = BASES.bolt;
   const w: Weapon = { name: 'Apprentice Wand', base: 'bolt', level: 1, rarity: 0, element: 'arcane', dmg: 0.9, rate: 1, count: 1, spread: 0, speed: b.speed, range: b.range, pierce: 0, chain: 0, blast: 0, bounce: 0, plus: 0, score: 0 };
   w.score = weaponScore(w);
@@ -129,13 +128,13 @@ export function starterWeapon(level = 1, rng?: () => number): Weapon {
 // ---------- gear ----------
 export type Slot = 'helm' | 'armor' | 'boots' | 'ring';
 export const SLOTS: Slot[] = ['helm', 'armor', 'boots', 'ring'];
-export interface GearStats { maxHp: number; armor: number; speed: number; dmgPct: number; crit: number; regen: number }
+interface GearStats { maxHp: number; armor: number; speed: number; dmgPct: number; crit: number; regen: number }
 export interface Gear { name: string; slot: Slot; level: number; rarity: Rarity; stats: GearStats; score: number }
 const GEAR_NAMES: Record<Slot, string[]> = {
   helm: ['Cap', 'Helm', 'Crown'], armor: ['Tunic', 'Mail', 'Plate'], boots: ['Sandals', 'Boots', 'Greaves'], ring: ['Band', 'Ring', 'Signet'],
 };
 
-export function gearScore(s: GearStats): number {
+function gearScore(s: GearStats): number {
   return s.maxHp * 1 + s.armor * 220 + s.speed * 150 + s.dmgPct * 260 + s.crit * 200 + s.regen * 12;
 }
 

@@ -4,7 +4,7 @@
 
 export type StatusKind = 'slimed' | 'headwind' | 'crippled';
 
-export interface StatusDef {
+interface StatusDef {
   kind: StatusKind;
   label: string;
   color: string;

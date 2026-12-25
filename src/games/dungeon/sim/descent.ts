@@ -8,9 +8,9 @@
 /** Boss variants (sprite sheet `boss<variant>`). */
 export const BOSS_NAMES = ['King Gel', 'The Boneshaker', 'The Gear Masher', 'The Lycra Lich', 'King of the Mountains', 'The Headwind Wyrm', 'The Grim Sweeper'] as const;
 export const SWEEPER = 6;
-export const ZONE_NAMES = ['The Keep', 'The Crypt', 'The Catacombs', 'The Deep'] as const;
+const ZONE_NAMES = ['The Keep', 'The Crypt', 'The Catacombs', 'The Deep'] as const;
 
-export interface FloorPlan { floor: number; zone: number; boss: number; final: boolean; name: string }
+interface FloorPlan { floor: number; zone: number; boss: number; final: boolean; name: string }
 const plan = (floor: number, zone: number, boss: number, final = false): FloorPlan =>
   ({ floor, zone, boss, final, name: final ? 'The Broom Wagon' : ZONE_NAMES[zone] });
 export const DESCENT: readonly FloorPlan[] = [
@@ -27,21 +27,20 @@ export function startFloors(delve: number, bestFloor: number): number[] {
 }
 
 /** Categories: the difficulty ladder. A win at the highest unlocked one unlocks the next. */
-export interface Tier {
+interface Tier {
   name: string;
-  stageName: string;
   hp: number; dmg: number; elite: number; curse: number; coins: number;
   roomBonus: number;   // added to base (9 + floor) rooms on floors 1..6 (capped at 18)
   finalRooms: number;  // rooms on Floor 7 (the Broom Wagon)
   blurb: string;
 }
 export const TIERS: readonly Tier[] = [
-  { name: 'Cat 4',      stageName: 'Criterium',   hp: 1,    dmg: 1,    elite: 0,    curse: 0,    coins: 1,    roomBonus: 0, finalRooms: 4, blurb: 'the descent as designed' },
-  { name: 'Cat 3',      stageName: 'Road Race',   hp: 1.4,  dmg: 1.4,  elite: 0.03, curse: 0.02, coins: 1.35, roomBonus: 1, finalRooms: 5, blurb: 'longer floors, tougher foes' },
-  { name: 'Cat 2',      stageName: 'Classic',     hp: 1.95, dmg: 1.95, elite: 0.06, curse: 0.04, coins: 1.8,  roomBonus: 2, finalRooms: 6, blurb: 'longer classic, more elites & curses' },
-  { name: 'Cat 1',      stageName: 'Queen Stage', hp: 2.7,  dmg: 2.7,  elite: 0.09, curse: 0.06, coins: 2.4,  roomBonus: 3, finalRooms: 7, blurb: 'extended climb for strong legs' },
-  { name: 'Pro',        stageName: 'Monument',    hp: 3.8,  dmg: 3.8,  elite: 0.12, curse: 0.08, coins: 3.2,  roomBonus: 4, finalRooms: 8, blurb: 'monument distance, race pace' },
-  { name: 'World Tour', stageName: 'Grand Tour',  hp: 5.3,  dmg: 5.3,  elite: 0.15, curse: 0.1,  coins: 4.2,  roomBonus: 5, finalRooms: 9, blurb: 'full Grand Tour distance' },
+  { name: 'Cat 4',      hp: 1,    dmg: 1,    elite: 0,    curse: 0,    coins: 1,    roomBonus: 0, finalRooms: 4, blurb: 'the descent as designed' },
+  { name: 'Cat 3',      hp: 1.4,  dmg: 1.4,  elite: 0.03, curse: 0.02, coins: 1.35, roomBonus: 1, finalRooms: 5, blurb: 'longer floors, tougher foes' },
+  { name: 'Cat 2',      hp: 1.95, dmg: 1.95, elite: 0.06, curse: 0.04, coins: 1.8,  roomBonus: 2, finalRooms: 6, blurb: 'longer classic, more elites & curses' },
+  { name: 'Cat 1',      hp: 2.7,  dmg: 2.7,  elite: 0.09, curse: 0.06, coins: 2.4,  roomBonus: 3, finalRooms: 7, blurb: 'extended climb for strong legs' },
+  { name: 'Pro',        hp: 3.8,  dmg: 3.8,  elite: 0.12, curse: 0.08, coins: 3.2,  roomBonus: 4, finalRooms: 8, blurb: 'monument distance, race pace' },
+  { name: 'World Tour', hp: 5.3,  dmg: 5.3,  elite: 0.15, curse: 0.1,  coins: 4.2,  roomBonus: 5, finalRooms: 9, blurb: 'full Grand Tour distance' },
 ];
 export const tierOf = (i: number): Tier => TIERS[Math.max(0, Math.min(TIERS.length - 1, Math.floor(i)))];
 /** Compute room count for `floor` at `tierIndex` (respects `baseFinalRooms` override on floor 7). Pure. */

@@ -3,7 +3,7 @@
 // the active stance + weapon (`card`), chips for the other stances (`stance`), then the equipped gear sockets (`gear`;
 // these wrap onto a row above the card when the screen is too narrow).
 export interface Rect { x: number; y: number; w: number; h: number }
-export interface RunLayout { playH: number; card: Rect; stance: Rect; gear: Rect }
+interface RunLayout { playH: number; card: Rect; gear: Rect }
 export interface PlayerHudLayout {
   bounds: Rect;
   crest: Rect;
@@ -20,7 +20,7 @@ export interface PlayerHudLayout {
 
 /** Boxless top-left player HUD geometry: ornate Level Crest anchoring beveled HP/XP bars,
  *  floating stage/gold header, full-scale Bidon potions, Second Wind wing emblem, and SP pill. */
-export function playerHudLayout(W: number, H: number, hu: number, hasSkillBadge = false, hasBuffs = false): PlayerHudLayout {
+export function playerHudLayout(W: number, hu: number, hasSkillBadge = false, hasBuffs = false): PlayerHudLayout {
   const pad = 14 * hu;
   const maxW = Math.max(150 * hu, Math.min(206 * hu, W - 2 * pad));
   const crestSz = 32 * hu;
@@ -40,7 +40,6 @@ export function playerHudLayout(W: number, H: number, hu: number, hasSkillBadge 
   const buffY = perkY + perkH + (hasSkillBadge ? 3 * hu : 0);
   const buffH = hasBuffs ? 18 * hu : 0;
   const toastY = buffY + buffH + 4 * hu;
-  void H;
   return {
     bounds: { x: pad, y: pad, w: barX + barW - pad, h: boundsH },
     crest: { x: pad, y: crestY, w: crestSz, h: crestSz },
@@ -65,19 +64,17 @@ export function bossHudLayout(W: number, H: number, insetBottom: number, hu: num
   return { x, y, w: Math.max(0, Math.min(w, W - pad - x)), h };
 }
 
-export function runLayout(W: number, H: number, insetBottom: number, u: number, nChips = 2, occlusions?: readonly Rect[], nGear = 4): RunLayout {
-  const pad = 8 * u, base = H - insetBottom, h = 28 * u, chip = 34 * u, gap = 3 * u, sock = h;
-  const chipsW = nChips > 0 ? nChips * chip + (nChips - 1) * gap : 0;
+export function runLayout(W: number, H: number, insetBottom: number, u: number, occlusions?: readonly Rect[], nGear = 4): RunLayout {
+  const pad = 8 * u, base = H - insetBottom, h = 28 * u, gap = 3 * u, sock = h;
   const gearW = nGear > 0 ? nGear * sock + (nGear - 1) * gap : 0;
-  const cardW = Math.min(200 * u, Math.max(0, W - 2 * pad - chipsW - gap));
-  const oneRow = pad + cardW + gap + chipsW + 2 * gap + gearW + pad <= W;
+  const cardW = Math.min(200 * u, Math.max(0, W - 2 * pad - gap));
+  const oneRow = pad + cardW + gap + 2 * gap + gearW + pad <= W;
   // Use the free space beside floating actions, but stay above any HUD that spans the inventory.
-  const rowRight = pad + cardW + gap + chipsW + (oneRow ? 2 * gap + gearW : 0);
+  const rowRight = pad + cardW + gap + (oneRow ? 2 * gap + gearW : 0);
   const occupied = occlusions?.filter(r => r.x < rowRight + pad && r.x + r.w > 0);
   const rowBase = occupied?.length ? Math.min(...occupied.map(r => r.y)) : base;
   const y = rowBase - pad - h;
   const card = { x: pad, y, w: cardW, h };
-  const stance = { x: pad + cardW + gap, y, w: chipsW, h };
-  const gear = oneRow ? { x: stance.x + chipsW + 2 * gap, y, w: gearW, h } : { x: pad, y: y - h - gap, w: gearW, h };
-  return { playH: Math.min(base - pad - h, gear.y) - 4 * u, card, stance, gear };
+  const gear = oneRow ? { x: pad + cardW + 3 * gap, y, w: gearW, h } : { x: pad, y: y - h - gap, w: gearW, h };
+  return { playH: Math.min(base - pad - h, gear.y) - 4 * u, card, gear };
 }

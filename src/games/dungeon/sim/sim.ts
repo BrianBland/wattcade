@@ -4,7 +4,7 @@ import {
   ELEMENT_COLORS, RARITY_COLORS, SLOTS, UNIQUES, makeGear, makeUnique, makeWeapon, pickWeaponStyle, rollRarity, sellValue, starterWeapon, weaponScore,
   type Gear, type Rarity, type Slot, type Weapon,
 } from './loot';
-import { DEFAULT_ZONE_REFILL, completeCooldown, startCooldown, effortFlourish, effortTint, refillRate, tickCooldown } from '../../../core/cooldown';
+import { DEFAULT_ZONE_REFILL, completeCooldown, startCooldown, effortFlourish, effortTint, readyFrac, refillRate, tickCooldown, type Cooldown } from '../../../core/cooldown';
 import { DEFAULT_CFG, DEFAULT_TARGETS, newFloor, spinupCalled, stepDirector, type DirectorCfg, type DirectorState, type Seg } from './director';
 import { sprintBreak, DEFAULT_BOSS, bossDamageMult, bossStunned, newBoss, strikeBoss, stepBoss, tideBonus, type BossCfg, type BossState } from './boss';
 import {
@@ -16,7 +16,7 @@ import {
   investSkillNode, maxTreePoints, nodeState, quickPickCards, suggestQuickPick, totalSpentPoints,
   type SkillRanks, type TreeMods,
 } from './skillTree';
-import { clearLine, cadenceSpeed, findPath, readyFrac, shouldAutoPotion, standoff, type ActionId, type Cooldown } from './ai';
+import { clearLine, cadenceSpeed, findPath, shouldAutoPotion, standoff, type ActionId } from './ai';
 import { DELVE_MAX, RETIRED, UPGRADES, spentOn, autoInvest, lvl, metaMods, upgradeCost, type Levels, type MetaMods } from './meta';
 import { BOSS_NAMES, FLOORS, SWEEPER, TIERS, floorRoomCount, planFor, tierOf, unlockAfterWin, type RunResult } from './descent';
 import { ARCHETYPE_STRIKE, arcanePulseProc, onKillElementProc, stormChainTargets } from './elementProcs';
@@ -78,6 +78,8 @@ const CURSES: Record<CurseKind, { name: string; desc: string; color: string; dur
 const CURSE_KINDS = Object.keys(CURSES) as CurseKind[];
 const PLAYER_R = 0.35, MAX_FX = 140;
 const HERO_WALL_R = 0.3;
+/** Angle difference wrapped to -PI..PI. */
+const wrapPi = (a: number) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
@@ -94,13 +96,13 @@ export interface DungeonOpts {
   /** headless skill-tree policy: 'suggest' (default), 'first', 'none' (bank without auto-popup) */
   skills?: 'suggest' | 'first' | 'none';
 }
-export interface DungeonTotals { runs: number; deaths: number; floors: number; bosses: number; coins: number; climbs?: number }
+interface DungeonTotals { runs: number; deaths: number; floors: number; bosses: number; coins: number; climbs?: number }
 export interface DungeonSave {
   ver?: number; bank?: number; upgrades?: Levels; bestFloor?: number; runs?: number; autoInvest?: boolean;
   archetype?: ArchetypeId; climbs?: number; totals?: DungeonTotals; erg?: boolean;
   tier?: number; tierUnlocked?: number; wins?: number[]; bestWinS?: number;
 }
-export const SAVE_VER = 4;
+const SAVE_VER = 4;
 
 /** Upgrade an old save in place: refunds retired upgrades (Swiftness, Arcanist stance) as coins and initializes archetype/climbs. Pure. */
 export function migrateSave(s: DungeonSave | null | undefined): DungeonSave {
@@ -277,7 +279,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   let climbsTotal = saved.climbs ?? totals.climbs ?? 0;
   let tierUnlocked = clamp(saved.tierUnlocked ?? 0, 0, TIERS.length - 1), tier = clamp(saved.tier ?? tierUnlocked, 0, tierUnlocked), runTier = tier;
   const wins: number[] = TIERS.map((_, i) => saved.wins?.[i] ?? 0);
-  let bestWinS = saved.bestWinS ?? 0, runT0 = 0, runKills0 = 0, runBosses0 = 0, runClimbs0 = 0, descentsWon = 0, lastRun: RunResult | undefined;
+  let grimpeurKnown = false, bestWinS = saved.bestWinS ?? 0, runT0 = 0, runKills0 = 0, runBosses0 = 0, runClimbs0 = 0, descentsWon = 0, lastRun: RunResult | undefined;
   const T = () => tierOf(runTier);
   let mods: MetaMods = metaMods(levels, bestFloor);
   let startFloor = clamp(opts?.floor ?? 1, 1, FLOORS);
@@ -303,7 +305,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     manual: boolean;
     reason: string;
   } | null = null;
-  let tm: TreeMods = computeTreeMods(archetype, skillRanks, { cadence: 0, powerZone: 1, effortZone: 1, sprinting: false, firedUp: false, climbing: false });
+  let tm: TreeMods = computeTreeMods(archetype, skillRanks, { cadence: 0, powerZone: 1, sprinting: false, firedUp: false, climbing: false });
 
   // Dynamic skill-tree & diegetic status runtime state (per run)
   let wardBlocks = 0;
@@ -363,13 +365,13 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   const P = {
     x: 0, y: 0, hp: 0, maxHp: 0, shield: 0, potions: 3, ward: 0, rally: 0, lastPotionT: -99, rollCd: 0, rollT: 0, rollDx: 0, rollDy: 0,
     invuln: 0, hurtT: -99, aim: 0, lastShotRevs: ctx.bike().crankRevs, onSwamp: false, speedMult: 1, moveAng: 0, moving: false, targetId: 0,
-    level: 1, xp: 0, coins: 0, coinsEarned: 0, shots: 0,
+    level: 1, xp: 0, coinsEarned: 0, shots: 0,
   };
   let weapon: Weapon = starterWeapon();
   const gear: Partial<Record<Slot, Gear>> = {};
   let bestFind: Weapon | Gear = weapon;
   const tapped: ActionId[] = [];
-  let lastRate = 1, lastSprints = ctx.bike().sprintCount;
+  let lastSprints = ctx.bike().sprintCount;
   // ERG riders cannot sprint against a held wattage: a held cadence surge is their sprint for every sprint hook.
   let ergSurges = 0, ergSpinT = 0, ergSpinCdLeft = 0, ergSpinArmed = true;
   // Cadence gates (spin-ups, Whirlwind, ERG surge and curse) read point-in-time cadence, lightly smoothed against
@@ -406,7 +408,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   let enemies: Enemy[] = [];
   let boss!: Enemy;
   let shrines: Shrine[] = [];
-  let current = 0, safeRoom = 0, bossStarted = false, bossT = 0, hitT = 0;
+  let current = 0, bossStarted = false, bossT = 0, hitT = 0;
   let bs: BossState = newBoss();
   type FlailMode = 'hand' | 'out' | 'back' | 'whirl' | 'slam' | 'rest';
   const fl = { mode: 'hand' as FlailMode, t: 0, x: 0, y: 0, x0: 0, y0: 0, tx: 0, ty: 0, ang: 0, hitCd: 0, second: false, px: 0, py: 0, pvx: 0, pvy: 0 };
@@ -424,9 +426,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   const toasts: Toast[] = [];
   const cues: Array<{ name: string; id: number }> = [];
   let nextId = 1, cueId = 0;
-  let t = 0, kills = 0, deaths = 0, damageDealt = 0, output = 0, fightT = 0, roomsCleared = 0, bossDefeated = 0, floorsCleared = 0, elitesSlain = 0, uniquesFound = 0;
+  let t = 0, kills = 0, deaths = 0, roomsCleared = 0, bossDefeated = 0, elitesSlain = 0, uniquesFound = 0;
   let navPath: Array<{ x: number; y: number }> = [], navKey = '', navAge = 99, stuckStats = 0, exploring = false;
-  const fstat = { exploreT: 0, speedSum: 0, slowT: 0, wallT: 0, corridorT: 0, corridorSpeedSum: 0, offCenterT: 0, overshootT: 0 };
+  const fstat = { exploreT: 0, speedSum: 0, slowT: 0, wallT: 0, corridorT: 0, corridorSpeedSum: 0, overshootT: 0 };
   let navPrev: { x: number; y: number } | null = null;
   let flow: Int16Array = new Int16Array(0), flowQ = new Int32Array(0), flowKey = -1;
 
@@ -479,7 +481,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     }
     statuses = emptyStatuses();
     shrines = world.rooms.filter((r) => r.shrine).map((r) => ({ room: r.id, kind: r.shrine!.kind, x: r.shrine!.x, y: r.shrine!.y, state: 'idle' as const, progress: 0, left: 0, s0: 0 }));
-    current = 0; safeRoom = 0; bossStarted = false; bossT = 0; bs = newBoss(); fl.mode = 'hand'; fl.px = P.x; fl.py = P.y; fl.pvx = fl.pvy = 0; navPath = []; navKey = ''; flowKey = -1;
+    current = 0; bossStarted = false; bossT = 0; bs = newBoss(); fl.mode = 'hand'; fl.px = P.x; fl.py = P.y; fl.pvx = fl.pvy = 0; navPath = []; navKey = ''; flowKey = -1;
     floorSecondWindUsed = false;
     P.x = world.spawn.x; P.y = world.spawn.y;
     markSeen(world.rooms[0]);
@@ -615,11 +617,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     return cadenceSpeed(c, spinCalled(), curve);
   }
 
-  function bossShield(): { shielded: boolean; leftS: number; nextS: number } {
-    if (!bossStarted || !boss.alive) return { shielded: false, leftS: 0, nextS: 0 };
-    const push = bs.cycle === 'windup' || bs.cycle === 'exposed';
-    return { shielded: push, leftS: push ? bs.left : 0, nextS: bs.cycle === 'idle' ? bs.left : 0 };
-  }
+  const bossShielded = () => bossStarted && boss.alive && (bs.cycle === 'windup' || bs.cycle === 'exposed');
 
   // ---------- loot ----------
   function dropAt(x: number, y: number, kind: Drop['kind'], value: number, item?: Weapon | Gear) {
@@ -639,7 +637,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     } else dropAt(x, y, 'gear', 0, makeGear(rng, lvl, rar));
   }
   function coinValue() { return Math.max(1, Math.round((1 + rng() * 2) * (1 + 0.3 * (floor - 1)) * mods.coinMult * T().coins)); }
-  function addCoins(v: number) { v = Math.round(v * bounty()); P.coins += v; P.coinsEarned += v; }
+  function addCoins(v: number) { v = Math.round(v * bounty()); P.coinsEarned += v; }
   interface PendingLoot { item: Weapon | Gear; view: LootOfferView; leftS: number }
   let lootOffer: PendingLoot | null = null;
   let lootOfferId = 0;
@@ -703,7 +701,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const m = dmgFx.get(e.id);
     if (m && !crit && t - m.t < 0.25 && fx.includes(m.fx)) { m.v += dmg; m.fx.text = String(Math.round(m.v)); m.fx.t0 = t; m.t = t; return; }
     const f = addFx({ kind: 'text', x: e.x + (jit - 0.5) * 0.4, y: e.y - e.r - 0.2, life: crit ? 0.9 : 0.7, color: crit ? '#ffd84a' : color, text: String(Math.round(dmg)), big: crit || (e.kind === 'boss' && dmg >= e.maxHp * 0.01) });
-    if (f && !crit) dmgFx.set(e.id, { fx: f, v: dmg, t }); else dmgFx.delete(e.id);
+    if (!crit) dmgFx.set(e.id, { fx: f, v: dmg, t }); else dmgFx.delete(e.id);
     if (dmgFx.size > 64) dmgFx.clear();
   }
 
@@ -735,9 +733,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     }
   }
 
-  function hurtPlayer(dmg: number, bike?: Readonly<BikeState>, status?: StatusKind, statusDurS = 4.2) {
+  function hurtPlayer(dmg: number, b: Readonly<BikeState>, status?: StatusKind, statusDurS = 4.2) {
     if (P.invuln > 0 || opts?.invulnerable) return;
-    const b = bike ?? ctx.bike();
     // Dodge (Slipstream)
     if (tm.dodgeAdd > 0 && rng() < tm.dodgeAdd) {
       addFx({ kind: 'text', x: P.x, y: P.y - 0.7, life: 0.65, color: '#84ff9a', text: 'DODGE' });
@@ -839,8 +836,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       e.shield = Math.max(0, e.shield - ab * shMult);
       dmg -= ab * 0.7;
     }
-    const applied = Math.min(dmg, e.hp);
-    e.hp -= dmg; damageDealt += applied; e.hurtT = t;
+    e.hp -= dmg; e.hurtT = t;
     if (tm.highAltitudeLoh > 0) healPlayer(P.maxHp * tm.highAltitudeLoh * 0.2);
     if (crit && tm.vampiricSprint && (bike.powerZone >= 4 || bike.sprinting || t < firedUpUntil) && t - lastVampHealT > 0.8) {
       lastVampHealT = t;
@@ -869,20 +865,15 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     toast('Crown of the Col! Mountain King active', '#ff66a8');
   }
 
-  function checkGrimpeurUnlock(): boolean {
-    const before = isArchetypeUnlocked('grimpeur', { bestFloor: bestFloor, climbs: Math.max(0, climbsTotal - 1) });
-    const now = isArchetypeUnlocked('grimpeur', unlockProgress());
-    if (!before && now) {
-      toast('Grimpeur unlocked! New climber hero', '#ff6e5a');
-      addFx({ kind: 'banner', x: P.x, y: P.y, life: 3.5, color: '#ff6e5a', text: 'THE GRIMPEUR UNLOCKED!' });
-      cue('unlock');
-      return true;
-    }
-    return false;
+  function checkGrimpeurUnlock() {
+    if (grimpeurKnown || !isArchetypeUnlocked('grimpeur', unlockProgress())) return;
+    grimpeurKnown = true;
+    toast('Grimpeur unlocked! New climber hero', '#ff6e5a');
+    addFx({ kind: 'banner', x: P.x, y: P.y, life: 3.5, color: '#ff6e5a', text: 'THE GRIMPEUR UNLOCKED!' });
+    cue('unlock');
   }
 
-  function killEnemy(e: Enemy, bike?: Readonly<BikeState>) {
-    const b = bike ?? ctx.bike();
+  function killEnemy(e: Enemy, b: Readonly<BikeState>) {
     e.alive = false; kills++;
     addFx({ kind: 'death', x: e.x, y: e.y, life: 0.5, color: e.kind === 'boss' ? '#cc00aa' : e.elite ? '#ff8c2a' : '#dddddd', r: e.r * 2 });
     ctx.emit({ type: 'kill', data: { kind: e.kind, room: e.room, elite: !!e.elite, archetype } });
@@ -1158,7 +1149,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     for (const o of liveInRoom(current)) if (!b.hits!.includes(o.id) && Math.hypot(o.x - b.x, o.y - b.y) < b.w!.blast + o.r) damageEnemy(o, b.dmg * 0.6, bike, false, col);
   }
 
-  // ---------- rider actions (A Strike, B Ward, Y Rally, Z Potion; D-pad L/R Pace Bias, D-pad Up Skill Tree) ----------
+  // ---------- rider actions (A Strike, B Ward, Y Rally, Z Potion; D-pad Up Skill Tree) ----------
   const spinCalled = () => spinupCalled(dir) || shrines.some((x) => x.state === 'active' && x.kind === 'whirl');
   function startCd(id: ActionId, s0: number) { cds[id] = { left: s0, total: s0 }; }
   // Strike follows the weapon in hand (sim/strike.ts): its shape, its steady damage and its element.
@@ -1314,7 +1305,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     if (cds.potion.left <= 0 && P.potions > 0 && P.hp < P.maxHp * 0.5) act('potion', bike);
   }
 
-  function paceTick(dt: number, bike: Readonly<BikeState>) {
+  function paceTick(dt: number) {
     const r = activeRoom(), cfg = dirCfg(), seg0 = dir.seg;
     const evs = stepDirector(dir, {
       dt, rideMin: t / 60, inFight: r.locked && !r.cleared && !r.boss,
@@ -1358,28 +1349,20 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     tm = computeTreeMods(archetype, skillRanks, {
       cadence: bike.cadence3s,
       powerZone: bike.powerZone,
-      effortZone: bike.effortZone,
       sprinting: bike.sprinting,
       firedUp: t < firedUpUntil,
       climbing,
       relicBonusBranches,
     });
   }
-
-  function firstAvailableNodeId(): string {
-    const cards = quickPickCards(archetype, skillRanks);
-    if (cards.length) return cards[suggestQuickPick(archetype, skillRanks, cards)].node.id;
-    return SKILL_TREES[archetype][0].nodes[0].id;
-  }
-
   function openSkillOffer(manual: boolean, mode: 'quick' | 'full', reason: string) {
     const cards = quickPickCards(archetype, skillRanks);
     if (!manual && (!cards.length || unspentSP <= 0)) return;
-    const sug = opts?.skills === 'first' ? 0 : suggestQuickPick(archetype, skillRanks, cards);
+    const sug = opts?.skills === 'first' ? 0 : suggestQuickPick(skillRanks, cards);
     skillOffer = {
       mode: cards.length === 0 ? 'full' : mode,
       sel: sug,
-      focusNodeId: cards[sug]?.node.id ?? firstAvailableNodeId(),
+      focusNodeId: cards[sug]?.node.id ?? SKILL_TREES[archetype][0].nodes[0].id,
       age: 0,
       manual,
       reason,
@@ -1390,8 +1373,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   }
 
   function applySkillInvest(nodeId: string, bike: Readonly<BikeState>): boolean {
-    if (!canInvestNode(archetype, skillRanks, nodeId, unspentSP)) { cue('deny'); return false; }
-    if (!investSkillNode(archetype, skillRanks, nodeId)) { cue('deny'); return false; }
+    if (unspentSP <= 0 || !investSkillNode(archetype, skillRanks, nodeId)) { cue('deny'); return false; }
     unspentSP--;
     const found = getNodeById(archetype, nodeId)!;
     refreshTreeMods(bike);
@@ -1413,7 +1395,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       } else if (skillOffer.mode === 'quick' && nextCards.length === 0) {
         skillOffer = null;
       } else {
-        const sug = opts?.skills === 'first' ? 0 : suggestQuickPick(archetype, skillRanks, nextCards);
+        const sug = opts?.skills === 'first' ? 0 : suggestQuickPick(skillRanks, nextCards);
         skillOffer.sel = sug;
         skillOffer.age = 0;
         if (skillOffer.mode === 'quick' && nextCards[sug]) skillOffer.focusNodeId = nextCards[sug].node.id;
@@ -1495,7 +1477,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
 
   // ---------- navigation & AI ----------
   let stuckX = 0, stuckY = 0, stuckT = 0;
-  const pathTo = (tx: number, ty: number) => (navPrev = { x: P.x, y: P.y }, findPath(world.w, world.h, walkSolid, Math.floor(P.x), Math.floor(P.y), tx, ty, { smooth: false, wallCost: 0.35 }));
+  const pathTo = (tx: number, ty: number) => (navPrev = { x: P.x, y: P.y }, findPath(world.w, world.h, walkSolid, Math.floor(P.x), Math.floor(P.y), tx, ty, 0.35));
   const LOOK = 1.3;
   function pursue(): { x: number; y: number } | null {
     if (!navPath.length) return null;
@@ -1531,12 +1513,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       const vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, ((P.x - a.x) * vx + (P.y - a.y) * vy) / L2));
       if (Math.hypot(P.x - a.x - u * vx, P.y - a.y - u * vy) > 0.4) fstat.overshootT += dt;
     }
-    const tx = Math.floor(P.x), ty = Math.floor(P.y);
     if (!world.rooms.some((r) => inRoom(r, P.x, P.y, 0))) {
       fstat.corridorT += dt; fstat.corridorSpeedSum += ratio * dt;
-      const wallsX = walkSolid(tx - 1, ty) && walkSolid(tx + 1, ty), wallsY = walkSolid(tx, ty - 1) && walkSolid(tx, ty + 1);
-      const off = Math.max(wallsX ? Math.abs(P.x - tx - 0.5) : 0, wallsY ? Math.abs(P.y - ty - 0.5) : 0);
-      if (off > 0.2) fstat.offCenterT += dt;
     }
   }
   function stuckCheck() {
@@ -1544,7 +1522,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     if (Math.hypot(P.x - stuckX, P.y - stuckY) > 0.25) { stuckT = t; stuckX = P.x; stuckY = P.y; return; }
     if (t - stuckT > 0.75) { navAge = 99; stuckT = t; stuckStats++; }
   }
-  function navTarget(): { key: string; x: number; y: number } | null {
+  function navTarget(): { key: string; x: number; y: number } {
     if (!boss.alive) return { key: 'stairs', x: Math.floor(world.stairs.x), y: Math.floor(world.stairs.y) };
     const dist = world.rooms.map(() => -1); dist[current] = 0;
     const q = [current];
@@ -1594,12 +1572,10 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       if (d < 1.4 && P.hp < P.maxHp * 0.6) { mx = -dx / d; my = -dy / d; roll = P.rollCd <= 0; }
     } else if (!drops.some((d) => Math.hypot(d.x - P.x, d.y - P.y) < 6)) {
       const tgt = navTarget();
-      exploring = !!tgt;
-      if (tgt) {
+      exploring = true;
         if (tgt.key !== navKey || navAge > 1.5 || !navPath.length) { navPath = pathTo(tgt.x, tgt.y); navKey = tgt.key; navAge = 0; }
         while (navPath.length > 1 && Math.hypot(navPath[0].x - P.x, navPath[0].y - P.y) < 0.45) navPrev = navPath.shift()!;
         const v = pursue(); if (v) { mx = v.x; my = v.y; }
-      }
     }
     const n = Math.hypot(mx, my);
     if (n > 1) { mx /= n; my /= n; }
@@ -1692,9 +1668,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     mods = metaMods(levels, bestFloor);
     if (!opts?.floor) startFloor = snapStart(startFloor);
     floor = startFloor; runTier = tier; runT0 = t; runKills0 = kills; runBosses0 = bossDefeated; runClimbs0 = climbsTotal;
-    bestFloor = Math.max(bestFloor, floor);
+    bestFloor = Math.max(bestFloor, floor); grimpeurKnown = isArchetypeUnlocked('grimpeur', unlockProgress());
     runs++; sessionRuns++;
-    totals.runs++; P.coins = 0; P.coinsEarned = 0; P.shield = 0; lastDeath = undefined;
+    totals.runs++; P.coinsEarned = 0; P.shield = 0; lastDeath = undefined;
     P.level = 1 + 2 * (floor - 1); P.xp = 0;
     cfgMemo = null;
     const arch = ARCHETYPES[archetype];
@@ -1716,7 +1692,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
         for (let k = 0; k < bonus; k++) {
           const cards = quickPickCards(archetype, skillRanks);
           if (!cards.length) break;
-          const sug = suggestQuickPick(archetype, skillRanks, cards);
+          const sug = suggestQuickPick(skillRanks, cards);
           investSkillNode(archetype, skillRanks, cards[sug].node.id);
         }
       } else {
@@ -1856,7 +1832,6 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const ctl = autopilotCtl();
     for (let z = 0; z < 5; z++) zoneRates[z + 1] = zoneRefill[z]();
     const rate = refillRate(bike.powerZone, zoneRates);
-    lastRate = rate;
     for (const k of CD_KEYS) tickCooldown(cds[k], dt, rate);
     sprintingNow = bike.sprinting;
     tickCooldown(swCd, dt, rate);
@@ -1890,7 +1865,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       lootOffer.leftS -= dt;
       if (lootOffer.leftS <= 0) resolveLootOffer(lootOffer.view.defaultChoice);
     }
-    paceTick(dt, bike);
+    paceTick(dt);
 
     // Periodic skill-tree auras (Slipstream Pull, Perpetual Flywheel Blazing Halo, Volcanic Ascent Caldera)
     if (tm.slipstreamPull) {
@@ -1949,7 +1924,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
 
     // --- player movement
     P.invuln = Math.max(0, P.invuln - dt);
-    P.speedMult = ARCHETYPES[archetype].moveMult * speedCurve(bike.cadence3s) * terrainLoad.moveMult * (1 + gearSum('speed')) * mods.speedMult * (t < mountainKingUntil ? 1.2 : 1) * (cursed('mire') ? 0.85 : 1);
+    P.speedMult = ARCHETYPES[archetype].moveMult * speedCurve(bike.cadence3s) * terrainLoad.moveMult * (1 + gearSum('speed')) * (t < mountainKingUntil ? 1.2 : 1) * (cursed('mire') ? 0.85 : 1);
     P.moving = false;
     P.rollCd = Math.max(0, P.rollCd - dt);
     if (ctl.roll && P.rollT <= 0) {
@@ -1990,7 +1965,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
             toast(`${BOSS_NAMES[boss.variant]} awakens!`, '#ff5a5a');
             ctx.emit({ type: 'bossStart', data: { room: r.id, floor } });
           }
-        } else safeRoom = r.id;
+        }
         break;
       }
     }
@@ -2021,9 +1996,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     let shots = 0;
     while (revs - P.lastShotRevs >= per && shots < 6) {
       P.lastShotRevs += per; shots++;
-      if (target) { fire(bike); output += playerDmg(bike) / weapon.rate; }
+      if (target) fire(bike);
     }
-    if (target) fightT += dt;
     if (revs - P.lastShotRevs >= per) P.lastShotRevs = revs;
 
     // --- orbiting blades (monotonic angular integration so cadence fluctuations never reverse spin)
@@ -2050,8 +2024,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
         const e = nearestEnemy(b.x, b.y, undefined, 6);
         if (e) {
           const want = Math.atan2(e.y - b.y, e.x - b.x), cur = Math.atan2(b.vy, b.vx), sp = Math.hypot(b.vx, b.vy);
-          let da = want - cur; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
-          const na = cur + clamp(da, -7 * dt, 7 * dt);
+          const na = cur + clamp(wrapPi(want - cur), -7 * dt, 7 * dt);
           b.vx = Math.cos(na) * sp; b.vy = Math.sin(na) * sp;
         }
       }
@@ -2122,7 +2095,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
 
     // --- room clear (SP stay banked until opened manually or at the start of the next floor)
     if (cur.locked && liveCount(cur.id) === 0 && (!cur.boss || !boss.alive)) {
-      cur.locked = false; cur.cleared = true; safeRoom = cur.id;
+      cur.locked = false; cur.cleared = true;
       roomsCleared++; cue('door');
       ctx.emit({ type: 'roomCleared', data: { room: cur.id, floor } });
       if (tm.bottomlessMusette) {
@@ -2155,12 +2128,12 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     if (P.hp <= 0) die();
 
     // --- resistance (strict ERG + Grade parity, shaped by Archetype + Heavy Encounters + Status Debuffs)
-    const bsh = bossShield();
+    const shielded = bossShielded();
     const segT = dirCfg().targets[dir.seg];
     const actShrine = shrines.find((s) => s.state === 'active');
     const shrineErg = actShrine ? ({ fury: 0.85, sprint: 1.22, whirl: 0.6, endurance: 0.65 } as const)[actShrine.kind] : null;
     if (erg) {
-      if (bsh.shielded) ergSync(ergSurge());
+      if (shielded) ergSync(ergSurge());
       else if (shrineErg !== null) ergSync(shrineErg);
       else ergSync(clamp(segT.erg + terrainLoad.extraErg, 0.45, 1.38));
     } else {
@@ -2169,7 +2142,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       const statusEncounterGrade = Math.max(0, terrainLoad.extraGrade - (P.onSwamp ? STATUS_DEFS.slimed.gradeAdd : 0));
       resSync('combat-load', statusEncounterGrade > 0 ? Math.min(7, Number(statusEncounterGrade.toFixed(1))) : null);
       resSync('wounded', P.hp < P.maxHp * woundedFrac() && statuses.crippled.left <= 0 ? woundedGrade() : null);
-      resSync('boss-surge', bsh.shielded ? surgeGrade() : null);
+      resSync('boss-surge', shielded ? surgeGrade() : null);
       resSync('curse-mire', cursed('mire') ? curseGrade() : null);
     }
 
@@ -2337,10 +2310,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       }
       case 5: { // Headwind Wyrm: coiled storm bursts from head + tail + gale gusts
         for (let w = 0; w < 2; w++) ring(e.x, e.y, 12 + 2 * ph, 3.2 + w * 1.4, 7, e.spin + w * 0.25, 'headwind');
-        if (wyrmSegs.length >= 8) {
           const mid = wyrmSegs[Math.floor(wyrmSegs.length / 2)];
           ring(mid.x, mid.y, 8 + ph * 2, 3.4, 6, -e.spin, 'headwind');
-        }
         break;
       }
       case SWEEPER: { // Grim Sweeper: double scythe crescent rings + Broom Wagon closing lanes
@@ -2356,7 +2327,6 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
         }
         break;
       }
-      default: for (let w = 0; w < 3; w++) ring(e.x, e.y, 10 + 2 * ph, 2.5 + w * 1.3, 7, e.spin + w * 0.3);
     }
     addFx({ kind: 'boom', x: e.x, y: e.y, life: 0.5, color: e.variant === 5 ? '#9fe8ff' : e.variant === SWEEPER ? '#9affd6' : '#ff7a2a', r: 3 });
     cue('explode'); freeze(0.1);
@@ -2425,7 +2395,6 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
 
   /** Headwind Wyrm (Boss 5): 14-segment articulated snake slithering around the entire boss arena! */
   function wyrmTick(dt: number, bike: Readonly<BikeState>) {
-    if (!wyrmSegs.length) return;
     wyrmHitCd = Math.max(0, wyrmHitCd - dt);
     const rm = world.rooms[boss.room];
     const pad = 1.25;
@@ -2438,10 +2407,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       if (wyrmTurnT <= 0) {
         wyrmTurnT = 0.85 + rng() * 0.9;
         // Blend between room perimeter sweep and steering toward hero
-        let diff = toHero - wyrmHeading;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        desired = wyrmHeading + clamp(diff, -1.1, 1.1);
+        desired = wyrmHeading + clamp(wrapPi(toHero - wyrmHeading), -1.1, 1.1);
       }
       // Wall avoidance bank so the snake wraps cleanly around the entire room perimeter
       const nearL = boss.x < rm.x0 + pad + 1.0, nearR = boss.x > rm.x0 + rm.w - pad - 1.0;
@@ -2449,15 +2415,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       if (nearL || nearR || nearT || nearB) {
         const cx = rm.x0 + rm.w / 2 - boss.x, cy = rm.y0 + rm.h / 2 - boss.y;
         const inward = Math.atan2(cy, cx) + (bs.phase % 2 ? 0.55 : -0.55);
-        let diff = inward - wyrmHeading;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        wyrmHeading += clamp(diff, -3.4 * dt, 3.4 * dt);
+        wyrmHeading += clamp(wrapPi(inward - wyrmHeading), -3.4 * dt, 3.4 * dt);
       } else {
-        let diff = desired - wyrmHeading;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        wyrmHeading += clamp(diff, -2.1 * dt, 2.1 * dt);
+        wyrmHeading += clamp(wrapPi(desired - wyrmHeading), -2.1 * dt, 2.1 * dt);
       }
       boss.x = clamp(boss.x + Math.cos(wyrmHeading) * phaseSpd * dt, rm.x0 + pad, rm.x0 + rm.w - pad);
       boss.y = clamp(boss.y + Math.sin(wyrmHeading) * phaseSpd * dt, rm.y0 + pad, rm.y0 + rm.h - pad);
@@ -2540,23 +2500,18 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
           if (bs.phase >= 2 && liveCount(e.room) < 2 + bs.phase) { const s = spawnEnemy(rng() < 0.5 ? 'chaser' : 'archer', e.x + (rng() - 0.5) * 3, e.y + 1.5, e.room); s.summoned = 1; }
           e.fireCd2 = 2.2 * pace;
           break;
-        default: for (const o of [-0.3, 0, 0.3]) enemyShot(e.x, e.y, a + o, 5, 6, 0.22);
       }
     }
   }
 
   function descend() {
     flushLootOffer();
-    floorsCleared++; totals.floors++; cue('stairs');
+    totals.floors++; cue('stairs');
     ctx.emit({ type: 'floorCleared', data: { floor, timeS: Math.round(t) } });
     if (planFor(floor).final) { winRun(); return; }
-    const hadGrimpeur = isArchetypeUnlocked('grimpeur', unlockProgress());
     floor++;
     bestFloor = Math.max(bestFloor, floor);
-    if (!hadGrimpeur && isArchetypeUnlocked('grimpeur', unlockProgress())) {
-      toast('Grimpeur unlocked! New climber hero', '#ff6e5a');
-      addFx({ kind: 'banner', x: P.x, y: P.y, life: 3.5, color: '#ff6e5a', text: 'THE GRIMPEUR UNLOCKED!' });
-    }
+    checkGrimpeurUnlock();
     P.potions = potionCap();
     buildFloor(); dir = newFloor(false);
     recomputeHp(true);
@@ -2588,7 +2543,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     if (tierUnlocked > before) { lastRun.unlocked = tierOf(tierUnlocked).name; tier = tierUnlocked; }
     deepest = Math.max(deepest, floor); topLevel = Math.max(topLevel, P.level); earnedPrev += banked; lastDeath = undefined;
     ctx.emit({ type: 'descentWon', data: { tier: runTier, startFloor, timeS, archetype, perks: lastRun.perks } });
-    bankStart += banked; totals.coins += banked; P.coinsEarned = 0; P.coins = 0;
+    bankStart += banked; totals.coins += banked; P.coinsEarned = 0;
     bullets.length = 0; hazards.length = 0; navPath = []; curse = null; skillOffer = null; skillOfferDueT = -1; finishSeq = null;
     toast(`Descent complete in ${Math.floor(timeS / 60)}:${String(timeS % 60).padStart(2, '0')}! +${bonus} finish bonus.${lastRun.unlocked ? ` ${lastRun.unlocked} unlocked.` : ''}`, '#ffd84a');
     cue('unique');
@@ -2602,7 +2557,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     ctx.emit({ type: 'death', data: { room: current, floor, archetype } });
     const banked = P.coinsEarned; earnedPrev += banked; lastDeath = { floor, banked }; lastRun = buildRunResult(false, banked);
     if (!opts?.floor && floor === startFloor && startFloor > 1) startFloor = stepStart(-1);
-    bankStart += P.coinsEarned; totals.coins += P.coinsEarned; P.coinsEarned = 0; P.coins = 0;
+    bankStart += P.coinsEarned; totals.coins += P.coinsEarned; P.coinsEarned = 0;
     P.hp = 0; P.shield = 0; bullets.length = 0; hazards.length = 0; navPath = []; curse = null; skillOffer = null; skillOfferDueT = -1; finishSeq = null;
     // Fired Up is earned per descent: a sprint just before the fall must not double the next run's damage.
     firedUpUntil = -1; ergSpinT = 0;
@@ -2628,15 +2583,12 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       paragonRanks,
       buildTitle: deriveBuildTitle(archetype, skillRanks),
       forks: fc.forks,
-      capstones: fc.capstones,
       relicName: rb !== undefined ? ARCHETYPES[archetype].relicName : null,
       relicBranchName: rb !== undefined ? branches[rb].name : null,
-      branches: branches.map((b, bi) => ({
-        id: b.id, name: b.name, theme: b.theme, color: b.color, points: branchPoints(b, skillRanks),
+      branches: branches.map((b) => ({
+        id: b.id, name: b.name, color: b.color, points: branchPoints(b, skillRanks),
         nodes: b.nodes.map((n) => ({
-          id: n.id, tier: n.tier, fork: n.fork, pair: n.pair, name: n.name, short: n.short, detail: n.detail, cycling: n.cycling,
-          rank: getNodeRank(skillRanks, n.id), maxRank: n.maxRank, state: nodeState(archetype, skillRanks, n.id),
-          relicBonus: relicBonusBranches.includes(bi) && n.tier <= 2 && getNodeRank(skillRanks, n.id) > 0,
+          ...n, rank: getNodeRank(skillRanks, n.id), state: nodeState(archetype, skillRanks, n.id),
         })),
       })),
       offer: skillOffer ? {
@@ -2648,9 +2600,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
         manual: skillOffer.manual,
         reason: skillOffer.reason,
         cards: cards.map((c) => ({
-          nodeId: c.node.id, branchId: c.branch.id, branchName: c.branch.name, branchColor: c.branch.color,
+          nodeId: c.node.id, branchName: c.branch.name, branchColor: c.branch.color,
           tier: c.node.tier, fork: c.node.fork, name: c.node.name, short: c.node.short, detail: c.node.detail, cycling: c.node.cycling,
-          rank: c.rank, maxRank: c.node.maxRank, siblingForkName: c.siblingForkName,
+          rank: c.rank, maxRank: c.node.maxRank,
         })),
       } : null,
     };
@@ -2663,16 +2615,16 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       const a = ARCHETYPES[id];
       const unlocked = isArchetypeUnlocked(id, up);
       return {
-        id, name: a.name, shortName: a.shortName, subtitle: a.subtitle, jersey: a.jersey, chassis: a.chassis, kit: a.kit,
-        color: a.color, workoutTag: a.workoutTag, ergLabel: a.ergLabel, gradeLabel: a.gradeLabel, cadenceSweet: a.cadenceSweet,
-        pitch: a.pitch, unlocked, unlockReq: a.unlockReq, unlockPct: unlocked ? 1 : gp.pct,
+        id, shortName: a.shortName, jersey: a.jersey,
+        color: a.color, workoutTag: a.workoutTag, ergLabel: a.ergLabel, gradeLabel: a.gradeLabel,
+        unlocked, unlockPct: unlocked ? 1 : gp.pct,
         branches: SKILL_TREES[id].map((b) => ({ name: b.name, color: b.color })),
         profileErg: a.profileErg, profileGrade: a.profileGrade,
       };
     });
     return {
-      bank: Math.round(bankStart), sel: campSel, autoStartS: campAutoS(), autoStartLeft: campAutoS() - campT,
-      startFloor, maxStartFloor: mods.maxStartFloor, autoInvest: autoInvestOn, erg,
+      bank: Math.round(bankStart), sel: campSel, autoStartLeft: campAutoS() - campT,
+      startFloor, erg,
       selectedArchetype: archetype, archetypes, grimpeur: gp,
       rows: campRows(), bestFloor, runs, lastDeath,
       ...(lastRun ? { lastRun } : {}), floors: FLOORS, tier: tierOf(tier).name, wins: wins.reduce((a, n) => a + n, 0),
@@ -2680,7 +2632,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   }
 
   function hooks(): DungeonSnapshot['hooks'] {
-    const { shielded } = bossShield(), [lo, hi] = ARCHETYPES[archetype].cadenceSweet;
+    const shielded = bossShielded(), [lo, hi] = ARCHETYPES[archetype].cadenceSweet;
     return {
       boss: bossStarted && boss.alive, shielded, swamp: P.onSwamp, seg: dir.seg,
       cadence: dir.seg === 'spinup' ? dirCfg().spinRpm + 6 : Math.round((lo + hi) / 2),
@@ -2688,7 +2640,6 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     };
   }
   function snapshot(): DungeonSnapshot {
-    const sh = bossShield();
     const ev: EnemyView[] = [];
     for (const e of enemies) if (e.alive && (e.kind !== 'boss' || bossStarted)) ev.push({
       id: e.id, kind: e.kind, x: e.x, y: e.y, r: e.r, hp: e.hp, maxHp: e.maxHp, exposed: e.kind === 'boss' && bs.cycle === 'exposed',
@@ -2706,14 +2657,14 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const bladeCount = (weapon.unique === 'orbit' ? 3 : 0) + tm.orbitBlades;
     return {
       t, phase, camp: phase === 'camp' ? campView() : null, world, floor,
-      run: { floors: FLOORS, zone: planFor(floor).name, final: planFor(floor).final, tier: T().name, tierIndex: runTier },
+      run: { floors: FLOORS, zone: planFor(floor).name, final: planFor(floor).final, tier: T().name },
       player: {
         x: P.x, y: P.y, r: PLAYER_R, hp: P.hp, maxHp: P.maxHp, shield: P.shield, potions: P.potions, potionCap: potionCap(),
-        invuln: P.invuln > 0, onSwamp: P.onSwamp, speedMult: P.speedMult, moving: P.moving, rolling: P.rollT > 0, warded: P.ward > 0, rallied: P.rally > 0, hurt: t - P.hurtT,
+        invuln: P.invuln > 0, moving: P.moving, rolling: P.rollT > 0, warded: P.ward > 0, rallied: P.rally > 0, hurt: t - P.hurtT,
         secondWind: swCd.left <= 0 ? 1 : 1 - swCd.left / swCd.total, secondWindFlash: Math.max(0, 1 - (t - swUsedT) / 2.5),
         firedUpLeft: Math.max(0, firedUpUntil - t),
         ergSurge: erg ? { frac: clamp(ergSpinT / ergSpinHold(), 0, 1), cdLeft: ergSpinCdLeft, armed: ergSpinArmed } : null,
-        level: P.level, xp: P.xp, xpNext: xpNext(P.level), coins: P.coins, bank: Math.round(bankStart + P.coinsEarned),
+        level: P.level, xp: P.xp, xpNext: xpNext(P.level), coins: P.coinsEarned, bank: Math.round(bankStart + P.coinsEarned),
         unspentSP,
         blazingHalo: tm.blazingHalo, turbineShock: tm.turbineShock,
         bulletTime: t < bulletTimeUntil, mountainKing: t < mountainKingUntil,
@@ -2722,14 +2673,13 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       weapon, gear: { ...gear },
       aim: { angle: P.aim },
       archetype: {
-        id: arch.id, name: arch.name, shortName: arch.shortName, subtitle: arch.subtitle, color: arch.color,
-        chassis: arch.chassis, kit: arch.kit, overlays: tm.overlays, workoutTag: arch.workoutTag, cadenceSweet: arch.cadenceSweet,
+        id: arch.id, name: arch.name, shortName: arch.shortName, color: arch.color,
+        chassis: arch.chassis, kit: arch.kit, overlays: tm.overlays,
       },
       statuses: activeStatusViews(statuses),
-      terrain: { extraGrade: terrainLoad.extraGrade, demandedFtp: terrainLoad.demandedFtp, bogged: terrainLoad.bogged },
+      terrain: { extraGrade: terrainLoad.extraGrade, bogged: terrainLoad.bogged },
       skillTree: skillTreeView(),
-      pace: { seg: dir.seg, label: dirCfg().targets[dir.seg].label, erg, segT: dir.segT },
-      refill: { rate: lastRate, zone: Math.max(1, Math.min(5, ctx.bike().powerZone)) },
+      pace: { seg: dir.seg, label: dirCfg().targets[dir.seg].label, erg },
       ai: { path: phase === 'run' ? navPath.slice(0, 40) : [], targetId: P.targetId },
       actions: (['strike', 'ward', 'rally', 'potion'] as ActionId[]).map((id) => ({
         id, button: ACTION_BUTTON[id],
@@ -2746,10 +2696,10 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       room: current, stairsOpen: !boss.alive, frozen: hitT > 0,
       flail: bossStarted && boss.alive && boss.variant === 2 ? { x: fl.x, y: fl.y, mode: fl.mode, t: fl.t, ang: fl.ang, tx: fl.tx, ty: fl.ty } : null,
       wyrmSegs: bossStarted && boss.alive && boss.variant === 5 ? wyrmSegs.map((q) => ({ ...q })) : null,
-      boss: bossStarted ? { active: boss.alive, name: BOSS_NAMES[boss.variant], hp: Math.max(0, boss.hp), maxHp: boss.maxHp, phase: bs.phase, cycle: bs.cycle, left: bs.left, fightT: bs.fightT, tide: tideBonus(bs.fightT, bossCfg()), splits: bossCfg().phaseSplits } : null,
+      boss: bossStarted ? { active: boss.alive, name: BOSS_NAMES[boss.variant], hp: Math.max(0, boss.hp), maxHp: boss.maxHp, phase: bs.phase, cycle: bs.cycle, left: bs.left, tide: tideBonus(bs.fightT, bossCfg()), splits: bossCfg().phaseSplits } : null,
       lootOffer: lootOffer ? { ...lootOffer.view, leftS: Math.max(0, lootOffer.leftS) } : null,
       finishSeq: finishSeq ? { ...finishSeq } : null,
-      stats: { roomsCleared, kills, deaths, damageDealt, output, fireT: fightT, bossDefeated, floorsCleared, elites: elitesSlain, uniques: uniquesFound, curses: cursesSurvived, climbs: climbsTotal, skillPoints: totalSpentPoints(archetype, skillRanks) },
+      stats: { roomsCleared, kills, deaths, bossDefeated, elites: elitesSlain, uniques: uniquesFound, curses: cursesSurvived, climbs: climbsTotal },
       hooks: hooks(),
     };
   }
@@ -2803,10 +2753,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       touchControls: [],
       gears: !erg, targetZone: { min: 1, max: 2, label: 'Level Up · Flat recovery' },
     };
-    const sh = bossShield();
     const act = shrines.find((s) => s.state === 'active');
     const sprintW = `${Math.max(5, Math.round(((ctx.bike().sprintFtp ?? 1.2) * (ctx.profile.ftp || 200)) / 5) * 5)} W+`;
-    const target: GameHud['targetZone'] = sh.shielded ? { min: 4, max: 5, label: bs.cycle === 'exposed' ? (erg ? 'Exposed! Hold the surge' : `Exposed! Sprint ${sprintW}`) : 'Big attack: get ready', source: 'power' }
+    const target: GameHud['targetZone'] = bossShielded() ? { min: 4, max: 5, label: bs.cycle === 'exposed' ? (erg ? 'Exposed! Hold the surge' : `Exposed! Sprint ${sprintW}`) : 'Big attack: get ready', source: 'power' }
       : act?.kind === 'fury' ? { min: 3, max: 5, label: 'Shrine: Z3+', source: 'power' }
       : act?.kind === 'sprint' ? { min: 5, max: 5, label: erg ? `Shrine: spin ${Math.round(ergSpinRpm())}+ rpm x2` : `Shrine: sprint ${sprintW}`, source: 'power' }
       : act?.kind === 'endurance' ? { min: 2, max: 2, label: 'Shrine: hold Z2' }

@@ -54,7 +54,7 @@ describe('Strike shapes (pure)', () => {
   });
 
   it('Magma Slam widens Strike by the amounts its card promises', () => {
-    const at = (rank: number) => computeTreeMods('grimpeur', { g_c_t3b: rank }, { cadence: 80, powerZone: 2, effortZone: 2, sprinting: false, firedUp: false, climbing: false }).strikeWiden;
+    const at = (rank: number) => computeTreeMods('grimpeur', { g_c_t3b: rank }, { cadence: 80, powerZone: 2, sprinting: false, firedUp: false, climbing: false }).strikeWiden;
     expect([at(0), at(1), at(2)]).toEqual([1, 1.45, 1.75]);
   });
 

@@ -1,11 +1,11 @@
 // Crisp pixel-art battlefield spectacle for Purgatour:
 // 1. Boss ground telegraphs during windup (variant-matched slam ring, chainring sweep, or scythe cleave cone)
 //    with a final-beat gold flash so riders can read & Ward-parry attacks right on the dungeon floor.
-// 2. Diegetic hero effort & combat auras (In Rhythm cadence ring, Ward runic barrier, Rally wind chevrons, Fired Up embers).
+// 2. Diegetic hero effort & combat auras (Ward runic barrier, Rally wind chevrons, Fired Up embers).
 import type { DungeonSnapshot, EnemyView } from '../sim/types';
 import { pixelRing } from './pixel';
 
-export type TelegraphShape = 'slam' | 'sweep' | 'cone';
+type TelegraphShape = 'slam' | 'sweep' | 'cone';
 
 /** Pure mapping from boss variant to ground telegraph shape & radius (in tiles). */
 export function bossTelegraphSpec(variant: number): { shape: TelegraphShape; radiusTiles: number; halfAngle: number } {
@@ -15,16 +15,13 @@ export function bossTelegraphSpec(variant: number): { shape: TelegraphShape; rad
   return { shape: 'cone', radiusTiles: 4.6, halfAngle: 0.68 };
 }
 
-/**
- * Draw crisp pixel-art floor telegraph underneath the boss while winding up a big attack.
- * Drawn on the world floor layer (below actors) so the rider reads incoming strikes intuitively.
- */
 /** Boss wind-up progress 0..1 (0 = just started, 1 = strike) from time left and the wind-up length seen at its start. */
 export function windupFrac(left: number, total: number): number {
   if (!Number.isFinite(left) || !Number.isFinite(total) || total <= 0) return 0;
   return Math.max(0, Math.min(1, 1 - left / total));
 }
 
+/** The floor telegraph under a boss winding up a big attack, drawn below the actors. */
 export function drawBossTelegraph(
   g: CanvasRenderingContext2D,
   bossE: EnemyView,
@@ -99,7 +96,7 @@ export function drawBossTelegraph(
 
 /**
  * Draw subtle diegetic rider-effort and defense auras around the hero on the battlefield
- * (In Rhythm stance cadence pips, Ward octagonal runic barrier, Rally wind streaks, Fired Up embers).
+ * (Ward octagonal runic barrier, Rally wind streaks, Fired Up embers).
  */
 export function drawHeroEffortFx(
   g: CanvasRenderingContext2D,

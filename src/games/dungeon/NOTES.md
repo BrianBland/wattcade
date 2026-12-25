@@ -8,7 +8,7 @@ CONTRACT-REQUESTs: none.
 - `sim/descent.ts` (pure) the fixed descent: 7 floors (Keep 1-2, Catacombs 3, Crypt 4, Deep 5-6, the Broom Wagon 7 with the Grim Sweeper, `boss` variant 6), zone shortcut starts, Categories (Cat 4 .. World Tour) and `RunResult`.
 - `sim/meta.ts` roguelite upgrades (cost = base x growth^level), `metaMods`, `autoInvest` (cheapest first).
 - `sim/sim.ts` phases: `camp` (spend bank, choose start floor; D-pad + A or Z or tap a row via `GameSim.receive({type:'campRow',row})`; auto-starts after 45 s pedalling, B starts now) then endless `run`. `autopilot`/`skipCamp` skip camp.
-- `render/renderer.ts` + `render/sprites.ts`; sound via `src/audio/sfx.ts` driven by `snapshot.cues` (id-ordered; renderer plays unseen ids, rate-limited).
+- `render/renderer.ts` + the 32 px art (`render/NOTES.md`); sound via `src/audio/sfx.ts` driven by `snapshot.cues` (id-ordered; renderer plays unseen ids, rate-limited).
 
 ## Rules
 - Controls (hands-off, #85): the hero AI (`sim/ai.ts` helpers + `autopilotCtl`) always moves, aims and fights; no manual aim/move/dash (the AI rolls out of crowds itself, `aiRollCdS`). All 4 shifters are virtual gears (`useVirtualGears(true)`). Rider actions: A Strike (follows the weapon, see below; needs an enemy in reach), B Ward (blocks all damage for `wardDurS`), Y Rally (faster attacks while a spin-up is called), Z Potion (`potionCdS`). AI safety-net potion below `autoPotionHpFrac` only if the rider hasn't drunk in 10 s. Cooldowns (#86, `core/cooldown.ts`): refilled at `cdRefillZ1..5` by `min(5, powerZone)`; a detected sprint finishes all (`cdSprintCompletes`). D-pad Up opens the Skill Tree.
@@ -34,7 +34,7 @@ CONTRACT-REQUESTs: none.
 
 ## Known gaps
 - Renderer verified via throwaway Playwright screenshots only. Pit visuals not screenshot-checked. The hero always auto-moves; there is no manual-move mode to balance-test.
-- Pacing (#89, `sim/director.ts`, pure): warm-up (run's first floor, `paceWarmupS` 120) → explore Z2 → ambush Z3-4 (`paceAmbushS`, `ambushEnemies` 4 +1/3 floors) → recover (60) → called spin-up → boss → cool-down. Shaped per Hero Archetype (`sim/archetypes.ts`) and live Pace Bias (`Cool Off` / `Cruise` / `Push`).
+- Pacing (#89, `sim/director.ts`, pure): warm-up (run's first floor, `paceWarmupS` 120) → explore Z2 → ambush Z3-4 (`paceAmbushS`, `ambushEnemies` 4 +1/3 floors) → recover (60) → called spin-up → boss → cool-down. Shaped per Hero Archetype (`sim/archetypes.ts`).
 - Bosses (#90, `sim/boss.ts`, pure): 7 bosses across the descent (ending with the Grim Sweeper). 3 phases at `bossPhase2Hp` .66 / `bossPhase3Hp` .33 with a 1.5 s stagger, banner, cleared shots; attacks speed up 12%/phase. Every `bossBigEveryS` 20 (-3 s/phase) a telegraphed (`bossWindupS` 2) big attack, then EXPOSED `bossExposedS` 5 (stunned, x`bossExposedMult` 2; sprint or ERG surge x`bossSprintDamageMult`, default 2). Ward up at the big attack = parry +2 s; first Strike in the window +1.5 s. Turning Tide after `bossTideAfterS` 120: +`bossTideRate` 1%/s damage taken (cap +100%).
 
 ## Difficulty (balance pass)
@@ -69,7 +69,7 @@ Turning Tide); a rider who answers ambushes/spin-ups/Exposed windows and uses ac
   (`PadKey` pointer handlers -> `input.holdTouch`), shown while the controller legend is on (default; pause menu toggle).
   The stance card is one slim row bottom-left (stance badge + weapon icon + Lv/element, ✓ in style; other stances as
   tiny icon+level chips). Minimap drawn at about half size (capped ~110u), translucent. Dev measurement: the renderer
-  records HUD boxes in `globalThis.__dgHud` for dev-shot's HUD-area %.
+  records HUD boxes in `globalThis.__dgHud` for `scripts/dungeon-render-smoke.mjs`.
 - The slim row also shows each equipped gear item (slot icon + item level, rarity-coloured border/tint). Top-left
   status panel is compact (thin HP/XP bars, one line with Lv/floor, coins, potions, Second Wind pip), scaled from CSS
   px (`hu`) so iPad's device scale doesn't double it; the boss bar starts right of it, so they no longer overlap.
@@ -117,11 +117,7 @@ Turning Tide); a rider who answers ambushes/spin-ups/Exposed windows and uses ac
 - styleBonus 0.05 -> 0.03: with the hero no longer losing time, Ranger's +fire bonus at 96 rpm cleared 12.6% more rooms.
 
 ## Sprites v2 (#91)
-- `render/art.ts`: flat ASCII art, 16 px actors and 32 px Bone King / Frost Wyrm, with per-frame row overrides (walk x2,
-  attack, hurt). The other four bosses use their minion art scaled x2 and re-outlined at 32 px.
-- `sprite2()` adds a 1 px outline and light/shadow ramps when rasterising (cached per frame/palette); `anim()` picks the
-  frame (walk at 7-9 fps; attack on wind-up/shot; hurt flinch). Held weapon art per weapon style, rotated to the aim.
-- Background: autotiled wall tops (edge outline + lit rim per open side, inner corners), shaded bricks, wall torches.
+- The 16 px art this section described was replaced by the 32 px art (`render/NOTES.md`).
 - Light map at 1/4 resolution: ambient dark with holes at the hero, torches and braziers (flickering). Render cost at 2x
   DPR on the box: median 0.8 -> 1.7-2.0 ms per frame.
 
@@ -179,7 +175,7 @@ Turning Tide); a rider who answers ambushes/spin-ups/Exposed windows and uses ac
 - Power profile (`sim/personal.ts`): damage power = ftpFraction up to FTP, the part above × `sprintDamageScale` (typical best 10 s − 1) ÷ (yours − 1), clamped `profileSprintDmgMinK/MaxK` 0.5–1.8, so every rider's own best 10 s hits like a typical rider's. `bike.sprinting` is personal (core); sprint shrine / exposed labels show `bike.sprintFtp` watts (grade mode).
 - Frame canvases from `art32.cut` and hit flashes use `willReadFrequently`: rotations, flashes and wicks read them back, and GPU readbacks cost ~200 ms on the first camp frame (portal prewarm). `prepare()` builds the audio rack before the first frame.
 - Audio polish (`render/sound.ts`): every `playDungeonSfx`/`playWeaponSfx` claims a voice from the shared budget (`claimAudioVoice`; durations in `SFX_DUR`, boss/hurt/level-up/UI cues in `PRIORITY_SFX` claim priority, shots and hits drop first). A lost run plays the `fall` horn on the run→camp change (a win plays `victory`), and the called spin-up plays the rising `spinup` call when `hooks.seg` enters `spinup`. Picker blurb no longer mentions the removed pace buttons.
-- Audio round 2: shared cue names are judged per beat by pure `cueMeaning()` (sound.ts) against last frame's snapshot. Ambush start slams the `door` (plus the `ambushStart` stinger) instead of the boss horn; boss windup/phase `bossStart`, guard-break `crit` and Ward `pickup` are skipped because `bossWindup`/`bossStagger`/`bossExposed`/`wardUp` already play from the snapshot. `test/sound-cues.test.ts` checks that every cue the sim emits has a handler or a preset of the same name (`HANDLED_CUES`), so a renamed cue can't fall back to the default chime unnoticed. Ambient detail accents claim from the voice budget (no priority). Toasts read at 2-3 m: a 1-2 word call-out plus a short benefit (`Peloton! Free Rally + Thorns`, `Grimpeur unlocked! New climber hero`, curse `<Name>! +50% loot. Spin <rpm>+ 5s to break`). The spin-up toast no longer taps `select` on top of the renderer's `spinup` chime.
+- Audio round 2: shared cue names are judged per beat by pure `cueMeaning()` (sound.ts) against last frame's snapshot. Ambush start slams the `door` (plus the `ambushStart` stinger) instead of the boss horn; boss windup/phase `bossStart`, guard-break `crit` and Ward `pickup` are skipped because `bossWindup`/`bossStagger`/`bossExposed`/`wardUp` already play from the snapshot. `test/sound-cues.test.ts` checks that every cue the sim emits has a handler or a preset of the same name, so a renamed cue can't fall back to the default chime unnoticed. Ambient detail accents claim from the voice budget (no priority). Toasts read at 2-3 m: a 1-2 word call-out plus a short benefit (`Peloton! Free Rally + Thorns`, `Grimpeur unlocked! New climber hero`, curse `<Name>! +50% loot. Spin <rpm>+ 5s to break`). The spin-up toast no longer taps `select` on top of the renderer's `spinup` chime.
 
 ## ERG cadence surge (sim polish)
 - In ERG a real sprint is out of reach, so a held cadence surge is the sprint: the class spin-up cadence (`paceSpinRpm` per archetype, Rouleur 95 / Puncheur 105 / Grimpeur 92) + `ergSpinSurgeRpmOffset` 0 for `ergSpinSurgeHoldS` 5 s at >= `ergSpinSurgeMinFtp` 0.5 adds to `sprintsOf(bike)` (= `bike.sprintCount` + surges), which feeds every sprint hook (Fired Up, sprint heal, Second Wind refill, boss guard break, action recharge, Shrine of Gold). Rest `ergSpinSurgeCdS` 30 s (8 s at the Shrine of Gold, `ergSpinSurgeShrineCdS`) and cadence must drop 6 rpm under the mark to re-arm, so a rider who lives at 105 rpm gets one, not a stream. Grade mode is untouched. Snapshot `player.ergSurge` `{ frac, cdLeft, armed }` (null in Grade) is there for a renderer gauge; nothing draws it yet.

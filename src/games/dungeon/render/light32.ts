@@ -8,7 +8,7 @@
 
 export interface Light { x: number; y: number; r: number; c: readonly [number, number, number]; i: number }
 export interface LightGrid { w: number; h: number; wall(x: number, y: number): boolean }
-export const STEP = 0.17;
+const STEP = 0.17;
 export const LIGHT_SCALE = 2;   // the buffer stores L / LIGHT_SCALE so lights can brighten up to 2x
 const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
@@ -54,15 +54,15 @@ export function surfaceAt(grid: LightGrid, px: number, py: number, ts: number, r
   return { tx, ty, top: true };
 }
 
-export interface LightJob {
+interface LightJob {
   grid: LightGrid; ts: number; rise: number;
   ox: number; oy: number; W: number; H: number;    // view origin and size in world px
   amb: readonly [number, number, number];
   lights: Array<Light & { los?: Los }>;   // no los: an open space, nothing occludes
 }
-/** Fill `out` (RGBA, ceil(W/2) x ceil(H/2)) with the stepped light level of each 2x2 block, divided by LIGHT_SCALE. */
 let bits = new Uint8Array(0), accR = new Float32Array(0), accG = new Float32Array(0), accB = new Float32Array(0), surf = new Int32Array(0);
-export function shade(job: LightJob, out: Uint8ClampedArray, stepped = true): void {
+/** Fill `out` (RGBA, ceil(W/2) x ceil(H/2)) with the stepped light level of each 2x2 block, divided by LIGHT_SCALE. */
+export function shade(job: LightJob, out: Uint8ClampedArray): void {
   const { grid, ts, rise, ox, oy, W, H, amb, lights } = job;
   const BW = Math.ceil(W / 2), BH = Math.ceil(H / 2), N = BW * BH;
   if (accR.length < N) { accR = new Float32Array(N); accG = new Float32Array(N); accB = new Float32Array(N); surf = new Int32Array(N * 3); }
@@ -102,12 +102,9 @@ export function shade(job: LightJob, out: Uint8ClampedArray, stepped = true): vo
   // pass 3: stepped, dithered quantisation
   for (let by = 0, n = 0; by < BH; by++) for (let bx = 0; bx < BW; bx++, n++) {
     const r = accR[n], g = accG[n], b = accB[n], Lm = Math.max(r, g, b, 1e-3);
-    let sc = 1;
-    if (stepped) {
-      const q = Lm / STEP; let base = Math.floor(q); const fr = q - base;
-      if (fr > 0.7 && (fr - 0.7) / 0.3 > BAY[(by & 3) * 4 + (bx & 3)]) base++;
-      sc = Math.max(1, base) * STEP / Lm;
-    }
+    const q = Lm / STEP; let base = Math.floor(q); const fr = q - base;
+    if (fr > 0.7 && (fr - 0.7) / 0.3 > BAY[(by & 3) * 4 + (bx & 3)]) base++;
+    const sc = Math.max(1, base) * STEP / Lm;
     const o = n * 4, k = 255 / LIGHT_SCALE * sc;
     out[o] = r * k; out[o + 1] = g * k; out[o + 2] = b * k; out[o + 3] = 255;
   }

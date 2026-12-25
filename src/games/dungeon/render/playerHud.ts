@@ -1,8 +1,8 @@
 // Handcrafted, boxless top-left Player HUD for Purgatour.
-// Mirrors drawBossBar's dark-fantasy pixel craft: an ornate stance-tinted Level Crest anchoring
+// Mirrors drawBossBar's dark-fantasy pixel craft: an ornate Level Crest anchoring
 // a beveled HP bar (with lagging damage chip & ward glow) + integrated violet XP ribbon, floating
 // zone/gold header above, generous full-scale Bidon potion sprites below, and a sculpted pixel
-// Wing emblem for Second Wind (replacing cramped text inside a heavy rectangle).
+// Wing emblem for Second Wind.
 import type { DungeonSnapshot } from '../sim/types';
 import { charFrame } from './art32';
 import { mixHex, pixelPanel } from './chrome';
@@ -35,22 +35,7 @@ const WING_PIX = [
   '    11       ',
 ];
 
-// Crisp fallback 9x12 pixel bidon flask when art32 hasn't finished loading
-const BIDON_PIX = [
-  '   111   ',
-  '   141   ',
-  '  11111  ',
-  ' 1244421 ',
-  ' 1343321 ',
-  ' 1343321 ',
-  ' 1343321 ',
-  ' 1333321 ',
-  ' 1333321 ',
-  ' 1222221 ',
-  '  11111  ',
-];
-
-export interface PlayerHudState {
+interface PlayerHudState {
   hpChip: number;
   lastHp: number;
   healFlash: number;
@@ -60,7 +45,7 @@ export function createPlayerHudState(): PlayerHudState {
   return { hpChip: 1, lastHp: -1, healFlash: 0 };
 }
 
-export interface PlayerHudResult {
+interface PlayerHudResult {
   coinX: number;
   coinY: number;
   boxes: Rect[];
@@ -117,18 +102,10 @@ export function drawPlayerHud(
   drawOutlinedText(g, coinStr, coinNumX, L.headerY, cp > 0 ? '#fff6bd' : '#ffd84a', q);
 
   // Crisp art32 coin sprite (or pixel gold disc fallback) left of coin count
-  const coinSprite = charFrame('item.coin', 0);
   const coinIconSz = Math.round(11 * hu * (1 + 0.22 * cp));
   const coinIconX = coinNumX - coinIconSz * 0.65 - 3 * hu;
   const coinIconY = L.headerY - 3.5 * hu;
-  if (coinSprite) {
-    g.imageSmoothingEnabled = false;
-    const sc = Math.max(1, Math.round((coinIconSz / Math.max(1, coinSprite.height)) * 2) / 2);
-    const dw = Math.round(coinSprite.width * sc), dh = Math.round(coinSprite.height * sc);
-    g.drawImage(coinSprite, Math.round(coinIconX - dw / 2), Math.round(coinIconY - dh / 2), dw, dh);
-  } else {
-    drawCoinPip(g, coinIconX, coinIconY, Math.max(2 * q, Math.round(4 * hu)), q);
-  }
+  drawCoinPip(g, coinIconX, coinIconY, Math.max(2 * q, Math.round(4 * hu)), q);
   boxes.push({ x: stageX - 2 * hu, y: L.headerY - 10 * hu, w: barX + barW - stageX + 4 * hu, h: 12 * hu });
 
   // 2. Beveled Health Bar (floating, no outer container box!)
@@ -224,7 +201,7 @@ export function drawPlayerHud(
   drawLevelCrest(g, cx, cy, cs, p.level, crestRim, s.archetype.color, hu, q);
   boxes.push({ x: cx, y: cy, w: cs, h: cs });
 
-  // 5. Generous Floating Bidon Potions (2.5x larger, crisp pixel art, NO box!)
+  // 5. Generous Floating Bidon Potions (crisp pixel art, no box)
   const potStartX = L.hpBar.x + 8 * hu;
   const potMaxRight = L.wing.x - 8 * hu;
   const potCount = Math.max(1, p.potionCap);
@@ -260,14 +237,6 @@ export function drawPlayerHud(
       const sc = Math.max(1, Math.round((targetH / Math.max(1, potSprite.height)) * 2) / 2);
       const dw = Math.round(potSprite.width * sc), dh = Math.round(potSprite.height * sc);
       g.drawImage(potSprite, Math.round(px - dw / 2), Math.round(potBaseY - dh + bob), dw, dh);
-    } else {
-      const pu = Math.max(1, Math.round(L.potionSize / 12));
-      drawPixelMask(g, BIDON_PIX, px - (9 * pu) / 2, potBaseY - 11 * pu + bob, pu, {
-        '1': '#0b0910',
-        '2': '#2b6cb0',
-        '3': '#e04f64',
-        '4': '#eef6ff',
-      });
     }
     g.globalAlpha = 1;
   }
@@ -278,7 +247,7 @@ export function drawPlayerHud(
     h: L.potionSize,
   });
 
-  // 6. Sculpted Floating Second Wind Wing Emblem (replaces cramped "2nd W" box)
+  // 6. Sculpted Floating Second Wind Wing Emblem
   drawSecondWindWing(g, L.wing, p.secondWind, p.secondWindFlash, s.t, hu, q);
   boxes.push({ ...L.wing });
 
@@ -423,7 +392,6 @@ function drawSecondWindWing(
 function drawOutlinedText(g: CanvasRenderingContext2D, txt: string, x: number, y: number, color: string, q: number): void {
   const rx = Math.round(x), ry = Math.round(y);
   g.fillStyle = '#0a0810';
-  g.fillRect(0, 0, 0, 0);
   fillText(g, txt, rx - q, ry);
   fillText(g, txt, rx + q, ry);
   fillText(g, txt, rx, ry - q);

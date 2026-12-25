@@ -9,8 +9,8 @@ import catacombsUrl from './zone-catacombs.png';
 import deepUrl from './zone-deep.png';
 
 export type Rect = [number, number, number, number];
-export interface ZoneMeta { rects: Record<string, Rect>; ramp: string[]; lightKind: string; flameKind: string; decor: string[]; hang: string[]; decals: string[]; faceVar: number }
-export interface AnimMeta { n: number; w: number; h: number; ax: number; ay: number; heights?: number[] }
+interface ZoneMeta { rects: Record<string, Rect>; ramp: string[]; lightKind: string; flameKind: string; decor: string[]; hang: string[]; decals: string[]; faceVar: number }
+interface AnimMeta { n: number; w: number; h: number; ax: number; ay: number; heights?: number[] }
 interface Atlas {
   zones: Record<string, ZoneMeta>;
   chars: { rects: Record<string, Rect>; anims: Record<string, AnimMeta> };
@@ -20,33 +20,27 @@ interface Atlas {
 }
 export const ATLAS = atlasJson as unknown as Atlas;
 /** world.theme 0..3 */
-export const ZONES = ['keep', 'crypt', 'catacombs', 'deep'] as const;
+const ZONES = ['keep', 'crypt', 'catacombs', 'deep'] as const;
 export type ZoneId = typeof ZONES[number];
 export const zoneOf = (theme: number): ZoneId => ZONES[((theme % 4) + 4) % 4];
 
 const URLS: Record<string, string> = { chars: charsUrl, arsenal: arsenalUrl, keep: keepUrl, crypt: cryptUrl, catacombs: catacombsUrl, deep: deepUrl };
 const imgs: Record<string, HTMLImageElement> = {};
-let loaded = 0, settled = 0, started = false;
+let loaded = false;
 let readyPromise: Promise<void> | null = null;
-/** Start loading every sheet (browser only) and return a promise that settles when all sheets finish. Safe to call repeatedly. */
+/** Start loading every sheet (browser only). Rejects when one fails; the next call then tries again. Safe to call repeatedly. */
 export function loadArt(): Promise<void> {
   if (readyPromise) return readyPromise;
   if (typeof Image === 'undefined') return (readyPromise = Promise.resolve());
-  started = true;
-  const entries = Object.entries(URLS);
-  readyPromise = new Promise<void>((resolve) => {
-    const done = () => { if (++settled >= entries.length) resolve(); };
-    for (const [k, u] of entries) {
-      const im = new Image();
-      im.onload = () => { loaded++; done(); };
-      im.onerror = () => { done(); };
-      im.src = u; imgs[k] = im;
-    }
-  });
-  return readyPromise;
+  return (readyPromise = Promise.all(Object.entries(URLS).map(([k, u]) => new Promise<void>((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve();
+    im.onerror = () => reject(new Error(`Purgatour art failed to load: ${k}`));
+    im.src = u; imgs[k] = im;
+  }))).then(() => { loaded = true; }, (e) => { readyPromise = null; throw e; }));
 }
 /** True once every sheet has decoded; until then the renderer keeps its previous frame contents. */
-export const artReady = () => started && loaded === Object.keys(URLS).length;
+const artReady = () => loaded;
 
 const baseCache = new Map<string, HTMLCanvasElement>();
 const derivedCache = new Map<string, HTMLCanvasElement>();
@@ -108,7 +102,7 @@ export function flashOf(src: HTMLCanvasElement): HTMLCanvasElement {
 const ids = new WeakMap<HTMLCanvasElement, number>(); let nextId = 1;
 function cacheId(c: HTMLCanvasElement) { let i = ids.get(c); if (!i) { i = nextId++; ids.set(c, i); } return i; }
 
-export const ROT_STEPS = 32;
+const ROT_STEPS = 32;
 /** Nearest-neighbour rotation about a pivot, snapped to ROT_STEPS; returns the canvas and where the pivot landed. */
 export function rotated(src: HTMLCanvasElement, angle: number, px: number, py: number): { c: HTMLCanvasElement; ox: number; oy: number } {
   const step = ((Math.round(angle / (2 * Math.PI) * ROT_STEPS) % ROT_STEPS) + ROT_STEPS) % ROT_STEPS;

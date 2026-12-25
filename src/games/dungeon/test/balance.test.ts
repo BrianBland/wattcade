@@ -8,7 +8,7 @@ const ride = (script: string, seed: number, simOpts: Record<string, unknown> = {
   runHeadless({ game: module, script, minutes: 40, seed, simOpts: { autopilot: true, ...simOpts } });
 
 // Long balance rides (minutes of CPU): not part of the gating suite. Run with `npm run test:balance`.
-// The gating checks are the z2-hour / action-hour scenarios and the fast stance parity test.
+// The gating checks are the z2-hour / action-hour scenarios.
 describe.skipIf(!process.env.BALANCE)('dungeon difficulty (BALANCE=1)', () => {
   it('a steady z2 rider dies; a rider who answers the game with actions progresses faster and dies less', () => {
     const z2 = SEEDS.map((s) => ride('z2', s)), pro = SEEDS.map((s) => ride('hook-responsive', s, { actionBot: true }));
@@ -40,15 +40,13 @@ describe.skipIf(!process.env.BALANCE)('dungeon difficulty (BALANCE=1)', () => {
   }, 60_000);
 });
 
-describe.skipIf(!process.env.BALANCE)('stance parity over long rides (BALANCE=1)', () => {
+describe.skipIf(!process.env.BALANCE)('cadence parity over long rides (BALANCE=1)', () => {
   const mk = (name: string, rpm: number) => { SCRIPTS[name] = { ...SCRIPTS.z2, name, cadence: (t: number) => rpm + 2 * Math.sin(t / 5) }; };
   mk('test-rpm76', 76); mk('test-rpm96', 96);
-  const rooms = (script: string, stance: string) => [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].reduce((a, seed) =>
-    a + (runHeadless({ game: module, script, minutes: 15, seed, simOpts: { autopilot: true, stance } }).summary['Rooms cleared'] as number), 0);
-  it('rooms cleared at 76 vs 96 rpm land within 10% for every stance', () => {
-    for (const st of ['vanguard', 'ranger', 'skirmisher']) {
-      const lo = rooms('test-rpm76', st), hi = rooms('test-rpm96', st);
-      expect(Math.abs(lo - hi) / Math.max(lo, hi), `${st} ${lo} vs ${hi}`).toBeLessThanOrEqual(0.1);
-    }
-  }, 450_000);
+  const rooms = (script: string) => [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].reduce((a, seed) =>
+    a + (runHeadless({ game: module, script, minutes: 15, seed, simOpts: { autopilot: true } }).summary['Rooms cleared'] as number), 0);
+  it('rooms cleared at 76 vs 96 rpm land within 10%', () => {
+    const lo = rooms('test-rpm76'), hi = rooms('test-rpm96');
+    expect(Math.abs(lo - hi) / Math.max(lo, hi), `${lo} vs ${hi}`).toBeLessThanOrEqual(0.1);
+  }, 150_000);
 });

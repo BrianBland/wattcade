@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile, TuningRegistry } from '../../../core';
-import type { Button, InputState } from '../../../contracts';
+import { PadInput } from './padInput';
 import { module } from '../index';
 import { DEFAULT_CFG } from '../sim/director';
 import {
-  ARCHETYPES, ARCHETYPE_ORDER, archetypeDirectorCfg, grimpeurProgress, isArchetypeUnlocked,
+  ARCHETYPE_ORDER, archetypeDirectorCfg, grimpeurProgress, isArchetypeUnlocked,
 } from '../sim/archetypes';
 import {
   SKILL_TREES, computeTreeMods, deriveBuildTitle, investSkillNode, maxTreePoints, nodeState, quickPickCards, type SkillRanks,
@@ -13,17 +13,6 @@ import { applyStatus, emptyStatuses, evaluateTerrainLoad, tickStatuses } from '.
 import { quickPickLayout, fullTreeLayout } from '../render/skillTreeUi';
 import { campLayout } from '../render/campUi';
 import type { DungeonSnapshot } from '../sim/types';
-
-class PadInput {
-  private queued = new Set<Button>();
-  private st: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' };
-  press(b: Button) { this.queued.add(b); }
-  beginTick() {
-    this.st = { ...this.st, pressed: new Set(this.queued), held: new Set(this.queued), released: new Set() };
-    this.queued.clear();
-  }
-  state(): InputState { return this.st; }
-}
 
 describe('Hero Archetypes & Diegetic Terrain / Status Effects', () => {
   it('starts with Rouleur and Puncheur unlocked and locks Grimpeur until Floor 4 or 10 climbs', () => {
@@ -135,8 +124,8 @@ describe('Diablo-Style 3-Branch Skill Trees (27 SP depth) & Mutually Exclusive F
     investSkillNode('rouleur', ranks, 'r_m_t2');
     expect(deriveBuildTitle('rouleur', ranks)).toBe('Aegis-Flywheel Rouleur');
 
-    const baseMods = computeTreeMods('rouleur', ranks, { cadence: 85, powerZone: 2, effortZone: 2, sprinting: false, firedUp: false, climbing: false });
-    const relicMods = computeTreeMods('rouleur', ranks, { cadence: 85, powerZone: 2, effortZone: 2, sprinting: false, firedUp: false, climbing: false, relicBonusBranches: [0] });
+    const baseMods = computeTreeMods('rouleur', ranks, { cadence: 85, powerZone: 2, sprinting: false, firedUp: false, climbing: false });
+    const relicMods = computeTreeMods('rouleur', ranks, { cadence: 85, powerZone: 2, sprinting: false, firedUp: false, climbing: false, relicBonusBranches: [0] });
     expect(relicMods.armorAdd).toBeGreaterThan(baseMods.armorAdd);
     expect(relicMods.thornsPct).toBeGreaterThan(baseMods.thornsPct);
   });
@@ -166,8 +155,7 @@ describe('Sim integration: Archetype Select, 14-Segment Snake Wyrm, Monotonic Or
 
   it('spawns the 14-segment articulated Snake Wyrm on Floor 6 (Headwind Wyrm) that slithers smoothly around the arena', () => {
     const reg = new TuningRegistry({ profileId: 'wyrm-test' });
-    reg.scoped('dungeon').num('baseDamage', 10, 1, 200, 1);
-    reg.set('dungeon.baseDamage', 120);
+    reg.applyDefaults('dungeon', { baseDamage: { d: 120 } });
     const s = createGameSession({
       game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7,
       simOpts: { floor: 6, skipCamp: true, invulnerable: true, skills: 'none' }, tuningRegistry: reg,
@@ -193,8 +181,7 @@ describe('Sim integration: Archetype Select, 14-Segment Snake Wyrm, Monotonic Or
 
   it('spins orbiting chainring sawblades monotonically forward even when cadence fluctuates', () => {
     const reg = new TuningRegistry({ profileId: 'orbit-mono' });
-    reg.scoped('dungeon').num('baseDamage', 10, 1, 200, 1);
-    reg.set('dungeon.baseDamage', 140);
+    reg.applyDefaults('dungeon', { baseDamage: { d: 140 } });
     const s = createGameSession({
       game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'intervals' }, seed: 5,
       simOpts: { skipCamp: true, invulnerable: true, skills: 'none' }, tuningRegistry: reg,
@@ -237,10 +224,7 @@ describe('Sim integration: Archetype Select, 14-Segment Snake Wyrm, Monotonic Or
 
   it('never interrupts mid-floor room clears with a skill popup, opening only manually or at the start of a new floor', () => {
     const reg = new TuningRegistry({ profileId: 'skill-floor-gate' });
-    reg.scoped('dungeon').num('baseDamage', 10, 1, 200, 1);
-    reg.set('dungeon.baseDamage', 160);
-    reg.scoped('dungeon').num('skillOfferDelayS', 0.55, 0, 5, 0.1);
-    reg.set('dungeon.skillOfferDelayS', 0.15);
+    reg.applyDefaults('dungeon', { baseDamage: { d: 160 }, skillOfferDelayS: { d: 0.15 } });
     const s = createGameSession({
       game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7,
       simOpts: { skipCamp: true, invulnerable: true }, tuningRegistry: reg,
@@ -297,6 +281,7 @@ describe('Inset-safe pure UI layouts (Quick-Pick, Full Tree & Camp)', () => {
     [820, 1180, 120, 1.2],
     [390, 844, 100, 1],
     [640, 480, 60, 1],
+    [2048, 1536, 200, 2.42], // iPad at DPR 2
   ];
 
   for (const [W, H, inset, u] of viewports) {
@@ -317,13 +302,15 @@ describe('Inset-safe pure UI layouts (Quick-Pick, Full Tree & Camp)', () => {
         expect(r.x + r.w).toBeLessThanOrEqual(W + 1e-6);
       }
 
-      const cp = campLayout(W, H, inset, u, true);
-      for (const r of [...cp.archCards, cp.rowsArea, ...(cp.resultBox ? [cp.resultBox] : [])]) {
-        expect(r.y + r.h).toBeLessThanOrEqual(lim);
-        expect(r.x).toBeGreaterThanOrEqual(0);
-        expect(r.x + r.w).toBeLessThanOrEqual(W + 1e-6);
+      for (const cp of [true, false].map((hasResult) => campLayout(W, H, inset, u, hasResult))) {
+        for (const r of [...cp.archCards, cp.rowsArea, ...(cp.resultBox ? [cp.resultBox] : [])]) {
+          expect(r.y).toBeGreaterThanOrEqual(0);
+          expect(r.y + r.h).toBeLessThanOrEqual(lim);
+          expect(r.x).toBeGreaterThanOrEqual(0);
+          expect(r.x + r.w).toBeLessThanOrEqual(W + 1e-6);
+        }
+        expect(cp.hintY).toBeLessThanOrEqual(lim);
       }
-      expect(cp.hintY).toBeLessThanOrEqual(lim);
     });
   }
 });

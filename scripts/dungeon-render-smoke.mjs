@@ -160,19 +160,8 @@ try {
       height: 960
     }
   });
-  await p.goto(`${base}/dev/dungeon.html?manual=1&view=armory&tier=1`);
+  await p.goto(`${base}/dev/dungeon.html?manual=1&view=type`);
   await p.waitForFunction(() => window.__dungeon);
-  await p.screenshot({
-    path: `${out}/armory.png`
-  });
-  await p.evaluate(() => window.__dungeon.select('terrain'));
-  await p.screenshot({
-    path: `${out}/terrain.png`
-  });
-  await p.evaluate(() => window.__dungeon.select('effects'));
-  await p.screenshot({
-    path: `${out}/effects.png`
-  });
   const glyphAudit = await p.evaluate(async () => {
     const { fillText, pixelFont, textLayout } = await import('/src/games/dungeon/render/font.ts');
     const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 64;
@@ -193,32 +182,8 @@ try {
     return { ink, descender };
   });
   assert.ok(glyphAudit.ink > 0 && glyphAudit.descender, 'bitmap text has sharp edges, accurate bounds and complete descenders');
-  const frames = out + '/frames';
-  await mkdir(frames, {
-    recursive: true
-  });
-  const hashes = [];
-  for (let i = 0; i < 24; i++) {
-    await p.evaluate(() => window.__dungeon.advance(1 / 12));
-    hashes.push(await p.locator('#app canvas').evaluate(c => c.toDataURL()));
-    await p.screenshot({
-      path: `${frames}/f${String(i).padStart(2, '0')}.png`,
-      clip: {
-        x: 0,
-        y: 64,
-        width: 1440,
-        height: 204
-      }
-    });
-  }
-  assert.ok(new Set(hashes).size >= 4, 'projectile animation changes rendered pixels');
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '12', '-i', frames + '/f%02d.png', '-filter_complex', '[0:v]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none', '-loop', '0', `${out}/projectiles.gif`]);
   await p.evaluate(() => window.__dungeon.select('type'));
   await p.screenshot({ path: `${out}/typography.png` });
-  await p.evaluate(() => window.__dungeon.select('bosses'));
-  await p.screenshot({
-    path: `${out}/bosses.png`
-  });
   await p.evaluate(() => window.__dungeon.select('live'));
   const boss = await p.evaluate(() => {
     for (let i = 0; i < 900; i++) {
@@ -249,7 +214,7 @@ try {
   });
   assert.deepEqual(errors, []);
   await camp.close();
-  console.log('Armory, six bosses, live wind-up, typography and camp captured. Bitmap text edges/bounds verified.');
+  console.log('Live wind-up, typography and camp captured. Bitmap text edges/bounds verified.');
 } finally {
   await browser.close();
 }

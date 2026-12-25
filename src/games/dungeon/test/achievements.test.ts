@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionRecord } from '../../../contracts';
 import { achievements } from '../achievements';
-import { createGameSession, testProfile, NullInput, TuningRegistry } from '../../../core';
+import { createGameSession, runHeadless, testProfile, NullInput, TuningRegistry } from '../../../core';
 import { module } from '../index';
 import type { DungeonSnapshot } from '../sim/types';
 
@@ -106,8 +106,6 @@ describe('the sim emits the achievement events', () => {
     expect(bosses[0].data?.struck).toBe(1);
   });
   it('kills carry the archetype, boss kills carry Exposed windows/strikes, and skill investments emit skillInvest', async () => {
-    const { runHeadless } = await import('../../../core');
-    const { module } = await import('../index');
     const r = runHeadless({ game: module, script: 'hook-responsive', minutes: 25, seed: 15, simOpts: { autopilot: true, actionBot: true } });
     const kill = r.events.find((e) => e.type === 'kill')!;
     expect(kill.data).toHaveProperty('archetype');

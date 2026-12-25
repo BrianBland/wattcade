@@ -6,14 +6,14 @@ import type { WeaponLook } from './weapons';
 
 export type Facing = 'd' | 'r' | 'u';
 /** Hero facing from the aim: mostly down shows the front, mostly up the back, else the side (mirrored for left). */
-export function facingFor(angle: number): { f: Facing; flip: boolean } {
+function facingFor(angle: number): { f: Facing; flip: boolean } {
   const s = Math.sin(angle), c = Math.cos(angle);
   if (s > 0.72) return { f: 'd', flip: false };
   if (s < -0.72) return { f: 'u', flip: false };
   return { f: 'r', flip: c < 0 };
 }
 /** Where the weapon hand is, relative to the hero's foot point, per facing (from the hero sheet). */
-export const HAND32: Record<Facing, { x: number; y: number }> = { d: { x: 5, y: -9 }, r: { x: 0, y: -9 }, u: { x: -5, y: -9 } };
+const HAND32: Record<Facing, { x: number; y: number }> = { d: { x: 5, y: -9 }, r: { x: 0, y: -9 }, u: { x: -5, y: -9 } };
 const OUTFITS = new Set(['vanguard', 'ranger', 'skirmisher', 'arcanist']);
 
 function blit(g: CanvasRenderingContext2D, c: HTMLCanvasElement, x: number, y: number, flip = false) {
@@ -25,7 +25,7 @@ export function weaponArt(w: WeaponLook): { c: HTMLCanvasElement; gx: number; gy
   return c && gp ? { c, gx: gp[0], gy: gp[1] } : null;
 }
 /** The held weapon, gripped at its handle by the hand and rotated to the aim (kept upright when aiming left). */
-export function drawHeld(g: CanvasRenderingContext2D, w: WeaponLook, hx: number, hy: number, angle: number, kick = 0) {
+function drawHeld(g: CanvasRenderingContext2D, w: WeaponLook, hx: number, hy: number, angle: number, kick = 0) {
   const a = weaponArt(w); if (!a) return;
   const left = Math.cos(angle) < 0;
   const src = left ? mirrored(a.c) : a.c, gx = left ? a.c.width - 1 - a.gx : a.gx;
@@ -53,8 +53,8 @@ export function drawHero32(g: CanvasRenderingContext2D, x: number, foot: number,
 }
 
 /** Enemy kinds map to their own sheets; bosses use boss<variant>. */
-export function enemyAnim(kind: string, variant: number) { return kind === 'boss' ? `boss${Math.max(0, Math.min(6, Math.floor(variant)))}` : kind; }
-export interface EnemyLook { kind: string; variant: number; moving: boolean; tell: number; flash: boolean; face: number; t: number; id: number; /** Gear Masher with its chainring out on the chain */ free?: boolean }
+function enemyAnim(kind: string, variant: number) { return kind === 'boss' ? `boss${Math.max(0, Math.min(6, Math.floor(variant)))}` : kind; }
+interface EnemyLook { kind: string; variant: number; moving: boolean; tell: number; flash: boolean; face: number; t: number; id: number; /** Gear Masher with its chainring out on the chain */ free?: boolean }
 /** Returns the drawn height (for labels and bars). */
 export function drawEnemy32(g: CanvasRenderingContext2D, x: number, foot: number, e: EnemyLook): number {
   const base = enemyAnim(e.kind, e.variant), free = e.free && anim(base + '.free'), atk = !free && e.tell > 0.05 && anim(base + '.atk');
@@ -74,7 +74,7 @@ export function drawEnemy32(g: CanvasRenderingContext2D, x: number, foot: number
 /** Where the Gear Masher's raised fist is, relative to its foot point (sprite pixels, facing right). */
 export const FLAIL_HAND = { x: 23, y: -49 };
 const LINK = ['#1a1720', '#565262', '#848094', '#bcb8c8'];
-export interface FlailLook { hx: number; hy: number; gx: number; gy: number; groundY: number; spin: number; sag: number; onFloor: boolean }
+interface FlailLook { hx: number; hy: number; gx: number; gy: number; groundY: number; spin: number; sag: number; onFloor: boolean }
 /** The chain from the fist to the chainring (screen pixels), then the chainring, spun with nearest-neighbour rotation. */
 export function drawFlail32(g: CanvasRenderingContext2D, f: FlailLook): void {
   const dx = f.gx - f.hx, dy = f.gy - f.hy, len = Math.hypot(dx, dy), n = Math.max(1, Math.round(len / 3.2));

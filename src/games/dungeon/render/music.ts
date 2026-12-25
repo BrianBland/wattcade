@@ -3,8 +3,8 @@
 // biome-specific solo instruments (flute, fiddle, reed, oud, overdriven electric guitar & palm-muted chugs),
 // 6-oscillator metallic cymbals, round-robin humanized drums, beat-quantized cue handoffs, Skill-Tree
 // low-pass filter ducking, and musical combat stingers.
-import { audioOut, sfxGraph } from '../../../audio/sfx';
-import { DungeonAudioBus, type PluckKind } from './audioBus';
+import { audioOut } from '../../../audio/sfx';
+import { makePanner, type DungeonAudioBus, type PluckKind } from './audioBus';
 import { beatS, cueNotes, layerGain, mtof, type DungeonCue, type MusicWant, type ScoreNote } from './musicScore';
 
 interface Playing {
@@ -18,7 +18,7 @@ interface Playing {
   intensity: number;
 }
 
-export type MusicStinger = 'bossExposed' | 'bossPhase' | 'ambushStart';
+type MusicStinger = 'bossExposed' | 'bossPhase' | 'ambushStart';
 
 const clampF = (ctx: BaseAudioContext, hz: number) => Math.max(24, Math.min(ctx.sampleRate * 0.44, hz));
 
@@ -60,26 +60,13 @@ function applyADSR(
 
 export class DungeonMusic {
   private rack: DungeonAudioBus | null = null;
-  private ownsRack = false;
   private cur: Playing | null = null;
   private dying: Array<{ bus: GainNode; roomTap: GainNode; revTap: GainNode; dlyTap: GainNode }> = [];
   private timers: ReturnType<typeof setTimeout>[] = [];
 
   /** Share a DungeonAudioBus created by DungeonSound so music + SFX share one studio rack. */
   attachBus(rack: DungeonAudioBus | null): void {
-    if (this.ownsRack && this.rack && this.rack !== rack) this.rack.dispose();
     this.rack = rack;
-    this.ownsRack = false;
-  }
-
-  private ensureRack(): DungeonAudioBus | null {
-    const a = audioOut(), sg = sfxGraph();
-    if (!a || !sg) return null;
-    if (this.rack && this.rack.ctx === a.ctx) return this.rack;
-    if (this.ownsRack && this.rack) this.rack.dispose();
-    this.rack = new DungeonAudioBus(a.ctx, a.out, sg.noise);
-    this.ownsRack = true;
-    return this.rack;
   }
 
   /** Briefly duck the music bus under major combat impacts. */
@@ -107,13 +94,13 @@ export class DungeonMusic {
     }
   }
 
-  update(want: MusicWant | null, running = true): void {
+  update(want: MusicWant): void {
     const a = audioOut();
-    const rack = this.ensureRack();
+    const rack = this.rack;
     if (!a || !rack) { this.stop(); return; }
     const c = a.ctx, now = c.currentTime;
 
-    if (want && (!this.cur || this.cur.cue !== want.cue)) {
+    if (!this.cur || this.cur.cue !== want.cue) {
       // Quantize cue handoff to the old track's next beat boundary (clamped <= 0.38 s for snappiness)
       const handoffAt = this.cur && this.cur.nextAt > now + 0.03 && this.cur.nextAt - now < 0.38
         ? this.cur.nextAt
@@ -133,10 +120,8 @@ export class DungeonMusic {
     const p = this.cur;
     if (!p) return;
 
-    const level = want && running && !a.ducked ? want.gain : 0;
+    const level = !a.ducked ? want.gain : 0;
     rack.setMusicLevel(level, 0.24);
-
-    if (!want) { this.release(now); return; }
 
     // Smoothly track dynamic combat intensity & dynamic low-pass tone (Skill Tree / Recover filter!)
     p.intensity += (want.intensity - p.intensity) * 0.14;
@@ -147,7 +132,7 @@ export class DungeonMusic {
         : 11500 + p.intensity * 7500;
     rack.setMusicTone(toneHz, want.muffled ? 1.05 : 0.72, 0.2);
 
-    if (!running || level <= 0.001) { p.nextAt = Math.max(p.nextAt, now + 0.1); return; }
+    if (level <= 0.001) { p.nextAt = Math.max(p.nextAt, now + 0.1); return; }
 
     const spb = beatS(p.cue, want.tempoScale);
     rack.setTempo(spb);
@@ -198,21 +183,13 @@ export class DungeonMusic {
     }
     this.dying = [];
     this.cur = null;
-    if (this.ownsRack && this.rack) {
-      this.rack.dispose();
-      this.rack = null;
-      this.ownsRack = false;
-    }
   }
 }
 
 const METAL_RATIOS = [1.0, 1.483, 1.8, 2.546, 2.634, 3.902]; // Classic 6-oscillator TR-808 inharmonic cymbal cluster
 
-/**
- * Synthesize one expressive score note onto `dryBus` (+ tight room, cathedral hall, and ping-pong delay sends).
- * Exported so offline DSP verification scripts render with the exact live synth & studio mastering rack.
- */
-export function playScoreNote(
+/** Synthesize one expressive score note onto `dryBus` (+ tight room, cathedral hall, and ping-pong delay sends). */
+function playScoreNote(
   rack: DungeonAudioBus,
   dryBus: AudioNode,
   roomBus: AudioNode,
@@ -230,7 +207,7 @@ export function playScoreNote(
   const vRand = hitVar(t0, n.midi + n.inst.charCodeAt(0) * 13);
 
   const route = (src: AudioNode, roomAmt = n.room ?? 0, revAmt = n.reverb ?? 0, dlyAmt = n.delay ?? 0): void => {
-    const out = n.pan ? rack.panner(n.pan) : src;
+    const out = n.pan ? makePanner(c, n.pan) : src;
     if (out !== src) src.connect(out);
     out.connect(dryBus);
     if (roomAmt > 0.01) {
@@ -433,7 +410,6 @@ export function playScoreNote(
 
   if (n.inst === 'chug') {
     // Palm-muted electric power-chord chug (root + 5th Karplus plucks -> tube overdrive -> guitar cab!)
-    const sum = c.createGain();
     const drive = c.createWaveShaper(); drive.curve = rack.crunchCurve;
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 160;
     const cab = c.createBiquadFilter(); cab.type = 'lowpass'; cab.Q.value = 1.4;
@@ -449,15 +425,14 @@ export function playScoreNote(
       src.connect(sg); sg.connect(drive);
       src.start(t0); src.stop(end + 0.03);
     }
-    drive.connect(hp); hp.connect(cab); cab.connect(g); g.connect(sum);
-    route(sum, n.room ?? 0.28, 0.06, 0);
+    drive.connect(hp); hp.connect(cab); cab.connect(g);
+    route(g, n.room ?? 0.28, 0.06, 0);
     return;
   }
 
   // ---------- Sustained Orchestral & Synth Voices (True ADSR!) ----------
 
   if (n.inst === 'organ') {
-    const sum = c.createGain();
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 150;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass';
     lp.frequency.value = clampF(c, 4200 * bright);
@@ -469,14 +444,13 @@ export function playScoreNote(
       o.frequency.value = f; o.detune.value = det;
       o.connect(hp); o.start(t0); o.stop(end + 0.03);
     }
-    hp.connect(lp); lp.connect(g); g.connect(sum);
-    route(sum, n.room ?? 0.12, n.reverb ?? 0.72, 0);
+    hp.connect(lp); lp.connect(g);
+    route(g, n.room ?? 0.12, n.reverb ?? 0.72, 0);
     return;
   }
 
   if (n.inst === 'strings') {
     // True sustained lush orchestral pad (high-passed at 170 Hz so strings stay airy and never fight bass!)
-    const sum = c.createGain();
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 170;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7;
     const atk = Math.min(0.42, dur * 0.25);
@@ -490,13 +464,12 @@ export function playScoreNote(
       o.frequency.value = f; o.detune.value = det;
       o.connect(hp); o.start(t0); o.stop(end + 0.04);
     }
-    hp.connect(lp); lp.connect(g); g.connect(sum);
-    route(sum, n.room ?? 0.1, n.reverb ?? 0.74, 0);
+    hp.connect(lp); lp.connect(g);
+    route(g, n.room ?? 0.1, n.reverb ?? 0.74, 0);
     return;
   }
 
   if (n.inst === 'brass') {
-    const sum = c.createGain();
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 130;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.4;
     const atk = Math.min(0.065, dur * 0.18);
@@ -516,8 +489,8 @@ export function playScoreNote(
     const sub = c.createOscillator(); sub.type = 'triangle'; sub.frequency.value = f * 0.5;
     const sg = c.createGain(); sg.gain.value = 0.14;
     sub.connect(sg); sg.connect(hp); sub.start(t0); sub.stop(end + 0.03);
-    hp.connect(lp); lp.connect(g); g.connect(sum);
-    route(sum, n.room ?? 0.16, n.reverb ?? 0.54, n.delay ?? 0.1);
+    hp.connect(lp); lp.connect(g);
+    route(g, n.room ?? 0.16, n.reverb ?? 0.54, n.delay ?? 0.1);
     return;
   }
 
@@ -568,6 +541,17 @@ export function playScoreNote(
 
   // ---------- Biome-Specific Expressive Solo Instruments (True ADSR + Vibrato + Formants) ----------
 
+  /** Delayed vibrato: a sine LFO whose depth (a share of f) fades in from `onset` to `full` s; null on notes too short for it. */
+  const vibrato = (end: number, minDur: number, hz: number, onset: number, full: number, depth: number): GainNode | null => {
+    if (dur <= minDur) return null;
+    const lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = hz;
+    const lg = c.createGain();
+    lg.gain.setValueAtTime(0, t0); lg.gain.linearRampToValueAtTime(0, t0 + onset);
+    lg.gain.linearRampToValueAtTime(f * depth, t0 + Math.min(dur, full));
+    lfo.connect(lg); lfo.start(t0); lfo.stop(end + 0.02);
+    return lg;
+  };
+
   if (n.inst === 'flute') {
     const sum = c.createGain();
     const o = c.createOscillator(); o.setPeriodicWave(rack.wave('flute'));
@@ -576,13 +560,7 @@ export function playScoreNote(
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = clampF(c, 3600 * bright);
     const g = c.createGain();
     const end = applyADSR(g.gain, t0, dur, vol * 0.9, 0.06, 0.12, 0.84, 0.18);
-    if (dur > 0.28) {
-      const lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 5.1;
-      const lg = c.createGain();
-      lg.gain.setValueAtTime(0, t0); lg.gain.linearRampToValueAtTime(0, t0 + 0.14);
-      lg.gain.linearRampToValueAtTime(f * 0.007, t0 + Math.min(dur, 0.38));
-      lfo.connect(lg); lg.connect(o.frequency); lfo.start(t0); lfo.stop(end + 0.02);
-    }
+    vibrato(end, 0.28, 5.1, 0.14, 0.38, 0.007)?.connect(o.frequency);
     // Airy wooden breath chiff at attack
     const br = c.createBufferSource(); br.buffer = rack.pinkNoise;
     const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = clampF(c, f * 2.1); bp.Q.value = 3.2;
@@ -597,7 +575,6 @@ export function playScoreNote(
   }
 
   if (n.inst === 'fiddle') {
-    const sum = c.createGain();
     const o = c.createOscillator(); o.setPeriodicWave(rack.wave('fiddle'));
     const fStart = n.slide ? f * Math.pow(2, n.slide / 12) : f * 0.994;
     o.frequency.setValueAtTime(fStart, t0);
@@ -610,42 +587,28 @@ export function playScoreNote(
     const g = c.createGain();
     const end = applyADSR(g.gain, t0, dur, vol * 0.88, 0.038, 0.12, 0.82, 0.16);
 
-    if (dur > 0.26) {
-      const lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 5.8;
-      const lg = c.createGain();
-      lg.gain.setValueAtTime(0, t0); lg.gain.linearRampToValueAtTime(0, t0 + 0.1);
-      lg.gain.linearRampToValueAtTime(f * 0.0085, t0 + Math.min(dur, 0.3));
-      lfo.connect(lg); lg.connect(o.frequency); lfo.start(t0); lfo.stop(end + 0.02);
-    }
-    o.connect(body); body.connect(sheen); sheen.connect(lp); lp.connect(g); g.connect(sum);
+    vibrato(end, 0.26, 5.8, 0.1, 0.3, 0.0085)?.connect(o.frequency);
+    o.connect(body); body.connect(sheen); sheen.connect(lp); lp.connect(g);
     o.start(t0); o.stop(end + 0.03);
-    route(sum, n.room ?? 0.18, n.reverb ?? 0.52, n.delay ?? 0.34);
+    route(g, n.room ?? 0.18, n.reverb ?? 0.52, n.delay ?? 0.34);
     return;
   }
 
   if (n.inst === 'reed') {
-    const sum = c.createGain();
     const o = c.createOscillator(); o.setPeriodicWave(rack.wave('reed')); o.frequency.value = f;
     const nasal = c.createBiquadFilter(); nasal.type = 'peaking'; nasal.frequency.value = 1250; nasal.Q.value = 2.0; nasal.gain.value = 4.5;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = clampF(c, 4400 * bright);
     const g = c.createGain();
     const end = applyADSR(g.gain, t0, dur, vol * 0.84, 0.032, 0.12, 0.85, 0.16);
-    if (dur > 0.28) {
-      const lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 5.2;
-      const lg = c.createGain();
-      lg.gain.setValueAtTime(0, t0); lg.gain.linearRampToValueAtTime(0, t0 + 0.12);
-      lg.gain.linearRampToValueAtTime(f * 0.006, t0 + Math.min(dur, 0.32));
-      lfo.connect(lg); lg.connect(o.frequency); lfo.start(t0); lfo.stop(end + 0.02);
-    }
-    o.connect(nasal); nasal.connect(lp); lp.connect(g); g.connect(sum);
+    vibrato(end, 0.28, 5.2, 0.12, 0.32, 0.006)?.connect(o.frequency);
+    o.connect(nasal); nasal.connect(lp); lp.connect(g);
     o.start(t0); o.stop(end + 0.03);
-    route(sum, 0.12, n.reverb ?? 0.62, n.delay ?? 0.35);
+    route(g, 0.12, n.reverb ?? 0.62, n.delay ?? 0.35);
     return;
   }
 
   if (n.inst === 'guitar') {
     // Overdriven rock/metal lead guitar: dual detuned waves -> tube amp overdrive -> cabinet sim -> rock vibrato!
-    const sum = c.createGain();
     const pre = c.createGain(); pre.gain.value = 0.72;
     const amp = c.createWaveShaper(); amp.curve = rack.ampCurve;
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 160;
@@ -655,16 +618,7 @@ export function playScoreNote(
     const end = applyADSR(g.gain, t0, dur, vol * 0.76, 0.012, 0.14, 0.78, 0.18);
 
     const fStart = n.slide ? f * Math.pow(2, n.slide / 12) : f;
-    let lfo: OscillatorNode | null = null;
-    let lg: GainNode | null = null;
-    if (dur > 0.25) {
-      lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 5.6;
-      lg = c.createGain();
-      lg.gain.setValueAtTime(0, t0); lg.gain.linearRampToValueAtTime(0, t0 + 0.1);
-      lg.gain.linearRampToValueAtTime(f * 0.01, t0 + Math.min(dur, 0.32));
-      lfo.connect(lg); lfo.start(t0); lfo.stop(end + 0.02);
-    }
-
+    const vib = vibrato(end, 0.25, 5.6, 0.1, 0.32, 0.01);
     for (const det of [-5, 5]) {
       const o = c.createOscillator(); o.setPeriodicWave(rack.wave('guitar'));
       o.detune.value = det;
@@ -674,30 +628,12 @@ export function playScoreNote(
       } else {
         o.frequency.value = f;
       }
-      if (lg) lg.connect(o.frequency);
+      vib?.connect(o.frequency);
       o.connect(pre); o.start(t0); o.stop(end + 0.03);
     }
 
-    pre.connect(amp); amp.connect(hp); hp.connect(cabMid); cabMid.connect(cabLp); cabLp.connect(g); g.connect(sum);
-    route(sum, n.room ?? 0.22, n.reverb ?? 0.42, n.delay ?? 0.34);
+    pre.connect(amp); amp.connect(hp); hp.connect(cabMid); cabMid.connect(cabLp); cabLp.connect(g);
+    route(g, n.room ?? 0.22, n.reverb ?? 0.42, n.delay ?? 0.34);
     return;
   }
-
-  // Default: expressive 'lead' with true ADSR & vibrato
-  const sum = c.createGain();
-  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.2;
-  lp.frequency.setValueAtTime(clampF(c, Math.min(5400, f * 5.8 * bright)), t0);
-  lp.frequency.exponentialRampToValueAtTime(clampF(c, Math.min(3600, f * 3.4 * bright)), t0 + Math.max(0.1, dur * 0.7));
-  const g = c.createGain();
-  const end = applyADSR(g.gain, t0, dur, vol * 0.85, 0.03, 0.14, 0.78, 0.16);
-  const o = c.createOscillator(); o.setPeriodicWave(rack.wave('lead')); o.frequency.value = f;
-  if (dur > 0.28) {
-    const lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 5.4;
-    const lfoG = c.createGain();
-    lfoG.gain.setValueAtTime(0, t0); lfoG.gain.linearRampToValueAtTime(0, t0 + 0.11);
-    lfoG.gain.linearRampToValueAtTime(f * 0.0075, t0 + Math.min(dur, 0.34));
-    lfo.connect(lfoG); lfoG.connect(o.frequency); lfo.start(t0); lfo.stop(end + 0.02);
-  }
-  o.connect(lp); lp.connect(g); g.connect(sum); o.start(t0); o.stop(end + 0.03);
-  route(sum, n.room ?? 0.16, n.reverb ?? 0.54, n.delay ?? 0.38);
 }

@@ -1,13 +1,13 @@
 // Floor director (pure): paces each floor like an interval session. The sim feeds it game facts each tick
 // and reads back the segment, which sets the HUD target, the trainer (grade offset or ERG target), and events.
 //
-//   warm-up (first floor of a run) -> explore Z2 -> AMBUSH Z3-4 (30-45 s) -> recover -> CALLED SPIN-UP (>100 rpm)
+//   warm-up (first floor of a run) -> explore Z2 -> AMBUSH Z3-4 -> recover -> CALLED SPIN-UP (lengths and rpm per hero)
 //   -> explore ... -> BOSS (main effort; shield = sprint, or a called surge in ERG) -> cool-down to the stairs.
 // Longer rides add a second ambush per floor.
 
 export type Seg = 'warmup' | 'explore' | 'ambush' | 'recover' | 'spinup' | 'boss' | 'cooldown';
 
-export interface SegTarget { zone: [1 | 2 | 3 | 4 | 5, 1 | 2 | 3 | 4 | 5]; erg: number; grade: number; label: string; cadence?: number; source?: 'power' }
+export interface SegTarget { zone: [1 | 2 | 3 | 4 | 5, 1 | 2 | 3 | 4 | 5]; erg: number; grade: number; label: string; source?: 'power' }
 export interface DirectorCfg {
   warmupS: number; ambushS: number; recoverS: number; spinupS: number;
   firstAmbushAtS: number;   // floor time before the first ambush may trigger (after warm-up on a run's first floor)
@@ -21,7 +21,7 @@ export const DEFAULT_TARGETS: Record<Seg, SegTarget> = {
   explore:  { zone: [2, 2], erg: 0.65, grade: 0,  label: 'Explore: Z2' },
   ambush:   { zone: [3, 4], erg: 0.88, grade: 3,  label: 'Ambush! Z3-4', source: 'power' },
   recover:  { zone: [1, 2], erg: 0.55, grade: -1, label: 'Recover' },
-  spinup:   { zone: [2, 3], erg: 0.65, grade: -1, label: 'Spin up! >100 rpm', cadence: 100 },
+  spinup:   { zone: [2, 3], erg: 0.65, grade: -1, label: 'Spin up! >100 rpm' },
   boss:     { zone: [3, 4], erg: 0.85, grade: 1,  label: 'Boss: main effort', source: 'power' },
   cooldown: { zone: [1, 2], erg: 0.5,  grade: -1, label: 'Cool down' },
 };
@@ -38,7 +38,7 @@ export interface DirectorIn {
   bossActive: boolean;
   bossDone: boolean;
 }
-export type DirectorEvent = 'ambush' | 'spinup' | 'spinupEnd' | 'ambushEnd';
+type DirectorEvent = 'ambush' | 'spinup' | 'spinupEnd' | 'ambushEnd';
 
 export function newFloor(firstOfRun: boolean): DirectorState {
   return { seg: firstOfRun ? 'warmup' : 'explore', segT: 0, floorT: 0, ambushes: 0, spinups: 0, sinceRecover: 0 };
@@ -70,5 +70,5 @@ export function stepDirector(s: DirectorState, i: DirectorIn, cfg: DirectorCfg =
   return ev;
 }
 
-/** True while the game is calling for high cadence (only then are spin-ups above 100 rpm rewarded). */
+/** True while the game is calling for high cadence (only then are spin-ups above 90 rpm rewarded). */
 export const spinupCalled = (s: DirectorState) => s.seg === 'spinup';

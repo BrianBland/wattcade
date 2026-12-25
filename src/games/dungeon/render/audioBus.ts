@@ -3,7 +3,7 @@
 // Safe to import in Node: allocates zero WebAudio resources until constructed.
 import type { Work } from '../../kit/sliced';
 
-export type WaveName = 'lute' | 'organ' | 'brass' | 'harpsi' | 'lead' | 'fiddle' | 'reed' | 'flute' | 'guitar';
+type WaveName = 'lute' | 'organ' | 'brass' | 'fiddle' | 'reed' | 'flute' | 'guitar';
 export type PluckKind = 'lute' | 'harp' | 'harpsi' | 'oud' | 'chug';
 
 interface PluckAnchor {
@@ -35,12 +35,12 @@ export class DungeonAudioBus {
   private readonly plucks: Record<PluckKind, PluckAnchor[]>;
   private disposed = false;
 
-  constructor(ctx: BaseAudioContext, dest: AudioNode, sharedWhiteNoise?: AudioBuffer) {
+  constructor(ctx: BaseAudioContext, dest: AudioNode, whiteNoise: AudioBuffer) {
     this.ctx = ctx;
 
     // 1. Shared noise buffers (white for transients/snares/hats, pink for organic fire/wind/rumbles)
-    this.whiteNoise = sharedWhiteNoise ?? makeNoiseBuffer(ctx, 1.0, false);
-    this.pinkNoise = memo(ctx, 'pink', () => makeNoiseBuffer(ctx, 1.2, true));
+    this.whiteNoise = whiteNoise;
+    this.pinkNoise = memo(ctx, 'pink', () => makePinkNoise(ctx, 1.2));
     this.ampCurve = makeAmpCurve(5.2) as Float32Array<ArrayBuffer>;
     this.crunchCurve = makeAmpCurve(3.4) as Float32Array<ArrayBuffer>;
 
@@ -49,8 +49,6 @@ export class DungeonAudioBus {
       lute: makeWave(ctx, [0, 1.0, 0.72, 0.48, 0.28, 0.16, 0.09, 0.05, 0.025]),
       organ: makeWave(ctx, [0, 1.0, 0.85, 0.68, 0.56, 0.26, 0.4, 0.1, 0.32, 0.05, 0.14, 0.03, 0.1]),
       brass: makeWave(ctx, [0, 0.88, 1.0, 0.88, 0.68, 0.5, 0.36, 0.25, 0.17, 0.11, 0.06, 0.03]),
-      harpsi: makeWave(ctx, [0, 0.65, 0.96, 0.9, 0.76, 0.62, 0.5, 0.4, 0.3, 0.22, 0.15, 0.1]),
-      lead: makeWave(ctx, [0, 1.0, 0.68, 0.56, 0.36, 0.26, 0.18, 0.11, 0.06]),
       fiddle: makeWave(ctx, [0, 0.92, 1.0, 0.84, 0.72, 0.54, 0.42, 0.32, 0.24, 0.18, 0.13, 0.09, 0.06]),
       reed: makeWave(ctx, [0, 0.78, 0.42, 1.0, 0.34, 0.72, 0.24, 0.48, 0.16, 0.28, 0.1]),
       flute: makeWave(ctx, [0, 1.0, 0.34, 0.12, 0.04, 0.015]),
@@ -237,11 +235,6 @@ export class DungeonAudioBus {
     g.setTargetAtTime(1, now + 0.02 + holdS * 0.35, holdS * 0.45);
   }
 
-  /** Create a stereo panner node (gracefully falls back to a Unity GainNode on legacy WebAudio). */
-  panner(pan: number): AudioNode {
-    return makePanner(this.ctx, pan);
-  }
-
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -336,7 +329,7 @@ const hallImpulse = (ctx: BaseAudioContext, k: keyof typeof HALLS) => memo(ctx, 
 export function* prebuildDungeonAudio(ctx: BaseAudioContext): Work {
   for (const k of Object.keys(PLUCKS) as PluckKind[]) { pluckBank(ctx, k); yield; }
   for (const k of Object.keys(HALLS) as Array<keyof typeof HALLS>) { hallImpulse(ctx, k); yield; }
-  memo(ctx, 'pink', () => makeNoiseBuffer(ctx, 1.2, true)); yield;
+  memo(ctx, 'pink', () => makePinkNoise(ctx, 1.2)); yield;
 }
 
 function buildPluckBank(ctx: BaseAudioContext, midis: readonly number[], cfg: PluckCfg): PluckAnchor[] {
@@ -422,15 +415,11 @@ function makeKarplusBuffer(ctx: BaseAudioContext, freq: number, cfg: PluckCfg): 
   return buf;
 }
 
-function makeNoiseBuffer(ctx: BaseAudioContext, seconds: number, pink: boolean): AudioBuffer {
+function makePinkNoise(ctx: BaseAudioContext, seconds: number): AudioBuffer {
   const len = Math.max(1, Math.floor(ctx.sampleRate * seconds));
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const d = buf.getChannelData(0);
-  const rnd = lcg(pink ? 0x51a97f31 : 0x243f6a88);
-  if (!pink) {
-    for (let i = 0; i < len; i++) d[i] = rnd();
-    return buf;
-  }
+  const rnd = lcg(0x51a97f31);
   let b0 = 0, b1 = 0, b2 = 0, peak = 0.001;
   for (let i = 0; i < len; i++) {
     const w = rnd();

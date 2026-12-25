@@ -4,10 +4,10 @@ import type { StrikeShape } from './strike';
 import type { UpgradeId } from './meta';
 import type { RunResult } from './descent';
 import type { ArchetypeId, HeroChassis, JerseyKit } from './archetypes';
-import type { NodeState, SkillTier } from './skillTree';
-import type { LootOfferView, StatDelta } from './lootOffer';
-import type { StatusEffectView, StatusKind } from './statusEffects';
-export type { LootOfferView, StatDelta, StatusEffectView, StatusKind };
+import type { NodeState, SkillNodeDef, SkillTier } from './skillTree';
+import type { LootOfferView } from './lootOffer';
+import type { StatusEffectView } from './statusEffects';
+export type { LootOfferView };
 
 export type EliteMod = 'undying' | 'splitting' | 'shielded' | 'swift' | 'volatile';
 export interface EnemyView {
@@ -15,7 +15,7 @@ export interface EnemyView {
   hurt: number; face: number; slowed: boolean; dot: boolean; tell: number; // tell 0..1 = wind-up / fuse / charge
   variant: number; elite: EliteMod | null; shieldFrac: number;
 }
-export interface BulletView { x: number; y: number; r: number; friendly: boolean; style: WeaponStyle | 'enemy'; color: string; angle: number; age: number; variant?: number; drone?: boolean }
+export interface BulletView { x: number; y: number; r: number; friendly: boolean; style: WeaponStyle | 'enemy'; color: string; angle: number; age: number; variant?: number }
 export interface DropView { id: number; kind: 'coin' | 'potion' | 'weapon' | 'gear'; x: number; y: number; rarity: Rarity; style?: WeaponStyle; slot?: Slot; element?: Element; variant?: number; unique?: UniqueFx; plus?: number }
 export interface Fx {
   kind: 'text' | 'chain' | 'boom' | 'hit' | 'death' | 'levelup' | 'muzzle' | 'banner' | 'strike';
@@ -30,33 +30,18 @@ export interface ShrineView { kind: ShrineKind; label: string; progress: number;
 export type CurseKind = 'frenzy' | 'hexed' | 'swarm' | 'darkness' | 'mire' | 'fragile' | 'bulwark';
 export interface CurseView { kind: CurseKind; name: string; desc: string; color: string; left: number; total: number }
 
-export interface SkillNodeView {
-  id: string;
-  tier: SkillTier;
-  fork?: 'A' | 'B';
-  pair?: string;
-  name: string;
-  short: string;
-  detail: string;
-  cycling: string;
-  rank: number;
-  maxRank: number;
-  state: NodeState;
-  relicBonus: boolean;
-}
+export interface SkillNodeView extends SkillNodeDef { rank: number; state: NodeState }
 
-export interface SkillBranchView {
+interface SkillBranchView {
   id: string;
   name: string;
-  theme: string;
   color: string;
   points: number;
   nodes: SkillNodeView[];
 }
 
-export interface SkillQuickCardView {
+interface SkillQuickCardView {
   nodeId: string;
-  branchId: string;
   branchName: string;
   branchColor: string;
   tier: SkillTier;
@@ -67,10 +52,9 @@ export interface SkillQuickCardView {
   cycling: string;
   rank: number;
   maxRank: number;
-  siblingForkName?: string;
 }
 
-export interface SkillOfferView {
+interface SkillOfferView {
   mode: 'quick' | 'full';
   sel: number;          // selected quick card index (0..2)
   focusNodeId: string;  // focused node in full tree view
@@ -88,7 +72,6 @@ export interface SkillTreeView {
   paragonRanks?: number;
   buildTitle: string;
   forks: string[];
-  capstones: string[];
   relicName: string | null;
   relicBranchName: string | null;
   branches: SkillBranchView[];
@@ -99,31 +82,21 @@ export interface ArchetypeView {
   id: ArchetypeId;
   name: string;
   shortName: string;
-  subtitle: string;
   color: string;
   chassis: HeroChassis;
   kit: JerseyKit;
   overlays: string[];
-  workoutTag: string;
-  cadenceSweet: [number, number];
 }
 
 export interface CampArchetypeCard {
   id: ArchetypeId;
-  name: string;
   shortName: string;
-  subtitle: string;
   jersey: string;
-  chassis: HeroChassis;
-  kit: JerseyKit;
   color: string;
   workoutTag: string;
   ergLabel: string;
   gradeLabel: string;
-  cadenceSweet: [number, number];
-  pitch: string;
   unlocked: boolean;
-  unlockReq: string;
   unlockPct: number;
   branches: Array<{ name: string; color: string }>;
   profileErg: readonly number[];
@@ -131,7 +104,7 @@ export interface CampArchetypeCard {
 }
 
 export interface CampView {
-  bank: number; sel: number; autoStartS: number; autoStartLeft: number; startFloor: number; maxStartFloor: number; autoInvest: boolean;
+  bank: number; sel: number; autoStartLeft: number; startFloor: number;
   erg: boolean;
   selectedArchetype: ArchetypeId;
   archetypes: CampArchetypeCard[];
@@ -148,10 +121,10 @@ export interface DungeonSnapshot {
   camp: CampView | null;
   world: World;
   floor: number;
-  run?: { floors: number; zone: string; final: boolean; tier: string; tierIndex: number };
+  run?: { floors: number; zone: string; final: boolean; tier: string };
   player: {
     x: number; y: number; r: number; hp: number; maxHp: number; shield: number; potions: number; potionCap: number;
-    invuln: boolean; onSwamp: boolean; speedMult: number; moving: boolean; rolling: boolean; warded: boolean; rallied: boolean; hurt: number;
+    invuln: boolean; moving: boolean; rolling: boolean; warded: boolean; rallied: boolean; hurt: number;
     secondWind: number; secondWindFlash: number; // Second Wind ready 0..1; flash 1->0 after it fires
     firedUpLeft?: number;
     /** ERG only: progress toward the next cadence surge (the ERG rider's sprint), its rest, and whether cadence has dropped to re-arm it. */
@@ -165,11 +138,9 @@ export interface DungeonSnapshot {
   aim: { angle: number };
   archetype: ArchetypeView;
   statuses: StatusEffectView[];
-  terrain: { extraGrade: number; demandedFtp: number; bogged: boolean };
+  terrain: { extraGrade: number; bogged: boolean };
   skillTree: SkillTreeView;
-  pace: { seg: string; label: string; erg: boolean; segT: number };
-  /** Current cooldown refill speed (x base) and the power zone driving it (1..5). */
-  refill: { rate: number; zone: number };
+  pace: { seg: string; label: string; erg: boolean };
   ai: { path: Array<{ x: number; y: number }>; targetId: number };
   /** Rider actions in HUD order; ready 0..1 (1 = ready), usable = pressing it would do something now. */
   actions: Array<{ id: 'strike' | 'ward' | 'rally' | 'potion'; button: 'a' | 'b' | 'y' | 'z'; label: string; ready: number; usable: boolean }>;
@@ -190,12 +161,12 @@ export interface DungeonSnapshot {
   flail: { x: number; y: number; mode: 'hand' | 'out' | 'back' | 'whirl' | 'slam' | 'rest'; t: number; ang: number; tx: number; ty: number } | null;
   /** The Headwind Wyrm's 14-segment articulated snake body (tiles); null for every other boss. */
   wyrmSegs?: Array<{ x: number; y: number; ang: number }> | null;
-  boss: { active: boolean; name: string; hp: number; maxHp: number; phase: 1 | 2 | 3; cycle: 'idle' | 'windup' | 'exposed' | 'stagger'; left: number; fightT: number; tide: number; splits: [number, number] } | null;
+  boss: { active: boolean; name: string; hp: number; maxHp: number; phase: 1 | 2 | 3; cycle: 'idle' | 'windup' | 'exposed' | 'stagger'; left: number; tide: number; splits: [number, number] } | null;
   /** Active non-blocking loot choice prompt (default auto-resolves; Y flips). */
   lootOffer?: LootOfferView | null;
   /** Floor 7 victory sequence (find your bike -> pedal across finish line -> celebrate). */
   finishSeq?: FinishSeqView | null;
-  stats: { roomsCleared: number; kills: number; deaths: number; damageDealt: number; output: number; fireT: number; bossDefeated: number; floorsCleared: number; elites: number; uniques: number; curses: number; climbs: number; skillPoints: number };
+  stats: { roomsCleared: number; kills: number; deaths: number; bossDefeated: number; elites: number; uniques: number; curses: number; climbs: number };
   hooks: { boss: boolean; shielded: boolean; swamp: boolean; seg: string; cadence: number; powerFtp: number };
 }
 

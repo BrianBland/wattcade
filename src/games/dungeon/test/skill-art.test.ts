@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile, TuningRegistry } from '../../../core';
 import { module } from '../index';
+import type { DungeonSnapshot } from '../sim/types';
 import { ARCHETYPES, ARCHETYPE_ORDER } from '../sim/archetypes';
 import { STATUS_DEFS } from '../sim/statusEffects';
 import { SKILL_TREES } from '../sim/skillTree';
@@ -52,12 +53,10 @@ describe('skillArt pixel icons & pixel-font glyph coverage', () => {
       const a = ARCHETYPES[aid];
       assertAllGlyphsSupported(`${aid}.name`, a.name);
       assertAllGlyphsSupported(`${aid}.shortName`, a.shortName);
-      assertAllGlyphsSupported(`${aid}.subtitle`, a.subtitle);
       assertAllGlyphsSupported(`${aid}.jersey`, a.jersey);
       assertAllGlyphsSupported(`${aid}.workoutTag`, a.workoutTag);
       assertAllGlyphsSupported(`${aid}.ergLabel`, a.ergLabel);
       assertAllGlyphsSupported(`${aid}.gradeLabel`, a.gradeLabel);
-      assertAllGlyphsSupported(`${aid}.pitch`, a.pitch);
       assertAllGlyphsSupported(`${aid}.relicName`, a.relicName);
       for (const [seg, tgt] of Object.entries(a.director.targets)) {
         if (tgt?.label) assertAllGlyphsSupported(`${aid}.director.${seg}`, tgt.label);
@@ -80,8 +79,7 @@ describe('skillArt pixel icons & pixel-font glyph coverage', () => {
 
   it('protects unfocused Tier 3 Forks with two-step tap focus and emits distinct audio cues for upgrades and forks', () => {
     const reg = new TuningRegistry({ profileId: 'skill-ux-test' });
-    reg.scoped('dungeon').num('baseDamage', 10, 1, 200, 1);
-    reg.set('dungeon.baseDamage', 140);
+    reg.applyDefaults('dungeon', { baseDamage: { d: 140 } });
     const s = createGameSession({
       game: module,
       profile: testProfile(),
@@ -95,32 +93,32 @@ describe('skillArt pixel icons & pixel-font glyph coverage', () => {
     // Earn >= 3 SP by clearing rooms
     for (let i = 0; i < 30 * 60 * 5; i++) {
       s.step(1);
-      if ((s.sim.snapshot() as any).skillTree.unspentSP >= 3) break;
+      if ((s.sim.snapshot() as DungeonSnapshot).skillTree.unspentSP >= 3) break;
     }
-    expect((s.sim.snapshot() as any).skillTree.unspentSP).toBeGreaterThanOrEqual(3);
+    expect((s.sim.snapshot() as DungeonSnapshot).skillTree.unspentSP).toBeGreaterThanOrEqual(3);
 
     s.sim.receive?.({ type: 'openSkillTree' });
     s.step(1);
-    expect((s.sim.snapshot() as any).skillTree.offer?.mode).toBe('full');
+    expect((s.sim.snapshot() as DungeonSnapshot).skillTree.offer?.mode).toBe('full');
 
     // Invest T1 -> T2 (should emit 'upgrade')
     s.sim.receive?.({ type: 'skillPick', nodeId: 'r_b_t1', confirm: true });
     s.step(1);
     s.sim.receive?.({ type: 'skillPick', nodeId: 'r_b_t2', confirm: true });
     s.step(1);
-    expect((s.sim.snapshot() as any).cues.some((c: any) => c.name === 'upgrade')).toBe(true);
+    expect((s.sim.snapshot() as DungeonSnapshot).cues.some((c: any) => c.name === 'upgrade')).toBe(true);
 
     // First tap on unfocused Tier 3 Fork focuses it WITHOUT locking it in yet
     s.sim.receive?.({ type: 'skillPick', nodeId: 'r_b_t3a' });
     s.step(1);
-    const afterFirstTap = s.sim.snapshot() as any;
-    expect(afterFirstTap.skillTree.offer.focusNodeId).toBe('r_b_t3a');
+    const afterFirstTap = s.sim.snapshot() as DungeonSnapshot;
+    expect(afterFirstTap.skillTree.offer!.focusNodeId).toBe('r_b_t3a');
     expect(afterFirstTap.skillTree.forks).toEqual([]);
 
     // Second tap on now-focused Tier 3 Fork locks it in and emits 'boltOn'
     s.sim.receive?.({ type: 'skillPick', nodeId: 'r_b_t3a' });
     s.step(1);
-    const afterSecondTap = s.sim.snapshot() as any;
+    const afterSecondTap = s.sim.snapshot() as DungeonSnapshot;
     expect(afterSecondTap.skillTree.forks).toContain('Aegis Riposte');
     expect(afterSecondTap.cues.some((c: any) => c.name === 'boltOn')).toBe(true);
   });

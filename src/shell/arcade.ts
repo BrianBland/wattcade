@@ -1,5 +1,6 @@
 // Arcade picker model (pure): game order, per-game ride totals and the carousel layout.
-import type { GameModule, Profile, SessionRecord } from '../contracts';
+import type { GameModule, Profile } from '../contracts';
+import type { RideSummary } from '../progression/stores';
 
 /** Most recently played first (this rider); never-played games keep their registry order (most polished first). */
 export function orderGames(games: readonly GameModule[], p: Pick<Profile, 'lastPlayed'>): GameModule[] {
@@ -9,7 +10,7 @@ export function orderGames(games: readonly GameModule[], p: Pick<Profile, 'lastP
 export interface GameRides { rides: number; seconds: number; kj: number }
 
 /** Totals per game id from this rider's saved sessions (the store keeps the latest 200). */
-export function ridesByGame(records: readonly Pick<SessionRecord, 'gameId' | 'durationS' | 'stats'>[]): Record<string, GameRides> {
+export function ridesByGame(records: readonly RideSummary[]): Record<string, GameRides> {
   const out: Record<string, GameRides> = {};
   for (const r of records) {
     const g = (out[r.gameId] ??= { rides: 0, seconds: 0, kj: 0 });

@@ -5,6 +5,7 @@
  */
 
 import { audioOut, claimAudioVoice, setAmbient, sfxGraph, stopAmbient } from '../../../audio/sfx';
+import { burst } from '../../kit/burst';
 import type { SimEvent, ThemeId } from '../sim/types';
 
 /** Per-theme modal pentatonic frequency tables (Hz) so every chapter has its own musical voice. */
@@ -44,50 +45,14 @@ function tone(
   const g = audioOut();
   if (!g) return;
   if (!claimAudioVoice(dur + (opts.delay ?? 0), opts.priority)) return;
-  const { ctx, out } = g;
-  const t0 = ctx.currentTime + (opts.delay ?? 0);
-  const gain = ctx.createGain();
-  const v = Math.max(0.0002, vol * (g.ducked ? 0.45 : 1));
-  if (opts.atk) {
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(v, t0 + opts.atk);
-  } else {
-    gain.gain.setValueAtTime(v, t0);
-  }
-  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  gain.connect(out);
-
-  const osc = ctx.createOscillator();
-  osc.type = opts.type ?? 'sine';
-  osc.frequency.setValueAtTime(freq, t0);
-  if (opts.f1) osc.frequency.exponentialRampToValueAtTime(opts.f1, t0 + dur);
-  osc.connect(gain);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.02);
+  burst(g.ctx, g.out, opts.type ?? 'sine', { at: g.ctx.currentTime + (opts.delay ?? 0), freq, to: opts.f1, dur, vol: Math.max(0.0002, vol * (g.ducked ? 0.45 : 1)), atk: opts.atk });
 }
 
 function noiseBurst(freq: number, dur: number, vol: number, q = 1.5, delay = 0, f1?: number): void {
   const g = sfxGraph();
   if (!g) return;
   if (!claimAudioVoice(dur + delay, false)) return;
-  const { ctx, out, noise } = g;
-  const t0 = ctx.currentTime + delay;
-  const src = ctx.createBufferSource();
-  src.buffer = noise;
-  src.loop = true;
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.setValueAtTime(freq, t0);
-  if (f1) filter.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
-  filter.Q.value = q;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(Math.max(0.0002, vol), t0);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(filter);
-  filter.connect(gain);
-  gain.connect(out);
-  src.start(t0);
-  src.stop(t0 + dur + 0.02);
+  burst(g.ctx, g.out, g.noise, { at: g.ctx.currentTime + delay, freq, to: f1, q, dur, vol: Math.max(0.0002, vol) });
 }
 
 export class PenroseAudio {

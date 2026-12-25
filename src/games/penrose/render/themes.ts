@@ -3,8 +3,10 @@
  * and shared procedural canvas textures (strict TS, fully disposable).
  */
 
+import { hexRgb, mixHex } from '../../../core/color';
 import * as THREE from 'three';
 import { TAU } from '../sim/math';
+import { canvasTexture, softDot } from '../../kit/canvasTexture';
 import type { FaceKey, ThemeId } from '../sim/types';
 
 interface TriPalette {
@@ -47,25 +49,7 @@ export const FACE_COLORS: Record<FaceKey, string> = {
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-export function hexRgb(hex: string): [number, number, number] {
-  const h = hex.startsWith('#') ? hex.slice(1) : hex;
-  const full = h.length === 3 ? h[0] + h[0] + h[1] + h[1] + h[2] + h[2] : h;
-  return [
-    parseInt(full.slice(0, 2), 16) || 0,
-    parseInt(full.slice(2, 4), 16) || 0,
-    parseInt(full.slice(4, 6), 16) || 0,
-  ];
-}
-
-export function mixHex(a: string, b: string, t: number): string {
-  const f = clamp01(t);
-  const A = hexRgb(a);
-  const B = hexRgb(b);
-  const r = Math.round(A[0] + (B[0] - A[0]) * f).toString(16).padStart(2, '0');
-  const g = Math.round(A[1] + (B[1] - A[1]) * f).toString(16).padStart(2, '0');
-  const bl = Math.round(A[2] + (B[2] - A[2]) * f).toString(16).padStart(2, '0');
-  return `#${r}${g}${bl}`;
-}
+export { mixHex };
 
 export function mixPal(a: TriPalette, b: TriPalette, t: number): TriPalette {
   return { t: mixHex(a.t, b.t, t), l: mixHex(a.l, b.l, t), r: mixHex(a.r, b.r, t) };
@@ -466,24 +450,10 @@ export interface SharedTextures {
   dispose: () => void;
 }
 
-function makeCanvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  if (ctx) draw(ctx);
-  return new THREE.CanvasTexture(c);
-}
+const makeCanvasTex = (...a: Parameters<typeof canvasTexture>) => canvasTexture(...a)!;
 
 export function createSharedTextures(): SharedTextures {
-  const glow = makeCanvasTex(64, 64, (g) => {
-    const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    r.addColorStop(0, 'rgba(255,255,255,1)');
-    r.addColorStop(0.35, 'rgba(255,255,255,.45)');
-    r.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = r;
-    g.fillRect(0, 0, 64, 64);
-  });
+  const glow = softDot([[0, '#fff'], [0.35, 'rgba(255,255,255,.45)'], [1, 'rgba(255,255,255,0)']])!;
   const cloud = makeCanvasTex(256, 96, (g) => {
     const v = g.createLinearGradient(0, 8, 0, 96);
     v.addColorStop(0, '#FFFFFF');

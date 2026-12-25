@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AchievementDef, SessionRecord } from '../../../contracts';
+import { testRecord } from '../../../core/testProfile';
 import { ACHIEVEMENTS, achievementValue, defaultProfile } from '../../../progression';
 import { isWip } from '../../registry';
 import { achievements } from '../achievements';
 import { CAMPAIGN } from '../campaign';
 import { chaptersMask, MASTERY } from '../sim/sim';
 
-const rec = (over: Partial<SessionRecord> = {}): SessionRecord => ({
-  id: 'r', profileId: 'x', gameId: 'penrose', startedAt: 0, durationS: 600, samples: [], events: [],
-  stats: { avgPower: 150, maxPower: 200, kj: 90, avgHr: null, zoneSeconds: [0, 0, 0, 0, 0], sprints: 0 },
-  gameSummary: {}, ...over,
-});
+const rec = (over: Partial<SessionRecord> = {}) => testRecord({ gameId: 'penrose', ...over });
 const byId = (id: string) => achievements.find((a) => a.id === id)!;
 const passes = (a: AchievementDef, r: SessionRecord) => !!a.check?.(defaultProfile(), r, []);
 const counted = (a: AchievementDef, r: SessionRecord) => a.count!.of(r, defaultProfile());

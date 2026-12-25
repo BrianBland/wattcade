@@ -1,32 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { InputState } from '../../../contracts';
+import type { Button } from '../../../contracts';
 import { createGameSession, NullInput, testProfile } from '../../../core';
+import { TestPad } from '../../../core/testPad';
 import { module } from '..';
 import { LEVEL_CATALOG } from '../sim/catalog';
 import type { PenroseSnapshot } from '../sim/types';
-
-const press = (b: string): InputState => ({
-  held: new Set([b]) as InputState['held'],
-  pressed: new Set([b]) as InputState['pressed'],
-  released: new Set(),
-  paddleL: 0,
-  paddleR: 0,
-  paddleIdleS: 0,
-  source: 'script',
-});
 
 describe('penrose pure-TS sim', () => {
   const mk = (saved?: unknown, opts?: Record<string, unknown>, script: 'z2' | 'intervals' | 'steady' = 'z2') => {
     const profile = testProfile();
     if (saved) profile.gameData.penrose = saved;
-    let next: InputState | null = null;
-    const base = new NullInput();
-    const input = { beginTick: (dt: number) => base.beginTick(dt), state: () => next ?? base.state() };
+    const pad = new TestPad();
     let last: unknown;
     const s = createGameSession({
       game: module,
       profile,
-      input,
+      input: pad,
       fake: { script },
       seed: 1,
       simOpts: opts,
@@ -37,11 +26,7 @@ describe('penrose pure-TS sim', () => {
       profile,
       saved: () => last,
       snap: () => s.sim.snapshot() as PenroseSnapshot,
-      press: (b: string) => {
-        next = press(b);
-        s.step(1);
-        next = null;
-      },
+      press: (b: Button) => { pad.press(b); s.step(1); },
     };
   };
 

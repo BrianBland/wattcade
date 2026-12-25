@@ -1,7 +1,8 @@
 // Adaptive island music: a gentle generative waltz-shanty (3/4, D major) that grows with the Steady Light streak.
 // Layers: pad (always) -> bass (1 min steady) -> accordion (3 min) -> fiddle tune (5 min). Night swaps the accordion for a
 // music box; festivals add tambourine and bells and pick up the tempo; storms turn minor with drums. All Web Audio, no assets.
-import { audioOut } from '../../../audio/sfx';
+import { audioOut, sfxGraph } from '../../../audio/sfx';
+import { burst } from '../../kit/burst';
 import { ISLAND_MIX } from './audio';
 import { mulberry } from './util';
 
@@ -117,22 +118,12 @@ export class IslandMusic {
       head.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + dur + 0.05);
     }
   }
-  private noiseBuf?: AudioBuffer;
-  private noise(c: AudioContext) {
-    if (!this.noiseBuf) { this.noiseBuf = c.createBuffer(1, c.sampleRate * 0.3, c.sampleRate); const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-    return this.noiseBuf;
+  private tamb(c: AudioContext, at: number, vol: number) {
+    const noise = sfxGraph()?.noise;
+    if (noise) burst(c, this.layers.get('tamb')!, noise, { at, freq: 6000, filter: 'highpass', dur: 0.12, vol });
   }
-  private tamb(c: AudioContext, t0: number, vol: number) {
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise(c); f.type = 'highpass'; f.frequency.value = 6000;
-    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-    s.connect(f); f.connect(g); g.connect(this.layers.get('tamb')!); s.start(t0); s.stop(t0 + 0.15);
-  }
-  private drum(c: AudioContext, t0: number, vol: number) {
-    const o = c.createOscillator(), g = c.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(95, t0); o.frequency.exponentialRampToValueAtTime(45, t0 + 0.35);
-    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.4);
-    o.connect(g); g.connect(this.layers.get('drum')!); o.start(t0); o.stop(t0 + 0.45);
+  private drum(c: AudioContext, at: number, vol: number) {
+    burst(c, this.layers.get('drum')!, 'sine', { at, freq: 95, to: 45, glide: 0.35, dur: 0.4, vol });
   }
 
   dispose() { try { this.bus?.disconnect(); } catch { /* gone */ } this.bus = undefined; this.layers.clear(); }

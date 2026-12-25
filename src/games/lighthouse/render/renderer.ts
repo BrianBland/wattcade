@@ -63,7 +63,6 @@ export class LighthouseRenderer implements GameRenderer {
   private cursor = new THREE.Group(); private ring!: THREE.Mesh; private ghost?: THREE.Object3D; private ghostKey = '';
   private ghostMat = new THREE.MeshLambertMaterial({ color: 0x66ff88, transparent: true, opacity: 0.45, depthWrite: false });
   private markers: THREE.Mesh[] = [];
-  private ro?: ResizeObserver;
   private world: Work = finishedWork();
   private color = '#d64545';
   private send?: (a: unknown) => void;
@@ -100,10 +99,6 @@ export class LighthouseRenderer implements GameRenderer {
     void loadAlbum(this.profileId).then((l) => this.hud?.setAlbum(l));
     this.hud.setInsetBottom(this.insetB);
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
-    if (typeof ResizeObserver !== 'undefined') {
-      this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600));
-      this.ro.observe(container);
-    }
   }
 
   /** The island, a piece at a time (see kit/sliced): `prepare` spreads it over frames, `render` finishes it. */
@@ -620,7 +615,6 @@ export class LighthouseRenderer implements GameRenderer {
   }
 
   unmount() {
-    this.ro?.disconnect();
     this.renderer?.domElement.removeEventListener('pointerdown', this.onDown);
     this.ambience.dispose(); this.music.dispose();
     this.hud?.unmount();

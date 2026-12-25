@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { softDot } from '../../kit/canvasTexture';
 
 const mats = new Map<string, THREE.MeshLambertMaterial>();
 type Detail = 'plain' | 'tiles' | 'planks' | 'stone';
@@ -120,14 +121,8 @@ export { makeRng as mulberry } from '../../../core/rng';
 export const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
 
 /** Soft round sprite texture (white, alpha falls off to the edge). */
-export function softTexture(size = 64, hard = 0): THREE.Texture {
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(Math.max(0.01, hard), 'rgba(255,255,255,0.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, size, size);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
+export const softTexture = (size = 64, hard = 0) =>
+  softDot([[0, '#fff'], [Math.max(0.01, hard), 'rgba(255,255,255,0.85)'], [1, 'rgba(255,255,255,0)']], size, true);
 
 /** Pitched roof (ridge along x): a gable prism under two thick overhanging slabs and a ridge cap. */
 export function roofGeo(w: number, h: number, d: number): THREE.BufferGeometry {

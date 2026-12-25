@@ -1,7 +1,8 @@
 // Static island: terrain (vertex-coloured, smooth-shaded, paths painted in), coast rocks, islets, and the lighthouse.
 import * as THREE from 'three';
 import { islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y, noise2 } from '../sim/layout';
-import { NOISE_GLSL, blob, box, cone, cyl, lam, mergeStatic, mesh, mulberry, rock, roofGeo, softTexture, sphere, stone, tiles, torus } from './util';
+import { blob, box, cone, cyl, lam, mergeStatic, mesh, mulberry, NOISE_GLSL, rock, roofGeo, softTexture, sphere, stone, tiles, torus } from './util';
+import { segDist } from '../../../core/feel';
 import type { Season } from '../sim/extras';
 import type { Work } from '../../kit/sliced';
 
@@ -95,11 +96,7 @@ export function* createTerrainWork(): Work<Terrain> {
   const m = new THREE.Mesh(g, mat);
   m.receiveShadow = true;
   let segs: Seg[] = [], segAge: number[] = [];
-  const distSeg = (x: number, z: number, s: Seg) => {
-    const dx = s[2] - s[0], dz = s[3] - s[1], L = dx * dx + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / L));
-    return Math.hypot(x - s[0] - t * dx, z - s[1] - t * dz);
-  };
+  const distSeg = (x: number, z: number, s: Seg) => segDist(x, z, s[0], s[1], s[2], s[3]);
   const pathCol = new THREE.Color();
   return {
     mesh: m,

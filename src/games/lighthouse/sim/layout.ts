@@ -1,5 +1,6 @@
 // Island layout shared by sim (plot navigation) and renderer (terrain, placement). Pure math, no three.
 // World axes: x to the right, z toward the default camera, y up. Sea level is y = 0.
+import { valueNoise } from '../../../core/noise';
 
 export type DistrictId = 'harbour' | 'hillside' | 'hilltop' | 'headland' | 'islet';
 interface Plot { x: number; z: number; shore: boolean; district: DistrictId }
@@ -33,12 +34,7 @@ export const BRIDGE = { x0: 31, x1: 41.5, z: 1.5, y: 1.3 };
 const smooth = (e0: number, e1: number, x: number) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 function hash2(x: number, z: number) { let h = (x * 374761393 + z * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 /** Smooth value noise in [0,1]. */
-export function noise2(x: number, z: number): number {
-  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
-  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
-  const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
+export const noise2 = (x: number, z: number) => valueNoise(hash2, x, z);
 
 const TERRACE = 1.7;
 /** Island height before plots are levelled. Terraced plateau, beach ring, rocky headland for the lighthouse. */

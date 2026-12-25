@@ -194,4 +194,3 @@ export class Sky {
     this.bolt.geometry = g;
   }
 }
-

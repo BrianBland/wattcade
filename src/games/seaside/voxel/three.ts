@@ -101,6 +101,32 @@ export function geometryFrom(m: MeshData): THREE.BufferGeometry {
   return geo;
 }
 
+/** A buffer that asks for its array instead of holding it. */
+class UploadOnlyAttribute extends THREE.BufferAttribute {
+  constructor(from: THREE.BufferAttribute, readonly read: () => THREE.TypedArray) { super(from.array, from.itemSize, from.normalized); }
+}
+// On the class, once: three.js reads the other fields of every buffer on every draw, and an object whose own field is
+// redefined turns slow to read.
+Object.defineProperty(UploadOnlyAttribute.prototype, 'array', { get(this: UploadOnlyAttribute) { return this.read(); }, set() {} });
+
+/**
+ * `geometryFrom` for meshes that can be made again: each array is let go once it is on the graphics chip, so it isn't
+ * also held in ordinary memory. Whatever reads one after that gets it from `remake` (three.js, when it uploads
+ * everything again after a lost context), which must return the mesh `m` was.
+ */
+export function uploadOnlyGeometry(m: MeshData, remake: () => MeshData): THREE.BufferGeometry {
+  const buffers = (g: THREE.BufferGeometry) => Object.entries({ ...g.attributes, index: g.index! }) as Array<[string, THREE.BufferAttribute]>;
+  const held = new Map<string, THREE.TypedArray>(), hold = (g: THREE.BufferGeometry) => { for (const [k, a] of buffers(g)) held.set(k, a.array); };
+  const geo = geometryFrom(m);
+  hold(geo);
+  for (const [k, a] of buffers(geo)) {
+    const b = new UploadOnlyAttribute(a, () => { if (!held.has(k)) hold(geometryFrom(remake())); return held.get(k)!; });
+    b.onUpload(() => { held.delete(k); });
+    if (k === 'index') geo.setIndex(b); else geo.setAttribute(k, b);
+  }
+  return geo;
+}
+
 /** Chunks merged into one mesh per `cell`-metre square cluster: few draw calls, frustum culling still works per cluster. */
 export function buildClusteredMeshes(grid: VoxelGrid, opts: MeshOpts, material: THREE.Material, cell = 48): { meshes: THREE.Mesh[]; faces: number } {
   return finish(clusteredMeshesWork(grid, opts, material, cell));

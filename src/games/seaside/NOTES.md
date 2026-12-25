@@ -16,6 +16,8 @@
 ## World (`world/`, pure, rebuilt per worker)
 - Sparse 32³ voxels, AO/greedy meshing; WorldDef data. Corridors: fixed voxel size, `span(s)` = void crossings (terrain
   below kept), `start` = none before it. Streaming reprioritizes, prefetches, evicts after 8 s; atomic swaps + dissolve.
+- Memory: a cluster's arrays go once uploaded and are merged again from its tiles when read (a lost context uploads
+  everything anew): `uploadOnlyGeometry`. Reading `attribute.array` on terrain makes them all again.
 - #189 `coastLayout.ts` (`CH1`): grade-key elevation, pullouts, gorge, town, harbour, pier; `coastBuild.ts` structures.
 - #190 `bellyLayout.ts` gut in u = −z: floor = belly grade integrated, 5 chambers, stomach wall holed on the drill axis.
   `bellyProps.ts` junk, boat, parts, drill rig, tunnel + a face per layer + cracks. Belly rails 2.5 / 1.5 m/s.

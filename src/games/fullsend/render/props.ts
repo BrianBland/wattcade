@@ -1,10 +1,9 @@
-// Set-piece props for the Full Send mockup, drawn into the low-res buffer in the warm-up's pixel style.
+// Set-piece props, drawn into the low-res buffer in the warm-up's pixel style.
 import type { BiomeId } from '../../warmup/sim/terrain';
 import { hash01 } from '../../warmup/sim/terrain';
-import type { G } from '../../warmup/render/biomes';
+import { rect, type G } from '../../warmup/render/paint';
 import type { ChaserKind } from '../sim/tour';
 
-const rect = (g: G, c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
 
 /** One column of a canyon: dark walls fading down to a biome floor (lava, glacier water, river). */
 export function drawCanyonFloor(g: G, x: number, topY: number, floorY: number, H: number, biome: BiomeId, t: number, dd: number) {
@@ -61,8 +60,7 @@ export function drawLoop(g: G, cx: number, cy: number, r: number, biome: BiomeId
   const st = LOOP_STYLE[biome] ?? STEEL;
   // supports: an A-frame tower each side and a spine under the top
   g.strokeStyle = st.side; g.lineWidth = 2;
-  const legs: Array<[number, number]> = [[-0.62, 1], [0.62, 1]];
-  for (const [sx] of legs) {
+  for (const sx of [-0.62, 0.62]) {
     const ax = cx + sx * r * 1.25, top = cy - r * 0.15;
     g.beginPath(); g.moveTo(ax, roadY); g.lineTo(cx + sx * r * 0.96, top); g.stroke();
     g.beginPath(); g.moveTo(ax + sx * 10, roadY); g.lineTo(cx + sx * r * 0.99, cy + r * 0.25); g.stroke();
@@ -80,7 +78,7 @@ export function drawLoop(g: G, cx: number, cy: number, r: number, biome: BiomeId
   ring(r + 4, 3, st.side);
   ring(r + 1.5, 4, st.deck);
   ring(r - 1, 1, st.rail);
-  ring(r + 4.5, 1, mixDark(st.side));
+  ring(r + 4.5, 1, st.side + 'aa');
   for (let i = 0; i < 48; i++) { // ties / planks
     const a = (i / 48) * TAU, c = Math.cos(a), s = Math.sin(a);
     g.strokeStyle = i % 2 ? st.side : st.rail; g.lineWidth = 1;
@@ -111,18 +109,17 @@ export function drawLoop(g: G, cx: number, cy: number, r: number, biome: BiomeId
     }
   } else { // chevrons on the deck and rivet lights
     for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * TAU + t * 0.0, x = cx + Math.cos(a) * (r + 1.5), y = cy + Math.sin(a) * (r + 1.5);
+      const a = (i / 16) * TAU, x = cx + Math.cos(a) * (r + 1.5), y = cy + Math.sin(a) * (r + 1.5);
       rect(g, Math.floor(t * 6 + i) % 4 === 0 ? st.accent : st.rail, x - 0.5, y - 0.5, 1, 1);
     }
   }
 }
-const mixDark = (c: string) => c + 'aa';
 
 /** Column `i` of a smash wall. `hit` = seconds since it was smashed (<0 = intact); `topple` = seconds since it fell over after a bounce. */
 export function drawObstacle(g: G, x: number, roadY: number, biome: BiomeId, i: number, hit: number, topple: number) {
-  const kind = biome === 'countryside' ? 'hay' : biome === 'market' ? 'stall' : biome === 'snow' ? 'ice' : biome === 'autumn' ? 'leaves' : biome === 'underwater' ? 'coral'
+  const kind = biome === 'countryside' ? 'hay' : biome === 'market' ? 'stall' : biome === 'snow' ? 'ice' : biome === 'autumn' ? 'leaves'
     : biome === 'sky' ? 'cloud' : biome === 'moon' ? 'rock' : 'crate';
-  const col = { hay: ['#e8c85a', '#b8962e'], stall: ['#c8763a', '#7a4a22'], ice: ['#cfefff', '#8cc8e8'], leaves: ['#d97a2e', '#9a4a1a'], coral: ['#ff7a9a', '#c84a6a'],
+  const col = { hay: ['#e8c85a', '#b8962e'], stall: ['#c8763a', '#7a4a22'], ice: ['#cfefff', '#8cc8e8'], leaves: ['#d97a2e', '#9a4a1a'],
     crate: ['#a86b3c', '#6e4424'], cloud: ['#ffffff', '#dfe6f5'], rock: ['#a8a8b4', '#6e6e7c'] }[kind];
   if (kind === 'cloud' && hit < 0) { // a stack of cloud puffs, bobbing
     g.save(); g.translate(Math.round(x), Math.round(roadY));
@@ -153,7 +150,6 @@ export function drawObstacle(g: G, x: number, roadY: number, biome: BiomeId, i: 
   if (topple >= 0) g.rotate(Math.min(Math.PI / 2, topple * 3));
   if (kind === 'stall') { rect(g, col[1], -w / 2, -h, w, h); for (let s2 = 0; s2 < 4; s2++) rect(g, s2 % 2 ? '#ffffff' : '#e8463a', -w / 2 - 1 + s2 * 3, -h - 3, 3, 3); rect(g, '#ffd23b', -2, -h + 4, 4, 3); }
   else if (kind === 'leaves') { g.fillStyle = col[0]; g.beginPath(); g.ellipse(0, -h * 0.35, w * 0.7, h * 0.4, 0, Math.PI, 0); g.fill(); rect(g, col[1], -3, -h * 0.5, 2, 2); }
-  else if (kind === 'coral') { rect(g, col[0], -1, -h, 3, h); rect(g, col[0], -5, -h * 0.7, 2, h * 0.5); rect(g, col[1], 3, -h * 0.6, 2, h * 0.4); }
   else { rect(g, col[0], -w / 2, -h, w, h); rect(g, col[1], -w / 2, -h, w, 1); rect(g, col[1], -w / 2, -h, 1, h); rect(g, col[1], w / 2 - 1, -h, 1, h); g.strokeStyle = col[1]; g.lineWidth = 1; g.beginPath(); g.moveTo(-w / 2, -h); g.lineTo(w / 2, 0); g.stroke(); }
   g.restore();
 }
@@ -215,7 +211,6 @@ export function drawChaser(g: G, kind: ChaserKind, x: number, roadY: number, t: 
   if (kind === 'trex') { drawTrex(g, t, giveUp, caught); g.restore(); return; }
   if (kind === 'shark') { drawShark(g, t, giveUp, caught); g.restore(); return; }
   if (kind === 'wheel') { drawStoneWheel(g, t, giveUp, caught); g.restore(); return; }
-  if (giveUp >= 0) g.translate(0, Math.min(30, giveUp * giveUp * 20));
   if (kind === 'avalanche') {
     for (let i = 0; i < 14; i++) {
       const a = hash01(i * 3), r = 6 + hash01(i * 5) * 9, bx = -40 + i * 4 + Math.sin(t * 3 + i) * 2, by = -r - a * 40 + Math.sin(t * 5 + i) * 2;
@@ -232,13 +227,13 @@ export function drawChaser(g: G, kind: ChaserKind, x: number, roadY: number, t: 
   g.restore();
 }
 
-type Pt = [number, number];
-const poly = (g: G, c: string, pts: Pt[]) => { g.fillStyle = c; g.beginPath(); pts.forEach(([px, py], k) => (k ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); g.fill(); };
-const seg = (g: G, c: string, w: number, a: Pt, b: Pt) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.lineCap = 'butt'; };
+export type Pt = [number, number];
+export const poly = (g: G, c: string, pts: Pt[]) => { g.fillStyle = c; g.beginPath(); pts.forEach(([px, py], k) => (k ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); g.fill(); };
+export const seg = (g: G, c: string, w: number, a: Pt, b: Pt) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.lineCap = 'butt'; };
 const rot = ([px, py]: Pt, [ox, oy]: Pt, a: number): Pt => { const c = Math.cos(a), s = Math.sin(a); return [ox + (px - ox) * c - (py - oy) * s, oy + (px - ox) * s + (py - oy) * c]; };
 
 /** A running T. rex, ~80 px tall, facing right (toward the rider). Feet at y = 0. */
-export function drawTrex(g: G, t: number, giveUp: number, caught: number) {
+function drawTrex(g: G, t: number, giveUp: number, caught: number) {
   const C = { skin: '#557d2f', dark: '#355a1c', light: '#7aa548', belly: '#d8cf92', stripe: '#3e6522', mouth: '#7a1414', claw: '#efe6c8' };
   const run = t * 9, bob = Math.abs(Math.sin(run)) * 2.5;
   const lunge = caught < 0.8 ? Math.sin((caught / 0.8) * Math.PI) : 0;
@@ -254,7 +249,7 @@ export function drawTrex(g: G, t: number, giveUp: number, caught: number) {
     const ankle: Pt = [knee[0] + Math.sin(a2) * 14, knee[1] + Math.cos(a2) * 14];
     const lift = Math.max(0, -Math.cos(ph)) * 5;
     const ank: Pt = [ankle[0], Math.min(-5, ankle[1] - lift) + bob];
-    return { hip, knee, ankle: ank, toe: [ank[0] + 11, Math.min(0, ank[1] + 5) + bob * 0] };
+    return { hip, knee, ankle: ank, toe: [ank[0] + 11, Math.min(0, ank[1] + 5)] };
   };
   const leg = (ph: number, skin: string, dark: string) => {
     const p = legPose(ph);
@@ -357,7 +352,7 @@ export function drawSlipstream(g: G, v: number, t: number) {
 }
 
 /** A great white, ~80 px long, swimming just above the sea floor toward the rider (facing right). Jaws snap on a catch. */
-export function drawShark(g: G, t: number, giveUp: number, caught: number) {
+function drawShark(g: G, t: number, giveUp: number, caught: number) {
   const lunge = caught >= 0 && caught < 0.8 ? Math.sin((caught / 0.8) * Math.PI) : 0;
   if (giveUp >= 0) { g.translate(-giveUp * 25, -giveUp * 10); g.rotate(-Math.min(0.5, giveUp * 0.4)); } // loses interest and peels away
   const sw = Math.sin(t * 7), y0 = -22 + Math.sin(t * 2) * 2;
@@ -380,7 +375,7 @@ export function drawShark(g: G, t: number, giveUp: number, caught: number) {
 }
 
 /** A huge carved stone wheel (radius ~30 px) rolling after the rider, shedding dust. Topples over when it gives up. */
-export function drawStoneWheel(g: G, t: number, giveUp: number, caught: number) {
+function drawStoneWheel(g: G, t: number, giveUp: number, caught: number) {
   const r = 30, spin = t * 7 + (caught >= 0 && caught < 0.6 ? caught * 6 : 0);
   if (giveUp >= 0) { const k = Math.min(1, giveUp / 1.2); g.translate(giveUp * 10, 0); g.rotate(k * 0.25); }
   g.globalAlpha = 0.5; g.fillStyle = '#b89a6a';
@@ -403,7 +398,7 @@ const CAVE_ROCK: Partial<Record<BiomeId, [string, string, string]>> = { // body,
 /** The Outrun bolt-hole: a rock bluff with a low tunnel through it, mouth at x0 (buffer px), `ppm` px per metre.
  *  part 'back' goes before the rider (bluff + dark tunnel), 'front' after (shadow over the rider inside, the arch lip,
  *  and rocks shaken loose when the chaser slams in; `crash` = seconds since that, or < 0). */
-export function drawCave(g: G, part: 'back' | 'front', x0: number, x1: number, roadY: number, ppm: number, biome: BiomeId, t: number, crash: number) {
+export function drawCave(g: G, part: 'back' | 'front', x0: number, x1: number, roadY: number, ppm: number, biome: BiomeId, crash: number) {
   const [body, dark, hi] = CAVE_ROCK[biome] ?? ['#6a5a4e', '#3e332c', '#8f7d6e'];
   const holeH = Math.round(6.5 * ppm), top = Math.round(20 * ppm), tail = 14 * ppm;
   const ry = Math.round(roadY);

@@ -1,4 +1,4 @@
-// Pure feel math for the Full Send renderer (no DOM): how hard a landing squashes the bike, and when to stay calm.
+// Pure feel math for the Full Send renderer (no DOM): how hard a landing squashes the bike.
 
 /** Landings softer than this (m/s) don't squash at all: crest skips and rollers stay crisp. */
 export const SQUASH_MIN_IMPACT = 1.5;
@@ -13,11 +13,6 @@ export function landSquash(impact: number, bad = false): number {
   if (!Number.isFinite(impact) || impact <= SQUASH_MIN_IMPACT) return 1;
   const depth = Math.min(1 - SQUASH_FLOOR, 0.05 + (impact - SQUASH_MIN_IMPACT) * 0.007 + (bad ? 0.06 : 0));
   return 1 - depth;
-}
-
-/** No shake, flashes, pulsing type or squash: the rider's "fewer flashes" pick, or reduced motion (profile or OS). */
-export function calmMotion(reducedFlash: boolean, reducedMotion: boolean): boolean {
-  return reducedFlash || reducedMotion;
 }
 
 /** How long a call-out's pop-in lasts (s) and how much bigger it starts. */

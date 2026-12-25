@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, NullInput, testProfile } from '../../../core';
-import { module } from '../index';
+import { ride as newRide } from './ride';
 import type { FullSendSnapshot } from '../sim/sim';
 import { countdown, distantSignRect, DISTANT, MonotoneCountdown, planSigns, signMessage } from '../render/signs';
 
 const ride = () => {
-  const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'hook-responsive' }, simOpts: { tour: 'quick' }, seed: 3 });
-  const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+  const { s, snap } = newRide('hook-responsive', { tour: 'quick' });
   const until = (f: (q: FullSendSnapshot) => boolean) => { for (let i = 0; i < 30 * 60 * 20 && !f(snap()); i++) s.step(1); return snap(); };
   return { until };
 };

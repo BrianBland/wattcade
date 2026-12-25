@@ -3,11 +3,11 @@ import { createGameSession, testProfile, NullInput } from '../../../core';
 import { module } from '../index';
 import type { FullSendSnapshot } from '../sim/sim';
 import { layerSwitchNow, MUSIC_BAR, soundBeds, soundCues, type Cue } from '../render/soundCues';
+import { ride } from './ride';
 
 describe('sound cues', () => {
   it('a ride fires countdown ticks, GO, landings and medals, and nothing on the first frame', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'hook-responsive' }, simOpts: { tour: 'quick', autolean: true }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const { s, snap } = ride('hook-responsive', { tour: 'quick', autolean: true });
     let prev: FullSendSnapshot | null = null;
     const seen = new Map<Cue, number>();
     expect(soundCues(null, snap())).toEqual([]);

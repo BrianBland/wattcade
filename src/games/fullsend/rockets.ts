@@ -15,10 +15,9 @@ export const ROCKETS = [
   { id: 'ion', name: 'Ion Drive', achievement: 'fs_golds', hint: 'Medal Rack · win 40 golds' },
 ] as const;
 export type RocketId = typeof ROCKETS[number]['id'];
-export const ROCKET_IDS = ROCKETS.map((r) => r.id) as RocketId[];
-export const isRocket = (id: unknown): id is RocketId => ROCKET_IDS.includes(id as RocketId);
+export const isRocket = (id: unknown): id is RocketId => ROCKETS.some((r) => r.id === id);
 
-export const unlockedRockets = (p: Pick<Profile, 'achievements'>) => ROCKETS.filter((r) => !r.achievement || (p.achievements ?? []).includes(r.achievement));
+export const unlockedRockets = (p: Pick<Profile, 'achievements'>) => ROCKETS.filter((r) => !r.achievement || p.achievements.includes(r.achievement));
 /** The saved rocket if it's still unlocked, else the starter. */
 export function selectedRocket(p: Pick<Profile, 'achievements'>, saved: unknown): RocketId {
   return unlockedRockets(p).find((r) => r.id === saved)?.id ?? 'red';

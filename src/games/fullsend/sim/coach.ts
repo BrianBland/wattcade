@@ -17,7 +17,7 @@ export const fsTipOf = (cueId: string | undefined): FsTipId | null => {
  * Each lesson: the control the HUD pulses (none for tips about the world), and its priority. 3 = costs the ride now
  * (shown even with Tips: fewer). No `text`: the renderer's caution plate (GameRenderer.coach) is where Full Send words go.
  */
-export const FS_TIPS: Record<FsTipId, { kind: CoachCue['kind']; priority: CoachCue['priority']; button?: ControlTarget }> = {
+const FS_TIPS: Record<FsTipId, { kind: CoachCue['kind']; priority: CoachCue['priority']; button?: ControlTarget }> = {
   fork: { kind: 'teach', priority: 1, button: 'dpad' },
   gears: { kind: 'nudge', priority: 3, button: 'shiftUpL' satisfies Button },
   lean: { kind: 'teach', priority: 2, button: 'dpad' },
@@ -34,7 +34,7 @@ export const FS_TIPS: Record<FsTipId, { kind: CoachCue['kind']; priority: CoachC
 /** How long `learned: true` stays listed so the shell's ~10 Hz Coach sees it. */
 export const LEARNED_HOLD_S = 1.2;
 
-export interface FsCoachTuning {
+interface FsCoachTuning {
   /** On the sprint approach, a virtual gear below this is "not shifted up". */
   gear(): number;
   /** Bad landings since the last perfect one that bring the landing nudge back. */

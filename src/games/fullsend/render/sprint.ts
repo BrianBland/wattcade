@@ -15,7 +15,7 @@ export function pace(p: Pick<PieceView, 'now' | 'th' | 'hold' | 'holdNeed'>): Me
   if (!(p.hold[0] > 0) && !(p.hold[2] > 0)) return zoneNow(p);
   return p.hold[2] >= p.holdNeed ? 3 : p.hold[1] >= p.holdNeed ? 2 : p.hold[0] >= p.holdNeed ? 1 : 0;
 }
-export const PACE_TEXT = ['PUSH!', 'HOLDING BRONZE', 'HOLDING SILVER', 'HOLDING GOLD'] as const;
+const PACE_TEXT = ['PUSH!', 'HOLDING BRONZE', 'HOLDING SILVER', 'HOLDING GOLD'] as const;
 /** The call-out under the meter: what you're holding, or a warning when your power has dropped out of that zone. */
 export function paceCall(p: Pick<PieceView, 'now' | 'th' | 'hold' | 'holdNeed'>): { text: string; medal: Medal; slipping: boolean } {
   const m = pace(p), z = zoneNow(p);
@@ -54,11 +54,11 @@ export function ghostCall(x: number, ghostX: number | null): { text: string; ahe
   return gap > 0 ? { text: `+${n} ON YOUR BEST`, ahead: true } : { text: `${n} BEHIND YOUR BEST`, ahead: false };
 }
 
-export interface CardRow { title: string; medal: Medal; medalName: string; watts: string; pb: boolean }
+interface CardRow { title: string; medal: Medal; watts: string; pb: boolean }
 /** One row per set piece on the end-of-tour card: what it was, the medal, mean / peak watts, and a new best. */
 export function cardRows(results: readonly SetResult[]): CardRow[] {
   return results.map((r) => ({
-    title: r.title, medal: r.medal, medalName: MEDAL_NAMES[r.medal],
+    title: r.title, medal: r.medal,
     watts: r.avgW > 0 ? `${r.avgW} W avg · ${r.peakW} W peak · ${r.effortS} s` : `${r.effortS} s`, pb: r.pb,
   }));
 }

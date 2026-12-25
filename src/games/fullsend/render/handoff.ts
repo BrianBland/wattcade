@@ -1,9 +1,9 @@
 // Pure: the overworld hand-off. The warm-up lobby draws the same biome art at a chunkier pixel (about 230 rows vs our
-// 300) with the rider further down and left. Arriving from it, we start at its framing and ease out to ours; at the end
+// 360) with the rider further down and left. Arriving from it, we start at its framing and ease out to ours; at the end
 // of the ride we ease back in, so the cut to (or from) the overworld lands on a matching picture.
 
 /** Rows the warm-up renderer targets (its pixel = floor(canvas height / this)). */
-export const LOBBY_ROWS = 230;
+const LOBBY_ROWS = 230;
 /** Where the warm-up puts its rider, as fractions of width and of the usable height. */
 export const LOBBY_ANCHOR = { x: 0.3, y: 0.8 };
 export const HANDOFF = { holdS: 0.5, inS: 1.6, outS: 1.8 };

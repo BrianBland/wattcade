@@ -1,16 +1,15 @@
 // Transition effects and things to catch up high: cloud decks, the sea surface, splashes, the re-entry fireball,
-// rings and stars, and the jet. Pure drawing on the low-res buffer; no state.
+// rings and stars. Pure drawing on the low-res buffer; no state.
 import { hash01 } from '../../warmup/sim/terrain';
 import type { G } from '../../warmup/render/biomes';
 
 /** A deck of puffy clouds centred on screen row `y`, scrolling with `scroll` (px). Thick enough to fly through. */
-export function drawCloudDeck(g: G, W: number, y: number, scroll: number, t: number, alpha: number, tint = '#ffffff') {
-  if (alpha <= 0.01) return;
+export function drawCloudDeck(g: G, W: number, y: number, scroll: number, t: number, tint: string) {
   const slot = 26, k0 = Math.floor((scroll - 40) / slot), k1 = Math.ceil((scroll + W + 40) / slot);
-  g.globalAlpha = alpha * 0.55; g.fillStyle = tint;
+  g.globalAlpha = 0.495; g.fillStyle = tint;
   g.fillRect(0, Math.round(y - 6), W, 12);
   for (let pass = 0; pass < 2; pass++) {
-    g.globalAlpha = alpha * (pass ? 0.95 : 0.6); g.fillStyle = pass ? tint : '#dfe8f5';
+    g.globalAlpha = pass ? 0.855 : 0.54; g.fillStyle = pass ? tint : '#dfe8f5';
     for (let k = k0; k <= k1; k++) {
       const cx = k * slot - scroll + (hash01(k * 3 + pass) - 0.5) * 10, cy = y + (hash01(k * 7 + pass) - 0.5) * 16 + (pass ? -3 : 4);
       const r = 9 + hash01(k * 11 + pass) * 9 + Math.sin(t * 0.7 + k) * 0.6;
@@ -32,7 +31,7 @@ export function drawSeaSurface(g: G, W: number, y: number, scroll: number, t: nu
 }
 
 /** A splash (into the sea, or breaking out of it): a crown of droplets, a white flash and bubbles. `age` in seconds. */
-export function drawSplash(g: G, x: number, y: number, age: number, big: boolean, noFlash = false) {
+export function drawSplash(g: G, x: number, y: number, age: number, big: boolean, noFlash: boolean) {
   if (age < 0 || age > 1.4) return;
   const k = age / 1.4, n = big ? 34 : 20;
   if (age < 0.15 && !noFlash) { g.globalAlpha = (0.15 - age) / 0.15 * 0.6; g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 30, 0, Math.PI * 2); g.fill(); }
@@ -92,7 +91,7 @@ export function drawTrail(g: G, pts: Array<{ x: number; y: number; age: number }
 }
 
 /** A golden ring to fly through (seen edge-on, so an upright ellipse), or its burst once caught. */
-export function drawRing(g: G, x: number, y: number, t: number, caughtAge = -1) {
+export function drawRing(g: G, x: number, y: number, t: number, caughtAge: number) {
   if (caughtAge >= 0) {
     if (caughtAge > 0.6) return;
     const k = caughtAge / 0.6;
@@ -107,7 +106,7 @@ export function drawRing(g: G, x: number, y: number, t: number, caughtAge = -1) 
 }
 
 /** A spinning pixel star, or its sparkle once caught. */
-export function drawStar(g: G, x: number, y: number, t: number, caughtAge = -1) {
+export function drawStar(g: G, x: number, y: number, t: number, caughtAge: number) {
   if (caughtAge >= 0) {
     if (caughtAge > 0.5) return;
     const k = caughtAge / 0.5; g.globalAlpha = 1 - k; g.fillStyle = '#fff6a0';
@@ -116,7 +115,7 @@ export function drawStar(g: G, x: number, y: number, t: number, caughtAge = -1) 
   }
   const s = 5 * (0.75 + 0.25 * Math.abs(Math.cos(t * 3))), r = s * 0.45;
   g.fillStyle = '#ffd23b'; g.beginPath();
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r : s; g.lineTo(x + Math.cos(a) * rr * Math.abs(Math.cos(t * 3)) + (i % 2 ? 0 : 0), y + Math.sin(a) * rr); }
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r : s; g.lineTo(x + Math.cos(a) * rr * Math.abs(Math.cos(t * 3)), y + Math.sin(a) * rr); }
   g.closePath(); g.fill();
   g.fillStyle = '#fffbe0'; g.fillRect(Math.round(x - 1), Math.round(y - 1), 2, 2);
 }

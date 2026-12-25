@@ -74,8 +74,6 @@ TOURS.repeat = {
 };
 export const TOUR_IDS = Object.keys(TOURS) as Array<keyof typeof TOURS>;
 
-/** ISO-ish week number from a day count since 1970-01-01 (a Thursday), weeks starting Monday. */
-export const weekOf = (day: number) => Math.floor((day + 3) / 7);
 const LAND: BiomeId[] = ['countryside', 'seaside', 'desert', 'market', 'volcano', 'jungle', 'snow', 'autumn'];
 const WATER: BiomeId[] = ['underwater', 'marsh'];
 const WEEK_PLANS = [
@@ -131,7 +129,7 @@ export function chaserFor(biome: BiomeId): ChaserKind {
 export function pieceTitle(kind: PieceKind, biome: BiomeId): string {
   switch (kind) {
     case 'leap': return ({ volcano: 'Lava Canyon', snow: 'Glacier Crevasse', desert: 'Mesa Gap', seaside: 'Pier Gap', sky: 'Island Gap', moon: 'Crater Jump' } as Partial<Record<BiomeId, string>>)[biome] ?? 'Canyon Leap';
-    case 'smash': return ({ countryside: 'Hay Bale Wall', market: 'Market Stalls', snow: 'Ice Wall', autumn: 'Leaf Pile Wall', underwater: 'Coral Wall' } as Partial<Record<BiomeId, string>>)[biome] ?? 'Crate Wall';
+    case 'smash': return ({ countryside: 'Hay Bale Wall', market: 'Market Stalls', snow: 'Ice Wall', autumn: 'Leaf Pile Wall' } as Partial<Record<BiomeId, string>>)[biome] ?? 'Crate Wall';
     case 'loop': return ({ jungle: 'Vine Loop', market: 'Lantern Loop' } as Partial<Record<BiomeId, string>>)[biome] ?? 'Giant Loop';
     case 'dive': return biome === 'underwater' ? 'Air Run' : 'Flooded Tunnel';
     case 'outrun': return ({ trex: 'T. Rex!', avalanche: 'Avalanche!', wave: 'Tidal Wave!', boulder: 'Boulder!', shark: 'Shark!', wheel: 'Stone Wheel!' } as const)[chaserFor(biome)];
@@ -145,6 +143,6 @@ export const PIECE_VERB: Record<PieceKind, string> = {
 };
 
 /** Rough ride length in minutes (default approach and pacing), for the tour picker. */
-export function tourMinutes(t: Tour, approachS = 20): number {
+export function tourMinutes(t: Tour, approachS: number): number {
   return Math.round((t.warmupS + t.cooldownS + t.sets.reduce((a, s) => a + s.effortS + s.recoveryS + approachS + 4, 0)) / 60);
 }

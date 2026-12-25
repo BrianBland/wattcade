@@ -64,12 +64,11 @@ export function drawVent(g: G, x: number, y: number, top: number, t: number) {
  *  `top`, hiding the cut between Earth and the Moon. */
 export function drawLaunchSmoke(g: G, x: number, y: number, top: number, t: number, dusty: boolean) {
   const hgt = Math.max(20, y - top), n = 56;
-  const hs = (i: number) => { const v = Math.sin(i * 12.9898) * 43758.5453; return v - Math.floor(v); };
   for (let i = 0; i < n; i++) {
-    const k = Math.pow(hs(i), 1.25), ph = t * (0.5 + hs(i + 7) * 0.6) + i;   // most puffs low and wide
+    const k = Math.pow(hash01(i), 1.25), ph = t * (0.5 + hash01(i + 7) * 0.6) + i;   // most puffs low and wide
     const cy = y - k * hgt + Math.sin(ph) * 2, spread = (1 - k) * 40 + 12;
-    const cx = x + (hs(i + 3) - 0.5) * 2 * spread + k * k * 18 + Math.sin(ph * 0.7) * 3; // the plume leans with the wind
-    const r = 7 + (1 - k) * 13 * (0.6 + hs(i + 11) * 0.6);
+    const cx = x + (hash01(i + 3) - 0.5) * 2 * spread + k * k * 18 + Math.sin(ph * 0.7) * 3; // the plume leans with the wind
+    const r = 7 + (1 - k) * 13 * (0.6 + hash01(i + 11) * 0.6);
     g.fillStyle = dusty ? (i % 3 ? '#c9c2b5' : '#a59d90') : (i % 3 ? '#f3f5f9' : '#d4d9e2');
     g.globalAlpha = 0.95 - k * 0.35;
     g.beginPath(); g.arc(Math.round(cx), Math.round(cy), r, 0, Math.PI * 2); g.fill();

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, testProfile } from '../../../core';
+import { testProfile } from '../../../core';
 import type { InputState, SessionRecord } from '../../../contracts';
-import { module } from '../index';
 import { achievements } from '../achievements';
 import { freshRockets, ROCKETS, selectedRocket, unlockedRockets } from '../rockets';
 import { mountFor, ROAD_MOUNT } from '../render/rockets';
@@ -9,6 +8,7 @@ import { menuRocket } from '../render/renderer';
 import { BIKES } from '../../../cosmetics/draw/bikes';
 import { ITEMS } from '../../../cosmetics/catalog';
 import type { FullSendSnapshot } from '../sim/sim';
+import { idle, ride } from './ride';
 
 describe('rockets', () => {
   it('each unlock is a real Full Send achievement, once; the starter is always there', () => {
@@ -34,12 +34,8 @@ describe('rockets', () => {
 });
 
 describe('the setup sign rocket row', () => {
-  const idle: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
-  const session = (achs: string[], store: { data?: unknown }, input: { st: InputState }) => {
-    const prof = testProfile({ achievements: achs });
-    prof.gameData = store.data ? { fullsend: store.data } : {};
-    return createGameSession({ game: module, profile: prof, input: { beginTick() {}, state: () => input.st }, fake: { script: 'hook-responsive' }, simOpts: {}, seed: 3, onSave: (d) => { store.data = d; } });
-  };
+  const session = (achievements: string[], store: { data?: unknown }, input: { st: InputState }) =>
+    ride('hook-responsive', {}, { profile: testProfile({ achievements }), store, input: () => input.st }).s;
   const press = (s: ReturnType<typeof session>, io: { st: InputState }, b: string) => { io.st = { ...idle, pressed: new Set([b]) } as InputState; s.step(1); io.st = idle; s.step(1); };
   const snap = (s: ReturnType<typeof session>) => s.sim.snapshot() as FullSendSnapshot;
 

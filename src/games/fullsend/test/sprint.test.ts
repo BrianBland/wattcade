@@ -40,7 +40,7 @@ describe('sprint screen helpers', () => {
   });
   it('the end-of-tour card lists each set piece with watts and new bests, after the last one', () => {
     const r: SetResult = { kind: 'leap', biome: 'desert', title: 'Mesa Gap', medal: 3, detail: '210 m', effortS: 15, avgW: 412, peakW: 655, pb: true };
-    expect(cardRows([r])).toEqual([{ title: 'Mesa Gap', medal: 3, medalName: 'Gold', watts: '412 W avg · 655 W peak · 15 s', pb: true }]);
+    expect(cardRows([r])).toEqual([{ title: 'Mesa Gap', medal: 3, watts: '412 W avg · 655 W peak · 15 s', pb: true }]);
     expect(cardHeadline(900, 0)).toMatch(/FIRST RIDE/);
     expect(cardHeadline(900, 800)).toMatch(/NEW BEST \(\+100\)/);
     expect(cardHeadline(700, 800)).toBe('700 PTS · BEST 800');

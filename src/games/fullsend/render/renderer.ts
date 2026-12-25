@@ -5,21 +5,21 @@ import { formatSpeed, unitsFor } from '../../../units';
 import { drawRider } from '../../../cosmetics/draw/rider';
 import { riderLook } from '../../../cosmetics/unlocks';
 import type { RiderLook } from '../../../cosmetics/types';
-// Mockup: the warm-up's biome art, borrowed read-only (see NOTES.md).
+// The warm-up's biome art, borrowed read-only (see NOTES.md).
 import { BIOME_NAMES, biomeWeights, hash01, makeTerrain, type BiomeId, type Terrain } from '../../warmup/sim/terrain';
-import { LOOKS, type BiomeLook, type G } from '../../warmup/render/biomes';
+import { LOOKS, paintSky, type BiomeLook, type G } from '../../warmup/render/biomes';
 import { blendColors, layerAlphas, mixColor } from '../../warmup/render/blend';
 import { coverage, drawSoft, drawSpans, drawVeil, horizonSwap, layerSpans, seamKind, visibleSeams, ownerAt, SEAM, softValue, type Span } from '../../warmup/render/seam';
 import { drawPortalFlash, portalFlash } from '../../warmup/render/portal';
 import { crossingOf, drawGantry, drawKicker, drawLaunchSmoke, drawSeaAhead, drawVent, HOPS, hopAt, KICKER } from './crossing';
 import { boardCentre, drawGateway, GATEWAYS } from '../../warmup/render/gateway';
-import { daylight } from '../../warmup/render/daylight';
+import { daylightNow } from '../../warmup/render/daylight';
 import type { FullSendSnapshot, PieceView } from '../sim/sim';
 import { MEDAL_NAMES } from '../sim/physics';
-import { CHASER_REACH, PIECE_VERB } from '../sim/tour';
+import { CHASER_REACH } from '../sim/tour';
 import { AIR_CELL, airItemAt, bumpH, DIVE, diveDip, MEGA, megaLift } from '../sim/track';
 import { FullSendSound } from './sound';
-import { countdown, distantSignRect, DISTANT, MonotoneCountdown, planSigns, signMessage, type SignSpec } from './signs';
+import { countdown, distantSignRect, DISTANT, mmss, MonotoneCountdown, planSigns, signMessage, type SignSpec } from './signs';
 import { drawCloudDeck, drawFireball, drawTrail, drawRing, drawLandSparks, drawSeaSurface, drawSplash, drawStar } from './fx';
 import { callAnchorY, callBelowY, cardBox, layout, type FullSendLayout } from './layout';
 import { cardHeadline, cardRows, cardVisible, ghostCall, horizonPreview, paceCall, sprintIntensity, zoneNow } from './sprint';
@@ -29,12 +29,10 @@ import { drawMegaRamp } from './mega';
 import { drawCanyonFloor, drawCave, drawChaser, drawFlood, drawHazard, drawHayOnRider, drawLoop, drawObstacle, drawSlipstream } from './props';
 import { drawRocket, drawRocketArt, mountFor } from './rockets';
 import { createHitstop, createSpring, createTrauma, isReducedMotion, motionScale } from '../../../core/feel';
-import { calmMotion, callPop, CATCH_POP, HITSTOP_S, landSquash, SHAKE_MAX, shakeTrauma, TAKEOFF_STRETCH, TRAUMA_DECAY } from './feel';
+import { callPop, CATCH_POP, HITSTOP_S, landSquash, SHAKE_MAX, shakeTrauma, TAKEOFF_STRETCH, TRAUMA_DECAY } from './feel';
 import { BIKES } from '../../../cosmetics/draw/bikes';
 
 const PPM = 5.2;          // low-res px per metre: the bike sprite is ~5 m long, so the ground has to fly past to read as 80+ mph
-/** `?hour=21` previews a time of day (the overworld reads the same parameter). */
-const HOUR = (() => { try { const v = new URLSearchParams(globalThis.location?.search ?? '').get('hour'); return v == null ? null : Number(v); } catch { return null; } })();
 const ROWS = 360;        // target low-res rows: a wide view so the rider is small, the road ahead is readable and speed shows
 const VPM = PPM;          // vertical px per metre
 const MID_PARALLAX = 0.5, FORE_PARALLAX = 1.6, BACK_PARALLAX = 0.05;
@@ -45,6 +43,8 @@ const MID_SLOT = 15, FORE_SLOT = 9;
 const SURFACE_M = 45; // the sea surface sits this far above the sea floor (matches the sim's default plunge)
 const RAMP_M = 40, RAMP_H = 12; // the big launch ramp before a canyon lip and the landing ramp after it (its slope ≈ the sim's LANDING_RAMP_SLOPE)
 const MEDAL_COLORS = ['#9aa3b5', '#d98a4a', '#d8dde8', '#ffd23b'];
+/** Sign colours: board, lettering, highlight. */
+const TONE: Record<string, [string, string, string]> = { green: ['#0e6b3c', '#ffffff', '#ffd23b'], yellow: ['#ffd23b', '#1a1a1a', '#b3202c'], red: ['#b3202c', '#ffffff', '#ffd23b'], blue: ['#1d4fa8', '#ffffff', '#ffd23b'] };
 type Scene = Array<[BiomeLook, number]>;
 
 /** Side-view rocket ride. Warm-up style: low-res pixel buffer upscaled crisply, text at full resolution on top. */
@@ -57,17 +57,17 @@ export class FullSendRenderer implements GameRenderer {
   private scratch!: HTMLCanvasElement; private sg!: G;
   private dpr = 1; private px = 3; private LW = 300; private LH = 200; private cssW = 800; private cssH = 600;
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-  private look: RiderLook | null = null;
+  private look!: RiderLook;
   /** The Rocket Bike drawn as a road bike (its own booster would sit on top of ours); built once, not per frame. */
   private roadLook: RiderLook | null = null;
   /** Re-entry trail in buffer px, reused every frame. */
   private trailPts: Array<{ x: number; y: number; age: number }> = [];
-  private color = '#00f0ff';
   private terrain: { key: string; t: Terrain } | null = null;
   private lastX: number | null = null; private portalAt = -99; private portalTo: BiomeId = 'underwater';
   private camY = NaN; private lastNow = 0; private riderFrac = 0.28; private warp = 0;
-  /** Screen shake (buffer px), and the event markers it last reacted to. */
+  /** Re-entry trail (world space). */
   private trail: Array<{ x: number; y: number; t: number }> = []; private trailWarp = 0;
+  /** Screen shake (buffer px), and the event markers it last reacted to. */
   private trauma = createTrauma(TRAUMA_DECAY); private hitstop = createHitstop(); private motion = 1; private popSeen = { mode: '', caught: -1 }; private seen = { land: -99, crash: -99, splash: -99, hits: 0, caught: -99, cave: -99 };
   /** No shake / flashes / pulsing type / squash this frame: the rider's "fewer flashes" pick, or reduced motion (profile or OS). */
   private calm = false; private reducedMotion = false;
@@ -97,9 +97,8 @@ export class FullSendRenderer implements GameRenderer {
     void loadFonts();
     this.send = ctx.send ?? null;
     this.units = unitsFor(ctx.profile);
-    this.color = ctx.profile.color;
     this.reducedMotion = isReducedMotion(ctx.profile); this.motion = motionScale(ctx.profile);
-    this.look = riderLook({ ...ctx.profile, level: ctx.profile.level ?? 1, achievements: ctx.profile.achievements ?? [] });
+    this.look = riderLook(ctx.profile);
     this.roadLook = this.look.bike === 'rocket' ? { ...this.look, bike: 'road' } : null;
     if (ctx.insets) this.insets = ctx.insets;
     this.canvas = document.createElement('canvas');
@@ -162,7 +161,7 @@ export class FullSendRenderer implements GameRenderer {
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, now - (this.lastNow || now)); this.lastNow = now;
     const g = this.b, W = this.LW, H = this.LH, t = now;
-    this.calm = calmMotion(!!s.reducedFlash, this.reducedMotion);
+    this.calm = !!s.reducedFlash || this.reducedMotion;
     // hitstop: hold the impact frame on screen for a beat (renderer only; the sim and the sound keep running)
     if (this.hitstop.tick(dt) && !this.calm) { this.sound.update(s, dt > 0); return; }
     const k = this.dpr / this.px; // CSS px -> buffer px
@@ -219,16 +218,10 @@ export class FullSendRenderer implements GameRenderer {
 
     // ---- sky, sun/moon, clouds ----
     // Same clock-driven daylight as the overworld, so riding in from it (or back out) keeps the time of day.
-    const now2 = new Date(), day = daylight(HOUR ?? now2.getHours() + now2.getMinutes() / 60);
+    const day = daylightNow();
     const outdoor = wsum((l) => (l.outdoor ? 1 : 0)), night = day.night * outdoor, glow = day.glow * outdoor;
     this.dusk = Math.max(night, wsum((l) => l.dusk ?? 0));
-    const skyPaint = (l: BiomeLook, gg: G) => {
-      const out = l.outdoor ? 1 : 0, sky = gg.createLinearGradient(0, 0, 0, UH * 0.7);
-      sky.addColorStop(0, mixColor(l.sky[0], '#0a0f2a', day.night * out * 0.92));
-      sky.addColorStop(1, mixColor(mixColor(l.sky[1], '#ff9a5a', day.glow * out * 0.65), '#1c2348', day.night * out * 0.85));
-      gg.fillStyle = sky; gg.fillRect(0, 0, W, H);
-      gg.globalAlpha = out ? 1 - day.night : 1; if (gg.globalAlpha > 0.01) l.celestial(gg, W, UH, t); gg.globalAlpha = 1;
-    };
+    const skyPaint = (l: BiomeLook, gg: G) => paintSky(gg, l, W, H, UH, day, t);
     if (skySp.length > 1) { // across a seam: each sky (with its own sun or planet) meets the next along a weather front
       drawSoft(g, this.sg, skySp, W, H, soft, (id, gg) => skyPaint(LOOKS[id], gg));
     } else {
@@ -292,10 +285,9 @@ export class FullSendRenderer implements GameRenderer {
     const seaX = cross === 'dive' && cdm < 0 ? sx(s.seam!.x + KICKER.lipM) + 1 : Infinity;
     const roadside = (l: BiomeLook, w: number, spans: readonly Span[] | null) => {
       this.sg.clearRect(0, 0, W, H);
-      const draw = (ll: BiomeLook) => ll.roadside?.(this.sg, W, (x) => roadY(s.camX + (x - RX) / PPM), s.camX * PPM - RX, t);
       // at a seam each group is drawn whole by the biome it is rooted in (never cut)
       if (spans) for (const id of new Set(spans.map((sp) => sp.id))) LOOKS[id].roadside?.(this.sg, W, (x) => roadY(s.camX + (x - RX) / PPM), s.camX * PPM - RX, t, (a, b) => ownerAt(spans, a) === id && ownerAt(spans, b) === id);
-      else draw(l);
+      else l.roadside?.(this.sg, W, (x) => roadY(s.camX + (x - RX) / PPM), s.camX * PPM - RX, t);
       if (Number.isFinite(gapX0)) this.sg.clearRect(gapX0 - 4, 0, gapX1 - gapX0 + 8, H);
       if (s.edgeX !== null) this.sg.clearRect(sx(s.edgeX), 0, W, H);
       if (seaX < W) this.sg.clearRect(seaX, 0, W, H); // open sea past the kicker
@@ -373,7 +365,7 @@ export class FullSendRenderer implements GameRenderer {
       }
     }
     const caveOn = p?.kind === 'outrun' && s.phase !== 'approach' && sx(p.x0) < W + 10 && sx(p.x0 + p.len) + 14 * PPM > -10;
-    if (caveOn) drawCave(g, 'back', sx(p!.x0), sx(p!.x0 + p!.len), roadY(p!.x0), PPM, p!.biome, t, -1);
+    if (caveOn) drawCave(g, 'back', sx(p!.x0), sx(p!.x0 + p!.len), roadY(p!.x0), PPM, p!.biome, -1);
     if (p?.kind === 'outrun' && (s.phase === 'effort' || s.phase === 'payoff' || (p.crashAt > 0 && caveOn))) {
       // slammed into the bluff: creatures faceplant and stay there; boulders, snow and water burst against it (into the dust)
       const crashed = p.crashAt > 0, ca = s.t - p.crashAt, cxm = crashed ? p.x0 - CHASER_REACH[p.chaser] : s.x - p.gap;
@@ -384,7 +376,7 @@ export class FullSendRenderer implements GameRenderer {
     // ---- the biome gateway: the seam itself, standing over the road where the next biome begins ----
     this.gate = null;
     if (s.seam) {
-      const gx = Math.round(sx(s.seam.x)), st = GATEWAYS[s.seam.to], to = s.seam.to;
+      const gx = Math.round(sx(s.seam.x)), st = GATEWAYS[s.seam.to];
       if (cross) { // the way in or out: a kicker into the sea, a vent out of it, a launch pad, a burn
         const sm = s.seam, past = cdm >= 0, H0 = HOPS[cross], ax = sx(sm.x + H0.a), ay = roadY(sm.x + H0.a);
         const since = t - this.portalAt;
@@ -411,11 +403,8 @@ export class FullSendRenderer implements GameRenderer {
     // ---- road signs: posts here (behind the rider), boards + text at full resolution in the overlay ----
     this.signs = [];
     for (const sp of planSigns(s, s.camX - RX / PPM - 40, s.camX + (W - RX) / PPM + 40)) {
-      const px = Math.round(sx(sp.x)), py = Math.round(roadY(sp.x)), postH = sp.kind === 'gate' ? 52 : 40;
-      g.fillStyle = '#3a3f4c';
-      if (sp.kind === 'gate') { g.fillRect(px - 26, py - postH, 3, postH); g.fillRect(px + 23, py - postH, 3, postH); }
-      else if (sp.kind === 'fork' || sp.kind === 'next') { g.fillRect(px - 16, py - postH, 2, postH); g.fillRect(px + 14, py - postH, 2, postH); }
-      else g.fillRect(px - 1, py - postH, 2, postH);
+      const px = Math.round(sx(sp.x)), py = Math.round(roadY(sp.x)), postH = 52;
+      g.fillStyle = '#3a3f4c'; g.fillRect(px - 26, py - postH, 3, postH); g.fillRect(px + 23, py - postH, 3, postH);
       this.signs.push({ sp, x: px, y: py - postH }); // buffer px; drawSigns maps them through the camera
     }
 
@@ -433,7 +422,7 @@ export class FullSendRenderer implements GameRenderer {
     }
 
     // ---- the rider and the rocket ----
-    const look = this.look ?? riderLook({ level: 1, achievements: [], color: this.color });
+    const look = this.look;
     if (s.ghostX != null && s.phase !== 'done' && !s.toTier) { // the ghost of your best run on this tour (on whatever layer you're on)
       const gx = sx(s.ghostX);
       if (gx > -30 && gx < W + 30 && Math.abs(gx - sx(s.x)) > 6) {
@@ -486,7 +475,7 @@ export class FullSendRenderer implements GameRenderer {
     }
     g.restore();
     if (diveOn) drawFlood(g, Math.max(-10, sx(p!.x0)), Math.min(W + 10, sx(p!.x0 + p!.len)), (x) => { const dd = s.camX + (x - RX) / PPM, top = roadH(dd), dip = diveDip(p!.x0, p!.len, dd); return [sy(top + dip) + 5, sy(top + Math.min(DIVE.water, dip + DIVE.roof)), dip + DIVE.roof > DIVE.water]; }, t);
-    if (caveOn) drawCave(g, 'front', sx(p!.x0), sx(p!.x0 + p!.len), roadY(p!.x0), PPM, p!.biome, t, p!.crashAt > 0 ? s.t - p!.crashAt : -1);
+    if (caveOn) drawCave(g, 'front', sx(p!.x0), sx(p!.x0 + p!.len), roadY(p!.x0), PPM, p!.biome, p!.crashAt > 0 ? s.t - p!.crashAt : -1);
     // ---- transitions: re-entry, cloud decks, the sea surface, splashes ----
     if (cross === 'reentry' && cdm >= 0 && hop.slope < 0) drawFireball(g, rx, ryy, Math.atan2(-hop.slope * 3, 1), Math.min(1, hop.h / 8), t);
     // re-entry: a long smoke-and-fire trail behind you (world points, so it streams away as you fall)
@@ -507,7 +496,7 @@ export class FullSendRenderer implements GameRenderer {
     }
     const deckScroll = s.camX * PPM * 0.9;
     const deckAt = s.toTier === 'sky' ? 28 : s.toTier === 'moon' ? 38 : s.toTier === 'sea' ? (s.fromTier === 'moon' ? -90 : -24) : NaN;
-    if (Number.isFinite(deckAt)) drawCloudDeck(g, W, sy(roadH(s.camX) + deckAt), deckScroll, t, 0.9, s.toTier === 'moon' ? '#eef0ff' : '#ffffff');
+    if (Number.isFinite(deckAt)) drawCloudDeck(g, W, sy(roadH(s.camX) + deckAt), deckScroll, t, s.toTier === 'moon' ? '#eef0ff' : '#ffffff');
     const underSea = (s.tier === 'sea' && !s.toTier) || (s.fromTier === 'sea' && s.toTier === 'ground');
     if (underSea) drawSeaSurface(g, W, sy(roadH(s.camX) + SURFACE_M), s.camX * PPM, t);
     drawSplash(g, rx, sy(roadH(s.x) + SURFACE_M), s.t - s.splashAt, s.fromTier !== 'sea', this.calm);
@@ -588,7 +577,7 @@ export class FullSendRenderer implements GameRenderer {
 
     if (s.leapSlow < 0.95) { // bullet time: the edges darken and cool
       const bt = (1 - s.leapSlow) / 0.7;
-      g.globalAlpha = 0.35 * bt; g.fillStyle = '#0a1438';
+      g.fillStyle = '#0a1438';
       for (let i = 0; i < 10; i++) { const e = 10 - i; g.globalAlpha = 0.025 * bt * e / 2; g.fillRect(0, 0, W, i * 3); g.fillRect(0, H - i * 3, W, i * 3); g.fillRect(0, 0, i * 4, H); g.fillRect(W - i * 4, 0, i * 4, H); }
       g.globalAlpha = 1;
     }
@@ -609,16 +598,16 @@ export class FullSendRenderer implements GameRenderer {
     this.cam = { x: Math.round(r.x + dx), y: Math.round(r.y + dy), s: r.w / W };
     this.farOff = s.camX * (PPM / k) * DISTANT.parallax;
     m.drawImage(this.far, this.cam.x, this.cam.y, Math.round(r.w), Math.round(r.h));
+    const c0 = countdown(s), c = c0 ? { ...c0, m: this.cd.value(`${s.setIndex}:${c0.phase}`, c0.m) } : null;
     if (hand < 0.35 && !s.menu && !cardVisible(s)) { // the distant sign stands behind the hills and trees (the end card replaces it)
       m.globalAlpha = 1 - hand / 0.35;
-      const c0 = countdown(s), c = c0 ? { ...c0, m: this.cd.value(`${s.setIndex}:${c0.phase}`, c0.m) } : null;
       this.drawDistant(s, signMessage(s, c?.m ?? null));
       m.globalAlpha = 1;
     }
     m.drawImage(this.buf, this.cam.x, this.cam.y, Math.round(r.w), Math.round(r.h));
     this.lastSnap = s;
     this.sound.update(s, dt > 0);
-    if (hand < 0.35) { m.globalAlpha = 1 - hand / 0.35; this.overlay(s); m.globalAlpha = 1; } // HUD + signs fade with the hand-off
+    if (hand < 0.35) { m.globalAlpha = 1 - hand / 0.35; this.overlay(s, c); m.globalAlpha = 1; } // HUD + signs fade with the hand-off
   }
 
   /** Clouds: each as solid as the sky it drifts through (`alphaAt(x)`), so they stay on their side of a weather front. */
@@ -637,12 +626,11 @@ export class FullSendRenderer implements GameRenderer {
   }
 
   /** Banner, sprint meter, speed, medal stamp: full resolution, all inside the usable height. */
-  private overlay(s: FullSendSnapshot) {
+  private overlay(s: FullSendSnapshot, c: ReturnType<typeof countdown>) {
     const m = this.g, d = this.dpr, L = this.L;
     const font = (w: number, size: number, it = false) => fsFont(w, size * d, it);
-    const panel = (b: { x: number; y: number; w: number; h: number }, a = 0.72) => { m.fillStyle = `rgba(5,4,13,${a})`; round(m, b.x * d, b.y * d, b.w * d, b.h * d, 10 * d); m.fill(); };
     m.textBaseline = 'middle';
-    if (s.menu) { this.drawMenu(s.menu, font, panel); return; }
+    if (s.menu) { this.drawMenu(s.menu, font); return; }
     this.menuHits = [];
     this.drawSigns();
     if (this.gate && this.gate.alpha > 0) { // the gateway's name board, at full resolution
@@ -650,11 +638,13 @@ export class FullSendRenderer implements GameRenderer {
       m.globalAlpha = gt.alpha; m.textAlign = 'center'; m.fillStyle = gt.color; m.font = font(800, Math.max(8, 4.4 * this.cam.s / d));
       m.fillText(gt.text, gx * d, gy * d); m.globalAlpha = 1;
     }
-    const c0 = countdown(s), c = c0 ? { ...c0, m: this.cd.value(`${s.setIndex}:${c0.phase}`, c0.m) } : null;
     const txt = (t: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'center', weight = 900, italic = true, outline = 4) => {
       m.textAlign = align; m.font = font(weight, size, italic);
       if (outline) { m.lineWidth = outline * d; m.strokeStyle = 'rgba(8,8,20,0.9)'; m.lineJoin = 'round'; m.strokeText(t, x * d, y * d); }
       m.fillStyle = color; m.fillText(t, x * d, y * d);
+    };
+    const say = (t: string, y: number, size: number, color: string, fade: number, outline = 5) => { // a call-out over the rider, fading out
+      m.globalAlpha = Math.min(1, fade); txt(t, L.riderX, y, size, color, 'center', 900, true, outline); m.globalAlpha = 1;
     };
     const slant = (x: number, y: number, w: number, h: number, sk: number) => { // a racing plate: a parallelogram
       m.beginPath(); m.moveTo((x + sk) * d, y * d); m.lineTo((x + w) * d, y * d); m.lineTo((x + w - sk) * d, (y + h) * d); m.lineTo(x * d, (y + h) * d); m.closePath();
@@ -711,7 +701,6 @@ export class FullSendRenderer implements GameRenderer {
 
     // the big countdown (no boxes): title + distance on approach, giant 3-2-1-GO, then the sprint clock + distance
     const p = s.piece, B = L.banner, cxm = B.x + B.w / 2;
-    const mmss = (sec: number) => { const v = Math.max(0, Math.ceil(sec)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
     // (what's coming and how far is on the distant sign; up here only the sprint clock, the meter and 3-2-1-GO)
     if (s.phase === 'approach' && p && c) {
       if (s.calibrating && c.s > 3.2) { // first ride: no zones yet, this sprint sets them
@@ -743,7 +732,7 @@ export class FullSendRenderer implements GameRenderer {
       txt('KEEP PEDALLING!', cxm, B.y + 26, 34, this.calm ? '#ffd23b' : (Math.sin(s.t * 10) > 0 ? '#ffd23b' : '#ffffff'));
       this.meter(s, p);
     } else if (s.phase === 'recovery' || s.phase === 'warmup') {
-      txt(s.phase === 'warmup' ? `TODAY: ${s.intent.focus.toUpperCase()} · ${BIOME_NAMES[s.biome as BiomeId].toUpperCase()}` : s.hrWait ? `RECOVER · HEART RATE ${s.hrWait.hr} → ${s.hrWait.target}` : `RECOVER · ${s.intent.rest.toUpperCase()}`, cxm, B.y + 18, 18, s.hrWait ? '#ff9ab0' : '#ffffff', 'center', 900, true, 4);
+      txt(s.phase === 'warmup' ? `TODAY: ${s.intent.focus.toUpperCase()} · ${BIOME_NAMES[s.biome].toUpperCase()}` : s.hrWait ? `RECOVER · HEART RATE ${s.hrWait.hr} → ${s.hrWait.target}` : `RECOVER · ${s.intent.rest.toUpperCase()}`, cxm, B.y + 18, 18, s.hrWait ? '#ff9ab0' : '#ffffff', 'center', 900, true, 4);
       if (s.hrWait) txt('Next sprint when your heart rate is down: keep spinning easy', cxm, B.y + 40, 13, '#e8f4ff', 'center', 700, false, 3);
       if (s.phase === 'warmup' && s.phaseT < 25) txt(s.intent.why, cxm, B.y + 40, 13, '#e8f4ff', 'center', 700, false, 3);
     } else if (s.phase === 'done' || s.phase === 'cooldown') {
@@ -756,11 +745,7 @@ export class FullSendRenderer implements GameRenderer {
     if (gc) txt(gc.text, rx0, st.y + 62, 12, gc.ahead ? '#7af0ff' : '#ff9a7a', 'right', 900, true, 3);
     // the charge you built fires at the lip
     const ca = this.lastNow - this.chargeShown.at;
-    if (ca >= 0 && ca < 1.4) {
-      m.globalAlpha = Math.min(1, (1.4 - ca) * 2.5);
-      txt(`CHARGE! +${Math.round(this.chargeShown.gain * 100)}%`, L.riderX, this.callY(26, 8, ca * 16), 26, '#ffb030', 'center', 900, true, 5);
-      m.globalAlpha = 1;
-    }
+    if (ca >= 0 && ca < 1.4) say(`CHARGE! +${Math.round(this.chargeShown.gain * 100)}%`, this.callY(26, 8, ca * 16), 26, '#ffb030', (1.4 - ca) * 2.5);
 
     // medal stamp
     if (s.last && s.last.age < 3.5) {
@@ -775,48 +760,27 @@ export class FullSendRenderer implements GameRenderer {
       m.fillText(`${s.last.title} · ${s.last.detail}${s.last.avgW ? ` · ${s.last.avgW} W` : ''}${s.last.pb ? ' · NEW PB!' : ''}`, (S.x + S.w / 2) * d, (S.y + S.h * 0.85) * d);
       m.globalAlpha = 1;
     }
-    if (s.trick && s.trick.age < 1.4) {
-      m.globalAlpha = Math.min(1, (1.4 - s.trick.age) * 2); m.textAlign = 'center'; m.font = font(900, 22, true); m.fillStyle = '#7af0ff';
-      m.fillText(`${s.trick.name}!`, L.riderX * d, (L.roadY - 110) * d);
-      m.globalAlpha = 1;
-    }
+    if (s.trick && s.trick.age < 1.4) say(`${s.trick.name}!`, L.roadY - 110, 22, '#7af0ff', (1.4 - s.trick.age) * 2, 0);
     if (s.flip && s.flip.age < 1.6) { // a landed flip: big and proud, above the rider
-      const fa = s.flip.age, sc = 1 + Math.max(0, 0.2 - fa) * 2;
-      m.globalAlpha = Math.min(1, (1.6 - fa) * 2.5); m.textAlign = 'center'; m.font = font(900, 30 * sc, true); m.fillStyle = '#ffd23b';
-      const fy = this.callY(30 * sc, 28, fa * 14);
-      m.lineWidth = 5 * d; m.strokeStyle = 'rgba(10,12,40,0.85)'; m.lineJoin = 'round';
-      m.strokeText(`${s.flip.name.toUpperCase()}!`, L.riderX * d, fy * d); m.fillText(`${s.flip.name.toUpperCase()}!`, L.riderX * d, fy * d);
-      m.globalAlpha = 1;
+      const fa = s.flip.age, size = 30 * (1 + Math.max(0, 0.2 - fa) * 2);
+      say(`${s.flip.name.toUpperCase()}!`, this.callY(size, 28, fa * 14), size, '#ffd23b', (1.6 - fa) * 2.5);
     }
     const sca = s.t - s.scorchAt;
     if (sca >= 0 && sca < 1.2 && s.piece) {
       const word = s.piece.biome === 'volcano' ? 'SCORCHED!' : s.piece.biome === 'snow' ? 'SHARDED!' : s.piece.biome === 'desert' ? 'ROCKED!' : 'CHOMPED!';
-      m.globalAlpha = Math.min(1, (1.2 - sca) * 2.5); m.textAlign = 'center'; m.font = font(900, 26, true); m.fillStyle = '#ff7a3a';
-      m.lineWidth = 5 * d; m.strokeStyle = 'rgba(10,12,40,0.85)'; m.lineJoin = 'round';
-      const wy = this.callY(26, 8, 0) * d;
-      m.strokeText(word, L.riderX * d, wy); m.fillText(word, L.riderX * d, wy);
-      m.globalAlpha = 1;
+      say(word, this.callY(26, 8, 0), 26, '#ff7a3a', (1.2 - sca) * 2.5);
     }
     const fly = flightCall(s);
-    if (fly) {
-      m.textAlign = 'center'; m.font = font(900, this.calm ? 32 : 32 + 3 * Math.sin(s.t * 12), true); m.fillStyle = fly.color;
-      m.lineWidth = 5 * d; m.strokeStyle = 'rgba(10,12,40,0.85)'; m.lineJoin = 'round';
-      m.strokeText(fly.text, this.cssW / 2 * d, (L.UH * 0.3) * d); m.fillText(fly.text, this.cssW / 2 * d, (L.UH * 0.3) * d);
-    }
+    if (fly) txt(fly.text, this.cssW / 2, L.UH * 0.3, this.calm ? 32 : 32 + 3 * Math.sin(s.t * 12), fly.color, 'center', 900, true, 5);
     if (s.jet) {
-      m.textAlign = 'center'; m.font = font(900, s.jet === 'on' ? 16 : 14, s.jet === 'on'); m.fillStyle = s.jet === 'on' ? '#ffb030' : '#ff7a5a';
-      const txt = s.jet === 'on' ? 'JET!' : `SPIN IT UP · JET NEEDS ${Math.round(s.jetRpm)} RPM`;
-      m.lineWidth = 4 * d; m.strokeStyle = 'rgba(10,12,40,0.8)'; m.lineJoin = 'round';
-      const jy = callBelowY({ camY: this.cam.y, camS: this.cam.s, dpr: d, riderBufY: this.riderBuf.y, UH: L.UH, top: L.banner.y, size: s.jet === 'on' ? 16 : 14 }) * d;
-      m.strokeText(txt, L.riderX * d, jy); m.fillText(txt, L.riderX * d, jy);
+      const on = s.jet === 'on', size = on ? 16 : 14;
+      const jy = callBelowY({ camY: this.cam.y, camS: this.cam.s, dpr: d, riderBufY: this.riderBuf.y, UH: L.UH, top: L.banner.y, size });
+      txt(on ? 'JET!' : `SPIN IT UP · JET NEEDS ${Math.round(s.jetRpm)} RPM`, L.riderX, jy, size, on ? '#ffb030' : '#ff7a5a', 'center', 900, on);
     }
     const la = s.t - s.landAt, call = landingCall(s.landGrade, s.flow, s.chain);
     if (call && la >= 0 && la < 1.3) {
-      m.globalAlpha = Math.min(1, (1.3 - la) * 2.5); m.textAlign = 'center'; m.font = font(900, call.size * (this.calm ? 1 : callPop(la)), true); m.fillStyle = call.color;
-      const cy = callAnchorY({ camY: this.cam.y, camS: this.cam.s, dpr: d, riderBufY: this.riderBuf.y, UH: L.UH, top: L.banner.y, size: call.size * (this.calm ? 1 : callPop(la)), rise: la * 18 });
-      m.lineWidth = 4 * d; m.strokeStyle = 'rgba(10,12,40,0.8)'; m.lineJoin = 'round';
-      m.strokeText(call.text, L.riderX * d, cy * d); m.fillText(call.text, L.riderX * d, cy * d);
-      m.globalAlpha = 1;
+      const size = call.size * (this.calm ? 1 : callPop(la));
+      say(call.text, this.callY(size, 8, la * 18), size, call.color, (1.3 - la) * 2.5, 4);
     }
   }
 
@@ -826,7 +790,7 @@ export class FullSendRenderer implements GameRenderer {
   }
 
   /** The setup screen, as a big green highway sign on two posts: pick a tour (with your best), fewer flashes, start. Rows are tappable. */
-  private drawMenu(menu: NonNullable<FullSendSnapshot['menu']>, font: (w: number, s: number, it?: boolean) => string, _panel: unknown) {
+  private drawMenu(menu: NonNullable<FullSendSnapshot['menu']>, font: (w: number, s: number, it?: boolean) => string) {
     const m = this.g, d = this.dpr, M = this.L.menu;
     this.menuHits = [];
     m.fillStyle = '#5a5f6c'; m.fillRect((M.x + 40) * d, (M.y + M.h) * d, 8 * d, (this.L.UH - M.y - M.h) * d); m.fillRect((M.x + M.w - 48) * d, (M.y + M.h) * d, 8 * d, (this.L.UH - M.y - M.h) * d);
@@ -875,7 +839,7 @@ export class FullSendRenderer implements GameRenderer {
     });
   }
 
-  /** Sprint meter: a slanted, segmented bar (live FTP fraction vs bronze / silver / gold flags), or the air / gap gauge. */
+  /** Sprint meter: a slanted, segmented bar (live FTP fraction vs bronze / silver / gold flags), or the dive gauge. */
   private meter(s: FullSendSnapshot, p: PieceView) {
     const m = this.g, d = this.dpr, M = this.L.meter;
     const segs = 24, sk = 6, gap = 2, sw = (M.w - sk) / segs;
@@ -983,7 +947,6 @@ export class FullSendRenderer implements GameRenderer {
     if (!r) return;
     const m = this.g, d = this.dpr, sc = r.w / DISTANT.w;
     const f = (w: number, size: number, it = false) => fsFont(w, size * sc * d, it);
-    const TONE: Record<string, [string, string, string]> = { green: ['#0e6b3c', '#ffffff', '#ffd23b'], yellow: ['#ffd23b', '#1a1a1a', '#b3202c'], red: ['#b3202c', '#ffffff', '#ffd23b'], blue: ['#1d4fa8', '#ffffff', '#ffd23b'] };
     const [bg, fg, hi] = TONE[msg.tone];
     // the legs run down behind the hills (they fade out low, for open-sky layers with no hills to hide them)
     const legTop = r.y + r.h, legBot = Math.max(legTop + 10, this.L.UH * 0.8);
@@ -1011,84 +974,49 @@ export class FullSendRenderer implements GameRenderer {
     }
   }
 
-  /** Road-sign boards (full resolution) on the posts drawn in the buffer: highway green / caution yellow / start-gate red / blue. */
+  /** The start gantry's board and lights (full resolution) on the posts drawn in the buffer. */
   private drawSigns() {
-    const m = this.g, d = this.dpr;
-    const TONE: Record<string, [string, string]> = { green: ['#0e6b3c', '#ffffff'], yellow: ['#ffd23b', '#1a1a1a'], red: ['#b3202c', '#ffffff'], blue: ['#1d4fa8', '#ffffff'] };
-    const f = (w: number, size: number, it = false) => fsFont(w, size * d, it);
-    const board = (x: number, y: number, w: number, h: number, tone: string) => {
-      const [bg, fg] = TONE[tone];
-      m.fillStyle = 'rgba(0,0,0,0.35)'; m.fillRect((x + 3) * d, (y + 3) * d, w * d, h * d);
-      m.fillStyle = bg; m.fillRect(x * d, y * d, w * d, h * d);
-      m.lineWidth = 2 * d; m.strokeStyle = fg; m.strokeRect((x + 4) * d, (y + 4) * d, (w - 8) * d, (h - 8) * d);
-      return fg;
-    };
+    const m = this.g, d = this.dpr, w = 190, h = 62;
     m.textBaseline = 'middle';
-    for (const sg of this.signs) {
-      const sp = sg.sp, x = (this.cam.x + sg.x * this.cam.s) / d, y = (this.cam.y + sg.y * this.cam.s) / d;
-      if (sp.kind === 'count') {
-        const w = 96, h = 54, fg = board(x - w / 2, y - h, w, h, sp.tone);
-        m.textAlign = 'center'; m.fillStyle = fg; m.font = f(800, 10); m.fillText(sp.title, x * d, (y - h + 15) * d);
-        m.font = f(900, 22, true); m.fillText(sp.big ?? '', x * d, (y - h + 35) * d);
-      } else if (sp.kind === 'gate') {
-        const w = 190, h = 62, fg = board(x - w / 2, y - h, w, h, sp.tone);
-        m.fillStyle = '#111'; m.fillRect((x - w / 2) * d, (y - h) * d, w * d, 6 * d);
-        for (let i = 0; i < 12; i++) if (i % 2) { m.fillStyle = '#fff'; m.fillRect((x - w / 2 + i * w / 12) * d, (y - h) * d, (w / 12) * d, 3 * d); m.fillRect((x - w / 2 + (i - 1) * w / 12) * d, (y - h + 3) * d, (w / 12) * d, 3 * d); }
-        m.textAlign = 'center'; m.fillStyle = fg; m.font = f(900, 17, true); m.fillText(sp.title, x * d, (y - h + 22) * d);
-        for (let i = 0; i < 3; i++) {
-          const lit = sp.lights === 4 ? '#3dff6a' : (sp.lights ?? 0) > i ? '#ff3030' : '#3a1010';
-          m.beginPath(); m.arc((x - 22 + i * 22) * d, (y - 18) * d, 7 * d, 0, Math.PI * 2); m.fillStyle = '#111'; m.fill();
-          m.beginPath(); m.arc((x - 22 + i * 22) * d, (y - 18) * d, 5 * d, 0, Math.PI * 2); m.fillStyle = lit; m.fill();
-        }
-      } else if (sp.kind === 'next') {
-        const w = 230, h = 58, fg = board(x - w / 2, y - h, w, h, sp.tone);
-        m.textAlign = 'center'; m.fillStyle = fg; m.font = f(900, 15); m.fillText(sp.title, x * d, (y - h + 22) * d);
-        m.font = f(700, 12); m.fillText(sp.sub ?? '', x * d, (y - h + 41) * d);
-      } else if (sp.kind === 'fork' && sp.options) {
-        const w = 280, h = 92, fg = board(x - w / 2, y - h, w, h, sp.tone);
-        m.textAlign = 'center'; m.fillStyle = fg; m.font = f(800, 11); m.fillText(sp.title, x * d, (y - h + 15) * d);
-        sp.options.forEach((o, i) => {
-          const ox = x - w / 2 + 10 + i * (w - 20) / 2, ow = (w - 20) / 2, col = o.on ? '#ffd23b' : fg;
-          if (o.on) { m.lineWidth = 2.5 * d; m.strokeStyle = '#ffd23b'; m.strokeRect((ox + 3) * d, (y - h + 26) * d, (ow - 6) * d, 46 * d); }
-          m.fillStyle = col; m.font = f(900, 13);
-          m.fillText(`${i ? '' : '◀ '}${o.title}${i ? ' ▶' : ''}`, (ox + ow / 2) * d, (y - h + 40) * d, (ow - 10) * d);
-          m.font = f(600, 11); m.fillText(o.biome, (ox + ow / 2) * d, (y - h + 58) * d, (ow - 10) * d);
-        });
-        m.fillStyle = fg; m.font = f(600, 10); m.fillText(sp.sub ?? '', x * d, (y - 9) * d);
+    for (const { sp, x: bx, y: by } of this.signs) {
+      const x = (this.cam.x + bx * this.cam.s) / d, y = (this.cam.y + by * this.cam.s) / d, x0 = x - w / 2, y0 = y - h, [bg, fg] = TONE[sp.tone];
+      m.fillStyle = 'rgba(0,0,0,0.35)'; m.fillRect((x0 + 3) * d, (y0 + 3) * d, w * d, h * d);
+      m.fillStyle = bg; m.fillRect(x0 * d, y0 * d, w * d, h * d);
+      m.lineWidth = 2 * d; m.strokeStyle = fg; m.strokeRect((x0 + 4) * d, (y0 + 4) * d, (w - 8) * d, (h - 8) * d);
+      m.fillStyle = '#111'; m.fillRect(x0 * d, y0 * d, w * d, 6 * d);
+      for (let i = 0; i < 12; i++) if (i % 2) { m.fillStyle = '#fff'; m.fillRect((x0 + i * w / 12) * d, y0 * d, (w / 12) * d, 3 * d); m.fillRect((x0 + (i - 1) * w / 12) * d, (y0 + 3) * d, (w / 12) * d, 3 * d); }
+      m.textAlign = 'center'; m.fillStyle = fg; m.font = fsFont(900, 17 * d, true); m.fillText(sp.title, x * d, (y0 + 22) * d);
+      for (let i = 0; i < 3; i++) {
+        const lit = sp.lights === 4 ? '#3dff6a' : (sp.lights ?? 0) > i ? '#ff3030' : '#3a1010';
+        m.beginPath(); m.arc((x - 22 + i * 22) * d, (y - 18) * d, 7 * d, 0, Math.PI * 2); m.fillStyle = '#111'; m.fill();
+        m.beginPath(); m.arc((x - 22 + i * 22) * d, (y - 18) * d, 5 * d, 0, Math.PI * 2); m.fillStyle = lit; m.fill();
       }
     }
   }
 }
 
 /** Height of the kicker ramp before a canyon lip and the landing ramp after it (m). */
-export function rampLift(p: PieceView | null, x: number): number {
+function rampLift(p: PieceView | null, x: number): number {
   if (p?.kind === 'dive') return diveDip(p.x0, p.len, x);
   if (!p || p.kind !== 'leap') return 0;
   if (x > p.x0 - RAMP_M && x <= p.x0) { const k = (x - (p.x0 - RAMP_M)) / RAMP_M; return RAMP_H * k * k; }
   const far = p.x0 + p.len;
   if (x >= far && x < far + RAMP_M) { const k = 1 - (x - far) / RAMP_M; return RAMP_H * k; }
-  if (x > p.x0 && x < far) return 0;
   return 0;
-}
-
-function round(m: G, x: number, y: number, w: number, h: number, r: number) {
-  m.beginPath(); m.moveTo(x + r, y); m.arcTo(x + w, y, x + w, y + h, r); m.arcTo(x + w, y + h, x, y + h, r);
-  m.arcTo(x, y + h, x, y, r); m.arcTo(x, y, x + w, y, r); m.closePath();
 }
 
 /** Rocket thrust for the flame (0..3): your power, scaled up by speed (a weak push when slow and easy, a roaring plume
  *  flat out); the jet and launches blast at the top. */
-export function rocketThrust(s: Pick<FullSendSnapshot, 'jet' | 'ftpFrac' | 'v' | 'phase' | 'toTier' | 'vy' | 'fromTier' | 'x'> & { mega?: number | null }): number {
+function rocketThrust(s: Pick<FullSendSnapshot, 'jet' | 'ftpFrac' | 'v' | 'phase' | 'toTier' | 'vy' | 'x' | 'mega'>): number {
   if (s.jet === 'on' || (s.toTier && s.toTier !== 'sea' && s.vy > 0)) return 3;
-  const mega = s.mega ?? null; // the booster pad lights the rocket all the way up the mega ramp
-  if (mega !== null && s.x >= mega - MEGA.len - MEGA.padFrom && s.x <= mega + 2) return 3;
+  if (s.mega !== null && s.x >= s.mega - MEGA.len - MEGA.padFrom && s.x <= s.mega + 2) return 3; // the booster pad lights the rocket all the way up the mega ramp
   if (s.jet === 'weak') return 0.3;
   const k = 0.35 + 0.65 * Math.min(1, Math.max(0, s.v / 55));
   return Math.min(3, Math.max(0, s.ftpFrac) * k * (s.phase === 'effort' ? 1.5 : 1));
 }
 
 /** Landing call-out text near the rider (null for an ordinary landing). */
-export function landingCall(grade: FullSendSnapshot['landGrade'], flow: number, chain = 0): { text: string; color: string; size: number } | null {
+function landingCall(grade: FullSendSnapshot['landGrade'], flow: number, chain: number): { text: string; color: string; size: number } | null {
   const x = chain >= 2 ? ` ×${chain}` : '';
   if (grade === 'perfect') return { text: `PERFECT${x} · FLOW +${Math.round(flow * 100)}%`, color: '#7af0ff', size: 20 };
   if (grade === 'good') return { text: `CLEAN${x}`, color: '#b6f59a', size: 17 };
@@ -1097,11 +1025,11 @@ export function landingCall(grade: FullSendSnapshot['landGrade'], flow: number, 
 }
 
 /** Lift meter label and colour: what a full meter gets you (or, up high, how long you've got). */
-export function liftMeter(s: Pick<FullSendSnapshot, 'tier' | 'lift' | 'skyRings' | 'moonRings'>): { label: string; color: string } {
+function liftMeter(s: Pick<FullSendSnapshot, 'tier' | 'lift' | 'skyRings' | 'moonRings'>): { label: string; color: string } {
   switch (s.tier) {
     case 'ground': return { label: s.lift >= 1 ? 'LAUNCH READY' : 'LIFT → SKY', color: '#9fe8ff' };
     case 'sky': { // the moon needs rings up here as well as a full meter
-      const left = Math.max(0, (s.moonRings ?? 0) - (s.skyRings ?? 0));
+      const left = Math.max(0, s.moonRings - s.skyRings);
       if (left > 0) return { label: `MOON · ${left} RING${left === 1 ? '' : 'S'} TO GO`, color: '#e6dcff' };
       return { label: s.lift >= 1 ? 'MOON SHOT READY' : 'LIFT → MOON', color: '#e6dcff' };
     }
@@ -1111,7 +1039,7 @@ export function liftMeter(s: Pick<FullSendSnapshot, 'tier' | 'lift' | 'skyRings'
 }
 
 /** Big banner while flying between layers. */
-export function flightCall(s: Pick<FullSendSnapshot, 'tier' | 'toTier' | 'fromTier' | 'vy'> & { gliding?: boolean }): { text: string; color: string } | null {
+function flightCall(s: Pick<FullSendSnapshot, 'tier' | 'toTier' | 'fromTier' | 'vy' | 'gliding'>): { text: string; color: string } | null {
   if (!s.toTier) return null;
   if (s.gliding) return { text: 'GLIDING DOWN!', color: '#b6f59a' };
   if (s.toTier === 'sea' && s.fromTier === 'moon') return s.vy < -12 ? { text: 'RE-ENTRY!', color: '#ffb030' } : { text: 'LOST THE MOON!', color: '#ff9a6a' };

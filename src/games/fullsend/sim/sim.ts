@@ -1,22 +1,23 @@
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
 import { BIOMES, makeTerrain, type BiomeId, type Terrain } from '../../warmup/sim/terrain';
-import { CHASER_REACH, chaserFor, MEDAL_FTP, pieceTitle, TOUR_IDS, TOURS, tourMinutes, weekOf, weeklyTour, type ChaserKind, type PieceKind, type Tour, type TourIntent, type TourSet } from './tour';
+import { CHASER_REACH, chaserFor, MEDAL_FTP, pieceTitle, TOUR_IDS, TOURS, tourMinutes, weeklyTour, type ChaserKind, type PieceKind, type Tour, type TourIntent, type TourSet } from './tour';
 import { AIR_CELL, airItemAt, kickerLip, bumpH, MEGA, megaSlope, takesOff, windAt, type AirKind } from './track';
-import { landingGrade, type Landing } from './physics';
+import { powerZone5 } from '../../../core/bikeState';
+import { weekOf } from '../../../progression/rideStats';
 import { powerCurve } from '../../../progression/powerProfile';
 import { FsCoach, type FsCoachView } from './coach';
 import { freshRockets, isRocket, ROCKETS, selectedRocket, unlockedRockets, type RocketId } from '../rockets';
-import { leapRange, MEDAL_NAMES, medalFor, powerZone, smashCount, spool, targetSpeed, type Medal } from './physics';
+import { landingGrade, leapRange, MEDAL_NAMES, medalFor, smashCount, spool, targetSpeed, type Landing, type Medal } from './physics';
 
 export interface FullSendOpts {
-  seed?: number; tour?: string; terrainSeed?: number;
+  seed?: number; tour?: string;
   /** Test/demo pilot: steers every hop to match the slope it will land on. */
   autolean?: boolean;
   /** false = skip the setup screen (tests / headless). It's also skipped whenever `tour` is given. */
   menu?: boolean;
   /** Route at each fork: 'main' (default, the tour's planned branch), 'alt', or 'alternate' (alt on odd sets). */
   forks?: 'main' | 'alt' | 'alternate';
-  /** Test/demo pilot: holds the jet (and asks for the power via hooks.powerFtp) when a ring is ahead and above. */
+  /** Test/demo pilot: holds the jet (and asks for the cadence via hooks.cadence) when a ring is ahead and above. */
   autojet?: boolean;
   /** Test/demo pilot: leans back on every fall off a sky island or the moon, so you glide down to the road instead of the sea. */
   glide?: boolean;
@@ -26,11 +27,11 @@ export interface FullSendOpts {
   lobby?: { biome?: string; v?: number };
 }
 
-export type Phase = 'warmup' | 'approach' | 'effort' | 'payoff' | 'recovery' | 'cooldown' | 'done';
+type Phase = 'warmup' | 'approach' | 'effort' | 'payoff' | 'recovery' | 'cooldown' | 'done';
 /** How the bike is moving right now. */
-export type Mode = 'road' | 'hop' | 'air' | 'fall' | 'rescue' | 'smash' | 'bounce' | 'loop' | 'drop' | 'tow';
+type Mode = 'road' | 'hop' | 'air' | 'fall' | 'rescue' | 'smash' | 'bounce' | 'loop' | 'drop' | 'tow';
 /** Altitude layer: momentum launches you from the road to the sky islands and on to the moon; falling off lands you in the sea. */
-export type Tier = 'ground' | 'sky' | 'moon' | 'sea';
+type Tier = 'ground' | 'sky' | 'moon' | 'sea';
 const TIER_UP: Record<Tier, Tier> = { ground: 'sky', sky: 'moon', moon: 'moon', sea: 'ground' };
 
 /** One set piece on the road. `x0` is where it starts (ramp lip, wall face, loop entry, water's edge). */
@@ -43,11 +44,9 @@ export interface PieceView {
   chaser: ChaserKind; gap: number; caught: number; caughtAt: number;
   /** outrun: when the chaser slammed into the cave mouth (sim time), or -99. */
   crashAt: number;
-  air: number; surfaced: boolean;
+  air: number;
   /** Live score as an FTP fraction: your mean power over the sprint so far (the whole interval counts, not a late kick). */
   live: number;
-  /** Highest power so far in this sprint (FTP fraction). */
-  peak: number;
   /** Your best mean for a sprint this long (FTP fraction; 0 = none yet), for the meter's PB flag. */
   pb: number;
   /** Power now, lightly smoothed (FTP fraction): where you are against the medal zones. */
@@ -75,7 +74,7 @@ export interface FullSendSave {
   /** The ride with the best score on each tour, as metres ridden at each second of the ride (the ghost you race). */
   ghost?: Record<string, number[]>;
 }
-export interface ForkOption { kind: PieceKind; biome: BiomeId; title: string }
+interface ForkOption { kind: PieceKind; biome: BiomeId; title: string }
 export interface SetResult {
   kind: PieceKind; biome: BiomeId; title: string; medal: Medal; detail: string;
   /** Sprint length (s), mean and peak power (W) over it, and whether the mean beat your previous best for that length. */
@@ -83,7 +82,7 @@ export interface SetResult {
 }
 
 /** Where the next ground biome begins (m), the biomes either side, and how far ahead it was when it went up (m). */
-export interface Seam { x: number; from: BiomeId; to: BiomeId; lead: number }
+interface Seam { x: number; from: BiomeId; to: BiomeId; lead: number }
 
 /** Closest a biome gateway goes up ahead of you (m): it must appear off the right edge of the screen. */
 export const SEAM_MIN_M = 150;
@@ -100,15 +99,14 @@ export interface FullSendSnapshot {
   seam: Seam | null;
   piece: PieceView | null;
   next: { kind: PieceKind; title: string; biome: BiomeId; inS: number } | null;
-  speedPerFtp: number; ftpFrac: number;
-  trick: { name: string; age: number } | null; style: number;
+  ftpFrac: number;
+  trick: { name: string; age: number } | null;
   last: (SetResult & { age: number }) | null;
   results: SetResult[];
-  topKph: number; longestJumpM: number; airS: number; smashed: number; rodeM: number;
   /** 0..1 hay/debris stuck to the rider after a smash. */
   hay: number;
   /** Last landing off a hop (sim time) and how hard it was (m/s); hops so far. */
-  landAt: number; landImpact: number; hops: number;
+  landAt: number; landImpact: number;
   /** Landing speed bonus (fraction) and the last hop landing's grade. */
   flow: number; landGrade: Landing | null;
   /** Altitude layer, the lift meter (0..1; full = the next takeoff launches you up a layer), height above the road (m),
@@ -119,7 +117,7 @@ export interface FullSendSnapshot {
   /** Lip x of the mega ramp that launches you up a layer (it stays in the scene until you've left it behind), or null. */
   mega: number | null;
   /** The layer you're falling from (re-entry from the moon burns), when you last hit or left water, the jet (on / held but
-   *  under the power line), the heights rings and stars float at on this layer (null = none here), and what you've caught. */
+   *  spinning too slowly), the heights rings and stars float at on this layer (null = none here), and what you've caught. */
   fromTier: Tier | null; splashAt: number; jet: 'on' | 'weak' | null; jetRpm: number;
   airH: [number, number] | null; got: Array<{ id: number; kind: AirKind; at: number }>;
   rings: number; stars: number; chain: number;
@@ -129,8 +127,6 @@ export interface FullSendSnapshot {
   gliding: boolean;
   /** A fork in the road before the next set: two branches (same sprint length), the one you're on, and seconds left to choose. */
   fork: { set: number; options: [ForkOption, ForkOption]; pick: 0 | 1; closesInS: number } | null;
-  /** Biomes you've been through this ride, in order. */
-  visited: BiomeId[];
   /** The setup screen (before the ride), or null once riding. */
   menu: {
     row: number; tour: string; tours: Array<{ id: string; name: string; minutes: number; best: string | null; focus: string; why: string }>; reducedFlash: boolean; left: number;
@@ -148,8 +144,6 @@ export interface FullSendSnapshot {
   flip: { name: string; age: number } | null; spun: number;
   /** In a leap: what's leaping out of the pit (world m), when one last hit you, and the bullet-time factor (1 = normal). */
   hazards: HazardView[]; scorchAt: number; leapSlow: number;
-  /** Speed round a loop (m/s; 0 when not in one). */
-  loopV: number;
   /** Ride score so far, and the best score on this tour before this ride (0 = none). */
   score: number; bestScore: number;
   /** What this tour trains (shown on the setup screen, at the start, between sets and on the end card), and, on the weekly
@@ -172,25 +166,26 @@ export interface FullSendSnapshot {
 
 /** Something that leaps out of a canyon pit at the rider (fireball, ice shard, piranha), peaking on your arc. */
 export interface Hazard { x: number; t0: number; vy: number; g: number; hit: boolean }
-export interface HazardView { x: number; y: number; vy: number; hit: boolean }
+interface HazardView { x: number; y: number; vy: number; hit: boolean }
 /** Hazards for a leap from `x0` across `len` at launch speed (vx, vy0) with gravity g: each peaks where your arc crosses it,
  *  ± a bit, so holding your line gets you hit and steering round them doesn't. Pure and seeded. */
-export function leapHazards(n: number, x0: number, len: number, vx: number, vy0: number, g: number, seed: number, floorY = -10): Hazard[] {
+export function leapHazards(n: number, x0: number, len: number, vx: number, vy0: number, g: number, seed: number): Hazard[] {
   const out: Hazard[] = [], hg = 30;
   for (let i = 0; i < n; i++) {
     const h = (k: number) => { const q = Math.sin((seed + i * 97.13 + k * 13.7) * 12.9898) * 43758.5453; return q - Math.floor(q); };
     const x = x0 + len * (0.25 + 0.5 * (n === 1 ? 0.5 : i / (n - 1))) + (h(1) - 0.5) * len * 0.08;
     const tx = (x - x0) / vx, ry = vy0 * tx - (g * tx * tx) / 2 + (h(2) - 0.5) * 3; // your arc there, give or take
-    const rise = Math.sqrt((2 * Math.max(4, ry - floorY)) / hg);
+    const rise = Math.sqrt((2 * Math.max(4, ry - FLOOR_Y)) / hg);
     out.push({ x, t0: tx - rise, vy: hg * rise, g: hg, hit: false });
   }
   return out;
 }
-export const hazardY = (z: Hazard, t: number, floorY = -10) => floorY + z.vy * (t - z.t0) - (z.g * (t - z.t0) ** 2) / 2;
+export const hazardY = (z: Hazard, t: number) => FLOOR_Y + z.vy * (t - z.t0) - (z.g * (t - z.t0) ** 2) / 2;
 
 /** The far rim's landing ramp drops this steeply (rad); the renderer draws it to match. */
-export const LANDING_RAMP_SLOPE = 0.3;
+const LANDING_RAMP_SLOPE = 0.3;
 
+const FLOOR_Y = -10; // where pit hazards leap from
 const TRICKS = ['No-Hander', 'Superman', 'Can-Can', 'Tabletop', 'Seat Grab', 'Heel Clicker'];
 /** Name for a landed flip: n full turns, back (nose up, positive pitch) or front. */
 export const flipName = (n: number, back: boolean) => `${n >= 3 ? 'Triple ' : n === 2 ? 'Double ' : ''}${back ? 'Backflip' : 'Frontflip'}`;
@@ -346,7 +341,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   const coach = new FsCoach({ gear: tun.coachGear, badLandings: tun.coachBadLandings, lift: tun.coachLift });
   let coachView: FsCoachView | null = null, forkPicked = -1;
   let wind = 0, crashAt = -99;
-  const terrainSeed = opts.terrainSeed ?? Math.floor(ctx.rng() * 1e9);
+  const terrainSeed = Math.floor(ctx.rng() * 1e9);
   let maxGrade = tun.maxGrade();
   let terrain: Terrain = makeTerrain(terrainSeed, maxGrade);
   ctx.resistance.useVirtualGears(true);
@@ -376,7 +371,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   let trick: { name: string; t0: number } | null = null, trickCount = 0, style = 0;
   let last: (SetResult & { at: number }) | null = null;
   const results: SetResult[] = [];
-  let top = 0, longestJump = 0, airS = 0, smashed = 0, launchX = 0;
+  let top = 0, longestJump = 0, smashed = 0, launchX = 0;
   /** 0..1 debris (hay) stuck to the rider after a smash; it drags (trainer grade) until it falls off. */
   let hay = 0;
   /** Extra cruising speed earned by clean landings (fraction), the last landing's grade, and whether we're bouncing off a bad one. */
@@ -460,7 +455,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
 
   const scale = () => tun.tourScale();
   /** Branch taken at each set's fork (0 = the tour's plan, 1 = its alternative). */
-  let route: Array<0 | 1> = tour.sets.map((_, i) => (opts.forks === 'alt' || (opts.forks === 'alternate' && i % 2 === 1) ? 1 : 0));
+  const planRoute = () => tour.sets.map((_, i): 0 | 1 => (opts.forks === 'alt' || (opts.forks === 'alternate' && i % 2 === 1) ? 1 : 0));
+  let route: Array<0 | 1> = planRoute();
   const setAt = (i: number): TourSet | null => {
     const b = tour.sets[i];
     if (!b) return null;
@@ -471,6 +467,12 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   const forkSet = () => (phase === 'warmup' ? 0 : phase === 'recovery' && setIndex + 1 < tour.sets.length ? setIndex + 1 : -1);
   /** When the fork is open (phase seconds): late in the warm-up, early in a recovery, before the scenery changes. */
   const forkWindow = (): [number, number] => (phase === 'warmup' ? [phaseS() * 0.55, phaseS() * 0.75] : [phaseS() * 0.05, phaseS() * 0.3]);
+  /** The set whose fork is open right now (the rider may pick), or -1. */
+  const openFork = () => { const i = forkSet(), [a, b] = forkWindow(); return i >= 0 && tour.sets[i].alt && !opts.forks && phaseT >= a && phaseT < b ? i : -1; };
+  /** The jet can fire: up high, outside a sprint and its payoff. */
+  const canJet = () => (tier === 'sky' || tier === 'moon') && !toTier && (mode === 'road' || mode === 'hop') && phase !== 'effort' && phase !== 'payoff';
+  /** Bullet time in a leap: eases in off the lip, deepest at the top, eases out for the landing. */
+  const leapSlow = (p: PieceView) => 1 - (1 - tun.leapSlowMo()) * Math.sin(Math.PI * clamp((x - launchX) / Math.max(1, p.x0 + p.len - launchX), 0, 1)) ** 1.5;
   const visited: BiomeId[] = [];
   const visit = (b: BiomeId) => { if (visited[visited.length - 1] !== b) visited.push(b); };
 
@@ -484,7 +486,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   function chooseTour(id: string) {
     tour = ALL[id] ?? TOURS.classic;
     cur = lobbyBiome ?? tour.sets[0].biome; seam = null;
-    route = tour.sets.map((_, i) => (opts.forks === 'alt' || (opts.forks === 'alternate' && i % 2 === 1) ? 1 : 0));
+    route = planRoute();
   }
   function startRide() {
     menu = false;
@@ -530,18 +532,12 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       save.weeks = ws.sort((a, b2) => a.week - b2.week).slice(-8);
     }
     // bests: a new one replaces the old; one you tried for but rode under fades a little, so targets follow your form
-    const pb = { ...(save.pb ?? {}) };
-    for (const [k, m] of Object.entries(rideBest)) {
-      const old = pb[k] ?? 0;
-      pb[k] = +(m >= old ? m : m >= old * 0.7 ? Math.max(m, old * tun.pbFade()) : old).toFixed(3);
-    }
-    save.pb = pb;
-    const su = { ...sus };
-    for (const [k, m] of Object.entries(rideSus)) {
-      const old = su[k] ?? 0;
-      su[k] = +(m >= old ? m : m >= old * 0.7 ? Math.max(m, old * tun.pbFade()) : old).toFixed(3);
-    }
-    save.sus = su;
+    const fold = (best: Record<string, number>, ride: Record<string, number>) => {
+      const out = { ...best };
+      for (const [k, m] of Object.entries(ride)) { const old = out[k] ?? 0; out[k] = +(m >= old ? m : m >= old * 0.7 ? Math.max(m, old * tun.pbFade()) : old).toFixed(3); }
+      return out;
+    };
+    save.pb = fold(save.pb ?? {}, rideBest); save.sus = fold(sus, rideSus);
     save.rides = (save.rides ?? 0) + 1;
     save.moonVisits = (save.moonVisits ?? 0) + moonVisits;
     save.maxAltM = Math.max(save.maxAltM ?? 0, Math.round(peakAlt));
@@ -627,8 +623,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     piece = {
       kind: s.kind, biome, title: pieceTitle(s.kind, biome), finale: !!s.finale,
       x0: x + 1e4, len, n: s.kind === 'smash' ? Math.round(tun.smashN()) : 0, spacing: 2.4, count: 0, hitAt: [], toppledAt: -1,
-      chaser: chaserFor(biome), gap: tun.chaseGap(), caught: 0, caughtAt: -99, crashAt: -99, air: 1, surfaced: false,
-      live: 0, peak: 0, pb: pbs[String(s.effortS)] ?? 0, now: 0, hold: [0, 0, 0], holdNeed: tun.holdFrac(), medal: -1, th: t,
+      chaser: chaserFor(biome), gap: tun.chaseGap(), caught: 0, caughtAt: -99, crashAt: -99, air: 1,
+      live: 0, pb: pbs[String(s.effortS)] ?? 0, now: 0, hold: [0, 0, 0], holdNeed: tun.holdFrac(), medal: -1, th: t,
     };
     fracSum = 0; fracN = 0; peak = 0; fillBoost = 1; holdT = 0; holdN[0] = holdN[1] = holdN[2] = 0; holdSamples.length = 0;
     go('approach');
@@ -696,10 +692,9 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     if (piece.kind === 'leap') {
       const far = piece.x0 + piece.len;
       if (mode === 'air') {
-        // bullet time: eases in off the lip, deepest at the top, eases out for the landing
         const prog = clamp((x - launchX) / Math.max(1, far - launchX), 0, 1);
-        const bt = 1 - (1 - tun.leapSlowMo()) * Math.sin(Math.PI * prog) ** 1.5, dtb = dt * bt;
-        x += vx * dtb; leapY += vy * dtb; vy -= g * dtb; airS += dt; leapT += dtb;
+        const dtb = dt * leapSlow(piece);
+        x += vx * dtb; leapY += vy * dtb; vy -= g * dtb; leapT += dtb;
         // steer: lean back to float up off your arc, forward to drop under it (the arc itself, so where you land, is
         // set by your sprint); the offset melts away before the landing so nobody misses the rim by steering
         const lean = opts.autolean ? dodgeFor(prog) : leanInput();
@@ -726,7 +721,6 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
           if (trick) { if (now - trick.t0 >= 0.9) style++; trick = null; }
           finishPiece(pendingMedal, `${Math.round(x - launchX)} m`);
           setMode('road');
-          piece.surfaced = true; // reused as "landed"
         } else if (leapY < 0 && x < far) { setMode('fall'); y = leapY; dodge = 0; }
       } else if (mode === 'fall') {
         x += vx * dts * 0.3; y += vy * dts; vy -= g * dts; pitch += dt * 4;
@@ -753,7 +747,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         if (piece.count < piece.n && x >= piece.x0 + piece.count * piece.spacing - 1.2) {
           x = piece.x0 + piece.count * piece.spacing - 1.2; setMode('bounce');
         } else if (x > wallEnd + 3) {
-          finishPiece(pendingMedal, `${piece.count}/${piece.n}`); setMode('road'); piece.surfaced = true;
+          finishPiece(pendingMedal, `${piece.count}/${piece.n}`); setMode('road');
         }
       } else if (mode === 'bounce') {
         if (modeT < 0.5) { x -= 8 * dt; y = Math.sin((modeT / 0.5) * Math.PI) * 2; } else y = 0;
@@ -785,7 +779,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         }
         if (mode === 'loop' && loopPhi >= Math.PI * 2) {
           loopPhi = 0; x = piece.x0; y = 0; v = Math.max(loopV, loopV0 * 0.8);
-          finishPiece(pendingMedal, 'pedalled round'); setMode('road'); piece.surfaced = true;
+          finishPiece(pendingMedal, 'pedalled round'); setMode('road');
         }
         if (mode === 'loop') { x = piece.x0 + R * Math.sin(loopPhi); y = R * (1 - Math.cos(loopPhi)); pitch = loopPhi; }
       } else if (mode === 'drop') {
@@ -849,7 +843,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     ctx.emit({ type: 'trick', data: { name: flip.name, flips: n } });
   }
 
-  const hooks = (): FullSendSnapshot['hooks'] => ({ shielded: phase === 'effort', seg: phase, lobbyBiome: cur, ...(wantCad !== undefined ? { cadence: wantCad } : {}) });
+  const hooks = (): FullSendSnapshot['hooks'] => ({ shielded: phase === 'effort', lobbyBiome: cur, ...(wantCad !== undefined ? { cadence: wantCad } : {}) });
   const sim = {
     update(dt: Seconds) {
       const now = ctx.clock.now();
@@ -868,7 +862,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       const s = set();
 
       // hills flatten for set pieces and come back for the cruise
-      const wantHill = phase === 'warmup' || phase === 'recovery' || phase === 'cooldown' ? 1 : 0;
+      const wantHill = cruising() ? 1 : 0;
       const hs = dt / tun.hillFadeS();
       hill = wantHill > hill ? Math.min(1, hill + hs) : Math.max(0, hill - hs);
 
@@ -886,8 +880,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
 
       // phase machine
       // a fork in the road: ◀ / ▶ picks the branch while it's open (the plan is the default)
-      const fs = forkSet(), fw = forkWindow();
-      if (fs >= 0 && tour.sets[fs].alt && !opts.forks && phaseT >= fw[0] && phaseT < fw[1]) {
+      const fs = openFork();
+      if (fs >= 0) {
         if (mode === 'road' && input.pressed.has('left')) { route[fs] = 0; forkPicked = fs; } // on the road only: in the air, ◀ ▶ lean
         if (mode === 'road' && input.pressed.has('right')) { route[fs] = 1; forkPicked = fs; }
       }
@@ -895,7 +889,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       if (seam && x >= seam.x && cur !== seam.to) { cur = seam.to; if (tier === 'ground' && !toTier) ctx.emit({ type: 'biomeReached', data: { biome: cur } }); }
       if (seam && x - seam.x > tun.seamM()) seam = null; // well behind (even the far hills): forget it
       const upcoming = phase === 'warmup' ? setAt(0) : phase === 'recovery' ? setAt(setIndex + 1) : null;
-      if (upcoming && upcoming.biome !== cur && phaseT >= fw[1] && (!seam || seam.x <= x)) { // reached well before the set piece
+      if (upcoming && upcoming.biome !== cur && phaseT >= forkWindow()[1] && (!seam || seam.x <= x)) { // reached well before the set piece
         const lead = clamp(v * (phaseS() - phaseT) * 0.75, SEAM_MIN_M, tun.seamM());
         seam = { x: x + lead, from: cur, to: upcoming.biome, lead };
       }
@@ -910,7 +904,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         }
       } else if (phase === 'effort' && s && piece) {
         nowS = fracN ? nowS + (nowF - nowS) * (1 - Math.exp(-dt / tun.holdSmoothS())) : nowF;
-        fracSum += nowF; fracN++; peak = Math.max(peak, nowF); piece.peak = peak; piece.now = nowS;
+        fracSum += nowF; fracN++; peak = Math.max(peak, nowF); piece.now = nowS;
         if (phaseT >= tun.holdGraceS()) {
           holdT += dt; holdSamples.push(nowS); for (let k = 0; k < 3; k++) if (nowS >= piece.th[k]) holdN[k] += dt;
           for (let k = 0; k < 3; k++) piece.hold[k] = holdN[k] / holdT;
@@ -924,7 +918,6 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
           const airS = (piece.len / (targetSpeed(piece.th[0], speedPerFtp()) * 0.97)) * tun.airMargin();
           piece.air = Math.max(0, 1 - phaseT / airS);
           if (x >= piece.x0 + piece.len) {
-            piece.surfaced = true;
             finishPiece(sprintMedal(piece), `${Math.round(piece.air * 100)}% air left`);
             go('payoff'); setMode('road');
           } else if (piece.air <= 0) {
@@ -941,7 +934,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
           if (phaseT >= phaseS()) {
             const m = sprintMedal(piece);
             finishPiece(piece.caught ? (Math.min(m, 1) as Medal) : m, piece.caught ? `caught ${piece.caught}×` : `${Math.round(piece.gap)} m clear`);
-            piece.surfaced = true; go('payoff'); setMode('road');
+            go('payoff'); setMode('road');
             piece.x0 = x; chaseX = x - piece.gap;
             caveDecel = (v * v) / (2 * tun.caveStop() * piece.len); // coast to a stop well inside, whatever your speed
             chaseV = Math.max(vChase, (piece.x0 - CHASER_REACH[piece.chaser] - chaseX) / tun.caveChargeS()); // it lunges for you as you slip inside
@@ -952,7 +945,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
           modeT += dt;
           const end = piece.x0 + piece.len, k = clamp(modeT / 3, 0, 1);
           x += (end - x) * Math.min(1, k * 0.5 + dt * 2);
-          if (k >= 1) { x = end; piece.surfaced = true; finishPiece(0, 'turtle tow'); setMode('road'); v = targetSpeed(0.5, speedPerFtp()); }
+          if (k >= 1) { x = end; finishPiece(0, 'turtle tow'); setMode('road'); v = targetSpeed(0.5, speedPerFtp()); }
         } else payoff(dt, now);
       } else if (phase === 'recovery') {
         // a full rest means a full rest: with a heart-rate strap, the clock holds near the end until you've come down
@@ -997,18 +990,17 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         if (needRoad) { megaArmed = false; megaX = null; launchUp(now); } // a set piece is coming: straight up, no time for the ramp
       }
 
-      // jet (up high only): hold B / up and pedal above the power line, and the rocket lifts you
-      const canJet = (tier === 'sky' || tier === 'moon') && !toTier && (mode === 'road' || mode === 'hop') && phase !== 'effort' && phase !== 'payoff';
+      // jet (up high only): hold B / up and spin at `jetRpm` or faster, and the rocket lifts you
       let wantJet = input.held.has('b') || input.held.has('up');
       wantCad = undefined;
-      if (opts.autojet && canJet) {
+      if (opts.autojet && canJet()) {
         const r = nextRing();
         wantJet = !!r && r.h > y - roadH(r.x) + 1 && (r.x - x) / Math.max(1, v) < 1.6;
         if (wantJet) wantCad = tun.jetRpm() + 8;
       }
       // the jet is a spin-up (cadence, any easy power), so chasing rings never turns a recovery into threshold work
       const rpm = bike.raw && bike.raw.lastPacketAgeS < 3 ? bike.raw.cadence : bike.cadence3s; // the jet answers your legs at once
-      jet = canJet && wantJet ? ((rpm || 0) >= tun.jetRpm() && frac >= 0.2 ? 'on' : 'weak') : null;
+      jet = canJet() && wantJet ? ((rpm || 0) >= tun.jetRpm() && frac >= 0.2 ? 'on' : 'weak') : null;
       if (jet === 'on' && mode === 'road') { setMode('hop'); vy = 3; hopT0 = now; y = roadH(x); } // jet off the road any time
 
       // movement on the road
@@ -1026,7 +1018,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
           const nearMega = megaArmed && megaX !== null && x > megaX - MEGA.len - MEGA.padFrom - 40; // stay down for the run-in
           if (v > 5 && !nearMega && (lipSlope !== null || takesOff(v, curvAt(x), gH * gScale()))) {
             y = ground;
-            { setMode('hop'); vy = Math.min(tun.hopVyMax(), v * (lipSlope !== null ? lipSlope * hill * tun.bumpScale() : slope) * (1 + tun.launchGain() * flow / Math.max(0.01, tun.flowMax()))); hopT0 = now; }
+            setMode('hop'); vy = Math.min(tun.hopVyMax(), v * (lipSlope !== null ? lipSlope * hill * tun.bumpScale() : slope) * (1 + tun.launchGain() * flow / Math.max(0.01, tun.flowMax()))); hopT0 = now;
           }
           else { y = ground; pitch = Math.atan(slope + megaSlope(megaArmed ? megaX : null, x)); v = Math.max(0, v - tun.slopeGravity() * slope * dt); }
         }
@@ -1154,7 +1146,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
 
       if (!toTier) visit(tier === 'ground' ? cur : shown());
       // tips (Coach cues): what the rider is doing now, for sim/coach.ts
-      const forkOpen = fs >= 0 && !!tour.sets[fs].alt && !opts.forks && phaseT >= fw[0] && phaseT < fw[1];
+      const forkOpen = openFork() >= 0;
       coachView = { t: now, phase, mode, hopAge: now - hopT0, tier, toTier, plunging, gliding, tierT, lift, lean: leanInput(), perfects, bads, jet, wind,
         gear: bike.gear, gearsWork: ctx.trainerCapabilities?.()?.sim !== false, forkOpen, forkPicked: forkOpen && forkPicked === fs };
       coach.update(coachView);
@@ -1165,8 +1157,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     hud(): GameHud {
       const s = set();
       const air = mode === 'air' || mode === 'hop';
-      // the jet only fires up high, outside a sprint and its payoff (same test as update's canJet)
-      const jetOk = (tier === 'sky' || tier === 'moon') && !toTier && (mode === 'road' || mode === 'hop') && phase !== 'effort' && phase !== 'payoff';
+      const jetOk = canJet();
       const controls: NonNullable<GameHud['controls']> = [
         { button: 'paddles', label: 'Air lean: left back, right forward. Land flat', shortLabel: 'Lean', active: air },
         { button: 'left', label: 'Lean back (in the air)', shortLabel: 'Back', active: air, displayOrder: 0 },
@@ -1177,16 +1168,16 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       if (menu) return { gears: false, controls: [{ button: 'dpad', label: 'Choose tour / options' }, { button: 'a', label: 'Start the ride', shortLabel: 'Start' }], playControls: controls };
       const base = { gears: true, controls, touchControls: (jetOk ? ['left', 'right', 'a', 'b'] : ['left', 'right', 'a']) as GameHud['touchControls'], cues: coachView ? coach.cues(coachView) : [] };
       if (phase === 'effort' && s && piece) {
-        return { ...base, targetZone: { min: powerZone(piece.th[0]), max: 5, label: piece.title, source: 'power' } };
+        return { ...base, targetZone: { min: powerZone5(piece.th[0]), max: 5, label: piece.title, source: 'power' } };
       }
       if (phase === 'approach' && piece) {
         // the last seconds before GO: legs up to speed first, so the jump is watts and not a grind (cadenceSpool pays it back)
         const spin = phaseS() - phaseT <= tun.spinUpS();
         return { ...base, targetZone: { min: 1, max: 3, label: `Get ready: ${piece.title}` }, ...(spin ? { targetCadence: { min: tun.spinUpRpm(), label: 'Spin up' } } : {}) };
       }
-      const fs = forkSet(), fw = forkWindow();
+      const fs = openFork();
       // the route buttons show only while they pick a route: on the road (in the air ◀ ▶ lean) with the fork open
-      if (fs >= 0 && tour.sets[fs].alt && !opts.forks && mode === 'road' && phaseT >= fw[0] && phaseT < fw[1]) {
+      if (fs >= 0 && mode === 'road') {
         const b = tour.sets[fs];
         base.controls = [
           { button: 'left', label: `Route: ${pieceTitle(b.kind, b.biome)}`, shortLabel: 'Route ◀', active: true, displayOrder: 0 },
@@ -1206,11 +1197,11 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     snapshot(): FullSendSnapshot {
       const now = ctx.clock.now();
       const nx = phase === 'warmup' ? setAt(0) : phase === 'recovery' ? setAt(setIndex + 1) : null;
-      const fs = forkSet(), fw = forkWindow();
-      const fork = fs >= 0 && tour.sets[fs].alt && !opts.forks && phaseT >= fw[0] && phaseT < fw[1] ? {
+      const fs = openFork();
+      const fork = fs >= 0 ? {
         set: fs, pick: route[fs],
         options: [0, 1].map((r) => { const b = tour.sets[fs], k = r ? b.alt!.kind : b.kind, bi = r ? b.alt!.biome : b.biome; return { kind: k, biome: bi, title: pieceTitle(k, bi) }; }) as [ForkOption, ForkOption],
-        closesInS: fw[1] - phaseT,
+        closesInS: forkWindow()[1] - phaseT,
       } : null;
       const nextInfo = phase === 'approach' && piece ? { kind: piece.kind, title: piece.title, biome: piece.biome, inS: phaseS() - phaseT }
         : nx ? { kind: nx.kind, title: pieceTitle(nx.kind, nx.biome), biome: nx.biome, inS: phaseS() - phaseT + tun.approachS() } : null;
@@ -1222,13 +1213,13 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
             : { biome: cur, from: cur, to: cur, mix: 0 }),
         seam: tier === 'ground' && !toTier ? seam : null,
         piece: piece ? { ...piece, hitAt: [...piece.hitAt] } : null,
-        next: nextInfo, speedPerFtp: speedPerFtp(), ftpFrac: frac,
-        trick: trick ? { name: trick.name, age: now - trick.t0 } : null, style,
+        next: nextInfo, ftpFrac: frac,
+        trick: trick ? { name: trick.name, age: now - trick.t0 } : null,
         last: last ? { ...last, age: now - last.at } : null,
         results: [...results],
-        topKph: top * 3.6, longestJumpM: longestJump, airS, smashed, rodeM: x, hay, landAt, landImpact, hops, flow, landGrade,
+        hay, landAt, landImpact, flow, landGrade,
         tier, lift, alt: y - roadH(x), toTier, warp, edgeX, mega: megaX,
-        fork, visited: [...visited],
+        fork,
         menu: menu ? { row: menuRow, tour: tour.id, reducedFlash, left: Math.max(0, tun.menuAutoS() - menuT),
           rocket, rockets: ROCKETS.map((r) => ({ id: r.id, name: r.name, hint: r.hint, locked: !rocketsOpen.includes(r), fresh: fresh.has(r.id) })),
           tours: IDS.map((id) => {
@@ -1239,11 +1230,11 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         rocket, reducedFlash, wind, crashAt,
         fromTier, splashAt, jet, jetRpm: tun.jetRpm(), airH: airH(), got: got.map((g) => ({ ...g })), rings, stars, chain,
         skyRings, moonRings: Math.round(tun.moonRings()), gliding,
-        fromLobby: !!lobbyBiome, loopV: mode === 'loop' ? loopV : 0,
+        fromLobby: !!lobbyBiome,
         flip: flip ? { name: flip.name, age: now - flip.at } : null, spun,
         hazards: phase === 'payoff' && piece?.kind === 'leap' && (mode === 'air' || mode === 'fall') ? hazards.map((z) => ({ x: z.x, y: hazardY(z, leapT), vy: z.vy - z.g * (leapT - z.t0), hit: z.hit })) : [],
-        scorchAt, leapSlow: phase === 'payoff' && piece?.kind === 'leap' && mode === 'air' ? 1 - (1 - tun.leapSlowMo()) * Math.sin(Math.PI * clamp((x - launchX) / Math.max(1, piece.x0 + piece.len - launchX), 0, 1)) ** 1.5 : 1,
-        score: scoreNow(), bestScore: save.best?.[keyOf(tour)]?.score ?? 0, cadence: Math.round(ctx.bike().cadence3s || 0), calibrating: firstRide && setIndex === 0 && (phase === 'approach' || phase === 'effort' || phase === 'warmup'), hrWait, intent: tour.intent, lastWeekScore: tour.id === 'weekly' ? lastWeek()?.score ?? 0 : 0, ghostX: ghostAt(), chargeAt, chargeGain, ridden: ridden(),
+        scorchAt, leapSlow: phase === 'payoff' && piece?.kind === 'leap' && mode === 'air' ? leapSlow(piece) : 1,
+        score: scoreNow(), bestScore: save.best?.[keyOf(tour)]?.score ?? 0, cadence: Math.round(ctx.bike().cadence3s || 0), calibrating: firstRide && setIndex === 0 && (phase === 'approach' || phase === 'effort'), hrWait, intent: tour.intent, lastWeekScore: tour.id === 'weekly' ? lastWeek()?.score ?? 0 : 0, ghostX: ghostAt(), chargeAt, chargeGain, ridden: ridden(),
         hooks: hooks(),
       };
     },

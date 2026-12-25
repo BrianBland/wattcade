@@ -3,7 +3,7 @@ import { hash01 } from '../../warmup/sim/terrain';
 
 const CELL = 140; // m; at most one bump per cell, so a bump never overlaps the next
 
-export type BumpKind = 'roller' | 'kicker';
+type BumpKind = 'roller' | 'kicker';
 export interface Bump { kind: BumpKind; x0: number; len: number; h: number; up: number }
 
 /** The bump in the cell containing x, or null. Rollers are cosine humps; kickers rise smoothly and drop off steeply. */
@@ -53,7 +53,7 @@ export const takesOff = (v: number, curv: number, g: number) => v * v * curv < -
 /** Things to catch up high (sky islands and the moon): golden rings and stars, at most one per `AIR_CELL` metres. */
 export const AIR_CELL = 60;
 export type AirKind = 'ring' | 'star';
-export interface AirItem { id: number; kind: AirKind; x: number; h: number }
+interface AirItem { id: number; kind: AirKind; x: number; h: number }
 /** The item in cell k (or null), floating `h` metres above the road, between hMin and hMax. */
 export function airItemAt(k: number, seed: number, hMin: number, hMax: number): AirItem | null {
   const s = (seed % 7919) * 0.613;
@@ -63,7 +63,7 @@ export function airItemAt(k: number, seed: number, hMin: number, hMax: number): 
 }
 
 /** Wind on the cruise: seeded zones (≤ 1 per `WIND_CELL` m), −1 = full headwind … +1 = full tailwind, eased in and out. */
-export const WIND_CELL = 900;
+const WIND_CELL = 900;
 export function windAt(x: number, seed: number): number {
   const k = Math.floor(x / WIND_CELL), s = (seed % 6007) * 0.457;
   if (hash01(k * 4.41 + s + 21) > 0.55) return 0;

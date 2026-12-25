@@ -1,4 +1,5 @@
-import type { G } from '../../warmup/render/biomes';
+import { disc, rect, type G } from '../../warmup/render/paint';
+import { poly, seg, type Pt } from './props';
 import type { RocketId } from '../rockets';
 
 /**
@@ -7,16 +8,11 @@ import type { RocketId } from '../rockets';
  * Body coordinates are the road bike's (road at y = 0, saddle at (-3.6, -13.3), rear axle at (-8, -5.5)); `drawRocket`
  * moves the body to the actual bike's saddle and runs the rack from its rear axle.
  */
-type Pt = [number, number];
-const rect = (g: G, c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
-const poly = (g: G, c: string, pts: Pt[]) => { g.fillStyle = c; g.beginPath(); pts.forEach(([px, py], k) => (k ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); g.fill(); };
-const seg = (g: G, c: string, w: number, a: Pt, b: Pt) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.lineCap = 'butt'; };
-const dot = (g: G, c: string, x: number, y: number, r: number) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
 /** Deterministic 0..1 noise per (i, k) so sparks and embers don't need a random source. */
 const n01 = (i: number, k: number) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 /** Where the rocket mounts on a bike: its rear axle and the top of its seat post (rider-local). */
-export interface RocketMount { axle: Pt; seat: Pt }
+interface RocketMount { axle: Pt; seat: Pt }
 export const ROAD_MOUNT: RocketMount = { axle: [-8, -5.5], seat: [-3.6, -13.3] };
 /** The mount for a bike from its rider geometry (hip ≈ saddle, hitch = rear axle x). */
 export function mountFor(def: { hip: [number, number]; hitch?: number; bb?: [number, number] } | undefined): RocketMount {
@@ -141,9 +137,9 @@ function retro(g: G, P: number, t: number, v: number) {
   const x0 = X0 + 1, y0 = Y0 - 1, len = 13, cy = y0 + 3;
   const fl = plume(g, P, t, v, x0 - 1, cy, { ...FLAME, smoke: null, width: 1.2 }, 9);
   if (fl > 4) { // round tongues of flame and puffs of smoke
-    for (let i = 0; i < 3; i++) { const f = Math.sin(t * 25 + i * 2.1) * 0.15 + 0.85; dot(g, i === 0 ? '#ffd23b' : '#ff7a1a', x0 - 3 - fl * (0.25 + i * 0.2) * f, cy + Math.sin(t * 17 + i) * 0.8, 1.4 + (2 - i) * 0.6 * Math.min(1.5, P)); }
+    for (let i = 0; i < 3; i++) { const f = Math.sin(t * 25 + i * 2.1) * 0.15 + 0.85; disc(g, i === 0 ? '#ffd23b' : '#ff7a1a', x0 - 3 - fl * (0.25 + i * 0.2) * f, cy + Math.sin(t * 17 + i) * 0.8, 1.4 + (2 - i) * 0.6 * Math.min(1.5, P)); }
     g.globalAlpha = 0.45;
-    for (let i = 0; i < 4; i++) { const ph = (t * 1.4 + i / 4) % 1; dot(g, '#e8e4dc', x0 - 4 - fl - ph * 26, cy - ph * 4 + Math.sin(i * 3) * 2, 1 + ph * 3); }
+    for (let i = 0; i < 4; i++) { const ph = (t * 1.4 + i / 4) % 1; disc(g, '#e8e4dc', x0 - 4 - fl - ph * 26, cy - ph * 4 + Math.sin(i * 3) * 2, 1 + ph * 3); }
     g.globalAlpha = 1;
   }
   poly(g, '#5e6678', [[x0 - 2, y0 + 0.6], [x0 + 1, y0 + 1.6], [x0 + 1, y0 + 4.4], [x0 - 2, y0 + 5.4]]);
@@ -151,7 +147,7 @@ function retro(g: G, P: number, t: number, v: number) {
   g.quadraticCurveTo(x0 + len + 3, y0 + 5.6, x0 + len - 2, y0 + 6); g.lineTo(x0 + 1, y0 + 5.5); g.closePath(); g.fill();
   for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) if ((i + j) % 2 === 0) rect(g, '#d8232f', x0 + 1 + i * 2, y0 + j * 2, 2, 2); // checker band at the tail
   rect(g, '#b8b2a6', x0 + 1, y0 + 5, len - 2, 1);
-  dot(g, '#c6ccd6', x0 + 13, y0 + 3, 1.6); dot(g, '#3a8fd8', x0 + 13, y0 + 3, 1.05); rect(g, '#bfe6ff', x0 + 12.5, y0 + 2.3, 1, 1); // porthole
+  disc(g, '#c6ccd6', x0 + 13, y0 + 3, 1.6); disc(g, '#3a8fd8', x0 + 13, y0 + 3, 1.05); rect(g, '#bfe6ff', x0 + 12.5, y0 + 2.3, 1, 1); // porthole
   g.fillStyle = '#d6dbe4'; g.beginPath(); g.moveTo(x0 + len + 2, y0 + 1); g.quadraticCurveTo(x0 + len + 5.4, y0 + 1.8, x0 + len + 6, y0 + 3); g.quadraticCurveTo(x0 + len + 5.4, y0 + 4.2, x0 + len + 2, y0 + 5); g.closePath(); g.fill();
   poly(g, '#d8232f', [[x0 + 1, y0 + 0.5], [x0 + 6, y0 + 0.2], [x0 - 1, y0 - 4.5], [x0 - 2, y0 - 4.2]]); // swept fins, top and bottom
   poly(g, '#d8232f', [[x0 + 1, y0 + 5.5], [x0 + 6, y0 + 5.8], [x0 - 1, y0 + 10.5], [x0 - 2, y0 + 10.2]]);
@@ -222,7 +218,7 @@ export function drawRocketArt(g: G, id: RocketId | undefined, power: number, t: 
  * The rocket on its rack over the back wheel (rider-local; draw it before the rider so the legs and saddle sit in front).
  * `power` 0..3 sets the plume, `mount` follows the bike the rider has on.
  */
-export function drawRocket(g: G, power: number, t: number, v: number, id: RocketId = 'red', mount: RocketMount = ROAD_MOUNT) {
+export function drawRocket(g: G, power: number, t: number, v: number, id: RocketId = 'red', mount: RocketMount) {
   const dx = mount.seat[0] - ROAD_MOUNT.seat[0], dy = mount.seat[1] - ROAD_MOUNT.seat[1], ax = mount.axle;
   // rack: stays from the rear axle and the seat post up to the rocket's clamps
   seg(g, '#3a4052', 1, ax, [-11 + dx, -11.5 + dy]); seg(g, '#3a4052', 1, ax, [-5 + dx, -11.5 + dy]); seg(g, '#3a4052', 1, [-3.4 + dx, -12.6 + dy], [-5 + dx, -11.5 + dy]);

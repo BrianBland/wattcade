@@ -9,16 +9,15 @@ import { layerSwitchNow, soundBeds, soundCues, type Cue, type MusicLayer } from 
 const STOCK: Partial<Record<Cue, [SfxName, number, number?]>> = {
   perfect: ['chime', 0.45, 1.2], clean: ['chime', 0.3, 0.9], crash: ['wreck', 0.55], launch: ['whoosh', 0.8, 0.6], moonShot: ['whoosh', 0.8, 0.45],
   arrive: ['reward', 0.4], edge: ['whoosh', 0.6, 1.4], reentry: ['rumble', 0.8], splash: ['splash', 0.9], breach: ['splash', 0.7, 1.3],
-  ring: ['pickup', 0.5, 1.2], star: ['coin', 0.35, 1.4], smash: ['chitinCrunch', 0.45], roar: ['roar', 0.9], rumble: ['rumble', 0.8, 0.7],
+  star: ['coin', 0.35, 1.4], smash: ['chitinCrunch', 0.45], roar: ['roar', 0.9], rumble: ['rumble', 0.8, 0.7],
   snap: ['screech', 0.4, 0.6], caught: ['hurt', 0.6], tick: ['count', 0.6], go: ['go', 0.7], medal: ['milestone', 0.6], miss: ['deny', 0.4],
   jetOn: ['ignite', 0.5], jetWeak: ['deny', 0.25, 0.8], fork: ['bell', 0.35], forkPick: ['uiTick', 0.5], menuMove: ['uiMove', 0.5], menuPick: ['uiSelect', 0.6],
   trick: ['whoosh', 0.35, 1.6], pace: ['chime', 0.4, 1.5], charge: ['ignite', 0.8, 0.8], pb: ['reward', 0.55, 1.1],
   flip: ['railReady', 0.6], megaRamp: ['surge', 0.5, 0.8], glide: ['windGust', 1, 1.2], scorch: ['flame', 0.6, 0.8],
 };
 
-type Layer = MusicLayer;
 /** Per layer: beats per minute, a root (MIDI), a bass line and an arpeggio (scale degrees), waveforms and level. */
-const SCORE: Record<Layer, { bpm: number; root: number; bass: number[]; arp: number[]; wave: OscillatorType; level: number; kick: boolean }> = {
+const SCORE: Record<MusicLayer, { bpm: number; root: number; bass: number[]; arp: number[]; wave: OscillatorType; level: number; kick: boolean }> = {
   menu: { bpm: 96, root: 57, bass: [0, 0, 5, 7], arp: [0, 4, 7, 11, 7, 4], wave: 'triangle', level: 0.05, kick: false },
   ground: { bpm: 118, root: 52, bass: [0, 0, 8, 7, 5, 5, 3, 7], arp: [0, 7, 12, 7, 15, 12, 7, 3], wave: 'square', level: 0.035, kick: true },
   sprintGold: { bpm: 164, root: 55, bass: [0, 0, 0, 3, 5, 5, 7, 10], arp: [12, 19, 24, 19, 15, 19, 12, 15], wave: 'sawtooth', level: 0.05, kick: true },
@@ -34,7 +33,7 @@ const mtof = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
 export class FullSendSound {
   private prev: FullSendSnapshot | null = null;
-  private bus: GainNode | null = null; private lp: BiquadFilterNode | null = null; private layer: Layer | null = null; private step = 0; private nextAt = 0;
+  private bus: GainNode | null = null; private lp: BiquadFilterNode | null = null; private layer: MusicLayer | null = null; private step = 0; private nextAt = 0;
 
   private ringRun = 0; private ringT = -99; private noise: AudioBuffer | null = null;
   private idle: ReturnType<typeof setTimeout> | null = null;
@@ -92,7 +91,7 @@ export class FullSendSound {
     src.connect(f); f.connect(e); e.connect(g.out); src.start(t); src.stop(t + 0.6);
   }
 
-  private music(layer: Layer, running: boolean, lpHz: number) {
+  private music(layer: MusicLayer, running: boolean, lpHz: number) {
     const a = audioOut(); if (!a) { this.stopMusic(); return; }
     const c = a.ctx, now = c.currentTime;
     if (!this.bus) {
@@ -130,7 +129,7 @@ export class FullSendSound {
     o.connect(e); e.connect(this.bus); o.start(t); o.stop(t + 0.16);
   }
   private stopMusic() {
-    for (const n of [this.bus, this.lp]) if (n) { try { n.disconnect(); } catch { /* gone */ } }
+    for (const n of [this.bus, this.lp]) n?.disconnect();
     this.bus = null; this.lp = null; this.layer = null;
   }
 

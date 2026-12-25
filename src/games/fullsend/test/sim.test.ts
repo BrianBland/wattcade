@@ -3,11 +3,21 @@ import { createGameSession, NullInput, runHeadless, SCRIPTS, testProfile } from 
 import type { InputState } from '../../../contracts';
 import { module } from '../index';
 import { scenarios } from '../scenarios';
+import { idle, ride } from './ride';
 import { scenarioTests } from '../../scenarioTests';
-import { landingGrade, leapRange, loopExit, loopRadius, medalFor, smashCount, targetSpeed } from '../sim/physics';
-import { TOURS, weekOf, weeklyTour } from '../sim/tour';
+import { landingGrade, leapRange, medalFor, smashCount } from '../sim/physics';
+import { TOURS, weeklyTour } from '../sim/tour';
+import { weekOf } from '../../../progression/rideStats';
 import { flipName, hazardY, leapHazards, type FullSendSnapshot } from '../sim/sim';
 import { updatePowerProfile } from '../../../progression/powerProfile';
+
+/** A rider who sprints at `f(secondsIntoSprint, setIndex)` FTP during each sprint window and rides 0.6 FTP otherwise. */
+const shaped = (name: string, f: (s: number, i: number) => number) => {
+  let st = -1, n = -1, was = false;
+  SCRIPTS[name] = { name, description: name, usesHooks: true, cadence: () => 90,
+    powerFtp: (t, e) => { const h = (e.hooks ?? {}) as { shielded?: boolean }; if (h.shielded) { if (!was) { st = t; n++; } was = true; return f(t - st, n); } was = false; return 0.6; } };
+  return name;
+};
 
 describe('scenarios via runHeadless', () => {
   scenarioTests(module, scenarios);
@@ -19,16 +29,6 @@ describe('scenarios via runHeadless', () => {
 });
 
 describe('physics', () => {
-  const g = 40, v = targetSpeed(1.1, 200 / 3.6);
-  it('a loop sized for a speed is completed at that speed and not below', () => {
-    const R = loopRadius(v, g);
-    expect(loopExit(v, R, g)).toBeNull();
-    const off = loopExit(v * 0.9, R, g)!;
-    expect(off.slide).toBe(false);
-    expect(off.angle).toBeGreaterThan(Math.PI / 2);
-    expect(off.angle).toBeLessThan(Math.PI);
-    expect(loopExit(v * 0.5, R, g)!.slide).toBe(true);
-  });
   it('medals and smash counts rise with power', () => {
     const th = [1.2, 1.5, 1.8] as const;
     expect([1.0, 1.25, 1.6, 2].map((f) => medalFor(f, th))).toEqual([0, 1, 2, 3]);
@@ -62,11 +62,6 @@ describe('bumps (Line Rider hops)', () => {
     expect(takesOff(40, curv, 30)).toBe(true);
     expect(takesOff(20, curv, 30)).toBe(false);
   });
-  it('a Z2 cruise already gets airtime, a faster cruise gets more', () => {
-    const z2 = runHeadless({ game: module, script: 'z2', minutes: 6, seed: 4, simOpts: { tour: 'quick' } }).summary;
-    expect(Number(z2.hops)).toBeGreaterThan(10);
-    expect(Number(z2.longestHopS)).toBeGreaterThan(0.4);
-  });
 });
 
 describe('steering and landings', () => {
@@ -85,11 +80,13 @@ describe('steering and landings', () => {
     expect(Number(steer.perfectLandings)).toBeGreaterThan(20);
     expect(Number(steer.flowPeakPct)).toBeGreaterThanOrEqual(20);
     expect(Number(steer.distanceKm)).toBeGreaterThan(Number(hands.distanceKm) * 1.08);
+    expect(Number(hands.hops)).toBeGreaterThan(10); expect(Number(hands.longestHopS)).toBeGreaterThan(0.4); // a Z2 cruise already gets airtime
+    expect(Number(hands.skyVisits)).toBe(0); expect(Number(hands.peakAltM)).toBeLessThan(30); // hands off stays on the road
+    expect(Number(steer.skyVisits)).toBeGreaterThanOrEqual(1); expect(Number(steer.moonVisits)).toBe(0); // clean landings reach the sky; the moon needs rings
   });
   it('holding a hard forward lean crashes landings, which bounce and cost speed', () => {
     const lean: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 1, paddleIdleS: 0, source: 'script' };
-    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => lean }, fake: { script: 'z2' }, simOpts: { tour: 'quick' }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): { mode: string; v: number; landGrade: string | null } }).snapshot();
+    const { s, snap } = ride('z2', { tour: 'quick' }, { input: () => lean });
     let bad = 0, lost = 0, prevV = 0, prevMode = '';
     for (let i = 0; i < 60 * 240; i++) {
       s.step(1);
@@ -119,8 +116,7 @@ describe('leaps', () => {
 
 describe('loops: pedal round', () => {
   const toLoop = () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'hook-responsive' }, simOpts: { tour: 'classic', forks: 'main' }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const { s, snap } = ride('hook-responsive', { tour: 'classic', forks: 'main' });
     for (let i = 0; i < 30 * 60 * 30 && !(snap().mode === 'loop'); i++) s.step(1);
     return { s, snap };
   };
@@ -138,8 +134,7 @@ describe('loops: pedal round', () => {
   it('a sprint that missed and no pedalling in the loop: you fall off or roll back', () => {
     SCRIPTS['weak-loop'] = { name: 'weak-loop', description: '0.8 FTP sprints, then nothing', usesHooks: true, cadence: () => 80,
       powerFtp: (_t, e) => ((e.hooks as { shielded?: boolean } | undefined)?.shielded ? 0.8 : 0.5) };
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'weak-loop' }, simOpts: { tour: 'classic', forks: 'main' }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const { s, snap } = ride('weak-loop', { tour: 'classic', forks: 'main' });
     for (let i = 0; i < 30 * 60 * 30 && !(snap().mode === 'loop'); i++) s.step(1);
     expect(snap().mode).toBe('loop');
     const fb = s.fakeBike!; fb.script = null; fb.manual = { cadence: 0, power: 0, hr: null };
@@ -151,8 +146,7 @@ describe('loops: pedal round', () => {
 
 describe('outrun: duck into the cave', () => {
   it('you slip inside, the chaser slams into the mouth, and you coast to a stop in the dark', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'hook-responsive' }, simOpts: { tour: 'quick', forks: 'main' }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const { s, snap } = ride('hook-responsive', { tour: 'quick', forks: 'main' });
     for (let i = 0; i < 30 * 60 * 30 && !(snap().piece?.kind === 'outrun' && snap().phase === 'payoff'); i++) s.step(1);
     const mouth = snap().piece!.x0;
     expect(snap().piece!.len).toBeGreaterThan(20);
@@ -166,16 +160,11 @@ describe('outrun: duck into the cave', () => {
 });
 
 describe('outrun: the chaser is fair against your own bests', () => {
-  SCRIPTS['even-fs'] = { name: 'even-fs', description: '1.6 FTP sprints', usesHooks: true, cadence: () => 90,
-    powerFtp: (_t, e) => ((e.hooks as { shielded?: boolean } | undefined)?.shielded ? 1.6 : 0.6) };
-  SCRIPTS['weak-fs'] = { name: 'weak-fs', description: '1.0 FTP sprints', usesHooks: true, cadence: () => 90,
-    powerFtp: (_t, e) => ((e.hooks as { shielded?: boolean } | undefined)?.shielded ? 1.0 : 0.6) };
+  shaped('even-fs', () => 1.6); shaped('weak-fs', () => 1.0);
   const outrun = (store: { data?: unknown }, script: string) => {
-    const prof = testProfile();
-    (prof as { gameData?: Record<string, unknown> }).gameData = store.data ? { fullsend: store.data } : {};
-    const s = createGameSession({ game: module, profile: prof, input: new NullInput(), fake: { script }, simOpts: { tour: 'quick', forks: 'main' }, seed: 3, onSave: (d) => { store.data = d; } });
+    const { s, snap } = ride(script, { tour: 'quick', forks: 'main' }, { store });
     while (!s.sim.isOver()) s.step(300);
-    return (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot().results.find((r) => r.kind === 'outrun')!;
+    return snap().results.find((r) => r.kind === 'outrun')!;
   };
   it('matching your best off a recovery spin keeps you clear', () => {
     const store: { data?: unknown } = {};
@@ -195,14 +184,12 @@ describe('outrun: the chaser is fair against your own bests', () => {
 describe('flips', () => {
   it('holding a full lean in a long hop tucks into a flip; a clean landing counts it, with flow', () => {
     const lean: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 1, paddleR: 0, paddleIdleS: 0, source: 'script' };
-    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => lean }, fake: { script: 'z2' }, simOpts: { tour: 'quick' }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const { s, snap } = ride('z2', { tour: 'quick' }, { input: () => lean });
     let maxSpin = 0, named = '';
     for (let i = 0; i < 30 * 600; i++) { s.step(1); const q = snap(); maxSpin = Math.max(maxSpin, Math.abs(q.spun)); if (q.flip) named = q.flip.name; }
     expect(maxSpin).toBeGreaterThan(2 * Math.PI); // a held lean really does go all the way round
     expect(flipName(2, true)).toBe('Double Backflip'); expect(flipName(1, false)).toBe('Frontflip');
-    const flips = Number(s.sim.summary().flips);
-    if (flips > 0) expect(named).toMatch(/Backflip/);
+    expect(Number(s.sim.summary().flips)).toBeGreaterThan(0); expect(named).toMatch(/Backflip/);
   });
 });
 
@@ -216,11 +203,6 @@ describe('altitude: momentum takes you up to the sky islands and the moon', () =
     const order = r.events.filter((e) => e.type === 'launch').map((e) => (e.data as { to: string }).to);
     const m = order.indexOf('moon');
     expect(order[m - 1]).toBe('sky'); expect(order.slice(m, m + 3)).toEqual(['moon', 'sea', 'ground']); // thrown off the moon, then the breach out of the sea
-  });
-  it('the moon is rare: clean landings alone take you to the sky but not the moon (it needs rings up there)', () => {
-    const r = runHeadless({ game: module, script: 'z2', minutes: 10, seed: 3, simOpts: { tour: 'quick', autolean: true } });
-    expect(Number(r.summary.skyVisits)).toBeGreaterThanOrEqual(1);
-    expect(Number(r.summary.moonVisits)).toBe(0);
   });
   it('lean back as you fall and you glide down to the road instead of the sea', () => {
     const r = runHeadless({ game: module, script: 'cadence-follow', minutes: 10, seed: 3, simOpts: { tour: 'quick', autolean: true, autojet: true, glide: true } });
@@ -240,17 +222,11 @@ describe('altitude: momentum takes you up to the sky islands and the moon', () =
     expect(Number(sm[hit])).toBeGreaterThanOrEqual(1);
     expect(Number(sm[miss])).toBe(0);
   });
-  it('a hands-off rider stays on the road', () => {
-    const sm = runHeadless({ game: module, script: 'z2', minutes: 10, seed: 3, simOpts: { tour: 'quick' } }).summary;
-    expect(Number(sm.skyVisits)).toBe(0);
-    expect(Number(sm.peakAltM)).toBeLessThan(30);
-  });
 });
 
 describe('mega ramp', () => {
   it('a full lift meter puts a mega ramp ahead, and you go up a layer off its lip (not off a random bump)', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, simOpts: { tour: 'quick', autolean: true }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const { s, snap } = ride('z2', { tour: 'quick', autolean: true });
     for (let i = 0; i < 30 * 60 * 10 && snap().mega === null; i++) s.step(1);
     const lip = snap().mega!, x0 = snap().x;
     expect(lip - x0).toBeGreaterThan(150); // it shows up well ahead, so you see it coming
@@ -306,8 +282,7 @@ describe('forks: pick your route', () => {
   });
   it('pressing right while the fork is open takes the other branch', () => {
     const right: InputState = { held: new Set(), pressed: new Set(['right']), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
-    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => right }, fake: { script: 'z2' }, simOpts: { tour: 'quick' }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): { fork: { pick: number } | null; phase: string; piece: { kind: string } | null } }).snapshot();
+    const { s, snap } = ride('z2', { tour: 'quick' }, { input: () => right });
     let sawFork = false;
     while (snap().phase === 'warmup') { s.step(30); if (snap().fork) { sawFork = true; expect(snap().fork!.pick).toBe(1); } }
     expect(sawFork).toBe(true);
@@ -316,12 +291,7 @@ describe('forks: pick your route', () => {
 });
 
 describe('hud honesty', () => {
-  const none: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
-  type Q = { phase: string; mode: string; tier: string; toTier: string | null; fork: unknown };
-  const mk = (simOpts: Record<string, unknown>) => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => none }, fake: { script: 'z2' }, simOpts, seed: 3 });
-    return { s, snap: () => (s.sim as unknown as { snapshot(): Q }).snapshot() };
-  };
+  const mk = (simOpts: Record<string, unknown>) => ride('z2', simOpts);
   it('the route buttons show only on the road while the fork is open; in the air ◀ ▶ are lean', () => {
     const { s, snap } = mk({ tour: 'quick' });
     let road = 0, air = 0;
@@ -366,7 +336,7 @@ describe('hud honesty', () => {
     let asked = 0, early = 0, approaches = 0, prev = '';
     for (let i = 0; i < 30 * 60 * 12; i++) {
       s.step(1);
-      const q = snap() as Q & { next: { inS: number } | null }, h = s.sim.hud!();
+      const q = snap(), h = s.sim.hud!();
       if (q.phase === 'approach' && prev !== 'approach') approaches++;
       prev = q.phase;
       if (q.phase !== 'approach') { if (h.targetCadence) expect(h.targetCadence.label).not.toBe('Spin up'); continue; }
@@ -398,9 +368,8 @@ describe('recoveries fit the tour', () => {
 });
 
 describe('ERG-only trainers', () => {
-  const none: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
-  const ride = (caps: Record<string, boolean> | null) => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => none }, fake: { script: 'sprints' }, simOpts: { tour: 'quick' }, seed: 3 });
+  const ergRide = (caps: Record<string, boolean> | null) => {
+    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => idle }, fake: { script: 'sprints' }, simOpts: { tour: 'quick' }, seed: 3 });
     if (caps) (s.ctx as { trainerCapabilities?: () => unknown }).trainerCapabilities = () => caps;
     const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
     const modes = new Set<string>(); let effortW = 0, cruiseW = 0, airW = 0;
@@ -416,34 +385,23 @@ describe('ERG-only trainers', () => {
     return { modes, effortW, cruiseW, airW };
   };
   it('a smart trainer with sim mode still rides grades (baseline)', () => {
-    const r = ride({ erg: true, resistance: true, sim: true });
+    const r = ergRide({ erg: true, resistance: true, sim: true });
     expect([...r.modes]).toEqual(['sim']);
   });
   it('an ERG-only trainer gets an easy target, raised to the silver zone at GO', () => {
-    const r = ride({ erg: true, resistance: false, sim: false });
+    const r = ergRide({ erg: true, resistance: false, sim: false });
     expect([...r.modes]).toEqual(['erg']);
     expect(r.cruiseW).toBeCloseTo(0.55 * testProfile().ftp, -1);
     expect(r.effortW).toBeGreaterThan(r.cruiseW * 1.4);
-  });
-  it('an ERG-only trainer eases the target in a payoff flight, like the airtime grade', () => {
-    const r = ride({ erg: true, resistance: false, sim: false });
-    expect(r.cruiseW).toBeCloseTo(0.55 * testProfile().ftp, -1); // baseline: cruising holds the easy target
-    expect(r.airW).toBeCloseTo(0.4 * testProfile().ftp, -1);
+    expect(r.airW).toBeCloseTo(0.4 * testProfile().ftp, -1); // a payoff flight is lighter still, like the airtime grade
   });
 });
 
 describe('setup screen and saves', () => {
-  const mkCtxSession = (store: { data?: unknown }, simOpts: Record<string, unknown>, input?: { beginTick(): void; state(): InputState }) => {
-    const prof = testProfile();
-    (prof as { gameData?: Record<string, unknown> }).gameData = store.data ? { fullsend: store.data } : {};
-    return createGameSession({ game: module, profile: prof, input: input ?? { beginTick() {}, state: () => idle }, fake: { script: 'hook-responsive' }, simOpts, seed: 3, onSave: (d) => { store.data = d; } });
-  };
-  const idle: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
   it('waits in the menu, ◀ ▶ picks the tour, A starts, and the choice is saved', () => {
     let st: InputState = idle;
     const store: { data?: unknown } = {};
-    const s = mkCtxSession(store, {}, { beginTick() {}, state: () => st });
-    const snap = () => (s.sim as unknown as { snapshot(): { menu: { tour: string } | null; tourName: string } }).snapshot();
+    const { s, snap } = ride('hook-responsive', {}, { store, input: () => st });
     s.step(10);
     expect(s.sim.inMenu?.()).toBe(true);
     const first = snap().menu!.tour;
@@ -455,7 +413,7 @@ describe('setup screen and saves', () => {
   });
   it('a finished ride saves the best result per tour and the progress line shows it', () => {
     const store: { data?: unknown } = {};
-    const s = mkCtxSession(store, { tour: 'quick' });
+    const { s } = ride('hook-responsive', { tour: 'quick' }, { store, input: () => idle });
     while (!s.sim.isOver()) s.step(300);
     const sv = store.data as { best: Record<string, { golds: number }>; rides: number };
     expect(sv.rides).toBe(1);
@@ -465,13 +423,6 @@ describe('setup screen and saves', () => {
 });
 
 describe('sprint scoring: the whole interval counts', () => {
-  /** A rider who sprints at `f(secondsIntoSprint, setIndex)` FTP during each sprint window and rides 0.6 FTP otherwise. */
-  const shaped = (name: string, f: (s: number, i: number) => number) => {
-    let st = -1, n = -1, was = false;
-    SCRIPTS[name] = { name, description: name, usesHooks: true, cadence: () => 90,
-      powerFtp: (t, e) => { const h = (e.hooks ?? {}) as { shielded?: boolean }; if (h.shielded) { if (!was) { st = t; n++; } was = true; return f(t - st, n); } was = false; return 0.6; } };
-    return name;
-  };
   const eff = TOURS.quick.sets.map((q) => q.effortS);
   const medalsOf = (script: string) => runHeadless({ game: module, script, minutes: 22, seed: 5, simOpts: { tour: 'quick', forks: 'main' } })
     .events.filter((e) => e.type === 'setPiece').map((e) => Number((e.data as { medal: number }).medal));
@@ -490,28 +441,24 @@ describe('sprint scoring: the whole interval counts', () => {
 });
 
 describe('personal targets', () => {
-  SCRIPTS['beginner-fs'] = { name: 'beginner-fs', description: '1.1 FTP sprints', usesHooks: true, cadence: () => 90,
-    powerFtp: (_t, e) => ((e.hooks as { shielded?: boolean } | undefined)?.shielded ? 1.1 : 0.6) };
-  const ride = (store: { data?: unknown }, script: string, difficulty = 1) => {
-    const prof = testProfile();
-    (prof as { gameData?: Record<string, unknown> }).gameData = store.data ? { fullsend: store.data } : {};
-    (prof.settings as { difficulty: number }).difficulty = difficulty;
-    const s = createGameSession({ game: module, profile: prof, input: new NullInput(), fake: { script }, simOpts: { tour: 'quick', forks: 'main' }, seed: 3, onSave: (d) => { store.data = d; } });
+  shaped('beginner-fs', () => 1.1);
+  const rideOn = (store: { data?: unknown }, script: string) => {
+    const { s } = ride(script, { tour: 'quick', forks: 'main' }, { store });
     while (!s.sim.isOver()) s.step(300);
     return { sm: s.sim.summary(), save: store.data as { pb: Record<string, number>; ghost?: Record<string, number[]> } };
   };
   it('after a ride your bests set the targets: a strong rider has to keep riding near them for gold', () => {
     const store: { data?: unknown } = {};
-    const first = ride(store, 'hook-responsive');
+    const first = rideOn(store, 'hook-responsive');
     expect(Number(first.sm.gold)).toBeGreaterThanOrEqual(2);
     expect(Object.keys(first.save.pb).length).toBeGreaterThanOrEqual(4);
     expect(first.save.ghost?.quick?.length).toBeGreaterThan(600); // the best run is saved as a ghost
-    const lazy = ride(store, 'beginner-fs');
+    const lazy = rideOn(store, 'beginner-fs');
     expect(Number(lazy.sm.gold)).toBe(0); // 1.1 FTP is far below this rider's bests now
   });
   it('a new rider at 1.1 FTP medals more once targets are their own', () => {
     const store: { data?: unknown } = {};
-    const a = ride(store, 'beginner-fs'), b = ride(store, 'beginner-fs');
+    const a = rideOn(store, 'beginner-fs'), b = rideOn(store, 'beginner-fs');
     const pts = (s: Record<string, number | string>) => Number(s.gold) * 3 + Number(s.silver) * 2 + Number(s.bronze);
     expect(pts(b.sm)).toBeGreaterThan(pts(a.sm));
     expect(Number(b.sm.missed)).toBeLessThan(Number(a.sm.missed));
@@ -526,17 +473,12 @@ describe('personal targets', () => {
     expect(sus['45']).toBeGreaterThan(sus['60'] * 0.85);
   });
   it('zones come from what you sustained: ride the same way again and it is gold, ease off 10 % and it is not', () => {
-    const fade = (k: number) => (_t: number, e: { hooks?: unknown }) => {
-      const h = (e.hooks ?? {}) as { shielded?: boolean };
-      return h.shielded ? k * 1.8 : 0.6;
-    };
-    SCRIPTS['steady-fs'] = { name: 'steady-fs', description: '1.8 FTP', usesHooks: true, cadence: () => 90, powerFtp: fade(1) };
-    SCRIPTS['steady90-fs'] = { name: 'steady90-fs', description: '1.62 FTP', usesHooks: true, cadence: () => 90, powerFtp: fade(0.9) };
+    shaped('steady-fs', () => 1.8); shaped('steady90-fs', () => 1.62);
     const store: { data?: unknown } = {};
-    ride(store, 'steady-fs');
+    rideOn(store, 'steady-fs');
     expect(Object.keys((store.data as { sus: Record<string, number> }).sus).length).toBeGreaterThanOrEqual(4);
-    expect(Number(ride(store, 'steady-fs').sm.gold)).toBe(5);
-    const easy = ride(store, 'steady90-fs').sm;
+    expect(Number(rideOn(store, 'steady-fs').sm.gold)).toBe(5);
+    const easy = rideOn(store, 'steady90-fs').sm;
     expect(Number(easy.gold)).toBe(0); expect(Number(easy.silver) + Number(easy.bronze)).toBeGreaterThanOrEqual(4);
   });
 });
@@ -555,16 +497,14 @@ describe('tours with a purpose, and the weekly tour', () => {
   });
   it("this week's ride is raced against last week's", () => {
     const store: { data?: unknown } = {};
-    const ride = (week: number) => {
-      const prof = testProfile();
-      (prof as { gameData?: Record<string, unknown> }).gameData = store.data ? { fullsend: store.data } : {};
-      const s = createGameSession({ game: module, profile: prof, input: new NullInput(), fake: { script: 'hook-responsive' }, simOpts: { tour: 'weekly', week, forks: 'main' }, seed: 3, onSave: (d) => { store.data = d; } });
+    const rideWeek = (week: number) => {
+      const { s, snap } = ride('hook-responsive', { tour: 'weekly', week, forks: 'main' }, { store });
       while (!s.sim.isOver()) s.step(300);
-      return (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+      return snap();
     };
-    const a = ride(2970);
+    const a = rideWeek(2970);
     expect(a.lastWeekScore).toBe(0);
-    const b = ride(2971);
+    const b = rideWeek(2971);
     expect(b.lastWeekScore).toBe(a.score);
     const save = store.data as { weeks: Array<{ week: number }>; best: Record<string, unknown> };
     expect(save.weeks.map((w) => w.week)).toEqual([2970, 2971]);
@@ -590,8 +530,7 @@ describe('coaching: heart-rate paced rests and a first-ride calibration', () => 
     expect(run('repeat', 175).waited).toBe(false);
   });
   it('on a first ride the first sprint sets the zones for the rest of the ride', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'hook-responsive' }, simOpts: { tour: 'quick', forks: 'main' }, seed: 3 });
-    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const { s, snap } = ride('hook-responsive', { tour: 'quick', forks: 'main' });
     for (let i = 0; i < 30 * 60 * 10 && !(snap().phase === 'approach'); i++) s.step(1);
     expect(snap().calibrating).toBe(true);
     for (let i = 0; i < 30 * 60 * 10 && !(snap().phase === 'approach' && snap().setIndex === 1); i++) s.step(1);

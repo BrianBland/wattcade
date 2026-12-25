@@ -9,6 +9,7 @@ import { availableParallelism } from 'node:os';
 import { chromium } from 'playwright-core';
 import { build, type Plugin } from 'vite';
 import { OPENING_MAPS, BAKED_LEVELS } from '../src/games/towerdefense/sim/baked';
+import { launchOnGpu } from './browser';
 import { importGraph } from './cards-key';
 
 const entry = resolve('src/games/towerdefense/render3d/preview.worker.ts');
@@ -46,6 +47,8 @@ async function cached(dir: string, name: string) {
 }
 
 async function launchBrowser() {
+  const gpu = await launchOnGpu(); // the same pictures sooner; CI and machines without a GPU draw them in software
+  if (gpu) return gpu;
   const options = { args: ['--enable-unsafe-swiftshader'], executablePath: process.env.CHROMIUM_PATH };
   if (process.env.GITHUB_ACTIONS && !options.executablePath) return chromium.launch({ ...options, channel: 'chrome' });
   try { return await chromium.launch(options); }

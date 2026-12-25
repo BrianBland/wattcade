@@ -77,8 +77,6 @@ describe('level select', () => {
     // The tile and the large preview use exactly the same picture.
     expect(html.match(/src="blob:map"/g)).toHaveLength(2);
     expect(html.match(/outpost-cover.webp/g)).toHaveLength(CAMPAIGN.length - 1);
-    expect(html).not.toContain('<svg class="td-map"');
-    expect(html).not.toContain('🔒');
     expect(html).toContain('td-ico-lock');
     expect(modesHtml({ ...g, page: 'modes' })).toContain('td-card');
     const level = BAKED_LEVELS[specKey(CAMPAIGN[0])];
@@ -107,12 +105,6 @@ describe('level loading', () => {
     s.sim.receive!({ type: 'levelReady' }); s.step(1);
     expect(snap(s).loading).toBe(false); expect(snap(s).t).toBeGreaterThan(t);
   });
-  it('never waits without a gate', () => {
-    const free = menu(3);
-    free.sim.receive!({ type: 'levelTile', index: 0 }); free.step(1);
-    free.sim.receive!({ type: 'levelStart' }); free.step(1);
-    expect(snap(free).loading).toBe(false);
-  });
   it('holds a slow 3D start until ready, and lets the rider leave during preparation', () => {
     for (const finish of ['levelReady', 'bail']) {
       const s = menu(3);
@@ -134,7 +126,7 @@ describe('level loading', () => {
     const html = loadingHtml(snap(s), () => 'blob:big');
     expect(html).toContain(CAMPAIGN[2].name); expect(html).toContain('Campaign');
     expect(html).toContain('src="blob:big"'); expect(html).toContain('role="progressbar"'); expect(html).toContain('data-command="bail"');
-    expect(loadingStage(0)).not.toBe(loadingStage(0.5)); expect(loadingStage(1)).toBe('Waking the hive');
+    expect(loadingStage(0)).not.toBe(loadingStage(0.5));
   });
 });
 

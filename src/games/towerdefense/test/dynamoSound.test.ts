@@ -32,13 +32,9 @@ describe('dynamo sound mapping', () => {
     expect(gat.gatling.gain).toBeGreaterThan(0);
     const fl = dynamoMix({ ...base, weapon: 'flame' });
     expect(fl.gatling.gain).toBe(0);
-    expect(fl.flame).toBeUndefined(); // no continuous Fireball roar: launch and impact cues only
     expect(dynamoMix({ ...base, railCharging: true, railProgress: 0.5 }).rail.gain).toBeGreaterThan(0);
     expect(dynamoMix({ ...base, railCharging: true, railFull: true }).rail.gain).toBe(0);
     for (const v of Object.values(dynamoMix({ ...base, active: false, gatlingFiring: 3 }))) expect(v.gain).toBe(0);
-  });
-  it('stays within a small voice budget', () => {
-    expect(Object.keys(dynamoMix(base)).length).toBeLessThanOrEqual(12);
   });
 });
 

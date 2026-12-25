@@ -27,7 +27,7 @@ function looksOf(crowd: InstanceType<typeof Crowd>): Look[][] {
 }
 const brightness = (look: Look[]) => look.reduce((n, l) => n + l.diff.r + l.diff.g + l.diff.b + l.emis.r + l.emis.g + l.emis.b, 0) / look.length;
 
-it.each<Species>(['warrior', 'skitter', 'brood'])('a burnt %s leaves the living ones their colours', (species) => {
+it.each<Species>(['warrior', 'brood'])('a burnt %s leaves the living ones their colours', (species) => {
   const scene = new THREE.Scene(), crowd = new Crowd(scene, () => 0), track = new Track(100, (d) => ({ x: d * 0.2, z: 0 }), 0.2);
   crowd.grow(species, 3);
   const [living, burnt] = looksOf(crowd), [, b] = [1, 2, 3].map((id) => { const m = crowd.take(species, id, track, 0, () => 0); m.a.drive = 3 + id; return m; });

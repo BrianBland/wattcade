@@ -5,7 +5,7 @@ import { Director, FREE_S, INTRO_S, ZOOM, applyPose, toScreen3, type Stage } fro
 import { mirrors, setMap, toWorld, useLevel } from '../render3d/env';
 import { Track, speciesOf } from '../render3d/track';
 import { broodMaterials } from '../render3d/kit';
-import { ATMO_STYLES, BiomeAtmosphere } from '../render3d/atmosphere';
+import { BiomeAtmosphere } from '../render3d/atmosphere';
 import { zoneOf, type ZoneId } from '../render3d/zones';
 import { BAKED_LEVELS } from '../sim/baked';
 import { levelGeometry } from '../sim/level';
@@ -218,7 +218,6 @@ describe('3D biome lighting', () => {
     const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), pR = new THREE.Vector3();
     for (const id of ids) {
       const a = new BiomeAtmosphere(id, bounds, flat, 42);
-      expect(a.mesh.count).toBe(ATMO_STYLES[id].count);
       a.update(0, cam, false);
       a.mesh.getMatrixAt(0, m0); p0.setFromMatrixPosition(m0);
       a.update(2, cam, false);

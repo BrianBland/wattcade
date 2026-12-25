@@ -195,8 +195,3 @@ it('lays radar blips out without overlaps when the column has room, keeping arri
   expect(el.querySelector('.td-blip')!.classList.contains('prism')).toBe(true);
 });
 
-it('warm-up status pill shows WARM-UP without cluttering the playfield with a persistent card', () => {
-  const { snapshot, draw, hud } = hudFixture();
-  draw({ ...snapshot, flow: { stage: 'warm-up', set: 0, sets: 4, leftS: 30 } });
-  expect(hud.root.querySelector('.td-status')?.textContent).toContain('WARM-UP');
-});

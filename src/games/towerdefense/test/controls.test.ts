@@ -109,7 +109,9 @@ describe('pad cursor and build menu', () => {
     expect(rows[mortar]).toMatchObject({ locked: true, affordable: false, desc: 'Unlocks at 4★' });
     s.sim.receive!({ type: 'row', row: mortar, pad: snap(s).workshop!.pad, revision: snap(s).workshop!.revision }); s.step(1);
     expect(snap(s).towers).toHaveLength(0);
-    expect(rig(4).s.sim.snapshot()).toBeTruthy();
+    const four = rig(4);
+    four.press('a');
+    expect(snap(four.s).workshop!.rows.find((r) => r.tower === 'mortar')!.locked ?? false).toBe(false);
   });
   it('debounces build-menu commits: a double press of A opens the menu once and buys nothing; a person-paced A buys', () => {
     const { s, press } = rig(99, true);

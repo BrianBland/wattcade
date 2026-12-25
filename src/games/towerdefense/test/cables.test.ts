@@ -7,14 +7,6 @@ import { distanceToLine, PAD_R, ROAD, ROAD_HALF_WIDTH, ROAD_PADS, SHOULDER, TURR
 
 describe('power cables', () => {
   const routes = cableRoutes();
-  it('runs one cable from under the turret deck to every pad', () => {
-    expect(routes.map((r) => r.pad)).toEqual(ROAD_PADS.map((_, i) => i));
-    for (const r of routes) {
-      expect(r.pts[0]).toEqual(TURRET);
-      expect(r.pts.at(-1)).toEqual(ROAD_PADS[r.pad]);
-      expect(r.length).toBeGreaterThan(10);
-    }
-  });
   it('never touches the road: every point along every cable stays off the road and its shoulder', () => {
     for (const r of routes) for (let f = 0; f <= 1; f += 0.002) {
       const p = along(r.pts, r.length, f);

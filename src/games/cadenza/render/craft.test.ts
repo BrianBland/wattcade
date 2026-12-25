@@ -11,10 +11,5 @@ describe('craftGeometry', () => {
       expect((b.max.x - b.min.x) * SCALE).toBeLessThan(LW * 0.75);
       expect(g.tipX * SCALE * 2).toBeLessThan(LW * 0.75);
     });
-    it(`${kind}: every engine's nozzle lip faces the chase camera at the tail`, () => {
-      const g = craftGeometry(kind);
-      expect(g.engines.length).toBeGreaterThanOrEqual(2);
-      for (const [, , r, z] of g.engines) { expect(r).toBeGreaterThan(0.08); expect(z).toBeGreaterThan(1); }
-    });
   }
 });

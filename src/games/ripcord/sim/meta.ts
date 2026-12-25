@@ -4,7 +4,7 @@ import type { Soul } from './types';
 // Persistent RIPCORD save (profile.gameData.ripcord). Pure: no DOM, no clock. Every unlock adds
 // OPTIONS (cards in a pool, an oath on the plate, a scarred boss), never watts or stats.
 
-export type OathId = 'none' | 'wolves' | 'gallows';
+export type OathId = 'none' | 'wolves' | 'gallows' | 'penitent' | 'glass';
 export type Oath = { id: OathId; name: string; rule: string; ready: boolean };
 
 export type MetaSave = {
@@ -54,20 +54,24 @@ export function readMeta(raw: unknown): MetaSave {
   return m;
 }
 
-const oathIds: OathId[] = ['none', 'wolves', 'gallows'];
+const oathIds: OathId[] = ['none', 'wolves', 'gallows', 'penitent', 'glass'];
 const oathText: Record<OathId, [string, string]> = {
   none: ['No oath', 'The plain road'],
   wolves: ['Oath of the Maw', 'Start with Kennel • no Blood teeth'],
   gallows: ['Oath of Gallows', 'No reroll regen • captures ×2'],
+  penitent: ['Oath of the Penitent', 'Seals hide their family'],
+  glass: ['Oath of Glass', 'All relics cursed • +1 relic slot'],
 };
 
 /** Oaths are rules, never watts. Wolves after the first finished ride, Gallows after a slain Archbishop
- *  or three finished rides. */
+ *  or three finished rides. Penitent and Glass are listed but not built yet. */
 export function oaths(m: MetaSave): Oath[] {
   const ready: Record<OathId, boolean> = {
     none: true,
     wolves: m.finished >= 1,
     gallows: m.bossesSlain >= 1 || m.finished >= 3,
+    penitent: false,
+    glass: false,
   };
   return oathIds.map((id) => ({ id, name: oathText[id][0], rule: oathText[id][1], ready: ready[id] }));
 }

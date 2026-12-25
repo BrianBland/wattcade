@@ -89,7 +89,7 @@ Steps 1–3 of the v8 design (out/ripcord/v8-design/DESIGN.md, ARENA-BRIEF.md): 
 - `checkpoint()` opens for 4 s after a district boundary (every fourth room on the one-district cathedral), never during a draft, a pending Rip or a trial; the lobby checkpoints as `{ lobby: true }`. It carries the clock, hand, the build's `save()` (older checkpoints' `mods` restore as cards), captures, counters and kills; enemies on screen, the chain and the trainer level rebuild. `liveCheckpoint: 'at the next district'`.
 - First-ever ride (`firstRide`, or the lobby with 0 rides): a Maw pair opens, the Coach lists `ripcord.first-reroll` until the first reroll, and from 150 s the next off-lead reroll of a lone pair completes a triple. Nothing waits on it (`cathedral-first-ride`).
 - The ending recap (`Renderer.ending`, 9 s) draws the build card from `card.ts` (`drawBuildCard`): name from `buildName` (latest mutation adjective + lead soul noun, e.g. "Electrified Pack"), final hand, cards (`snapshot.mods` lists every card name), kills, score, the halo or the escape.
-- Undone: Heat, feast day and district set-piece variants; the summary record itself is unchanged (golden).
+- Undone: Heat, feast day, Penitent/Glass and district set-piece variants; the summary record itself is unchanged (golden).
 
 ## HUD
 

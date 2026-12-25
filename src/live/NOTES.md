@@ -38,6 +38,8 @@ carries its own copies of shared code; only `audio/sfx` and `audio/voices` forwa
 version's renderer taints its canvases and getImageData throws ("The operation is insecure" in Safari).
 **Deploys vs open pages**: deploy.yml keeps 10 days of earlier hashed `dist/assets` (`scripts/deploy/keepAssets.ts`), and
 `keepRenderersLoadable` (main.tsx) falls back to the running build's own copy at `c-<sha8>` when a renderer chunk 404s.
+**Fingerprints of files**: during a build an imported file is only a marker whose id depends on read order, so
+`vitePlugin.ts` hashes the file's name instead, which carries its content hash (`fingerprint.test.ts`).
 
 **Known limits**: public-dir assets referenced with literal `/path` (Scrapjet's `/scrapjet/`) still load from prod;
 `BASE_URL` ones load from the version. Only Dynamo has a checkpoint so far. After each publish CI runs

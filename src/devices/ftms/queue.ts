@@ -1,5 +1,6 @@
 // Serialized control-point writer: one outstanding write, the next one waits for it (the trainer awaits each send).
 import { parseControlPointResponse } from './codec';
+import { withTimeout } from './steps';
 
 interface CpResult { ok: boolean; result: number; timeout?: boolean; error?: string }
 interface Pending { bytes: Uint8Array; resolve: (r: CpResult) => void }
@@ -43,7 +44,8 @@ export class ControlPointQueue {
           if (this.inflight?.opcode === op) { this.inflight = null; p.resolve({ ok: false, result: -1, timeout: true }); void this.pump(); }
         }, this.timeoutMs);
         this.inflight = { opcode: op, resolve: p.resolve, timer };
-        try { await this.write(p.bytes); }
+        // A write that never settles must not hold up the ones after it. The answer has the same time limit (above).
+        try { await withTimeout(this.write(p.bytes), this.timeoutMs, 'control point write'); }
         catch (e) {
           if (this.inflight?.opcode === op) { clearTimeout(timer); this.inflight = null; p.resolve({ ok: false, result: -1, error: String(e) }); }
         }

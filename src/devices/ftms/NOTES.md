@@ -4,7 +4,7 @@ CONTRACT-REQUEST: none.
 - `src/devices/ftms/index.ts`: `FtmsTrainer` (static `connect()`, user gesture; implements `TrainerDevice`; also `stats()`, `name`),
   pure codecs `parseIndoorBikeData`, `encodeSetSim/SetPower/SetResistance(raw,'u8'|'s16')/RequestControl/Start`,
   `parseControlPointResponse`, `parseResistanceRange` (real units, 0.1 applied), `resistancePctToRaw`,
-  `ControlPointQueue` (one in-flight write, coalesced per opcode, 3 s timeout). Reconnecting is the shared Bluetooth lifecycle's job.
+  `ControlPointQueue` (one in-flight write, coalesced per opcode, 3 s timeout for the write and its answer). Reconnecting is the shared Bluetooth lifecycle's job.
 - `src/devices/hr/index.ts`: `HeartRateMonitor` (static `connect()`; implements `HrDevice`; `stats()`), `parseHeartRate`.
 ## Behavior
 - connect: requestDevice -> notifications (CP, bike data) -> Request Control -> Start -> read 0x2AD6/0x2AD8 into `capabilities`.

@@ -10,7 +10,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { launch, serve, SOFT_GL } from './browser.ts';
+import { launchForPictures, serve } from './browser.ts';
 
 const str = { type: 'string' }, flag = { type: 'boolean' }, list = { type: 'string', multiple: true, default: [] };
 const { values: cfg } = parseArgs({ options: {
@@ -69,7 +69,7 @@ let vite, browser;
 const errors = [];
 try {
   vite = await serve();
-  browser = await launch(SOFT_GL);
+  browser = await launchForPictures();
   for (const job of jobs) {
     for (const vp of VIEWPORTS) {
       const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1 });

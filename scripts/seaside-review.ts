@@ -1,8 +1,7 @@
 // Seaside review stills from the real game renderer on the fake bike: one chapter's shots, or a tour of the whole story.
 //   npx tsx scripts/seaside-review.ts <morning|belly|island|cavern|flight|ending|tour> [shot or scene names…] [--w 1180 --h 820 --inset 140]
 // Stills go to $OUT (default /tmp/seaside-<chapter>; never committed). CHROMIUM_PATH selects a local browser.
-import { createServer } from 'vite';
-import { chromium } from 'playwright-core';
+import { launchForPictures, serve } from './browser';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { STORY } from '../src/games/seaside/sim/story';
@@ -66,10 +65,8 @@ const [chapter = '', ...pick] = process.argv.slice(2).filter((a, i, all) => !a.s
 const plan = CHAPTERS[chapter];
 if (!plan) { console.error(`chapter: ${Object.keys(CHAPTERS).join(' | ')}`); process.exit(2); }
 const out = process.env.OUT ?? `/tmp/seaside-${chapter}`; mkdirSync(out, { recursive: true });
-const server = await createServer({ server: { port: 5298, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
-await server.listen();
-const base = server.resolvedUrls!.local[0].replace(/\/$/, '');
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const { base, close } = await serve();
+const browser = await launchForPictures();
 const errors: string[] = [];
 try {
   for (const [name, scene, progress, ride] of plan.shots.filter(([n, sc]) => !pick.length || pick.some((p) => n.includes(p) || sc === p))) {
@@ -90,5 +87,5 @@ try {
     console.log(`${name.padEnd(24)} ${snap} · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     await page.close();
   }
-} finally { await browser.close(); await server.close(); }
+} finally { await browser.close(); await close(); }
 if (errors.length) { console.error(errors.join('\n')); process.exit(1); }

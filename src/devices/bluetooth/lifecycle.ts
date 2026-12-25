@@ -38,18 +38,32 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
     signal?.addEventListener('abort', cancel, { once: true });
   });
 }
+// Looking for a device the reconnects gave up on (ConnectionLifecycle.look) comes last: it starts only while nothing below
+// is going on, and stops at once when something does.
+let goingFirst = 0;
+let looking: AbortController | undefined;
+let lookTail: Promise<unknown> = Promise.resolve();
+function goFirst(): () => void { goingFirst++; looking?.abort(); return () => { goingFirst--; }; }
+const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 export function serializeBluetooth<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const run = () => { if (signal?.aborted) throw new ConnectionCancelled(); return operation(); };
-  const work = tail.then(run, run); tail = work.catch(() => {}); return work;
+  const work = tail.then(run, run); tail = work.catch(() => {});
+  const over = goFirst(); void work.then(over, over);
+  return work;
+}
+/** Opens the browser's device picker. Call it inside the rider's tap. */
+export async function pickDevice(options: RequestDeviceOptions): Promise<BluetoothDevice> {
+  const over = goFirst();
+  try { return await navigator.bluetooth.requestDevice(options); } finally { over(); }
 }
 export interface ConnectionOptions { signal?: AbortSignal; beforeConnect?: () => Promise<void> }
 export class Attempt {
   readonly id = ++nextAttempt;
   private pending = new Set<Promise<unknown>>();
   valid = true;
-  constructor(readonly device: BluetoothDevice, readonly signal: AbortSignal, private report: (s: string) => void) {}
+  constructor(readonly device: BluetoothDevice, readonly signal: AbortSignal, private report: (s: string) => void, private quiet = false) {}
   check(): void { if (!this.valid || this.signal.aborted) throw new ConnectionCancelled(); }
-  log(s: string): void { bluetoothLog(`${this.device.name ?? 'BLE'} [${this.device.id}] attempt ${this.id}: ${s}`); }
+  log(s: string): void { if (!this.quiet) bluetoothLog(`${this.device.name ?? 'BLE'} [${this.device.id}] attempt ${this.id}: ${s}`); }
   async step<T>(name: string, operation: () => Promise<T>, ms = 8000, nativeOperation = true): Promise<T> {
     this.check(); this.report(name); this.log(`${name}: start`);
     const native = Promise.resolve().then(() => { this.check(); return operation(); });
@@ -89,29 +103,75 @@ export class ConnectionLifecycle {
   private attempt: Attempt | undefined;
   private ready = false;
   private closed = false;
+  /** The reconnects gave up; look() goes on. How often it has looked, and when it last found the device. */
+  private lost = false;
+  private looks = 0;
+  private foundAt = 0;
   private externalCancel = () => { void this.close(); };
   constructor(private device: BluetoothDevice, private cleanup: (closing?: boolean) => void, private options: ConnectionOptions = {}) {
     options.signal?.addEventListener('abort', this.externalCancel, { once: true });
     if (options.signal?.aborted) void this.close();
   }
-  disconnected(): void { if (this.attempt) this.attempt.valid = false; }
+  /** True if the rider has already been told that the device is lost: a look that fails is not worth a word. */
+  disconnected(): boolean { if (this.attempt) this.attempt.valid = false; return this.lost; }
   get isClosed(): boolean { return this.closed; }
-  get isReady(): boolean { return this.ready && !this.closed && !this.active; }
+  get isReady(): boolean { return this.ready && !this.closed && !this.active && !this.lost; }
   check(): void { if (this.closed) throw new ConnectionCancelled(); }
   connect(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void = () => {}, retries = 1): Promise<void> {
     if (this.active) return this.active;
     if (this.closed) return Promise.reject(new ConnectionCancelled());
     const work = this.run(setup, progress, retries);
     this.active = work;
-    void work.then(() => { this.active = undefined; }, () => { this.active = undefined; });
+    const first = goFirst(), over = () => { this.active = undefined; first(); };
+    void work.then(over, over);
     return work;
   }
   recover(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void): void {
     if (!this.isReady) return;
+    const giveUp = () => {
+      this.lost = true; progress('Reconnect failed — tap to retry');
+      void this.look(setup).catch(() => { /* closed while looking */ });
+    };
+    // Found by a look less than a minute ago: the device comes and goes, so go on looking instead of starting over.
+    if (Date.now() - this.foundAt < 60000) { giveUp(); return; }
     void this.connect(setup, progress, 3).catch(e => {
       bluetoothLog(`${this.device.name ?? 'BLE'} recovery stopped: ${bluetoothError(e)}`);
-      if (!this.closed) progress('Reconnect failed — tap to retry');
+      if (!this.closed) { this.looks = 0; giveUp(); }
     });
+  }
+  /** One ordinary try now and then, for as long as the device stays away. Silent, so the rider's buttons stay as they are. */
+  private async look(setup: (a: Attempt) => Promise<void>): Promise<void> {
+    const name = `${this.device.name ?? 'BLE'} [${this.device.id}]`;
+    let last = '';
+    for (;;) {
+      const n = this.looks++;
+      await pause(n < 20 ? 15000 : n < 40 ? 30000 : 60000, this.abort.signal);
+      const turn = lookTail.then(() => this.lookOnce(setup)); // lost devices take turns
+      lookTail = turn.catch(() => {});
+      try { await turn; bluetoothLog(`${name}: back after ${n + 1} looks`); return; }
+      catch (e) { this.check(); const why = bluetoothError(e); if (why !== last) bluetoothLog(`${name}: still away: ${last = why}`); }
+    }
+  }
+  private async lookOnce(setup: (a: Attempt) => Promise<void>): Promise<void> {
+    while (goingFirst || pageHidden()) await pause(1000, this.abort.signal);
+    this.check();
+    if (pendingGatt.has(this.device.id)) throw new Error('Previous GATT connection is still settling');
+    const look = new AbortController(), stop = () => look.abort(); looking = look;
+    this.abort.signal.addEventListener('abort', stop, { once: true });
+    const work = tail.then(() => this.setupOnce(setup, () => {}, look.signal, true)); tail = work.catch(() => {});
+    try { await work; } finally { looking = undefined; this.abort.signal.removeEventListener('abort', stop); }
+  }
+  private async setupOnce(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void, signal: AbortSignal, quiet = false): Promise<void> {
+    this.check(); const a = new Attempt(this.device, signal, progress, quiet); this.attempt = a;
+    try { await awaitPreviousGatt(this.device, signal); a.check(); await setup(a); a.check(); this.ready = true; this.lost = false; if (quiet) this.foundAt = Date.now(); }
+    catch (e) {
+      a.valid = false; this.cleanup();
+      try { this.device.gatt?.disconnect(); } catch { /* bridge may already be closed */ }
+      await a.drain();
+      // Keep other setup transactions out while the native bridge processes cancellation.
+      await pause(500);
+      throw e;
+    } finally { a.valid = false; this.attempt = undefined; }
   }
   private async run(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void, retries: number): Promise<void> {
     for (let n = 0; ; n++) {
@@ -121,19 +181,7 @@ export class ConnectionLifecycle {
         progress(`Waiting ${seconds}s before reconnecting`);
         await pause(seconds * 1000, this.abort.signal);
       }
-      const transaction = async () => {
-        this.check(); const a = new Attempt(this.device, this.abort.signal, progress); this.attempt = a;
-        try { await awaitPreviousGatt(this.device, this.abort.signal); a.check(); await setup(a); a.check(); this.ready = true; }
-        catch (e) {
-          a.valid = false; this.cleanup();
-          try { this.device.gatt?.disconnect(); } catch { /* bridge may already be closed */ }
-          await a.drain();
-          // Keep other setup transactions out while the native bridge processes cancellation.
-          await pause(500);
-          throw e;
-        } finally { a.valid = false; this.attempt = undefined; }
-      };
-      const queued = serializeBluetooth(transaction, this.abort.signal);
+      const queued = serializeBluetooth(() => this.setupOnce(setup, progress, this.abort.signal), this.abort.signal);
       try { await queued; return; }
       catch (e) { if (this.closed || n >= retries) throw e; }
     }

@@ -1,4 +1,4 @@
-// Watershed flora and stone, second generation: crisp shapes instead of noise-displaced blobs.
+// Watershed flora and stone: crisp shapes.
 // - Pines: stacked star-shaped skirts (jagged drooping tips, a concave underside), lighter needle tips, dark notches.
 // - Broadleaf: a crown built from a dozen leaf clumps around a core, darker inside and below.
 // - Rocks: chunks cut by random planes (flat faces, sharp edges), mossy on top.
@@ -7,11 +7,11 @@
 // No textures; everything is procedural and instanced.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { noise3 } from './models';
+import { noise3, swayGlsl } from './models';
 
 const h1 = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
-/** Bake per-vertex colours with `fn(x, y, z, nx, ny, nz)` (normals must exist). */
+/** Bake per-vertex colours with `fn(position, normal, out)` (normals must exist). */
 function bake(g: THREE.BufferGeometry, fn: (p: THREE.Vector3, n: THREE.Vector3, out: THREE.Color) => void): THREE.BufferGeometry {
   const P = g.getAttribute('position') as THREE.BufferAttribute, N = g.getAttribute('normal') as THREE.BufferAttribute;
   const col = new Float32Array(P.count * 3), p = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color();
@@ -57,7 +57,7 @@ function skirt(R: number, H: number, yBase: number, N: number, seed: number): TH
   return g.toNonIndexed();
 }
 
-/** A conifer about 4 tall (crown from y ≈ 0.6), same footprint as the old pine so placement is unchanged. */
+/** A conifer about 4 tall (crown from y ≈ 0.6). */
 export function pineGeometry2(lod = 0): THREE.BufferGeometry {
   const tiers = lod ? [[1.3, 1.5, 0.55], [0.95, 1.35, 1.55], [0.55, 1.35, 2.55]] : [[1.32, 1.25, 0.5], [1.08, 1.15, 1.25], [0.84, 1.1, 1.98], [0.58, 1.05, 2.68], [0.32, 1.0, 3.3]];
   return mergeGeometries(tiers.map(([r, h, y], k) => skirt(r, h, y, lod ? 6 : 8, k * 17 + 3)))!;
@@ -65,7 +65,7 @@ export function pineGeometry2(lod = 0): THREE.BufferGeometry {
 
 const LEAF = { light: new THREE.Color(0x9ccc5a), mid: new THREE.Color(0x5a9a34), dark: new THREE.Color(0x24501e) };
 
-/** A rounded crown of leaf clumps around a core, centred near y = 2.3 (same footprint as the old broadleaf). */
+/** A rounded crown of leaf clumps around a core, centred near y = 2.3. */
 export function broadleafGeometry2(lod = 0): THREE.BufferGeometry {
   const C = new THREE.Vector3(0, 2.3, 0), RX = 1.15, RY = 0.95;
   const parts: THREE.BufferGeometry[] = [];
@@ -81,7 +81,7 @@ export function broadleafGeometry2(lod = 0): THREE.BufferGeometry {
     g.translate(C.x + Math.cos(a) * r * RX * 0.92, C.y + y * RY * 0.9, C.z + Math.sin(a) * r * RX * 0.92);
     parts.push(g);
   }
-  const m = mergeGeometries(parts.map((p) => p.toNonIndexed()))!;
+  const m = mergeGeometries(parts)!;
   // per-vertex jitter so clump spheres aren't perfect, then smooth normals within each clump
   const P = m.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < P.count; i++) {
@@ -111,7 +111,8 @@ export function trunkGeometry2(): THREE.BufferGeometry {
 
 const ROCK = { lo: new THREE.Color(0x726a60), hi: new THREE.Color(0xb0a696), moss: new THREE.Color(0x5f7a3a) };
 
-/** A stone chunk: an icosphere cut by random planes (flat faces, sharp edges), flattened, mossy on its upper faces. */
+/** A stone chunk: an icosphere cut by random planes (flat faces, sharp edges), flattened, mossy on its upper faces.
+ *  `seed` picks the shape (one per instanced mesh). */
 export function rockGeometry(seed = 3, detail = 2): THREE.BufferGeometry {
   const g = new THREE.IcosahedronGeometry(1, detail);
   const P = g.getAttribute('position') as THREE.BufferAttribute, v = new THREE.Vector3();
@@ -126,15 +127,14 @@ export function rockGeometry(seed = 3, detail = 2): THREE.BufferGeometry {
     v.multiplyScalar(1 + noise3(v.x * 2 + seed, v.y * 2, v.z * 2) * 0.05);
     P.setXYZ(i, v.x * 1.1, v.y * 0.68, v.z * 0.92);
   }
-  const f = g.toNonIndexed(); f.deleteAttribute('uv');
-  f.computeVertexNormals();   // non-indexed: flat faces
-  return bake(f, (p, n, c) => {
+  g.deleteAttribute('uv');
+  g.computeVertexNormals();   // non-indexed: flat faces
+  return bake(g, (p, n, c) => {
     c.copy(ROCK.lo).lerp(ROCK.hi, Math.min(1, Math.max(0, (p.y + 0.6) / 1.1)));
     if (n.y > 0.55) c.lerp(ROCK.moss, Math.min(0.75, (n.y - 0.55) * 2.2) * (0.6 + 0.4 * h1(Math.round(p.x * 9 + p.z * 13))));
   });
 }
 
-/** Several rock variants merged side by side would break instancing; pick one per mesh via `seed`. */
 export function pebbleGeometry2(): THREE.BufferGeometry {
   const g = rockGeometry(7, 1); g.scale(0.26, 0.26, 0.26); return g;
 }
@@ -165,23 +165,15 @@ float flCell(vec3 p, out vec3 off, out float f2, out float id) {
  * size (object space), `stretch` squashes it per axis (pines: flatter needle clumps), `bump` is how hard each cluster
  * bulges toward the light.
  */
-export function foliageMaterial(time: { value: number }, o: { amount?: number; base?: number; freq?: number; stretch?: [number, number, number]; bump?: number; tint?: number } = {}): THREE.MeshStandardMaterial {
-  const amount = o.amount ?? 0.07, base = o.base ?? 0.6, freq = o.freq ?? 3.2, st = o.stretch ?? [1, 1, 1], bump = o.bump ?? 0.9;
+export function foliageMaterial(time: { value: number }, o: { amount?: number; freq?: number; stretch?: [number, number, number]; bump?: number } = {}): THREE.MeshStandardMaterial {
+  const amount = o.amount ?? 0.07, base = 0.6, freq = o.freq ?? 3.2, st = o.stretch ?? [1, 1, 1], bump = o.bump ?? 0.9;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = time;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uWind; varying vec3 vLeafP;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vLeafP = position;
-      #ifdef USE_INSTANCING
-        vec3 ip = instanceMatrix[3].xyz; vLeafP += ip * 0.37;
-      #else
-        vec3 ip = vec3(0.0);
-      #endif
-      float sw = sin(uWind * 1.4 + ip.x * 0.31 + ip.z * 0.23) + 0.4 * sin(uWind * 3.1 + ip.x * 0.7);
-      float bend = ${amount.toFixed(3)} * max(0.0, position.y - ${base.toFixed(3)}) * max(0.0, position.y - ${base.toFixed(3)});
-      transformed.x += sw * bend; transformed.z += sw * bend * 0.45;`);
+      .replace('#include <begin_vertex>', `${swayGlsl(amount, base)}
+      vLeafP = position + ip * 0.37;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vLeafP;\n${NOISE3}`)
       .replace('#include <color_fragment>', `#include <color_fragment>

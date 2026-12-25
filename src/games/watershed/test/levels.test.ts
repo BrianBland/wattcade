@@ -4,8 +4,8 @@ import { planMinutes } from '../sim/plan';
 import { progressLine } from '../card';
 
 const M = (o: Partial<LevelMetrics> = {}): LevelMetrics => ({
-  deepestCut: 0, carved: 0, delta: 0, toSea: 0, flour: 0, planks: 0, harvests: 0, drownedS: 0, surgesHeld: 0, surgesLost: 0,
-  floodS: 0, damHealth: 1, damBroken: false, damBrokenAt: 0, salmonHome: 0, salmonLost: 0, bandPct: 0, t: 0, ...o,
+  deepestCut: 0, carved: 0, delta: 0, flour: 0, harvests: 0, drownedS: 0, surgesHeld: 0, surgesLost: 0,
+  floodS: 0, damHealth: 1, damBroken: false, damBrokenAt: 0, salmonHome: 0, salmonLost: 0, bandPct: 0, ...o,
 });
 
 describe('watershed campaign levels', () => {
@@ -46,8 +46,7 @@ describe('watershed campaign levels', () => {
     expect(r.update(M({ flour: 100, bandPct: 95 }), false)).toBe(null);
     expect(r.drops()).toBe(0);                                   // bonus met, goal not: nothing yet
     expect(r.view(M({ flour: 120 })).goal.progress).toBeCloseTo(0.5);
-    expect(r.update(M({ flour: 240, bandPct: 95, t: 600 }), false)).toBe('done');
-    expect(r.doneAt).toBe(600);
+    expect(r.update(M({ flour: 240, bandPct: 95 }), false)).toBe('done');
     expect(r.drops()).toBe(2);
     expect(r.update(M({ flour: 500, bandPct: 70 }), true)).toBe(null);   // stays done
     expect(r.drops()).toBe(2);                                   // 7 min of flour, but band fell under 80%

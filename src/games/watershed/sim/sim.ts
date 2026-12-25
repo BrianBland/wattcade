@@ -3,7 +3,7 @@ import { damp, fastCadence } from '../../../core/feel';
 import { bandMid, makePlan, planAt, planMinutes, RIDE_BLURB, RIDE_LENGTHS, type Block, type Phase, type Style } from './plan';
 import { DEFAULT_SKY, Sky, type Puff, type SunSpot } from './sky';
 import type { WatershedSave } from '../card';
-import { makeTerrain, NX, type Terrain } from './terrain';
+import { crest, lowestSaddle, makeTerrain, NX, type Terrain } from './terrain';
 import { DEFAULT_SALMON, SalmonRun, type Predator } from './salmon';
 import { Jobs, type Dam, type Field, type Mill, type Objective } from './objectives';
 import { dealEvents, GeoEvents, type EventKind, type GeoEvent } from './events';
@@ -14,14 +14,14 @@ import { FREE_RIDE, LEVELS, LevelRun, levelById, levelPlan, levelsCleared, sugge
  * `length` (minutes) skips the pre-game menu; `menu: false` skips it with the saved/default length. `skipWarmup`
  * starts at the rain (the menu's default; the rider can toggle it there).
  */
-export interface WatershedOpts { seed?: number; autopilot?: boolean; terrainSeed?: number; length?: number; menu?: boolean; skipWarmup?: boolean; /** force the geological event deck (else dealt from the seed) */ events?: EventKind[];
+export interface WatershedOpts { autopilot?: boolean; terrainSeed?: number; length?: number; menu?: boolean; skipWarmup?: boolean; /** force the geological event deck (else dealt from the seed) */ events?: EventKind[];
   /** Play this campaign level (skips the menu); 'free' = Free Ride. */ level?: string }
 
 /** One entry in the pre-game level picker. */
-export interface MenuLevel { id: string; n: number; name: string; blurb: string; goal: string; bonus: string[]; minutes: number; drops: number; locked: boolean; blocks: Array<{ phase: Phase; minutes: number }> }
+interface MenuLevel { id: string; n: number; name: string; blurb: string; goal: string; bonus: string[]; minutes: number; drops: number; locked: boolean; blocks: Array<{ phase: Phase; minutes: number }> }
 
 export interface WatershedSnapshot {
-  t: number; over: boolean;
+  t: number;
   nx: number; ny: number; coastY: number; ridges: number[];
   /** Live grids (shared, not copied): heights, start heights, erodibility, water depth. */
   h: Float32Array; h0: Float32Array; hard: Float32Array; w: Float32Array;
@@ -32,15 +32,15 @@ export interface WatershedSnapshot {
   block: { index: number; name: string; hint: string; style: Style; left: number; ftp: number; rpm?: { min: number; max?: number } };
   blocks: Array<{ name: string; style: Style; minutes: number }>;
   rideS: number;
-  cadence: number; cadNorm: number; rpmLow: number; rpmHigh: number; dropVol: number; inBand: boolean; bandBonus: number;
-  carved: number; delta: number; deepestCut: number; toSea: number; bandS: number;
+  cadence: number; cadNorm: number; rpmLow: number; rpmHigh: number; inBand: boolean;
+  carved: number; delta: number; deepestCut: number; toSea: number;
   /**
    * The pre-game menu (null once the ride has started): the campaign levels plus Free Ride (`levels`, `level` = the
    * selected index); Free Ride's ride lengths are `options` (`sel` = the selected length).
    */
   menu: { level: number; levels: MenuLevel[]; drops: number; maxDrops: number;
     sel: number; left: number; skipWarmup: boolean; /** `length` = the menu choice; `minutes` = what the ride actually lasts (shorter without the warm-up). */
-    options: Array<{ length: number; minutes: number; blurb: string; blocks: Array<{ phase: Phase; minutes: number }> }> } | null;
+    options: Array<{ length: number; minutes: number; blurb: string }> } | null;
   /** The campaign level being played (null in Free Ride). */
   level: LevelView | null;
   /** Geological events this ride (pending/warning/active/done), and the ground-material grid (lava/scorched/debris). */
@@ -51,11 +51,11 @@ export interface WatershedSnapshot {
   springs: Array<{ x: number; share: number }>;
   /**
    * The cadence surge (the phase's boost): spin `surgeRpm` above your recent cadence (`base`) to set it off. `ready` once
-   * you've settled back near your cadence for `boostCooldown` s (`fill` 0..1 toward that).
+   * you've settled back near your cadence for `boostCooldown` s.
    */
-  boost: { active: boolean; ready: boolean; cd: number; total: number; base: number; at: number; fill: number };
+  boost: { active: boolean; ready: boolean; base: number; at: number };
   sky: SkyView;
-  jobs: { mills: Mill[]; village: Jobs['village']; fields: Field[]; dam: Omit<Dam, 'added' | 'base' | 'cells'> | null; objective: Objective | null;
+  jobs: { mills: Mill[]; village: Jobs['village']; fields: Field[]; dam: Omit<Dam, 'added' | 'base' | 'cells' | 'height' | 'rate'> | null; objective: Objective | null;
     /** Millbrook's levee (campaign level 5): 0..1 built. */ levee: number | null };
   salmon: SalmonView | null;
   /** Recent one-shot cues for the renderer (sounds, popups); ids increase. */
@@ -67,22 +67,22 @@ export interface WatershedSnapshot {
   current: { x: number; y: number; steering: boolean; /** heading (rad): 0 = straight down the valley, + = toward +x */ head: number } | null;
 }
 
-export interface SkyView {
+interface SkyView {
   vapor: number; x: number; y: number; size: number; radius: number; seaY: number; inSun: boolean;
-  sun: SunSpot[]; puffs: Puff[]; caught: number; missed: number; rained: number; raining: number; springX: number;
+  sun: SunSpot[]; puffs: Puff[]; caught: number; rained: number; raining: number;
 }
 export interface Cue { id: number; type: string; data?: Record<string, number | string | boolean> }
 export interface SalmonView {
-  run: number; y: number; lane: number; home: number; lost: number; alive: number; forkAhead: boolean;
+  run: number; y: number; lane: number; home: number; lost: number; alive: number;
   /** Seconds left in this run's camera intro (school holds still), and its full length. */
   intro: number; introTotal: number;
   /** Upstream unit vector (grid) at the leader, and the river centreline every 4 rows (grid x, y). */
   heading: { x: number; y: number }; path: Array<[number, number]>;
-  needLeap: boolean; leaping: boolean; stuck: boolean; restarting: boolean;
+  needLeap: boolean; leaping: boolean; restarting: boolean;
   leader: { x: number; y: number };
   fish: Array<{ x: number; y: number; alive: boolean }>;
-  /** x = bear's bank / eagle's target (grid x); cx = channel centre at the predator's row. */
-  predators: Array<Predator & { x: number; cx: number }>;
+  /** x = bear's bank / eagle's target (grid x). */
+  predators: Array<Predator & { x: number }>;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -92,7 +92,7 @@ const DEG = Math.PI / 180;
 export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): GameSim & { snapshot(): WatershedSnapshot } {
   const tn = ctx.tuning;
   const tun = {
-    planScale: tn.num('planScale', 1, 0.1, 2, 0.05, 'Multiply every block length (1 = the 45 min ride)'),
+    planScale: tn.num('planScale', 1, 0.1, 2, 0.05, 'Multiply every block length'),
     warmCloud: tn.num('warmCloud', 90, 0, 200, 5, 'Cloud size a skipped warm-up starts the rain with'),
     flowPerFtp: tn.num('flowPerFtp', 16, 2, 60, 1, 'Water volume per second at 1.0 FTP'),
     volHeavy: tn.num('volHeavy', 0.6, 0.1, 2, 0.02, 'Parcel volume at low cadence (heavy, carving)'),
@@ -176,8 +176,8 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   let boostT = 0, view: 'overview' | 'follow' = 'overview', look = 0;
   /** Cadence surge: your recent cadence (slow follower), seconds settled near it (arms the next surge), armed. */
   let baseCad = 0, settledS = 0, surgeArmed = false;
-  /** The rider's current marker (river blocks): grid position, seconds since the last steering input, passes made. */
-  const cur = { x: NX / 2, y: 4, idle: 99, passes: 0, head: 0 };
+  /** The rider's current marker (river blocks): grid position, seconds since the last steering input. */
+  const cur = { x: NX / 2, y: 4, idle: 99, head: 0 };
   const sky = new Sky(terrain.nx, terrain.ny, terrain.coastY, ctx.rng);
   let raining = 0;
   /** The springs (largest first). The first is the one the rider steers; the others stay where the rain put them. */
@@ -245,10 +245,9 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     if (levelDef.logDam) {
       // the old log dam stands across the natural first crossing (ridge 1's lowest saddle), its crest a little under
       // the next-lowest saddle so the lake behind it spills over the logs (not around them)
-      const crest = (q: { x: number; ridge: number }) => terrain.h[q.ridge * terrain.nx + q.x];
-      const r1 = terrain.saddles.filter((q) => q.ridge === terrain.ridges[0]), s = r1.reduce((a, q) => (crest(q) < crest(a) ? q : a));
-      const next = Math.min(...r1.filter((q) => q !== s).map(crest));
-      jobs.logDam(s.x, s.ridge, clamp(next - crest(s) - 0.4, 0.5, tun.logDamHeight()), tun.logDamHard());
+      const s = lowestSaddle(terrain, terrain.ridges[0]);
+      const next = Math.min(...terrain.saddles.filter((q) => q.ridge === s.ridge && q !== s).map((q) => crest(terrain, q)));
+      jobs.logDam(s.x, s.ridge, clamp(next - crest(terrain, s) - 0.4, 0.5, tun.logDamHeight()), tun.logDamHard());
     }
     if (levelDef.tools?.includes('levee')) jobs.planLevee(tun.leveeHeight());
   };
@@ -271,12 +270,12 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   const metrics = (): LevelMetrics => {
     const d = jobs.dam;
     return {
-      deepestCut, carved, delta, toSea: water.stats.toSea,
-      flour: jobs.mills[0].output, planks: jobs.mills[1].output, harvests: jobs.harvests, drownedS: jobs.drownedS,
+      deepestCut, carved, delta,
+      flour: jobs.mills[0].output, harvests: jobs.harvests, drownedS: jobs.drownedS,
       surgesHeld: lm.surgesHeld, surgesLost: lm.surgesLost, floodS: jobs.village.floodS,
       damHealth: d && d.kind === 'log' ? d.health : 1, damBroken: !!d && d.kind === 'log' && d.broken, damBrokenAt: lm.damBrokenAt,
       salmonHome: salmon.home, salmonLost: salmon.lost,
-      bandPct: Math.round((100 * bandS) / Math.max(1, lm.bandSoFar)), t,
+      bandPct: Math.round((100 * bandS) / Math.max(1, lm.bandSoFar)),
     };
   };
   /** The level goal as a job-style objective (so the HUD bar and the target marker show it). */
@@ -299,7 +298,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     gateCued = false;
     cue('gate', { x: Math.round(gx), y: Math.round(gy) });
   };
-  const toggleView = () => { view = view === 'follow' ? 'overview' : 'follow'; cue('view', { view }, false); };
+  const toggleView = () => { view = view === 'follow' ? 'overview' : 'follow'; };
   /** The ride score: every phase of the cycle counts. */
   const score = () => Math.max(0, Math.round(sky.vapor * 2 + sky.puffsCaught * 3 + sky.rained * 0.05 + carved / 20 + delta / 20
     + salmon.home * 20 + (100 * bandS / Math.max(1, bandedS)) * 5
@@ -309,13 +308,13 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     const L = salmon.pos(salmon.y, salmon.lane);
     return {
       run: salmon.run, y: salmon.y, lane: salmon.lane, home: salmon.home, lost: salmon.lost, alive: salmon.alive(),
-      forkAhead: salmon.forkAhead(), needLeap: salmon.needLeap, leaping: salmon.leaping, stuck: salmon.stuck, restarting: salmon.y <= 4,
+      needLeap: salmon.needLeap, leaping: salmon.leaping, restarting: salmon.y <= 4,
       intro: salmon.intro, introTotal: salmon.introTotal,
       heading: salmon.heading(salmon.y),
       path: Array.from({ length: Math.ceil(terrain.ny / 4) }, (_, k) => { const p = salmon.pos(k * 4, 0); return [p.x, p.y] as [number, number]; }),
       leader: L,
       fish: salmon.fish.map((f) => ({ ...salmon.pos(salmon.y + f.dy, f.lane), alive: f.alive })),
-      predators: salmon.predators.map((p) => ({ ...p, x: salmon.pos(p.y, p.kind === 'bear' ? p.side * 1.25 : p.lane).x, cx: salmon.pos(p.y, 0).x })),
+      predators: salmon.predators.map((p) => ({ ...p, x: salmon.pos(p.y, p.kind === 'bear' ? p.side * 1.25 : p.lane).x })),
     };
   };
 
@@ -338,7 +337,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   const sim = {
     update(dt: Seconds) {
       if (menu) {
-        // pre-game menu: pick the ride length (◀▶ / ▲▼ / shifters, Y toggles the warm-up, A starts, or taps); auto-starts after 25 s
+        // pre-game menu (or taps): A starts, Y toggles the warm-up; auto-starts after 25 s
         ctx.resistance.clear('flow');
         const input = ctx.input();
         // ◀▶ / shifters: level (locked levels are skipped); ▲▼: Free Ride's length
@@ -400,9 +399,8 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
       }
       ctx.resistance.set({ id: 'flow', mode: 'erg', ftpFraction: +at.ftp.toFixed(3) });
       for (const c of geo.update(dt, at.index, at.blockT, b.minutes * 60 * scale, water.w)) {
-        if (c.type === 'eventWarn') cue('eventWarn', { kind: c.kind }, false);
-        else if (c.type === 'eventHit') cue('eventHit', { kind: c.kind, x: +c.x.toFixed(1), y: +c.y.toFixed(1) });
-        else cue('eventDone', { kind: c.kind });
+        if (c.type === 'eventHit') cue('eventHit', { kind: c.kind, x: +c.x.toFixed(1), y: +c.y.toFixed(1) });
+        else if (c.type === 'eventDone') cue('eventDone', { kind: c.kind });
       }
 
       const bike = ctx.bike(), input = ctx.input();
@@ -445,7 +443,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         if (p === 'shiftUpL') dart -= 1; else if (p === 'shiftDnL') dart -= 0.35;
         else if (p === 'shiftUpR') dart += 1; else if (p === 'shiftDnR') dart += 0.35;
         else if (p === 'y') toggleView();
-        else if (p === 'z') { look++; cue('look', { n: look }, false); }
+        else if (p === 'z') look++;
         else if (p === 'a' && tools.includes('gate') && river && !at.done) placeGate(cur.x, cur.y);
       }
       for (const a of pendingActions.splice(0)) {   // taps on the world, for riders without a controller
@@ -476,7 +474,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         for (const c of sky.evaporate(dt, { cadNorm, power: flowing ? powerFrac * (boosting ? 1.6 : 1) : 0, steer, nudge: dart, autopilot: ap }, DEFAULT_SKY)) if (c.type === 'sunlit') cue('sunlit', undefined, false);
       } else if (b.phase === 'cloud') {
         for (const c of sky.drift(dt, at.blockT / (b.minutes * 60 * scale), { steer, nudge: dart, autopilot: ap, reach: boosting ? 1.6 : 1 }, DEFAULT_SKY)) {
-          if (c.type === 'puff') cue('cloudlet', { size: +c.size.toFixed(1) }); else cue('cloudletMissed', undefined, false);
+          if (c.type === 'puff') cue('cloudlet', { size: +c.size.toFixed(1) });
         }
       } else if (b.phase === 'rain') {
         flow = flowing ? tun.flowPerFtp() * powerFrac * sky.rainFactor(DEFAULT_SKY) * (boosting ? 1.8 : 1) : 0;
@@ -507,8 +505,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         if (o?.kind === 'harvest' && o.target) goal = o.target.x + (o.target.x < NX / 2 ? 6 : -6);
         // a gate level: gate the easy (lowest) ridge-1 saddle once the river runs (again if it washes out), then steer for the mill
         if (tools.includes('gate') && river && (!jobs.dam || jobs.dam.broken) && at.blockT > 20) {
-          const crest = (q: { x: number; ridge: number }) => terrain.h[q.ridge * terrain.nx + q.x];
-          const s = terrain.saddles.filter((q) => q.ridge === terrain.ridges[0]).reduce((a, q) => (crest(q) < crest(a) ? q : a));
+          const s = lowestSaddle(terrain, terrain.ridges[0]);
           if (Math.abs(s.x - jobs.mills[0].x) > 6) placeGate(s.x, terrain.ridges[0] - 6);
         }
         sourceX += clamp(goal - sourceX, -tun.steerRate() * dt, tun.steerRate() * dt);
@@ -548,7 +545,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         if (cur.idle > 4 && n >= 3) cur.x += clamp(cx / n - cur.x, -2 * dt, 2 * dt);
         // a valley wall turns it back down the valley
         if (cur.x < 6 || cur.x > NX - 6) { cur.x = clamp(cur.x, 6, NX - 6); cur.head = damp(cur.head, 0, 3, dt); }
-        if (cur.y >= terrain.coastY - 3) { cur.y = 4; cur.x = sourceX; cur.head = 0; cur.passes++; cue('currentTop', { passes: cur.passes }, false); }
+        if (cur.y >= terrain.coastY - 3) { cur.y = 4; cur.x = sourceX; cur.head = 0; }
         if (cur.y < 12) sourceX = cur.x;
         pull = { x: cur.x, y: cur.y, r: tun.currentRows(), reach: 30, k: tun.currentK(), max: tun.currentMax(), push: tun.currentPush() * Math.sin(cur.head) };
       } else { cur.y = 4; cur.x = sourceX; cur.head = 0; }
@@ -623,15 +620,15 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     snapshot(): WatershedSnapshot {
       const at = planAt(t, scale, plan);
       return {
-        t, over: t >= rideS,
+        t,
         nx: terrain.nx, ny: terrain.ny, coastY: terrain.coastY, ridges: terrain.ridges,
         h: terrain.h, h0: terrain.h0, hard: terrain.hard, w: water.w,
         n: water.n, px: water.x, py: water.y, pvx: water.vx, pvy: water.vy, pvol: water.vol, psed: water.sed,
         version: water.version, sourceX,
         block: { index: at.index, name: at.block.name, hint: at.block.hint, style: at.block.style, left: at.blockLeft, ftp: at.ftp, rpm: at.block.rpm },
         blocks: plan.map((b) => ({ name: b.name, style: b.style, minutes: b.minutes * scale })),
-        rideS, cadence, cadNorm, rpmLow: tun.rpmLow(), rpmHigh: tun.rpmHigh(), dropVol, inBand, bandBonus: bonus,
-        carved, delta, deepestCut, toSea: water.stats.toSea, bandS,
+        rideS, cadence, cadNorm, rpmLow: tun.rpmLow(), rpmHigh: tun.rpmHigh(), inBand,
+        carved, delta, deepestCut, toSea: water.stats.toSea,
         menu: menu ? {
           level: menuLevel, drops: campaign.drops, maxDrops: LEVELS.length * 3,
           levels: ENTRIES.map((id, k): MenuLevel => {
@@ -640,14 +637,14 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
               minutes: planMinutes(p), drops: d ? Math.min(3, prevSave.levels?.[id] ?? 0) : 0, locked: !isOpen(k), blocks: p.map((x) => ({ phase: x.phase, minutes: x.minutes })) };
           }),
           sel: menuSel, left: Math.max(0, 25 - menuT), skipWarmup,
-          options: RIDE_LENGTHS.map((m) => { const p = makePlan(m, skipWarmup); return { length: m, minutes: planMinutes(p), blurb: RIDE_BLURB[m], blocks: p.map((b) => ({ phase: b.phase, minutes: b.minutes })) }; }),
+          options: RIDE_LENGTHS.map((m) => { const p = makePlan(m, skipWarmup); return { length: m, minutes: planMinutes(p), blurb: RIDE_BLURB[m] }; }),
         } : null,
         events: geo.events.map(({ edits, marks, ...e }) => (void edits, void marks, e)), mat: geo.mat,
-        phase: at.block.phase, view, springs: [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)], boost: { active: boostT > 0, ready: surgeArmed, cd: surgeArmed ? 0 : Math.max(0, tun.boostCooldown() - settledS), total: tun.boostCooldown(), base: baseCad, at: baseCad + tun.surgeRpm(), fill: surgeArmed ? 1 : Math.min(1, settledS / Math.max(0.1, tun.boostCooldown())) },
-        sky: { vapor: sky.vapor, x: sky.x, y: sky.y, size: sky.size, radius: sky.radius, seaY: sky.seaY, inSun: sky.inSun, sun: sky.sun, puffs: sky.puffs, caught: sky.puffsCaught, missed: sky.puffsMissed, rained: sky.rained, raining, springX: sky.springX() },
+        phase: at.block.phase, view, springs: [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)], boost: { active: boostT > 0, ready: surgeArmed, base: baseCad, at: baseCad + tun.surgeRpm() },
+        sky: { vapor: sky.vapor, x: sky.x, y: sky.y, size: sky.size, radius: sky.radius, seaY: sky.seaY, inSun: sky.inSun, sun: sky.sun, puffs: sky.puffs, caught: sky.puffsCaught, rained: sky.rained, raining },
         jobs: {
           mills: jobs.mills, village: jobs.village, fields: jobs.fields, objective: jobs.objective ?? levelObjective(),
-          dam: jobs.dam ? { kind: jobs.dam.kind, x: jobs.dam.x, y: jobs.dam.y, build: jobs.dam.build, height: jobs.dam.height, rate: jobs.dam.rate, health: jobs.dam.health, broken: jobs.dam.broken } : null,
+          dam: jobs.dam ? { kind: jobs.dam.kind, x: jobs.dam.x, y: jobs.dam.y, build: jobs.dam.build, health: jobs.dam.health, broken: jobs.dam.broken } : null,
           levee: jobs.levee ? jobs.levee.build : null,
         },
         level: levelRun && !menu ? levelRun.view(metrics()) : null,
@@ -663,7 +660,6 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     receive(a: unknown) { if (pendingActions.length < 8 && a && typeof a === 'object') pendingActions.push(a as { type?: string; minutes?: number; skip?: boolean }); },
     summary() {
       measure();
-      const banded = bandedS;
       return {
         score: score(),
         events: geo.events.filter((e) => e.state !== 'pending').map((e) => e.kind).join(' ') || 'none',
@@ -672,7 +668,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         vapor: Math.round(sky.vapor), cloudlets: sky.puffsCaught, rainfall: Math.round(sky.rained),
         carved: Math.round(carved), delta: Math.round(delta), deepestCut: +deepestCut.toFixed(1),
         toSea: Math.round(water.stats.toSea), minutesInBand: +(bandS / 60).toFixed(1),
-        bandPct: Math.round((100 * bandS) / Math.max(1, banded)), blocks: lastBlock + 1, parcels: water.stats.spawned,
+        bandPct: Math.round((100 * bandS) / Math.max(1, bandedS)), blocks: lastBlock + 1, parcels: water.stats.spawned,
         salmonHome: salmon.home, salmonLost: salmon.lost,
         level: levelRun?.def.id ?? FREE_RIDE.id, levelGoal: levelRun?.state === 'done' ? 1 : 0, levelDrops: levelRun?.drops() ?? 0,
         campaignDrops: campaign.drops, levelsCleared: campaign.cleared,

@@ -1,4 +1,4 @@
-// The fixed 45-minute Watershed ride: ERG targets (FTP fraction) and cadence bands per block.
+// The Watershed ride plan (20 to 60 minutes): ERG targets (FTP fraction) and cadence bands per block.
 
 export type Style = 'free' | 'grind' | 'spin' | 'steady' | 'salmon';
 /** Which part of the water cycle a block plays. */
@@ -21,10 +21,10 @@ export interface Block {
   surge?: boolean;
 }
 
-const GRIND = { min: 60, max: 72 }, SPIN = { min: 98 }, STEADY = { min: 82, max: 95 };
+export const GRIND = { min: 60, max: 72 }, SPIN = { min: 98 }, STEADY = { min: 82, max: 95 };
 
-const SURGE = { min: 65, max: 78 };
-const B = {
+export const SURGE = { min: 65, max: 78 };
+export const B = {
   evap: { name: 'Evaporation', hint: 'Warm up. Spin to lift vapor off the sea, and chase the sunlight.', minutes: 4, ftpFrom: 0.5, ftpTo: 0.58, phase: 'evaporate', style: 'steady', rpm: { min: 80 } },
   cloud: { name: 'Gathering cloud', hint: 'Chase the drifting cloudlets to grow your cloud. You can\'t catch them all!', minutes: 4, ftpFrom: 0.62, ftpTo: 0.66, phase: 'cloud', style: 'steady', rpm: STEADY },
   rain: { name: 'Rain on the peaks', hint: 'Grind for a downpour, spin for drizzle. Where you rain, the spring rises.', minutes: 3, ftpFrom: 0.7, ftpTo: 0.72, phase: 'rain', style: 'free' },
@@ -45,7 +45,7 @@ export const WARMUP_PHASES: readonly Phase[] = ['evaporate', 'cloud'];
 /**
  * The ride plan for a length in minutes: the same story at any length. Shorter rides drop still pools and flood
  * cycles (1/2/3/4 surges for 20/30/45/60 min); every block scales to fit (0.5 min steps, at least 1 min) and the
- * salmon run / delta absorb rounding. makePlan(45) is the original 45-minute plan. `skipWarmup` then drops the
+ * salmon run / delta absorb rounding. `skipWarmup` then drops the
  * warm-up phases (the ride gets shorter by their length; the rest is unchanged).
  */
 export function makePlan(minutes: number, skipWarmup = false): Block[] {
@@ -71,16 +71,12 @@ export function makePlan(minutes: number, skipWarmup = false): Block[] {
   return skipWarmup ? out.filter((b) => !WARMUP_PHASES.includes(b.phase)) : out;
 }
 
-export const PLAN: Block[] = makePlan(45);
-
 export const planMinutes = (plan: Block[]): number => plan.reduce((a, b) => a + b.minutes, 0);
 
-export const PLAN_MINUTES = PLAN.reduce((a, b) => a + b.minutes, 0);
-
-export interface PlanAt { index: number; block: Block; ftp: number; blockT: number; blockLeft: number; done: boolean }
+interface PlanAt { index: number; block: Block; ftp: number; blockT: number; blockLeft: number; done: boolean }
 
 /** Where `t` seconds lands in the plan (with every block's length multiplied by `scale`). */
-export function planAt(t: number, scale = 1, plan: Block[] = PLAN): PlanAt {
+export function planAt(t: number, scale: number, plan: Block[]): PlanAt {
   let start = 0;
   for (let index = 0; index < plan.length; index++) {
     const block = plan[index], len = block.minutes * 60 * scale;

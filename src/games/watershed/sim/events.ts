@@ -11,7 +11,7 @@ import { hash2, type Terrain } from './terrain';
 import type { Block } from './plan';
 
 export type EventKind = 'earthquake' | 'landslide' | 'volcano' | 'meteor';
-export const MAT = { none: 0, lava: 1, scorched: 2, debris: 3 } as const;
+export const MAT = { lava: 1, scorched: 2, debris: 3 } as const;
 
 export interface GeoEvent {
   kind: EventKind;
@@ -28,7 +28,7 @@ export interface GeoEvent {
   applied: number;          // fraction of edits applied so far
 }
 
-export type EventCue = { type: 'eventWarn'; kind: EventKind } | { type: 'eventHit'; kind: EventKind; x: number; y: number } | { type: 'eventDone'; kind: EventKind };
+type EventCue = { type: 'eventWarn'; kind: EventKind } | { type: 'eventHit'; kind: EventKind; x: number; y: number } | { type: 'eventDone'; kind: EventKind };
 
 const WARN: Record<EventKind, number> = { earthquake: 4, landslide: 3, volcano: 5, meteor: 4 };
 const DUR: Record<EventKind, number> = { earthquake: 6, landslide: 4, volcano: 25, meteor: 0.6 };
@@ -45,13 +45,12 @@ export function dealEvents(seed: number, plan: Block[], forced?: EventKind[]): G
     for (let k = 0; k < n; k++) kinds.push(pool.splice(Math.floor(r(2 + k) * pool.length), 1)[0]);
     if (r(9) < 0.06) kinds.push('meteor');
   }
-  const idx = (pred: (b: Block, i: number) => boolean) => plan.findIndex(pred);
-  const carve = idx((b) => b.job === 'grist');
+  const carve = plan.findIndex((b) => b.job === 'grist');
   const out: GeoEvent[] = [];
   for (const kind of kinds) {
     const block = kind === 'volcano' ? carve
-      : kind === 'earthquake' ? idx((b) => !!b.beavers)
-      : kind === 'landslide' ? idx((b) => b.job === 'village')
+      : kind === 'earthquake' ? plan.findIndex((b) => !!b.beavers)
+      : kind === 'landslide' ? plan.findIndex((b) => b.job === 'village')
       : (() => { const river = plan.map((b, i) => (i > carve && b.phase === 'river' && !b.job ? i : -1)).filter((i) => i >= 0); return river.length ? river[Math.floor(r(11) * river.length)] : carve + 1; })();
     if (block < 0) continue;
     out.push({ kind, block, frac: kind === 'volcano' ? 0.25 : kind === 'meteor' ? 0.7 : 0.35, state: 'pending', age: 0, x: 0, y: 0, warnS: WARN[kind], durS: DUR[kind], applied: 0 });

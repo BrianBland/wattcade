@@ -5,38 +5,40 @@ import * as THREE from 'three';
 import { SEA, sample } from '../sim/terrain';
 import type { SalmonView, WatershedSnapshot } from '../sim/sim';
 import { salmonGeometry, swimMaterial } from './models';
+import { wrapPi } from './freeCam';
 import { bearModel, eagleModel, poseBear, poseEagle } from './wildlife';
 
 const MAX_FISH = 24;
 
 interface PredObj {
-  g: THREE.Group; kind: 'bear' | 'eagle'; seen: number; shadow: THREE.Mesh | null;
+  g: THREE.Group; seen: number; shadow: THREE.Mesh | null;
   /** Motion bookkeeping: last world position, smoothed speed, gait/wing-beat phase, heading and attitude. */
   last: THREE.Vector3; speed: number; gait: number; yaw: number; roll: number; pitch: number; rear: number; ang: number;
   splashed: boolean; away: THREE.Vector3;
 }
 
+const MAX_SPRAY = 64;
 /** A pool of spray droplets for strikes (instanced, ballistic, render-only). */
 class Splash {
   readonly mesh: THREE.InstancedMesh;
   private p: Float32Array; private v: Float32Array; private life: Float32Array; private next = 0;
   private m = new THREE.Matrix4();
-  constructor(private max = 64) {
-    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshStandardMaterial({ color: 0xeaf8ff, roughness: 0.2, transparent: true, opacity: 0.9 }), max);
+  constructor() {
+    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshStandardMaterial({ color: 0xeaf8ff, roughness: 0.2, transparent: true, opacity: 0.9 }), MAX_SPRAY);
     this.mesh.frustumCulled = false;
-    this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.life = new Float32Array(max);
-    for (let i = 0; i < max; i++) { this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); }
+    this.p = new Float32Array(MAX_SPRAY * 3); this.v = new Float32Array(MAX_SPRAY * 3); this.life = new Float32Array(MAX_SPRAY);
+    for (let i = 0; i < MAX_SPRAY; i++) { this.m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this.m); }
   }
   burst(at: THREE.Vector3, n: number, up: number) {
     for (let k = 0; k < n; k++) {
-      const i = this.next++ % this.max, a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 1.4;
+      const i = this.next++ % MAX_SPRAY, a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 1.4;
       this.p.set([at.x, at.y, at.z], i * 3);
       this.v.set([Math.cos(a) * r, up * (0.6 + Math.random() * 0.6), Math.sin(a) * r], i * 3);
       this.life[i] = 0.7 + Math.random() * 0.4;
     }
   }
   update(dt: number) {
-    for (let i = 0; i < this.max; i++) {
+    for (let i = 0; i < MAX_SPRAY; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
       this.v[i * 3 + 1] -= 12 * dt;
@@ -111,7 +113,6 @@ export class SalmonLayer {
       this.fish.setMatrixAt(idx, this.m);
     });
     for (let idx = all.length; idx <= MAX_FISH; idx++) { this.m.makeScale(0, 0, 0); this.fish.setMatrixAt(idx, this.m); }
-    this.fish.count = MAX_FISH + 1;
     this.fish.instanceMatrix.needsUpdate = true;
     const L = this.shown[0];
     if (L) { this.ring.position.set(L.x, L.y - 0.05, L.z); this.ring.scale.setScalar(1 + 0.1 * Math.sin(time * 5)); }
@@ -148,7 +149,7 @@ export class SalmonLayer {
     // face where it's going when moving, else the water
     const faceWater = pr.side > 0 ? Math.PI / 2 : -Math.PI / 2;
     const want = o.speed > 1.2 ? Math.atan2(-vz, vx) : faceWater;
-    let dy = want - o.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    const dy = wrapPi(want - o.yaw);
     o.yaw += dy * (1 - Math.exp(-dt * 5));
     o.g.position.copy(this.p);
     o.g.rotation.y = o.yaw;
@@ -182,7 +183,7 @@ export class SalmonLayer {
     o.last.copy(this.p);
     const horiz = Math.hypot(v.x, v.z);
     const yaw = horiz > 0.05 ? Math.atan2(-v.z, v.x) : o.yaw;
-    let dyaw = yaw - o.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const dyaw = wrapPi(yaw - o.yaw);
     const k = 1 - Math.exp(-dt * 6);
     o.yaw += dyaw * k;
     const turn = dt > 0 ? dyaw / dt : 0;
@@ -216,7 +217,7 @@ export class SalmonLayer {
       shadow.renderOrder = 3; this.group.add(shadow);
     }
     this.group.add(g);
-    return { g, kind, seen: 0, shadow, last: new THREE.Vector3(), speed: 0, gait: 0, yaw: 0, roll: 0, pitch: 0, rear: 0, ang: Math.random() * Math.PI * 2, splashed: false, away: new THREE.Vector3(1, 0, 0) };
+    return { g, seen: 0, shadow, last: new THREE.Vector3(), speed: 0, gait: 0, yaw: 0, roll: 0, pitch: 0, rear: 0, ang: Math.random() * Math.PI * 2, splashed: false, away: new THREE.Vector3(1, 0, 0) };
   }
   private dropPred(o: PredObj) {
     this.group.remove(o.g);

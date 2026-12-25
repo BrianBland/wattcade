@@ -60,9 +60,9 @@ export interface Emit {
   pull?: { x: number; y: number; r: number; reach: number; k: number; max: number; push?: number };
 }
 
-export const REF_VOL = 0.35;
+const REF_VOL = 0.35;
 
-export interface WaterStats { eroded: number; deposited: number; toSea: number; spawned: number; dropped: number }
+interface WaterStats { eroded: number; deposited: number; toSea: number; spawned: number; dropped: number }
 
 /** Math.hypot of two finite numbers, bit for bit (it scales by the larger one too), without the call's overhead. */
 export function hyp(a: number, b: number): number {
@@ -104,9 +104,9 @@ export class Water {
     this.lo = new Int32Array(t.ny); this.hi = new Int32Array(t.ny); this.gLo = new Int32Array(t.ny); this.gHi = new Int32Array(t.ny);
   }
 
-  step(dt: number, emit: Emit, p: WaterParams, substeps = 2): void {
+  step(dt: number, emit: Emit, p: WaterParams): void {
     this.spawn(dt, emit, p);
-    const h = dt / substeps;
+    const substeps = 2, h = dt / substeps;
     this.pull = emit.pull ?? null;
     for (let k = 0; k < substeps; k++) this.substep(h, emit.erodeMul, p);
     this.thermalAcc += dt;
@@ -326,8 +326,8 @@ export class Water {
   }
 
   /** Let freshly generated terrain slump to its talus angles, then make that the starting surface. */
-  settle(p: WaterParams, maxPasses = 600): void {
-    for (let i = 0; i < maxPasses && this.thermal(p) > 1e-3; i++);
+  settle(p: WaterParams): void {
+    for (let i = 0; i < 600 && this.thermal(p) > 1e-3; i++);
     this.t.h0.set(this.t.h);
   }
 

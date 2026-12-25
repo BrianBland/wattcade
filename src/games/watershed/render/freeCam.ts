@@ -5,7 +5,7 @@ import type { V3 } from './camFit';
 
 export const ZOOM_MIN = 0.12, ZOOM_MAX = 2.6;
 
-export interface FreeCamState {
+interface FreeCamState {
   /** Distance multiplier from the auto camera's target (1 = auto; < 1 closer). */
   zoom: number;
   /** World-space offset of the look-at point on the ground (X, Z). */
@@ -19,30 +19,30 @@ export interface FreeCamState {
 }
 
 /** Elevation (radians above the horizon) of a fully tilted camera: low enough to see a water wheel's face. */
-export const TILT_ELEV = 0.5;
+const TILT_ELEV = 0.5;
 
 export const freeCamHome = (): FreeCamState => ({ zoom: 1, panX: 0, panZ: 0, yaw: 0, lift: 0, tilt: 0 });
 export const freeCamActive = (f: FreeCamState) => Math.abs(f.zoom - 1) > 0.02 || Math.hypot(f.panX, f.panZ) > 0.5 || Math.abs(f.yaw) > 0.02
   || Math.abs(f.lift) > 0.5 || f.tilt > 0.02;
 
 /** Fingers spreading by `factor` (> 1) bring the camera closer. */
-export function zoomBy(f: FreeCamState, factor: number): void {
+function zoomBy(f: FreeCamState, factor: number): void {
   if (!(factor > 0) || !Number.isFinite(factor)) return;
   f.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, f.zoom / factor));
 }
 
+/** The angle in −π..π. */
+export const wrapPi = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 /** Twist: `dAngle` is the change in screen angle (radians, positive = counter-clockwise on screen; a clockwise twist turns the map clockwise). */
-export function rotateBy(f: FreeCamState, dAngle: number): void {
-  f.yaw += dAngle;
-  while (f.yaw > Math.PI) f.yaw -= Math.PI * 2;
-  while (f.yaw < -Math.PI) f.yaw += Math.PI * 2;
+function rotateBy(f: FreeCamState, dAngle: number): void {
+  f.yaw = wrapPi(f.yaw + dAngle);
 }
 
 /**
  * Drag the ground under the finger by (dxPx, dyPx) screen pixels, for the final camera at `pos` looking at `tgt`
  * (vertical fov `fovY`, surface `H` px tall). Dragging right moves the land right; dragging down pulls it toward you.
  */
-export function panBy(f: FreeCamState, dxPx: number, dyPx: number, pos: V3, tgt: V3, fovY: number, H: number): void {
+function panBy(f: FreeCamState, dxPx: number, dyPx: number, pos: V3, tgt: V3, fovY: number, H: number): void {
   const fx = tgt.x - pos.x, fz = tgt.z - pos.z, fl = Math.hypot(fx, fz);
   const dist = Math.hypot(fx, tgt.y - pos.y, fz);
   if (H <= 0 || dist < 1e-6) return;
@@ -85,8 +85,8 @@ export function applyFreeCam(f: FreeCamState, pos: V3, tgt: V3, bounds?: { x0: n
 }
 
 /** Ease the free camera back to the auto camera; returns true once it's home. */
-export function easeHome(f: FreeCamState, dt: number, rate = 6): boolean {
-  const k = 1 - Math.exp(-dt * rate);
+export function easeHome(f: FreeCamState, dt: number): boolean {
+  const k = 1 - Math.exp(-dt * 6);
   f.zoom += (1 - f.zoom) * k; f.panX -= f.panX * k; f.panZ -= f.panZ * k; f.yaw -= f.yaw * k; f.lift -= f.lift * k; f.tilt -= f.tilt * k;
   if (freeCamActive(f)) return false;
   Object.assign(f, freeCamHome());
@@ -94,14 +94,14 @@ export function easeHome(f: FreeCamState, dt: number, rate = 6): boolean {
 }
 
 /** Zoom used when the camera flies to a landmark (fraction of the auto camera's distance). */
-export const FOCUS_ZOOM = 0.2;
+const FOCUS_ZOOM = 0.2;
 
 /**
  * The free-camera state that centres world point `poi` for an auto camera currently looking at `autoTgt`: zoomed in
- * to `zoom` and tilted down to a low angle, so a mill wheel or a dam fills the view.
+ * to FOCUS_ZOOM and tilted down to a low angle, so a mill wheel or a dam fills the view.
  */
-export function focusState(poi: V3, autoTgt: V3, zoom = FOCUS_ZOOM, tilt = 1, yaw = 0): FreeCamState {
-  return { zoom: Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoom)), panX: poi.x - autoTgt.x, panZ: poi.z - autoTgt.z, yaw, lift: poi.y - autoTgt.y, tilt };
+export function focusState(poi: V3, autoTgt: V3, yaw = 0): FreeCamState {
+  return { zoom: FOCUS_ZOOM, panX: poi.x - autoTgt.x, panZ: poi.z - autoTgt.z, yaw, lift: poi.y - autoTgt.y, tilt: 1 };
 }
 
 /**
@@ -114,24 +114,19 @@ export function inwardYaw(poiZ: number, autoPos: V3, autoTgt: V3): number {
   const bx = al > 1e-3 ? ax / al : 1, bz = al > 1e-3 ? az / al : 0;
   const side = Math.max(-1, Math.min(1, -poiZ / 16));   // 0 near the axis, ±1 by the walls: lean the camera toward the centre
   const dx = bx * (1 - Math.abs(side)) + 0.35 * Math.abs(side) * Math.sign(bx || 1), dz = bz * (1 - Math.abs(side)) + side;
-  let yaw = Math.atan2(dz, dx) - Math.atan2(bz, bx);
-  while (yaw > Math.PI) yaw -= Math.PI * 2;
-  while (yaw < -Math.PI) yaw += Math.PI * 2;
-  return yaw;
+  return wrapPi(Math.atan2(dz, dx) - Math.atan2(bz, bx));
 }
 
 /** Ease `f` toward `goal` (a fly-to); returns true once it has arrived. */
-export function easeToward(f: FreeCamState, goal: FreeCamState, dt: number, rate = 3): boolean {
-  const k = 1 - Math.exp(-dt * rate);
-  let dy = goal.yaw - f.yaw;
-  while (dy > Math.PI) dy -= Math.PI * 2;
-  while (dy < -Math.PI) dy += Math.PI * 2;
+export function easeToward(f: FreeCamState, goal: FreeCamState, dt: number): boolean {
+  const k = 1 - Math.exp(-dt * 3);
+  const dy = wrapPi(goal.yaw - f.yaw);
   f.zoom += (goal.zoom - f.zoom) * k; f.panX += (goal.panX - f.panX) * k; f.panZ += (goal.panZ - f.panZ) * k;
   f.yaw += dy * k; f.lift += (goal.lift - f.lift) * k; f.tilt += (goal.tilt - f.tilt) * k;
   return Math.abs(goal.zoom - f.zoom) < 0.01 && Math.hypot(goal.panX - f.panX, goal.panZ - f.panZ) < 0.2 && Math.abs(goal.lift - f.lift) < 0.2;
 }
 
-export interface CamView { pos: V3; tgt: V3; fovY: number; H: number }
+interface CamView { pos: V3; tgt: V3; fovY: number; H: number }
 
 /**
  * Pointer bookkeeping for the gestures, fed by the renderer's pointer/wheel listeners (screen px, ms).
@@ -143,8 +138,6 @@ export class FreeCamGestures {
   private pair: { d: number; a: number; mx: number; my: number } | null = null;
   private tap = { t: -1e9, x: 0, y: 0 };
   private press: { t: number; x: number; y: number; moved: boolean } | null = null;
-  /** Set whenever the player moves the camera (the renderer stops easing home). */
-  touched = false;
 
   constructor(private f: FreeCamState, private view: () => CamView, private onReset: () => void, private onTap?: (x: number, y: number) => void) {}
 
@@ -167,19 +160,15 @@ export class FreeCamGestures {
       if (dx === 0 && dy === 0) return;
       if (p.rotate) rotateBy(this.f, -dx * 0.008);
       else { const v = this.view(); panBy(this.f, dx, dy, v.pos, v.tgt, v.fovY, v.H); }
-      this.touched = true;
       return;
     }
     const now = this.pairInfo(), prev = this.pair;
     this.pair = now;
     if (!now || !prev) return;
     if (prev.d > 1 && now.d > 1) zoomBy(this.f, now.d / prev.d);
-    let da = now.a - prev.a;
-    if (da > Math.PI) da -= Math.PI * 2; else if (da < -Math.PI) da += Math.PI * 2;
-    rotateBy(this.f, -da);
+    rotateBy(this.f, prev.a - now.a);
     const v = this.view();
     panBy(this.f, now.mx - prev.mx, now.my - prev.my, v.pos, v.tgt, v.fovY, v.H);
-    this.touched = true;
   }
 
   up(id: number, t: number) {
@@ -198,7 +187,6 @@ export class FreeCamGestures {
   /** Mouse wheel / trackpad: deltaY > 0 (scroll down) pulls back. */
   wheel(deltaY: number) {
     zoomBy(this.f, Math.exp(-Math.max(-200, Math.min(200, deltaY)) * 0.0025));
-    this.touched = true;
   }
 
   private pairInfo() {

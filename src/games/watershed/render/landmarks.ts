@@ -2,7 +2,7 @@
 import type { WatershedSnapshot } from '../sim/sim';
 
 export type LandmarkId = 'spring' | 'grist' | 'saw' | 'village' | 'dam';
-export interface Landmark { id: LandmarkId; /** grid coords: x across, y downstream */ x: number; y: number }
+interface Landmark { id: LandmarkId; /** grid coords: x across, y downstream */ x: number; y: number }
 
 /** The landmarks that exist right now, in a fixed order (the beaver dam only while it stands). */
 export function landmarks(s: Pick<WatershedSnapshot, 'sourceX' | 'jobs'>): Landmark[] {

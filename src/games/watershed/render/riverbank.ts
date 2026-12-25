@@ -20,7 +20,7 @@ interface Spot { x: number; y: number; kind: number; slot: number; g: number; s:
 interface Frog { at: number; from: THREE.Vector3; to: THREE.Vector3; hop: number; wait: number; yaw: number; slot: number }
 interface Fly { at: number; phase: number; speed: number }
 
-export interface WaterFields {
+interface WaterFields {
   depth: Float32Array;                              // coarse smoothed depth
   speedAt(x: number, y: number): number;
 }

@@ -7,7 +7,7 @@ import { SEA } from '../sim/terrain';
 import { CLOUD_SHADOW_GLSL, NOISE_GLSL } from './glsl';
 
 /** Height encoding shared by the land height textures (one byte): metres in [H_LO, H_LO + H_SPAN]. */
-export const H_LO = -24, H_SPAN = 36;
+const H_LO = -24, H_SPAN = 36;
 export const encodeH = (h: number) => Math.max(0, Math.min(255, Math.round(((h - H_LO) / H_SPAN) * 255)));
 
 export function heightTexture(w: number, h: number): THREE.DataTexture {
@@ -101,7 +101,7 @@ void main() {
   #include <fog_fragment>
 }`;
 
-export interface SeaRects {
+interface SeaRects {
   /** Plane: centre x, width (X), centre z, depth (Z). */
   plane: { x: number; w: number; z: number; d: number; segX: number; segZ: number };
   /** Valley fine height texture and its world origin (x0 = wx(0), z0 = wz(0)). */

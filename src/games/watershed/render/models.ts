@@ -51,13 +51,8 @@ export function smoothNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
-/** Wind sway for instanced trees: bends the crown with height, phase from the instance's world position. */
-export function swayMaterial(mat: THREE.MeshStandardMaterial, time: { value: number }, amount = 0.07, base = 0.6): THREE.MeshStandardMaterial {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uWind = time;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWind;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
+/** The sway itself: declares `ip`, the instance's world position (zero without instancing). */
+export const swayGlsl = (amount: number, base: number) => `#include <begin_vertex>
       #ifdef USE_INSTANCING
         vec3 ip = instanceMatrix[3].xyz;
       #else
@@ -65,7 +60,14 @@ export function swayMaterial(mat: THREE.MeshStandardMaterial, time: { value: num
       #endif
       float sw = sin(uWind * 1.4 + ip.x * 0.31 + ip.z * 0.23) + 0.4 * sin(uWind * 3.1 + ip.x * 0.7);
       float bend = ${amount.toFixed(3)} * max(0.0, position.y - ${base.toFixed(3)}) * max(0.0, position.y - ${base.toFixed(3)});
-      transformed.x += sw * bend; transformed.z += sw * bend * 0.45;`);
+      transformed.x += sw * bend; transformed.z += sw * bend * 0.45;`;
+/** Wind sway for instanced trees: bends the crown with height, phase from the instance's world position. */
+export function swayMaterial(mat: THREE.MeshStandardMaterial, time: { value: number }, amount = 0.07, base = 0.6): THREE.MeshStandardMaterial {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = time;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace('#include <begin_vertex>', swayGlsl(amount, base));
   };
   return mat;
 }
@@ -147,7 +149,7 @@ export function frogGeometry(): THREE.BufferGeometry {
   return merged(parts);
 }
 
-/** A butterfly with two wing pairs (white, tinted per instance) and a dark body. Wings named by group: flap via scale.y. */
+/** A butterfly with two wing pairs (white, tinted per instance) and a dark body. Flap it via scale.z. */
 export function butterflyGeometry(): THREE.BufferGeometry {
   const wing = (side: 1 | -1) => {
     const sh = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(0.35, 0.3 * side), new THREE.Vector2(0.15, 0.5 * side), new THREE.Vector2(-0.1, 0.42 * side), new THREE.Vector2(-0.3, 0.3 * side), new THREE.Vector2(-0.18, 0.08 * side)]);

@@ -11,17 +11,14 @@ function gable(w: number, d: number, h: number, y: number, c: number, trim: numb
   const sh = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, h)]);
   const g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false });
   g.rotateY(Math.PI / 2); g.translate(-w / 2, y, 0);
-  // shade the two slopes slightly differently so the roof reads in flat light
+  // mottle the shingles so the roof reads in flat light
   const p = g.getAttribute('position') as THREE.BufferAttribute, col = new Float32Array(p.count * 3), base = new THREE.Color(c), cc = new THREE.Color();
-  for (let i = 0; i < p.count; i++) { cc.copy(base).multiplyScalar(0.9 + 0.12 * noise3(p.getX(i) * 3, p.getY(i) * 3, p.getZ(i) * 3)); col.set([cc.r, cc.g, cc.b], i * 3); }
-  const n = g.toNonIndexed(); n.deleteAttribute('uv');
-  const pn = n.getAttribute('position') as THREE.BufferAttribute, cn = new Float32Array(pn.count * 3);
-  for (let i = 0; i < pn.count; i++) { cc.copy(base).multiplyScalar(0.88 + 0.14 * (0.5 + 0.5 * noise3(pn.getX(i) * 2.3, pn.getY(i) * 2.3, pn.getZ(i) * 2.3))); cn.set([cc.r, cc.g, cc.b], i * 3); }
-  n.setAttribute('color', new THREE.BufferAttribute(cn, 3)); n.computeVertexNormals();
-  return [n, box(w + 0.1, 0.1, 0.12, 0, y + h, 0, trim)];
+  for (let i = 0; i < p.count; i++) { cc.copy(base).multiplyScalar(0.88 + 0.14 * (0.5 + 0.5 * noise3(p.getX(i) * 2.3, p.getY(i) * 2.3, p.getZ(i) * 2.3))); col.set([cc.r, cc.g, cc.b], i * 3); }
+  g.deleteAttribute('uv'); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+  return [g, box(w + 0.1, 0.1, 0.12, 0, y + h, 0, trim)];
 }
 
-export interface HouseOpts { w?: number; d?: number; wallH?: number; wall: number; roof: number; shutter: number }
+interface HouseOpts { w?: number; d?: number; wallH?: number; wall: number; roof: number; shutter: number }
 
 /** A cottage facing +X (door on +X), origin at ground centre. Returns the geometry and its chimney top (local). */
 export function houseGeometry(o: HouseOpts): { geo: THREE.BufferGeometry; chimney: THREE.Vector3 } {
@@ -47,7 +44,7 @@ export function houseGeometry(o: HouseOpts): { geo: THREE.BufferGeometry; chimne
 }
 
 /** A water wheel in the YZ plane (axis X), radius r: two rims, spokes, a hub and buckets. */
-export function wheelGeometry(r: number, width: number): THREE.BufferGeometry {
+function wheelGeometry(r: number, width: number): THREE.BufferGeometry {
   const wood = 0x7a5230, dark = 0x4e331c, parts: THREE.BufferGeometry[] = [];
   for (const x of [-width / 2, width / 2]) {
     const rim = new THREE.TorusGeometry(r, 0.09, 6, 32); rim.rotateY(Math.PI / 2); parts.push(paint(at(rim, x, 0, 0), dark));

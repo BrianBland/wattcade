@@ -143,7 +143,7 @@ describe('watershed landmark bearing', () => {
     it(`${name}: a landmark by a valley wall is viewed from the valley-centre side`, () => {
       for (const z of [-30, 30]) {
         const poi = { x: tgt.x, y: 5, z };
-        const f = focusState(poi, tgt, undefined, 1, inwardYaw(z, pos, tgt));
+        const f = focusState(poi, tgt, inwardYaw(z, pos, tgt));
         const p = { ...pos }, t = { ...tgt };
         applyFreeCam(f, p, t);
         expect(Math.sign(p.z - poi.z)).toBe(-Math.sign(z));   // camera sits toward z = 0

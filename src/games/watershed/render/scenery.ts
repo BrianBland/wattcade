@@ -1,4 +1,4 @@
-// Watershed scenery: sky gradient, forest that dies where the river erodes/floods/buries it, drifting clouds, a wavy sea.
+// Watershed scenery: sky gradient, forest that dies where the river erodes/floods/buries it, drifting clouds.
 import * as THREE from 'three';
 import { SEA, hash2, sample } from '../sim/terrain';
 import { broadleafGeometry2, foliageMaterial, pineGeometry2, rockGeometry, rockMaterial, trunkGeometry2 } from './flora';
@@ -31,7 +31,6 @@ export class Forest {
   private meshes: THREE.InstancedMesh[];    // pines, broadleaf, boulders
   private trunks: THREE.InstancedMesh;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private p = new THREE.Vector3(); private sc = new THREE.Vector3();
-  dead = 0;
 
   constructor(s: WatershedSnapshot, private wx: (j: number) => number, private wz: (i: number) => number) {
     const { nx, ny, h0, hard } = s;
@@ -77,7 +76,6 @@ export class Forest {
   /** Re-seat on the drawn terrain and kill trees whose ground was eroded, flooded or buried. */
   update(s: WatershedSnapshot, dt: number, heightAt: (x: number, y: number) => number): void {
     const { nx, h, h0, w } = s;
-    this.dead = 0;
     let trunk = 0;
     for (const t of this.trees) {
       const c = Math.round(t.j) * nx + Math.round(t.i);
@@ -93,7 +91,6 @@ export class Forest {
         continue;
       }
       if (t.life > 0 && (h0[c] - h[c] > 0.45 || h[c] - h0[c] > 0.9 || w[c] > 0.18 || z < SEA)) t.life = Math.max(0, t.life - dt * 0.8);
-      if (t.life < 1) this.dead++;
       const tip = (1 - t.life) * 1.3, k01 = t.life > 0 ? 0.35 + 0.65 * t.life : 0;
       this.e.set(tip * 0.6, t.rot, tip, 'YXZ'); this.q.setFromEuler(this.e);
       this.p.set(this.wx(t.j), z - 0.1 - (1 - t.life) * 0.6, this.wz(t.i));
@@ -103,8 +100,6 @@ export class Forest {
     }
     for (const m of [...this.meshes, this.trunks]) m.instanceMatrix.needsUpdate = true;
   }
-
-  get count() { return this.trees.length; }
 }
 const Y = new THREE.Vector3(0, 1, 0);
 

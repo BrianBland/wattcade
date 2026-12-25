@@ -8,7 +8,7 @@ import { CLOUD_SHADOW_GLSL, NOISE_GLSL } from './glsl';
 import { fine, upsample2 } from './upsample';
 import { encodeH, heightTexture } from './sea';
 
-export const BASE = -10;   // diorama floor
+const BASE = -10;   // diorama floor
 /** Cells along the valley's edge that blend into the outer land's colouring. */
 const RIM = 6;
 
@@ -20,10 +20,7 @@ const C = {
   lavaHot: new THREE.Color(0xff6a1a), basalt: new THREE.Color(0x2e2a28), scorch: new THREE.Color(0x3a2e26), debris: new THREE.Color(0x8a7350),
 };
 
-const LAND = {
-  seabed: new THREE.Color(0xd2bf8e), sand: new THREE.Color(0xe2cf98), meadow: new THREE.Color(0x93b552), grass: new THREE.Color(0x467f33),
-  lush: new THREE.Color(0x35702d), dry: new THREE.Color(0xa9a35a), rock: new THREE.Color(0x7d756b), scree: new THREE.Color(0x9a9286), snow: new THREE.Color(0xf2f6fa),
-};
+const LAND = { ...C, seabed: new THREE.Color(0xd2bf8e), rock: new THREE.Color(0x7d756b), scree: new THREE.Color(0x9a9286), snow: new THREE.Color(0xf2f6fa) };
 
 /** Land colour by height, slope (0 flat … 1 vertical) and a macro noise value in about [−1, 1]. */
 export function landColor(z: number, out: THREE.Color, slope = 0, mac = 0): THREE.Color {
@@ -165,7 +162,7 @@ export class TerrainView {
   /** Shader clock for the trickling crumbs on fresh cuts. */
   readonly time: { value: number };
 
-  constructor(private nx: number, private ny: number, wx: (j: number) => number, wz: (i: number) => number, time: { value: number } = { value: 0 }) {
+  constructor(nx: number, ny: number, wx: (j: number) => number, wz: (i: number) => number, time: { value: number } = { value: 0 }) {
     this.time = time;
     const FX = this.FX = fine(nx), FY = this.FY = fine(ny);
     this.fh = new Float32Array(FX * FY); this.fcol = new Float32Array(FX * FY * 4);
@@ -188,15 +185,10 @@ export class TerrainView {
     };
     this.colTex = tex(true); this.norTex = tex(false); this.hTex = heightTexture(FX, FY); this.rockTex = heightTexture(FX, FY);
     this.crock = new Float32Array(nx * ny); this.frock = new Float32Array(FX * FY);
-    const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(FX * FY * 3);
-    for (let J = 0; J < FY; J++) for (let I = 0; I < FX; I++) { const k = (J * FX + I) * 3; pos[k] = wx(J / 2); pos[k + 2] = wz(I / 2); }
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(FX * FY * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const g = fineGrid(FX, FY, wx, wz);
     const tuv = new Float32Array(FX * FY * 2);
     for (let J = 0; J < FY; J++) for (let I = 0; I < FX; I++) { const k = (J * FX + I) * 2; tuv[k] = (I + 0.5) / FX; tuv[k + 1] = (J + 0.5) / FY; }
     g.setAttribute('tuv', new THREE.BufferAttribute(tuv, 2));
-    g.setIndex(gridIndex(FX, FY));
     this.mesh = new THREE.Mesh(g, terrainMaterial({ color: this.colTex, normal: this.norTex, rock: this.rockTex }, this.time));
     this.mesh.receiveShadow = true; this.mesh.castShadow = true;
 
@@ -227,12 +219,7 @@ export class TerrainView {
   dispose(): void { this.colTex.dispose(); this.norTex.dispose(); this.hTex.dispose(); this.rockTex.dispose(); }
 
   /** Height of the drawn surface at sim-grid coords (x across, y downstream). */
-  heightAt(x: number, y: number): number {
-    const { FX, FY, fh } = this;
-    const fx = Math.min(FX - 1.001, Math.max(0, x * 2)), fy = Math.min(FY - 1.001, Math.max(0, y * 2));
-    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, k = j * FX + i;
-    return (fh[k] * (1 - u) + fh[k + 1] * u) * (1 - v) + (fh[k + FX] * (1 - u) + fh[k + FX + 1] * u) * v;
-  }
+  heightAt(x: number, y: number): number { return sample(this.fh, this.FX, this.FY, x * 2, y * 2); }
 
   update(s: WatershedSnapshot, wet: Float32Array): void {
     const { nx, ny, h, h0, hard } = s, cc = this.ccol, c = this.tmpCol;
@@ -343,12 +330,17 @@ const SRGB = Uint8Array.from({ length: 1024 }, (_, i) => {
   return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
 });
 
-export function gridIndex(FX: number, FY: number): THREE.BufferAttribute {
-  const idx = new Uint32Array((FX - 1) * (FY - 1) * 6);
+/** A flat FX × FY mesh (half-cell spacing, wx/wz give the world position) with writable positions and normals. */
+export function fineGrid(FX: number, FY: number, wx: (j: number) => number, wz: (i: number) => number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(FX * FY * 3), idx = new Uint32Array((FX - 1) * (FY - 1) * 6);
+  for (let J = 0; J < FY; J++) for (let I = 0; I < FX; I++) { const k = (J * FX + I) * 3; pos[k] = wx(J / 2); pos[k + 2] = wz(I / 2); }
   let n = 0;
   for (let J = 0; J < FY - 1; J++) for (let I = 0; I < FX - 1; I++) {
     const a = J * FX + I, b = a + 1, c = a + FX, d = c + 1;
     idx[n++] = a; idx[n++] = b; idx[n++] = c; idx[n++] = b; idx[n++] = d; idx[n++] = c;
   }
-  return new THREE.BufferAttribute(idx, 1);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(FX * FY * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
 }

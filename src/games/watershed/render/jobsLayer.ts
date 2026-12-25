@@ -1,5 +1,5 @@
 // River jobs, drawn: two water mills (models in buildings.ts) whose wheels turn with the water passing them, the village of
-// Millbrook (timber-framed cottages with smoking chimneys; they rock when flooded), crop fields that green and ripen when watered, a beaver dam with its
+// Millbrook (timber-framed cottages with smoking chimneys; they rock when flooded), a beaver dam with its
 // beavers, and a bouncing marker over the current objective's target. Render-only.
 import * as THREE from 'three';
 import type { WatershedSnapshot } from '../sim/sim';
@@ -21,23 +21,24 @@ function house(k: number, s = 1): THREE.Group {
   return g;
 }
 
+const PUFFS = 5;
 /** Chimney smoke: a few soft puffs rising and drifting from each chimney (instanced). */
 class Smoke {
   readonly mesh: THREE.InstancedMesh;
   private m = new THREE.Matrix4(); private v = new THREE.Vector3();
-  constructor(private sources: THREE.Object3D[], private per = 5) {
-    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 2), new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 1, transparent: true, opacity: 0.55, depthWrite: false }), sources.length * per);
+  constructor(private sources: THREE.Object3D[]) {
+    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 2), new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 1, transparent: true, opacity: 0.55, depthWrite: false }), sources.length * PUFFS);
     this.mesh.frustumCulled = false;
   }
   update(time: number) {
     this.sources.forEach((src, i) => {
       src.getWorldPosition(this.v);
       const on = src.parent?.visible !== false;
-      for (let k = 0; k < this.per; k++) {
-        const age = ((time * 0.25 + k / this.per + i * 0.37) % 1);
+      for (let k = 0; k < PUFFS; k++) {
+        const age = ((time * 0.25 + k / PUFFS + i * 0.37) % 1);
         const s = on ? (0.35 + age * 1.1) * (age < 0.1 ? age / 0.1 : 1 - Math.max(0, age - 0.75) / 0.25) : 0;
         this.m.makeScale(s, s, s).setPosition(this.v.x + age * 2.2 + Math.sin(time + k) * 0.2, this.v.y + age * 4.5, this.v.z + Math.sin(time * 0.7 + i) * age);
-        this.mesh.setMatrixAt(i * this.per + k, this.m);
+        this.mesh.setMatrixAt(i * PUFFS + k, this.m);
       }
     });
     this.mesh.instanceMatrix.needsUpdate = true;
@@ -51,7 +52,6 @@ export class JobsLayer {
   private dam = new THREE.Group(); private sticks: THREE.InstancedMesh; private stickLay = damSticks(48, 5.6); private mud: THREE.Mesh; private beavers: THREE.Group[] = []; private carried: THREE.Mesh;
   private smoke: Smoke; private sm = new THREE.Matrix4(); private sq = new THREE.Quaternion(); private se = new THREE.Euler(); private sp = new THREE.Vector3(); private ss = new THREE.Vector3();
   private marker = new THREE.Group();
-  private c = new THREE.Color();
 
   constructor(s: WatershedSnapshot, private wx: (j: number) => number, private wz: (i: number) => number, private heightAt: (x: number, y: number) => number) {
     const J = s.jobs;
@@ -68,7 +68,6 @@ export class JobsLayer {
       g.position.set(wx(hy), heightAt(hx, hy), wz(hx)); g.rotation.y = a; g.scale.setScalar(1.5);
       this.houses.push(g); this.group.add(g);
     }
-    // crop fields: drawn by fields.ts (CropFields)
     // the dam: crossed sticks piled in a wedge on a mud bank, built bottom-up as the beavers work
     this.sticks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.1, 1, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a6038, roughness: 0.9 }), this.stickLay.length);
     this.sticks.castShadow = true;
@@ -94,7 +93,6 @@ export class JobsLayer {
 
   update(s: WatershedSnapshot, dt: number, time: number, mScale = 1): void {
     const J = s.jobs, river = s.phase === 'river' || s.phase === 'salmon';
-    this.group.visible = true;
     this.smoke.update(time);
     J.mills.forEach((m, k) => {
       const g = this.mills[k];

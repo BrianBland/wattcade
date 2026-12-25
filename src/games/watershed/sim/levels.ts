@@ -2,20 +2,20 @@
 // small evaluator (no sim state lives here): the sim measures the valley each second and hands the numbers in.
 //
 // Levels unlock in order (clearing a level's goal unlocks the next). Each earns up to 3 drops: one for the goal and one
-// for each bonus goal (bonus drops only count when the goal is cleared). Free Ride (today's multi-job ride) is always open.
+// for each bonus goal (bonus drops only count when the goal is cleared). Free Ride (several jobs in one ride) is always open.
 
-import { WARMUP_PHASES, type Block } from './plan';
+import { B, GRIND, SPIN, STEADY, SURGE, WARMUP_PHASES, type Block } from './plan';
 
 /** What a level's goal measures (see `LevelMetrics`). */
 export type GoalKind = 'carve' | 'grist' | 'harvest' | 'village' | 'dam' | 'salmon' | 'delta';
 /** Extra tools a level hands the rider. */
-export type Tool = 'gate' | 'levee';
+type Tool = 'gate' | 'levee';
 
 /** Numbers the sim measures for the level (cumulative over the ride). */
 export interface LevelMetrics {
-  deepestCut: number; carved: number; delta: number; toSea: number;
+  deepestCut: number; carved: number; delta: number;
   /** Mill output (fit-weighted seconds turning). */
-  flour: number; planks: number;
+  flour: number;
   harvests: number;
   /** Field-seconds spent drowned. */
   drownedS: number;
@@ -26,14 +26,12 @@ export interface LevelMetrics {
   damHealth: number; damBroken: boolean; damBrokenAt: number;
   salmonHome: number; salmonLost: number;
   bandPct: number;
-  /** Ride seconds so far. */
-  t: number;
 }
 
-export type MetricKey = keyof LevelMetrics;
-export interface Bonus { label: string; metric: MetricKey; op: '>=' | '<='; value: number }
+type MetricKey = keyof LevelMetrics;
+interface Bonus { label: string; metric: MetricKey; op: '>=' | '<='; value: number }
 
-export interface LevelDef {
+interface LevelDef {
   id: string;
   n: number;
   name: string;
@@ -46,17 +44,16 @@ export interface LevelDef {
   /** The workout after the shared warm-up (evaporation, cloud, rain). */
   blocks: Block[];
   tools?: Tool[];
-  /** The level starts with an old log dam across the valley's natural first crossing (ridge 1's deepest saddle). */
+  /** The level starts with an old log dam across the valley's natural first crossing (ridge 1's lowest crest). */
   logDam?: boolean;
 }
 
-const GRIND = { min: 60, max: 72 }, SPIN = { min: 98 }, STEADY = { min: 82, max: 95 }, TEMPO = { min: 85, max: 95 };
-const SURGE = { min: 65, max: 78 }, SPRINT = { min: 100 };
+const TEMPO = { min: 85, max: 95 }, SPRINT = { min: 100 };
 
 /** The shared warm-up: evaporation and cloud (skippable), then the rain that decides where the spring rises. */
 export const WARMUP: Block[] = [
-  { name: 'Evaporation', hint: 'Warm up. Spin to lift vapor off the sea, and chase the sunlight.', minutes: 2.5, ftpFrom: 0.5, ftpTo: 0.58, phase: 'evaporate', style: 'steady', rpm: { min: 80 } },
-  { name: 'Gathering cloud', hint: 'Chase the drifting cloudlets to grow your cloud. You can\'t catch them all!', minutes: 2, ftpFrom: 0.62, ftpTo: 0.65, phase: 'cloud', style: 'steady', rpm: STEADY },
+  { ...B.evap, minutes: 2.5 },
+  { ...B.cloud, minutes: 2, ftpTo: 0.65 },
   { name: 'Rain on the peaks', hint: 'Where you rain, the spring rises.', minutes: 2, ftpFrom: 0.68, ftpTo: 0.7, phase: 'rain', style: 'free' },
 ];
 
@@ -185,7 +182,6 @@ export const LEVELS: LevelDef[] = [
 ];
 
 export const FREE_RIDE = { id: 'free', n: LEVELS.length + 1, name: 'Whole Watershed', blurb: 'The full water cycle with every job: Free Ride.' } as const;
-export type LevelId = string;
 
 export const levelById = (id: string | undefined): LevelDef | null => LEVELS.find((l) => l.id === id) ?? null;
 
@@ -196,7 +192,7 @@ export function levelPlan(def: LevelDef, skipWarmup = false): Block[] {
 }
 
 /** Best drops per level id, from the save. */
-export type Progress = Record<string, number>;
+type Progress = Record<string, number>;
 
 /** Levels open to play: level 1, and each level after one whose goal was cleared (≥ 1 drop). */
 export function unlocked(progress: Progress | undefined, def: LevelDef): boolean {
@@ -220,11 +216,11 @@ const test = (b: Bonus, m: LevelMetrics): boolean => {
   return b.op === '>=' ? v >= b.value : v <= b.value;
 };
 
-export interface GoalView { title: string; hint: string; progress: number; state: 'active' | 'done' | 'failed'; value: number; target: number; unit: string }
-export interface LevelView { id: string; n: number; name: string; teaches: string; goal: GoalView; bonus: Array<{ label: string; got: boolean }>; drops: number; tools: Tool[] }
+interface GoalView { title: string; hint: string; progress: number; state: 'active' | 'done' | 'failed'; value: number; target: number; unit: string }
+export interface LevelView { id: string; n: number; name: string; goal: GoalView; bonus: Array<{ label: string; got: boolean }>; drops: number; tools: Tool[] }
 
 /** Goal progress (0..1) and its value in the goal's own unit. */
-export function goalValue(def: LevelDef, m: LevelMetrics): number {
+function goalValue(def: LevelDef, m: LevelMetrics): number {
   switch (def.goal.kind) {
     case 'carve': return m.carved;
     case 'grist': return m.flour;
@@ -242,7 +238,6 @@ export function goalValue(def: LevelDef, m: LevelMetrics): number {
  */
 export class LevelRun {
   state: GoalView['state'] = 'active';
-  doneAt = -1;
   private bonusGot: boolean[] = [false, false];
   constructor(readonly def: LevelDef) {}
 
@@ -251,7 +246,7 @@ export class LevelRun {
     const v = goalValue(this.def, m);
     this.bonusGot = this.def.bonus.map((b) => test(b, m));
     if (this.state !== 'active') return null;
-    if (v >= this.def.goal.target) { this.state = 'done'; this.doneAt = m.t; return 'done'; }
+    if (v >= this.def.goal.target) { this.state = 'done'; return 'done'; }
     if (this.def.goal.kind === 'village' && m.surgesLost > 0) { this.state = 'failed'; return 'failed'; }
     if (over) { this.state = 'failed'; return 'failed'; }
     return null;
@@ -263,7 +258,7 @@ export class LevelRun {
   view(m: LevelMetrics): LevelView {
     const d = this.def, v = goalValue(d, m);
     return {
-      id: d.id, n: d.n, name: d.name, teaches: d.teaches, tools: d.tools ?? [],
+      id: d.id, n: d.n, name: d.name, tools: d.tools ?? [],
       goal: { title: d.goal.title, hint: d.goal.hint, progress: this.state === 'done' ? 1 : Math.max(0, Math.min(1, v / d.goal.target)), state: this.state, value: v, target: d.goal.target, unit: d.goal.unit },
       bonus: d.bonus.map((b, k) => ({ label: b.label, got: this.bonusGot[k] })),
       drops: this.drops(),

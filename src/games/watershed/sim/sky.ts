@@ -10,7 +10,7 @@
 //
 // Steering is in the cloud's frame like the salmon run (it faces upstream, −y): steer/nudge > 0 = its right = −x.
 
-export interface SkyParams {
+interface SkyParams {
   evapRate: number;        // vapor per second at 1.0 FTP, cadNorm 0.5, out of the sun
   sunBonus: number;        // multiplier inside a sunlit patch
   steerRate: number;       // cells/s (d-pad/paddles)
@@ -33,7 +33,7 @@ export const puffRadius = (size: number) => 0.9 + Math.sqrt(size) * 0.6;
 export interface SunSpot { x: number; r: number; phase: number; speed: number }
 /** A cloudlet: position and velocity (cells), `age` alive, `done` seconds since it was caught or missed. */
 export interface Puff { id: number; x: number; y: number; vx: number; vy: number; size: number; state: 'ahead' | 'caught' | 'missed'; age: number; done: number; wob: number }
-export type SkyCue = { type: 'sunlit' } | { type: 'puff'; size: number } | { type: 'puffMissed' };
+type SkyCue = { type: 'sunlit' } | { type: 'puff'; size: number };
 
 export class Sky {
   vapor = 0;
@@ -43,7 +43,7 @@ export class Sky {
   y: number;
   size = 0;
   rained = 0;
-  puffsCaught = 0; puffsMissed = 0;
+  puffsCaught = 0;
   inSun = false;
   sun: SunSpot[] = [];
   puffs: Puff[] = [];
@@ -152,7 +152,7 @@ export class Sky {
       if (q.state !== 'ahead') continue;
       const R = this.catchR(q, p, inp.reach), dx = q.x - this.x, dy = q.y - this.y;
       if (dx * dx + dy * dy < R * R) { q.state = 'caught'; this.size += q.size; this.puffsCaught++; cues.push({ type: 'puff', size: q.size }); }
-      else if (dy > R) { q.state = 'missed'; this.puffsMissed++; cues.push({ type: 'puffMissed' }); }
+      else if (dy > R) q.state = 'missed';
     }
     this.puffs = this.puffs.filter((q) => q.state === 'ahead' || q.done < 4);
     return cues;

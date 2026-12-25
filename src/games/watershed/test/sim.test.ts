@@ -1,23 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { runHeadless } from '../../../core';
+import { createGameSession, DataHub, makeRng, NullInput, runHeadless, testProfile, TimelineInput } from '../../../core';
 import { module } from '../index';
-import { makePlan, PLAN, PLAN_MINUTES, planAt, planMinutes, RIDE_LENGTHS } from '../sim/plan';
+import { makePlan, planAt, planMinutes, RIDE_LENGTHS } from '../sim/plan';
 import { makeTerrain, NX, NY, SEA } from '../sim/terrain';
 import { Jobs } from '../sim/objectives';
 import { LEVELS, levelPlan } from '../sim/levels';
 import { DEFAULT_WATER, Water, type Emit } from '../sim/water';
-import { makeRng } from '../../../core';
 
 const emit = (o: Partial<Emit> = {}): Emit => ({ flow: 12, dropVol: 0.35, speed: 4, sourceX: NX / 2, spread: 2, erodeMul: 1, ...o });
 const sum = (a: Float32Array) => a.reduce((s, v) => s + v, 0);
 
 describe('watershed plan', () => {
-  it('is a 45 minute ride', () => { expect(PLAN_MINUTES).toBe(45); });
   it('planAt walks the blocks and ramps ERG', () => {
-    expect(planAt(0).ftp).toBeCloseTo(PLAN[0].ftpFrom);
-    expect(planAt(PLAN[0].minutes * 30).ftp).toBeCloseTo((PLAN[0].ftpFrom + PLAN[0].ftpTo) / 2);
-    expect(planAt(PLAN[0].minutes * 60 + 1).block.name).toBe(PLAN[1].name);
-    expect(planAt(46 * 60).done).toBe(true);
+    const PLAN = makePlan(45);
+    expect(planAt(0, 1, PLAN).ftp).toBeCloseTo(PLAN[0].ftpFrom);
+    expect(planAt(PLAN[0].minutes * 30, 1, PLAN).ftp).toBeCloseTo((PLAN[0].ftpFrom + PLAN[0].ftpTo) / 2);
+    expect(planAt(PLAN[0].minutes * 60 + 1, 1, PLAN).block.name).toBe(PLAN[1].name);
+    expect(planAt(46 * 60, 1, PLAN).done).toBe(true);
     for (const b of PLAN) { expect(b.ftpFrom).toBeLessThanOrEqual(1); expect(b.ftpTo).toBeGreaterThanOrEqual(0.4); }
   });
 });
@@ -71,16 +70,10 @@ describe('watershed sim', () => {
     expect(a.mixerCommands.some((c) => c.mode === 'erg')).toBe(true);
     expect(a.mixerCommands.every((c) => c.mode !== 'sim' || c.gradePct === 0)).toBe(true);
   }, 60_000);
-  it('idle makes no water', () => {
-    const r = runHeadless({ game: module, script: 'idle', minutes: 2, seed: 1 });
-    expect(r.summary.parcels).toBe(0);
-  });
 });
 
-// The 46-min autopilot achievement ride lives in scenarios.ts ('full ride'), run by `npm run sim:all`.
-
 describe('watershed ride length', () => {
-  it('makePlan fits every offered length, keeps the story, and 45 is the original plan', () => {
+  it('makePlan fits every offered length, and keeps the story', () => {
     for (const L of RIDE_LENGTHS) {
       const p = makePlan(L);
       expect(p.reduce((a, b) => a + b.minutes, 0)).toBeCloseTo(L);
@@ -88,10 +81,8 @@ describe('watershed ride length', () => {
       expect(p.every((b) => b.minutes >= 1)).toBe(true);
       expect(p.filter((b) => b.job === 'village').length).toBe(L <= 20 ? 1 : L <= 30 ? 2 : L <= 45 ? 3 : 4);
     }
-    expect(makePlan(45)).toEqual(PLAN);
   });
-  it('waits in the pre-game menu until A (or a tap), then rides the chosen length', async () => {
-    const { createGameSession, TimelineInput, testProfile } = await import('../../../core');
+  it('waits in the pre-game menu until A (or a tap), then rides the chosen length', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 1, press: 'right' }, { t: 1.2, release: 'right' }]), fake: { script: 'z2' }, seed: 3 });
     s.step(30);
     expect(s.sim.inMenu?.()).toBe(true);
@@ -110,8 +101,7 @@ describe('watershed ride length', () => {
       expect(planMinutes(skip)).toBeLessThan(L);
     }
   });
-  it('Y in the menu skips the warm-up: the ride starts raining from a ready-made cloud', async () => {
-    const { createGameSession, TimelineInput, testProfile } = await import('../../../core');
+  it('Y in the menu skips the warm-up: the ride starts raining from a ready-made cloud', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 1, press: 'y' }, { t: 1.2, release: 'y' }, { t: 2, press: 'a' }, { t: 2.2, release: 'a' }]), fake: { script: 'z2' }, seed: 3 });
     s.step(45);
     type Snap = { menu: { skipWarmup: boolean; options: Array<{ length: number; minutes: number }> } | null; rideS: number; phase: string; sky: { size: number } };
@@ -125,8 +115,7 @@ describe('watershed ride length', () => {
     expect(snap.rideS).toBe(planMinutes(levelPlan(LEVELS[0], true)) * 60);   // a new rider starts on campaign level 1
     expect(snap.sky.size).toBeGreaterThan(50);
   });
-  it('a tap toggles the warm-up too', async () => {
-    const { createGameSession, NullInput, testProfile } = await import('../../../core');
+  it('a tap toggles the warm-up too', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 3 });
     s.sim.receive?.({ type: 'warmup', skip: true });
     s.sim.receive?.({ type: 'length', minutes: 30 });
@@ -135,14 +124,12 @@ describe('watershed ride length', () => {
     expect((s.sim.snapshot() as { phase: string; rideS: number }).phase).toBe('rain');
     expect((s.sim.snapshot() as { rideS: number }).rideS).toBe(planMinutes(makePlan(30, true)) * 60);
   });
-  it('auto-starts after 25 s in the menu', async () => {
-    const { createGameSession, NullInput, testProfile } = await import('../../../core');
+  it('auto-starts after 25 s in the menu', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 3 });
     s.step(24 * 30); expect(s.sim.inMenu?.()).toBe(true);
     s.step(2 * 30); expect(s.sim.inMenu?.()).toBe(false);
   });
-  it('hides virtual touch hoods on the tappable menu and publishes active play touchControls once started', async () => {
-    const { createGameSession, NullInput, testProfile } = await import('../../../core');
+  it('hides virtual touch hoods on the tappable menu and publishes active play touchControls once started', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 3 });
     expect(s.sim.inMenu?.()).toBe(true);
     expect(s.sim.hud!().touchControls).toEqual([]);
@@ -171,8 +158,7 @@ describe('watershed ride length', () => {
       }
     }
   });
-  it('tracks rapid cadence jumps via fastCadence instead of lagging behind cadence3s, and surges on a cadence jump, not a button', async () => {
-    const { createGameSession, DataHub, NullInput, TimelineInput, testProfile } = await import('../../../core');
+  it('tracks rapid cadence jumps via fastCadence instead of lagging behind cadence3s, and surges on a cadence jump, not a button', () => {
     const hub = new DataHub();
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), dataHub: hub, fake: false, seed: 3, simOpts: { level: 'first-spring', skipWarmup: true } });
     // Hold 65 rpm for 4 s so both cadence3s and fastCadence settle at 65 rpm

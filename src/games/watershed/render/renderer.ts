@@ -1,6 +1,6 @@
 // Watershed renderer: the valley as a 3D diorama. The terrain mesh follows the eroding heightfield, a translucent river
-// surface follows the (time-smoothed) water-depth grid, and every water parcel is an exaggerated glossy drop stretched
-// along its velocity: muddy when it carries silt, white when it's fast. Drops are extrapolated between sim ticks so
+// surface follows the (time-smoothed) water-depth grid, and fast water throws up whitewater drops stretched
+// along their velocity. Drops are extrapolated between sim ticks so
 // motion stays smooth at any frame rate. Forest, clouds, sea swell, the salmon run, cue-driven sound and popups.
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
@@ -90,8 +90,7 @@ export class WatershedRenderer implements GameRenderer {
   private camPos = new THREE.Vector3(); private camTgt = new THREE.Vector3(); private camInit = false;
   private camMode: 'overhead' | 'intro' | 'chase' = 'overhead'; private introRun = 0;
   private introFrom = { pos: new THREE.Vector3(), tgt: new THREE.Vector3() };
-  private camHead = new THREE.Vector3(-1, 0, 0);
-  private cL = new THREE.Vector3(); private cH = new THREE.Vector3(); private cP = new THREE.Vector3(); private cT = new THREE.Vector3();
+  private cL = new THREE.Vector3(); private cP = new THREE.Vector3(); private cT = new THREE.Vector3();
   private cA = new THREE.Vector3(); private cB = new THREE.Vector3(); private cC = new THREE.Vector3(); private cD = new THREE.Vector3();
   private treeAcc = 0; private dropsDirty = true; private dropK = 1;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private sc = new THREE.Vector3(); private dir = new THREE.Vector3();
@@ -162,9 +161,8 @@ export class WatershedRenderer implements GameRenderer {
     this.terrainView = new TerrainView(nx, ny, this.wx, this.wz, this.clock); yield;
     this.water = new WaterView(nx, ny, this.wx, this.wz, this.sun.position); yield;
 
-    // the sea: a translucent slab (sides) with a swelling surface on top
     // the sea runs to the horizon; the land beyond the valley continues into hills and peaks
-    this.outer = new OuterLand(s, this.wx, this.wz, this.clock, true);
+    this.outer = new OuterLand(s, this.wx, this.wz, this.clock);
     yield* this.outer.work;
     const tv = this.terrainView, sx0 = this.wx(s.coastY) - 30, sx1 = this.outer.rect.x0 + this.outer.rect.w;
     this.sea = new SeaView({
@@ -315,13 +313,13 @@ export class WatershedRenderer implements GameRenderer {
     if (look !== this.lastLook) { this.lastLook = look; const n = nextLandmark(marks, this.focus); if (n) { this.focus = n.id; this.homing = false; } }
     const key = `${s.phase}|${s.view}|${s.salmon?.run ?? 0}`;
     if (key !== this.freeKey) { if (this.freeKey && !this.focus) this.homing = true; this.freeKey = key; }
-    if (this.gest.touched || this.gest.active) { this.gest.touched = false; if (this.gest.active) { this.homing = false; this.focus = null; } }
+    if (this.gest.active) { this.homing = false; this.focus = null; }
     const lm = this.focus ? marks.find((m) => m.id === this.focus) : undefined;
     if (this.focus && !lm) { this.focus = null; this.homing = true; }
     if (lm) {
       const poi = { x: this.wx(lm.y), y: Math.max(SEA, this.terrainView!.heightAt(lm.x, lm.y)) + 1.5, z: this.wz(lm.x) };
       const at = { x: this.camTgt.x, y: this.camTgt.y, z: this.camTgt.z }, ap = this.camera.position;
-      easeToward(this.free, focusState(poi, at, undefined, 1, inwardYaw(poi.z, { x: ap.x, y: ap.y, z: ap.z }, at)), dt);
+      easeToward(this.free, focusState(poi, at, inwardYaw(poi.z, { x: ap.x, y: ap.y, z: ap.z }, at)), dt);
     } else if (this.homing && easeHome(this.free, dt)) this.homing = false;
     const c = this.camera.position, pos = { x: c.x, y: c.y, z: c.z }, tgt = { x: this.camTgt.x, y: this.camTgt.y, z: this.camTgt.z };
     const on = freeCamActive(this.free);
@@ -362,26 +360,17 @@ export class WatershedRenderer implements GameRenderer {
       const F = this.skyLayer!.focus, vs = this.skyLayer!.visualScale;
       const back = 20 + vs * 4, up = 9 + vs * 1.8;
       const tgt = this.cT.set(F.x - 18, F.y - 8, F.z * 0.8), pos = this.cP.set(F.x + back, F.y + up, F.z * 0.85);
-      const k = 1 - Math.exp(-dt * 1.5);
-      this.camPos.lerp(pos, k); this.camTgt.lerp(tgt, k);
-      this.camera.position.copy(this.camPos); this.camera.lookAt(this.camTgt);
-      return;
+      return this.glide(pos, tgt, dt);
     }
     const f = s.salmon, L = f ? this.salmon?.leaderWorld(this.cL) : null;
     if (s.phase === 'river' && alt) {
       // follow the spring down the valley
       const S = this.spring.position;
-      const k = 1 - Math.exp(-dt * 1.5);
-      this.camPos.lerp(this.cP.set(S.x + 42, S.y + 46, S.z * 0.7), k); this.camTgt.lerp(this.cT.set(S.x + 8, S.y - 4, S.z * 0.85), k);
-      this.camera.position.copy(this.camPos); this.camera.lookAt(this.camTgt);
-      return;
+      return this.glide(this.cP.set(S.x + 42, S.y + 46, S.z * 0.7), this.cT.set(S.x + 8, S.y - 4, S.z * 0.85), dt);
     }
     if (f && L && alt && !f.restarting && f.intro <= 0) {
       // overview of the run: high above the school
-      const k = 1 - Math.exp(-dt * 1.5);
-      this.camPos.lerp(this.cP.set(L.x + 34, L.y + 70, L.z * 0.6), k); this.camTgt.lerp(this.cT.set(L.x - 16, L.y, L.z * 0.6), k);
-      this.camera.position.copy(this.camPos); this.camera.lookAt(this.camTgt);
-      return;
+      return this.glide(this.cP.set(L.x + 34, L.y + 70, L.z * 0.6), this.cT.set(L.x - 16, L.y, L.z * 0.6), dt);
     }
     // pull up to the overview between runs, and as the school reaches the steep head of the valley (arrival from above)
     if (!f || !L || f.restarting || (f.y < 14 && f.intro <= 0)) {
@@ -393,9 +382,6 @@ export class WatershedRenderer implements GameRenderer {
       this.camera.lookAt(this.camTgt);
       return;
     }
-    // smoothed upstream heading in world space (grid y → world X, grid x → world Z)
-    this.cH.set(f.heading.y, 0, f.heading.x).normalize();
-    this.camHead.lerp(this.cH, this.camMode === 'chase' ? 1 - Math.exp(-dt * 2) : 1).normalize();
     // rail cam: ride the traced channel downstream of the leader (so bends and canyon walls stay out of the way),
     // shifted toward the leader's lane, and look ahead along the channel
     const up = 14, back = 19;
@@ -455,13 +441,19 @@ export class WatershedRenderer implements GameRenderer {
     this.camera.lookAt(this.camTgt);
   }
 
+  /** Ease the camera toward a seat and a look-at point. */
+  private glide(pos: THREE.Vector3, tgt: THREE.Vector3, dt: number) {
+    const k = 1 - Math.exp(-dt * 1.5);
+    this.camPos.lerp(pos, k); this.camTgt.lerp(tgt, k);
+    this.camera.position.copy(this.camPos); this.camera.lookAt(this.camTgt);
+  }
+
   /** Aerial perspective scaled to the view: haze starts just past what the camera is looking at. */
   private updateAtmosphere() {
     const f = this.scene.fog as THREE.Fog, d = this.camera.position.distanceTo(this.camTgt);
     f.near = Math.max(40, d * 1.15); f.far = Math.max(260, d * 4.2);
   }
 
-  /** Raise `cam` until its line of sight to `look` clears the terrain (canyon walls, ridges) with some margin. */
   /** Camera height at (cam.x, cam.z) whose line of sight to `look` clears the terrain (and water) by a margin. */
   private clearHeight(cam: V3, look: V3): number {
     const tv = this.terrainView!, hAt = (wx: number, wz: number) => Math.max(SEA, tv.heightAt(wz + this.nx / 2, wx + this.ny / 2));
@@ -473,6 +465,7 @@ export class WatershedRenderer implements GameRenderer {
     return need;
   }
 
+  /** Raise `cam` until its line of sight to `look` clears the terrain (canyon walls, ridges) with some margin. */
   private liftClear(cam: THREE.Vector3, look: THREE.Vector3, dt: number) {
     const tv = this.terrainView!, hAt = (wx: number, wz: number) => tv.heightAt(wz + this.nx / 2, wx + this.ny / 2);
     let need = hAt(cam.x, cam.z) + 3;

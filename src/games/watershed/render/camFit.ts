@@ -4,7 +4,7 @@
 export interface V3 { x: number; y: number; z: number }
 
 /** World-space outline of the valley: X downstream (screen right in grid terms), Z across, Y up. */
-export interface ValleyOutline { x0: number; x1: number; zHalf: number; heights: Array<[number, number]> }
+interface ValleyOutline { x0: number; x1: number; zHalf: number; heights: Array<[number, number]> }
 
 /**
  * The valley as the overhead view must show it. `heights` are [grid row → world X fraction 0..1, ridge height] pairs
@@ -27,9 +27,9 @@ export function overheadPitch(sideways: boolean): number {
  * sideways, it looks across from the near (+Z) side (toward −Z; screen right = +X, downstream), which is the upright
  * view turned a quarter turn: upstream is screen-left and steering "right" is screen-up. We pick the target and the
  * distance so every outline point projects inside the usable band [yLo, yHi] (NDC, −1 bottom … 1 top) and
- * |x| ≤ margin, as close as possible. `aspect` = W / H of the whole surface; `fovY` in radians.
+ * |x| ≤ 0.94, as close as possible. `aspect` = W / H of the whole surface; `fovY` in radians.
  */
-export function fitOverhead(o: ValleyOutline, fovY: number, aspect: number, yLo: number, yHi: number, pitch: number, sideways: boolean, margin = 0.94): { pos: V3; tgt: V3 } {
+export function fitOverhead(o: ValleyOutline, fovY: number, aspect: number, yLo: number, yHi: number, pitch: number, sideways: boolean): { pos: V3; tgt: V3 } {
   // work in a view frame where the camera always looks toward −x' and screen right is −z'
   const toFrame = (x: number, z: number): [number, number] => (sideways ? [z, -x] : [x, z]);
   const fromFrame = (xf: number, zf: number): [number, number] => (sideways ? [-zf, xf] : [xf, zf]);
@@ -52,7 +52,7 @@ export function fitOverhead(o: ValleyOutline, fovY: number, aspect: number, yLo:
       const depth = -dx * c - dy * s;
       if (depth <= 1) return false;
       const sx = -dz / (depth * tanH), sy = (-dx * s + dy * c) / (depth * tanV);
-      if (Math.abs(sx) > margin || sy > yHi || sy < yLo) return false;
+      if (Math.abs(sx) > 0.94 || sy > yHi || sy < yLo) return false;
     }
     return true;
   };

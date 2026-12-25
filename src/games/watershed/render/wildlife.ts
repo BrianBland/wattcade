@@ -6,6 +6,7 @@
 //    'talons' that drop for the strike and a 'fish' it carries off. Faces +X, wingspan ~4.6.
 //  - Beaver: a chunky beaver with orange incisors, a scaly paddle 'tail' and a 'head' that chews. Faces +X, ~1.7 long.
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { at, merged, noise3, paint, smoothNormals } from './models';
 
 type Paint = (x: number, y: number, z: number, out: THREE.Color) => void;
@@ -40,6 +41,8 @@ const ellipsoid = (r: number, sx: number, sy: number, sz: number, x: number, y: 
 };
 const mat = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material, name = '') => { const o = new THREE.Mesh(g, m); o.castShadow = true; o.name = name; return o; };
+/** Weld vertices by position (indexed, position only) for `furry`. */
+const mergeIndexed = (g: THREE.BufferGeometry) => { g.deleteAttribute('normal'); g.deleteAttribute('uv'); return mergeVertices(g, 1e-4); };
 /** A group pivoting at (x, y, z) in its parent. */
 const pivot = (name: string, x: number, y: number, z: number) => { const g = new THREE.Group(); g.name = name; g.position.set(x, y, z); return g; };
 /** A small dark eye with a highlight. */
@@ -59,9 +62,7 @@ export function bearModel(): THREE.Group {
     ellipsoid(0.82, 1, 1, 1, 1.55, 2.05, 0, 20),
     ellipsoid(0.85, 1.1, 0.95, 1, 0.05, 1.7, 0, 20),
   ]);
-  body.add(mesh(furry(mergeIndexed(torso), 0.07, 2.4, (x, y, z, c) => {
-    grad(FUR_DARK, FUR_TIP, 0.9, 2.7)(x, y, z, c);
-  }, 1), m));
+  body.add(mesh(furry(mergeIndexed(torso), 0.07, 2.4, grad(FUR_DARK, FUR_TIP, 0.9, 2.7), 1), m));
   // head: skull, long muzzle, ears; pivots at the neck so it can sniff and roar
   const head = pivot('head', 2.25, 2.05, 0);
   const skull = mergeIndexed(merged([ellipsoid(0.55, 1.1, 0.95, 1, 0.1, 0.08, 0, 20), ellipsoid(0.3, 1.6, 0.9, 1, 0.68, -0.08, 0, 16)]));
@@ -97,22 +98,7 @@ export function bearModel(): THREE.Group {
   return root;
 }
 
-/** Convert a merged non-indexed geometry back into an indexed one (vertices welded by position) for `furry`. */
-function mergeIndexed(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const p = g.getAttribute('position') as THREE.BufferAttribute;
-  const map = new Map<string, number>(), pos: number[] = [], idx: number[] = [];
-  for (let i = 0; i < p.count; i++) {
-    const key = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`;
-    let k = map.get(key);
-    if (k === undefined) { k = pos.length / 3; map.set(key, k); pos.push(p.getX(i), p.getY(i), p.getZ(i)); }
-    idx.push(k);
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setIndex(idx);
-  return out;
-}
-
-export interface BearPose {
+interface BearPose {
   /** Gait phase (radians) and how much of a walk/run it is (0 = standing, 1 = full gallop). */
   gait: number; stride: number;
   /** 0 = on all fours, 1 = reared up on the hind legs. */
@@ -210,7 +196,7 @@ function colourByX(g: THREE.BufferGeometry, front: number, back: number, x0: num
   return n;
 }
 
-export interface EaglePose {
+interface EaglePose {
   /** Wing beat phase (radians) and strength (0 = gliding with wings flat, 1 = full flap). */
   beat: number; flap: number;
   /** 0 = wings spread, 1 = tucked for a dive. */

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type { WatershedSnapshot } from '../sim/sim';
 import { SEA, sample } from '../sim/terrain';
 import { CLOUD_SHADOW_GLSL, NOISE_GLSL } from './glsl';
-import { gridIndex } from './terrainView';
+import { fineGrid } from './terrainView';
 import { fine, upsample2 } from './upsample';
 
 const VERT = /* glsl */ `
@@ -74,26 +74,21 @@ export class WaterView {
   readonly mesh: THREE.Mesh;
   /** Coarse (sim-grid) smoothed fields: depth, flow (grid x/y), foam. */
   readonly depth: Float32Array; private fx: Float32Array; private fy: Float32Array; readonly foam: Float32Array;
-  private blur: Float32Array; private sx: Float32Array; private sy: Float32Array;
-  private fd: Float32Array; private fflow: Float32Array; private ffoam: Float32Array; private cflow: Float32Array;
+  private sx: Float32Array; private sy: Float32Array;
+  private fd: Float32Array; private cflow: Float32Array;
   private t1: Float32Array; private t2: Float32Array;
   readonly uniforms: Record<string, THREE.IUniform>;
 
   constructor(private nx: number, private ny: number, wx: (j: number) => number, wz: (i: number) => number, sunDir: THREE.Vector3) {
     const n = nx * ny, FX = fine(nx), FY = fine(ny), F = FX * FY;
     this.depth = new Float32Array(n); this.fx = new Float32Array(n); this.fy = new Float32Array(n); this.foam = new Float32Array(n);
-    this.blur = new Float32Array(n); this.sx = new Float32Array(n); this.sy = new Float32Array(n); this.cflow = new Float32Array(n * 2);
-    this.fd = new Float32Array(F); this.fflow = new Float32Array(F * 2); this.ffoam = new Float32Array(F);
+    this.sx = new Float32Array(n); this.sy = new Float32Array(n); this.cflow = new Float32Array(n * 2);
+    this.fd = new Float32Array(F);
     this.t1 = new Float32Array(FX * ny); this.t2 = new Float32Array(FX * ny * 2);
-    const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(F * 3);
-    for (let J = 0; J < FY; J++) for (let I = 0; I < FX; I++) { const k = (J * FX + I) * 3; pos[k] = wx(J / 2); pos[k + 2] = wz(I / 2); }
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(F * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const g = fineGrid(FX, FY, wx, wz);
     g.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(F), 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aFlow', new THREE.BufferAttribute(new Float32Array(F * 2), 2).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aFoam', new THREE.BufferAttribute(new Float32Array(F), 1).setUsage(THREE.DynamicDrawUsage));
-    g.setIndex(gridIndex(FX, FY));
     this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uSun: { value: sunDir.clone().normalize() }, uSunCol: { value: new THREE.Color(0xfff3dd) },
       uSky: { value: new THREE.Color(0xcfe6f2) }, uZen: { value: new THREE.Color(0x3a86cf) },
@@ -107,7 +102,7 @@ export class WaterView {
 
   /** Re-derive the smoothed coarse fields from the particles (call on every sim tick). */
   absorb(s: WatershedSnapshot): void {
-    const { nx, ny, w } = s, B = this.blur, E = this.depth;
+    const { nx, ny, w } = s, E = this.depth;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       let a = 0, m = 0;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
@@ -117,7 +112,7 @@ export class WaterView {
         a += w[jj * nx + ii] * wt; m += wt;
       }
       const k = j * nx + i;
-      B[k] = a / m; E[k] += (B[k] - E[k]) * 0.25;
+      E[k] += (a / m - E[k]) * 0.25;
     }
     // volume-weighted particle velocity per cell
     const sx = this.sx, sy = this.sy; sx.fill(0); sy.fill(0);
@@ -144,16 +139,15 @@ export class WaterView {
   update(fh: Float32Array): void {
     const { nx, ny } = this, FX = fine(nx), FY = fine(ny);
     upsample2(this.depth, nx, ny, this.fd, this.t1, false);
-    upsample2(this.foam, nx, ny, this.ffoam, this.t1, false);
     const cf = this.cflow;
     for (let k = 0; k < nx * ny; k++) { cf[k * 2] = this.fy[k]; cf[k * 2 + 1] = this.fx[k]; } // world (X, Z) = grid (y, x)
-    upsample2(cf, nx, ny, this.fflow, this.t2, false, 2);
     const g = this.mesh.geometry;
     const P = (g.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
     const N = (g.getAttribute('normal') as THREE.BufferAttribute).array as Float32Array;
     const D = (g.getAttribute('aDepth') as THREE.BufferAttribute).array as Float32Array;
     const FL = (g.getAttribute('aFlow') as THREE.BufferAttribute).array as Float32Array;
     const FO = (g.getAttribute('aFoam') as THREE.BufferAttribute).array as Float32Array;
+    upsample2(this.foam, nx, ny, FO, this.t1, false); upsample2(cf, nx, ny, FL, this.t2, false, 2);
     const fd = this.fd;
     const surf = (k: number) => fh[k] + fd[k] * 0.9 + 0.04;
     for (let J = 0; J < FY; J++) {
@@ -167,8 +161,6 @@ export class WaterView {
         N[o] = -dx * inv; N[o + 1] = inv; N[o + 2] = -dz * inv;
         // fade the river out where it meets the sea (the sea surface takes over)
         D[k] = fh[k] < SEA - 0.3 ? 0 : fd[k];
-        FL[k * 2] = this.fflow[k * 2]; FL[k * 2 + 1] = this.fflow[k * 2 + 1];
-        FO[k] = this.ffoam[k];
       }
     }
     for (const n of ['position', 'normal', 'aDepth', 'aFlow', 'aFoam']) (g.getAttribute(n) as THREE.BufferAttribute).needsUpdate = true;

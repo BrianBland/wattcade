@@ -4,15 +4,15 @@
 import { SEA, sample } from './terrain';
 
 /**
- * Trace downhill from (x, y) over s = max(h, SEA) + w·wk. Steps `step` cells along the (momentum-smoothed) downhill
+ * Trace downhill from (x, y) over s = max(h, SEA) + w. Steps 0.8 cells along the (momentum-smoothed) downhill
  * direction; across flat water (a lake) it keeps its heading. Stops at the sea, the grid edge, or after `maxSteps`.
  * `head` (rad, 0 = down the valley, + = toward +x) starts it along the rider's current; `lead` steps hold that heading
  * (fading into the downhill pull) so the line shows the bend the current is making.
  */
 export function traceFlow(h: Float32Array, w: Float32Array | null, nx: number, ny: number, x: number, y: number,
-  opts: { step?: number; maxSteps?: number; wk?: number; head?: number; lead?: number } = {}): Array<[number, number]> {
-  const step = opts.step ?? 0.8, maxSteps = opts.maxSteps ?? 400, wk = opts.wk ?? 1;
-  const s = (a: number, b: number) => Math.max(sample(h, nx, ny, a, b), SEA) + (w ? sample(w, nx, ny, a, b) * wk : 0);
+  opts: { maxSteps?: number; head?: number; lead?: number } = {}): Array<[number, number]> {
+  const step = 0.8, maxSteps = opts.maxSteps ?? 400;
+  const s = (a: number, b: number) => Math.max(sample(h, nx, ny, a, b), SEA) + (w ? sample(w, nx, ny, a, b) : 0);
   const out: Array<[number, number]> = [[x, y]];
   const head = opts.head ?? 0, lead = opts.lead ?? 0;
   let dx = Math.sin(head), dy = Math.cos(head);   // downstream by default, else along the current

@@ -8,7 +8,7 @@
 
 import { SEA, type Terrain } from './terrain';
 
-export interface Fish { lane: number; dy: number; dx: number; alive: boolean }
+interface Fish { lane: number; dy: number; dx: number; alive: boolean }
 export interface Predator {
   id: number; kind: 'bear' | 'eagle';
   y: number;          // row where it strikes
@@ -19,7 +19,7 @@ export interface Predator {
   enter: number;      // bear: 0 = still off in the woods, 1 = at the water's edge
   caught: number;     // fish taken by this strike
 }
-export interface SalmonParams {
+interface SalmonParams {
   swimMin: number; swimMax: number;   // rows/s at cadNorm 0 / 1
   leapRpm: number;                    // cadence needed to leap falls
   fallsRise: number;                  // water-surface rise over 2 rows that counts as falls
@@ -87,13 +87,12 @@ export class SalmonRun {
       let nxp = x, hw = 3;
       if (j <= top) {
         blur(j);
-        let cands: number[] = [];
         const scan = (span: number) => {
           const out: number[] = [];
           for (let i = Math.max(1, Math.floor(x - span)); i <= Math.min(nx - 2, Math.ceil(x + span)); i++) if (r[i] > 0.05 && r[i] >= r[i - 1] && r[i] >= r[i + 1]) out.push(i);
           return out;
         };
-        cands = scan(7);
+        let cands = scan(7);
         if (!cands.length) {
           // lost the channel (a dry stretch): jump to the nearest water in the row rather than walking over dry land
           const wide = scan(25);
@@ -125,8 +124,8 @@ export class SalmonRun {
     this.pathReady = true;
   }
 
-  /** Is there a fork within the next `rows` rows upstream of the school? */
-  forkAhead(rows = 16): boolean { return this.forks.some((j) => j < this.y - 2 && j > this.y - rows); }
+  /** Is there a fork within the next 16 rows upstream of the school? */
+  forkAhead(): boolean { return this.forks.some((j) => j < this.y - 2 && j > this.y - 16); }
 
   private at(f: Float32Array, y: number): number {
     const j = Math.max(0, Math.min(this.t.ny - 1.001, y)), i = Math.floor(j);

@@ -51,18 +51,14 @@ const CSS = `
 .ws-cam { pointer-events:auto; cursor:pointer; display:none; align-items:center; justify-content:center; text-align:center; padding:0 12px; height:44px; font-size:15px; touch-action:manipulation }
 .ws-cam.on { display:flex }
 .ws-stats .fish { grid-column: 1 / 3; font-size: 12px; letter-spacing: .08em; opacity:.8; text-transform: uppercase }
-[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-meter .dot, [data-reduced-motion="true"] .ws-meter .surge, [data-reduced-motion="true"] .ws-meter .sg, [data-reduced-motion="true"] .ws-menu .opt, [data-reduced-motion="true"] .ws-menu .lv { transition: none !important; }
-[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-menu .opt.sel, [data-reduced-motion="true"] .ws-menu .lv.sel { transform: none !important; }
+[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-meter .dot, [data-reduced-motion="true"] .ws-meter .surge, [data-reduced-motion="true"] .ws-meter .sg, [data-reduced-motion="true"] .ws-menu .lv { transition: none !important; }
+[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-menu .lv.sel { transform: none !important; }
 `;
 
 const PHASE_COLOR: Record<string, string> = { evaporate: '#ffd76a', cloud: '#e8f4ff', rain: '#7fb6e0', river: '#3d8fd1', salmon: '#ff8a8a' };
 const MENU_CSS = `
 .ws-menu { position:absolute; left:50%; transform:translateX(-50%); pointer-events:auto; text-align:center; padding:18px; border-radius:20px; background:rgba(10,26,40,0.78); border:1px solid rgba(255,255,255,.18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px) }
 .ws-menu h2 { margin:0 0 4px; font-size:26px } .ws-menu .sub { opacity:.85; margin-bottom:12px }
-.ws-menu .opts { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px }
-.ws-menu .opt { cursor:pointer; padding:12px 10px; border-radius:14px; background:rgba(255,255,255,.07); border:2px solid transparent; transition: transform .15s }
-.ws-menu .opt.sel { border-color:#ffd23f; background:rgba(255,210,63,.14); transform: scale(1.04) }
-.ws-menu .opt b { display:block; font-size:30px } .ws-menu .opt small { display:block; font-size:13px; opacity:.85; margin:2px 0 8px; min-height:2.4em }
 .ws-menu .tl { display:flex; height:9px; border-radius:5px; overflow:hidden; gap:1px }
 .ws-menu .tl i { display:block; height:100% }
 .ws-menu .warm { margin-top:12px; display:inline-flex; align-items:center; gap:8px; cursor:pointer; padding:8px 16px; border-radius:12px; background:rgba(255,255,255,.07); border:2px solid transparent; font-size:15px }
@@ -131,7 +127,7 @@ export class Hud {
 
   setSend(send?: (a: unknown) => void) { this.send = send; }
 
-  /** The pre-game ride-length menu (cards with a phase timeline each; taps choose, the button starts). */
+  /** The pre-game level menu (Free Ride's length included; taps choose, the button starts). */
   private updateMenu(s: WatershedSnapshot) {
     const m = s.menu, open = !!m;
     this.menuEl.style.display = open ? 'block' : 'none';

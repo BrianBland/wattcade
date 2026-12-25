@@ -5,13 +5,11 @@ import { cornerLift } from '../../kit/hudCorner';
 
 export interface Box { x: number; y: number; w: number; h: number }
 
-export interface Layout {
+interface Layout {
   /** Usable height above the shell HUD. */
   UH: number;
   /** Pixels to shift the camera view down by (three.js setViewOffset y), so the valley centres in UH. */
   viewOffsetY: number;
-  /** Screen y the camera target (valley centre) lands on. */
-  focusY: number;
   block: Box;     // top-left: block name, hint, time left
   stats: Box;     // top-right: gorge / delta
   plan: Box;      // top-centre: the ride timeline
@@ -26,7 +24,7 @@ export interface Layout {
 }
 
 /** Fitts-compliant touch target height for in-ride HUD chips (CSS px). */
-export const CHIP_H = 44;
+const CHIP_H = 44;
 
 export function layout(W: number, H: number, insetB: number): Layout {
   const b = Math.max(0, Math.min(insetB, H / 2));
@@ -52,7 +50,7 @@ export function layout(W: number, H: number, insetB: number): Layout {
   // the overview's band: below the top strip when wide; otherwise up to the top (the column only covers sky/peaks)
   const off = b / 2, top = wide ? block.y + block.h + 4 : 0;
   const ndc = (row: number) => 1 - (2 * (row + off)) / H;
-  return { UH, viewOffsetY: off, focusY: UH / 2, block, stats, plan, meter, popup, wide, band: { yLo: ndc(UH - 4), yHi: ndc(top) }, camChip };
+  return { UH, viewOffsetY: off, block, stats, plan, meter, popup, wide, band: { yLo: ndc(UH - 4), yHi: ndc(top) }, camChip };
 }
 
 /** The pre-game menu: centred, beside the shell's corner when there's room, else above it. */

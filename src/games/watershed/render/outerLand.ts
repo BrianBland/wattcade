@@ -7,7 +7,7 @@ import { fbm, hash2, sample } from '../sim/terrain';
 import { broadleafGeometry2, foliageMaterial, pineGeometry2 } from './flora';
 import { landColor, landMacro, terrainMaterial } from './terrainView';
 import { encodeH, heightTexture } from './sea';
-import { finish, type Work } from '../../kit/sliced';
+import type { Work } from '../../kit/sliced';
 
 /** Axis samples: dense (≈`fine`) over [a, b] around the valley, growing geometrically out to [lo, hi]. */
 function axis(lo: number, a: number, b: number, hi: number, fine: number, inner: number): number[] {
@@ -22,23 +22,18 @@ function axis(lo: number, a: number, b: number, hi: number, fine: number, inner:
 export class OuterLand {
   readonly group = new THREE.Group();
   fenceUniforms!: Record<string, THREE.IUniform>;
-  /** World height of the outer land at (X, Z) (inside the valley: its starting surface; not drawn there). */
-  heightAt!: (X: number, Z: number) => number;
   /** Height texture over `rect` (see sea.ts encodeH), for shading the sea by depth. */
   hTex!: THREE.DataTexture;
   rect!: { x0: number; z0: number; w: number; d: number };
-  /** The build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
+  /** The build, in pieces (see kit/sliced), for whoever runs it. */
   readonly work: Work;
 
-  constructor(s: WatershedSnapshot, wx: (j: number) => number, wz: (i: number) => number, time: { value: number } = { value: 0 }, defer = false) {
-    this.work = this.build(s, wx, wz, time);
-    if (!defer) finish(this.work);
-  }
+  constructor(s: WatershedSnapshot, wx: (j: number) => number, wz: (i: number) => number, time: { value: number }) { this.work = this.build(s, wx, wz, time); }
 
   private *build(s: WatershedSnapshot, wx: (j: number) => number, wz: (i: number) => number, time: { value: number }): Work {
     const { nx, ny, h0, coastY } = s;
     const X0 = wx(0) - 360, X1 = wx(ny - 1) + 520, Z0 = wz(0) - 380, Z1 = wz(nx - 1) + 380;
-    const heightAt = this.heightAt = (X: number, Z: number) => {
+    const heightAt = (X: number, Z: number) => {
       const gy = X + ny / 2, gx = Z + nx / 2;
       const cy = Math.min(ny - 1, Math.max(0, gy)), cx = Math.min(nx - 1, Math.max(0, gx));
       const hb = sample(h0, nx, ny, cx, cy);

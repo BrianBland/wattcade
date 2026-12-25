@@ -17,8 +17,7 @@ export interface Terrain {
   ridges: number[];
   /** Notches in the ridges: where the river can break through (carving one decides the route). */
   saddles: Array<{ ridge: number; x: number; depth: number }>;
-  /** A lake basin between the ridges and a side basin on the floodplain (for fields and the village). */
-  lake: { x: number; y: number; r: number };
+  /** A side basin on the floodplain (for fields and the village). */
   side: { x: number; y: number; r: number };
 }
 
@@ -54,7 +53,7 @@ export function makeTerrain(seed: number, nx = NX, ny = NY): Terrain {
   const phase = rnd(1) * Math.PI * 2;
   const coastT = 0.79;
   const ridges = [Math.round(ny * 0.28), Math.round(ny * 0.55)];
-  // two or three saddles per ridge at different x and depths; the deepest is the "easy" route, the others need carving
+  // two or three saddles per ridge at different x and depths; the one with the lowest crest is the "easy" route, the others need carving
   const saddles: Terrain['saddles'] = [];
   ridges.forEach((r, ri) => {
     const xs = ri === 0 ? [0.27, 0.52, 0.76] : [0.36, 0.68];
@@ -97,8 +96,12 @@ export function makeTerrain(seed: number, nx = NX, ny = NY): Terrain {
     const d = Math.hypot((i - nx / 2) / 18, j / 8);
     if (d < 1) h[j * nx + i] -= 2.2 * (1 - d * d);
   }
-  return { nx, ny, h, h0: h.slice(), hard, coastY: Math.round(coastT * (ny - 1)), ridges, saddles, lake, side };
+  return { nx, ny, h, h0: h.slice(), hard, coastY: Math.round(coastT * (ny - 1)), ridges, saddles, side };
 }
+
+/** Height of a saddle's crest now. The lowest one is the river's easiest way over a ridge (the cross-tilt matters as much as the notch depth). */
+export const crest = (t: Terrain, q: { ridge: number; x: number }) => t.h[q.ridge * t.nx + q.x];
+export const lowestSaddle = (t: Terrain, ridge: number) => t.saddles.filter((q) => q.ridge === ridge).reduce((a, q) => (crest(t, q) < crest(t, a) ? q : a));
 
 /** Bilinear sample of a grid field at fractional cell coordinates (clamped to the grid). */
 export function sample(f: Float32Array, nx: number, ny: number, x: number, y: number): number {

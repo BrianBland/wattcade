@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { WatershedSnapshot } from '../sim/sim';
 import { hash2 } from '../sim/terrain';
-import { organic, swayMaterial } from './models';
+import { merged, organic, swayMaterial } from './models';
 
 const SEG = 10;          // soil patch grid per side
 const ROW = 0.62;        // crop spacing (world units)
@@ -32,15 +32,11 @@ function tuftGeometry(): THREE.BufferGeometry {
   for (let k = 0; k < 4; k++) {
     const b = new THREE.ConeGeometry(0.09, 1, 4, 1, true); b.translate(0, 0.5, 0);
     b.rotateZ(0.18 + (k % 2) * 0.1); b.rotateY((k / 4) * Math.PI * 2 + 0.4);
-    parts.push(b.index ? b.toNonIndexed() : b);
+    parts.push(b);
   }
   const head = new THREE.SphereGeometry(0.13, 6, 4); head.scale(1, 2.1, 1); head.translate(0, 1.02, 0);
-  parts.push(head.toNonIndexed());
-  const merged = new THREE.BufferGeometry();
-  const pos: number[] = [];
-  for (const p of parts) pos.push(...(p.getAttribute('position').array as Float32Array));
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  return organic(merged, 0.02, 3, new THREE.Color(0xb0b0b0), new THREE.Color(0xffffff), 0, 1.1, 2);
+  parts.push(head);
+  return organic(merged(parts), 0.02, 3, new THREE.Color(0xb0b0b0), new THREE.Color(0xffffff), 0, 1.1, 2);
 }
 
 export class CropFields {

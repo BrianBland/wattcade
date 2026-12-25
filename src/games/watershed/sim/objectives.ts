@@ -2,16 +2,16 @@
 // ask for them. Pure and deterministic. The water sim stays the truth; this module only measures it (and, for beaver
 // dams, raises the terrain, which the water then really has to erode away).
 //
-//  - Grist mill (overshot wheel), below the shallowest saddle of ridge 1: turns properly only with HEAVY water (grind).
-//  - Sawmill (undershot wheel), below the deepest saddle of ridge 2 (on the natural route): FAST water only (spin).
+//  - Grist mill (overshot wheel), behind the second-lowest crest of ridge 1: turns properly only with HEAVY water (grind).
+//  - Sawmill (undershot wheel), below the lowest crest of ridge 2 (on the natural route): FAST water only (spin).
 //  - Millbrook, a village on a low terrace by the floodplain: floods unless the river has a channel deep enough.
 //  - Fields around the side basin and on the coastal plain: grow while water runs beside them, ruined if drowned.
 //  - Beavers dam a slow stretch during the still pools; fast water erodes the dam (it is real terrain).
 
-import { SEA, type Terrain } from './terrain';
+import { crest, lowestSaddle, SEA, type Terrain } from './terrain';
 import type { GoalKind } from './levels';
 
-export type ObjectiveKind = 'grist' | 'saw' | 'village' | 'dam' | 'fields';
+type ObjectiveKind = 'grist' | 'saw' | 'village' | 'dam' | 'fields';
 export interface Mill { kind: 'grist' | 'saw'; x: number; y: number; spin: number; fit: number; output: number; fitS: number }
 export interface Field { x: number; y: number; r: number; growth: number; wet: boolean; drowned: boolean; harvests: number }
 /**
@@ -22,10 +22,10 @@ export interface Dam { kind: 'beaver' | 'gate' | 'log'; x: number; y: number; bu
 /** Millbrook's levee: a ring of raised earth the villagers build (and patch) up to `build` × its full height. */
 export interface Levee { build: number; height: number; cells: Int32Array; base: Float32Array }
 export interface Objective { kind: ObjectiveKind | GoalKind; title: string; goal: string; progress: number; state: 'active' | 'done' | 'failed'; target: { x: number; y: number } | null }
-export type JobCue = { type: 'objectiveDone'; kind: ObjectiveKind } | { type: 'objectiveFailed'; kind: ObjectiveKind } | { type: 'harvest' }
+type JobCue = { type: 'objectiveDone'; kind: ObjectiveKind } | { type: 'objectiveFailed'; kind: ObjectiveKind } | { type: 'harvest' }
   | { type: 'beavers' } | { type: 'damBroken' } | { type: 'flooding' } | { type: 'millTurning'; kind: 'grist' | 'saw' };
 
-export interface Particles { n: number; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array; vol: Float32Array }
+interface Particles { n: number; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array; vol: Float32Array }
 
 export class Jobs {
   mills: Mill[];
@@ -46,12 +46,10 @@ export class Jobs {
     // saddles ranked by crest height (the cross-tilt matters as much as the notch depth). The grist mill sits behind the
     // second-lowest crest: the river doesn't take it by itself, but the current can tip it over (the highest can be
     // metres higher, out of reach)
-    const crest = (s: { ridge: number; x: number }) => t.h[s.ridge * nx + s.x];
-    const shallowest = (r: number) => { const q = saddles.filter((s) => s.ridge === r).sort((a, b) => crest(a) - crest(b)); return q[Math.min(1, q.length - 1)]; };
+    const shallowest = (r: number) => { const q = saddles.filter((s) => s.ridge === r).sort((a, b) => crest(t, a) - crest(t, b)); return q[Math.min(1, q.length - 1)]; };
     // the grist mill is a routing puzzle (behind the saddle the river doesn't take by itself); the sawmill sits on the
     // natural route below ridge 2 and is a cadence puzzle (it wants fast water)
-    const deepest = (r: number) => saddles.filter((s) => s.ridge === r).reduce((a, s) => (crest(s) < crest(a) ? s : a));   // the lowest crest: the natural route
-    const g = shallowest(ridges[0]), sw = deepest(ridges[1]);
+    const g = shallowest(ridges[0]), sw = lowestSaddle(t, ridges[1]);
     this.mills = [
       { kind: 'grist', x: g.x, y: ridges[0] + 6, spin: 0, fit: 0, output: 0, fitS: 0 },
       { kind: 'saw', x: sw.x, y: ridges[1] + 6, spin: 0, fit: 0, output: 0, fitS: 0 },
@@ -133,7 +131,7 @@ export class Jobs {
   /** Beavers move in: dam a deep, gently sloping (slow) stretch of the river below ridge 1. */
   beavers(w: Float32Array): JobCue[] {
     if (this.dam && !this.dam.broken) return [];
-    const { nx, ny, ridges, coastY } = this.t;
+    const { nx, ridges, coastY } = this.t;
     let best = -1, bx = 0, by = 0;
     for (let j = ridges[0] + 8; j < coastY - 6; j += 2) for (let i = 8; i < nx - 8; i += 2) {
       const d = w[j * nx + i];
@@ -143,8 +141,6 @@ export class Jobs {
       if (score > best) { best = score; bx = i; by = j; }
     }
     if (best < 0) return [];
-    const cells: number[] = [];
-    for (let j = by - 1; j <= by + 1; j++) for (let i = bx - 5; i <= bx + 5; i++) if (i >= 0 && i < nx && j >= 0 && j < ny) cells.push(j * nx + i);
     this.dam = this.makeDam('beaver', bx, by, 5, 1.3, 1 / 25);
     return [{ type: 'beavers' }];
   }

@@ -19,25 +19,23 @@ function glowTexture(): THREE.Texture | null {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-/** A fluffy cluster of spheres; `face` adds googly eyes and a smile on the +X side. */
-function cloudModel(face: boolean, seed = 0): THREE.Group {
+/** A fluffy cluster of spheres with googly eyes and a smile on the +X side. */
+function cloudModel(): THREE.Group {
   const g = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, emissive: 0x8a9aa8, emissiveIntensity: 0.35 });
   LOBES.forEach(([x, y, z, r], k) => {
     const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), white); m.userData.k = k;
-    m.position.set(x + Math.sin(seed + k) * 0.05, y, z); m.castShadow = true; m.name = 'lobe'; g.add(m);
+    m.position.set(x + Math.sin(k) * 0.05, y, z); m.castShadow = true; m.name = 'lobe'; g.add(m);
   });
-  if (face) {
-    const eyeW = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }), eyeB = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.3 });
-    for (const z of [0.32, -0.32]) {
-      const w = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), eyeW); w.position.set(1.42, 0.32, z); w.name = 'eye'; g.add(w);
-      const p = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), eyeB); p.position.set(1.6, 0.31, z * 0.95); p.name = 'pupil'; p.userData.home = p.position.clone(); g.add(p);
-    }
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 6, 16, Math.PI), eyeB);
-    smile.rotation.set(0, Math.PI / 2, Math.PI); smile.position.set(1.5, -0.02, 0); smile.name = 'smile'; g.add(smile);
-    const blush = new THREE.MeshStandardMaterial({ color: 0xff9ab0, roughness: 0.8, transparent: true, opacity: 0.7 });
-    for (const z of [0.6, -0.6]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), blush); b.scale.set(0.4, 0.7, 1); b.position.set(1.38, 0.05, z); g.add(b); }
+  const eyeW = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }), eyeB = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.3 });
+  for (const z of [0.32, -0.32]) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), eyeW); w.position.set(1.42, 0.32, z); w.name = 'eye'; g.add(w);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), eyeB); p.position.set(1.6, 0.31, z * 0.95); p.name = 'pupil'; p.userData.home = p.position.clone(); g.add(p);
   }
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 6, 16, Math.PI), eyeB);
+  smile.rotation.set(0, Math.PI / 2, Math.PI); smile.position.set(1.5, -0.02, 0); smile.name = 'smile'; g.add(smile);
+  const blush = new THREE.MeshStandardMaterial({ color: 0xff9ab0, roughness: 0.8, transparent: true, opacity: 0.7 });
+  for (const z of [0.6, -0.6]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), blush); b.scale.set(0.4, 0.7, 1); b.position.set(1.38, 0.05, z); g.add(b); }
   return g;
 }
 
@@ -49,7 +47,7 @@ export class SkyLayer {
   private sun = new THREE.Group();
   private patches: THREE.Mesh[] = [];
   private wisps: Wisp[] = []; private wispMesh: THREE.InstancedMesh;
-  private cloud = cloudModel(true);
+  private cloud = cloudModel();
   private cloudMats: THREE.MeshStandardMaterial[] = [];
   /** Cloudlets: drawn position/scale per id (smoothed toward the sim), all lobes in one instanced mesh. */
   private puffs = new Map<number, { p: THREE.Vector3; s: number; t: number }>(); private puffMesh: THREE.InstancedMesh;

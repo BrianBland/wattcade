@@ -1,5 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import preact from '@preact/preset-vite';
+import { readFileSync } from 'node:fs';
+import { availableParallelism, cpus } from 'node:os';
 import { relative } from 'node:path';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
 import { balance, recordedMs } from './scripts/ci/shards.ts';
@@ -30,11 +32,23 @@ class LongestFirstSequencer extends BaseSequencer {
   }
 }
 
+/**
+ * How many test files run at once. CI has its machine to itself. Here several sessions often test side by side, and a worker
+ * per core each only makes them slow each other down until tests hit their time limit. So take the cores nobody is using
+ * right now, and at least a quarter of them. (VITEST_MAX_WORKERS overrides it.)
+ */
+function workers(): number {
+  const mine = availableParallelism();
+  if (process.env.CI) return mine;
+  let busy = 0;
+  try { busy = Number(/ (\d+)\/\d+ /.exec(readFileSync('/proc/loadavg', 'utf8'))?.[1] ?? 1) - 1; } catch { /* only Linux says */ }
+  return Math.max(Math.ceil(mine / 4), Math.min(mine, cpus().length - busy));
+}
+
 export default defineConfig({
   plugins: [preact()],
   test: {
-    // Use the available CPUs; keep process isolation and the complete inventory.
-    maxWorkers: '100%',
+    maxWorkers: workers(),
     sequence: { sequencer: LongestFirstSequencer },
     environment: 'node', // use `// @vitest-environment jsdom` per-file where DOM is needed
     // CI machines vary by half again in speed, which tipped 4 s simulated rides over the 5 s default; local runs stay strict.

@@ -2,6 +2,7 @@ import { createGameSession, testProfile, NullInput } from '../src/core';
 import { module as warmup } from '../src/games/warmup';
 import { BIOMES, BIOME_NAMES, type BiomeId } from '../src/games/warmup/sim/terrain';
 import type { GameRenderer } from '../src/contracts';
+import { everyFrame } from './loop';
 
 const manual = new URLSearchParams(location.search).has('manual');
 let clock = 1000;
@@ -33,8 +34,4 @@ function advance(seconds: number) {
 declare global { interface Window { __biomesAdvance: (seconds: number) => void } }
 window.__biomesAdvance = advance;
 advance(0);
-if (!manual) {
-  let last = performance.now();
-  const frame = (now: number) => { advance(Math.min(0.1, (now - last) / 1000)); last = now; requestAnimationFrame(frame); };
-  requestAnimationFrame(frame);
-}
+if (!manual) everyFrame(advance);

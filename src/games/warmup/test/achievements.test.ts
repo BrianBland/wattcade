@@ -1,11 +1,10 @@
 import { expect, it } from 'vitest';
-import type { SessionRecord } from '../../../contracts';
+import { testRecord, testSamples } from '../../../core/testProfile';
 import { achievements } from '../achievements';
 import { BIOMES } from '../sim/terrain';
 import { awardSession, defaultProfile } from '../../../progression';
-const rec = (biomes: readonly string[], active = 600, gameId = 'warmup') => ({ gameId, durationS: 2100, gameSummary: {},
-  samples: Array.from({ length: active }, (_, t) => ({ t, cadence: 90, power: 130 })),
-  events: biomes.map(biome => ({ t: 1, type: 'biomeReached', data: { biome } })), stats: { zoneSeconds: [], kj: 10, sprints: 0 } }) as unknown as SessionRecord;
+const rec = (biomes: readonly string[], active = 600, gameId = 'warmup') => testRecord({ gameId, durationS: 2100,
+  samples: testSamples(active, 130, 90), events: biomes.map(biome => ({ t: 1, type: 'biomeReached', data: { biome } })) }, { kj: 10 });
 it('does not credit short, inactive or other-game rides, or old one-visit counters', () => {
   let p = { ...defaultProfile(), counters: { 'warmup.biomes': 4095 } };
   for (const r of [rec(BIOMES, 599), rec(BIOMES, 0), rec(BIOMES, 600, 'dungeon')]) p = awardSession(p, r, achievements).profile as typeof p;

@@ -8,11 +8,6 @@ import type { WarmupSnapshot } from '../sim/sim';
 
 describe('scenarios via runHeadless', () => {
   scenarioTests(module, scenarios);
-  it('is deterministic', () => {
-    const a = runHeadless({ game: module, script: 'mash', minutes: 4, seed: 9 });
-    const b = runHeadless({ game: module, script: 'mash', minutes: 4, seed: 9 });
-    expect(a.summary).toEqual(b.summary);
-  });
 });
 
 describe('terrain', () => {

@@ -1,21 +1,9 @@
-const reviewUrl = process.env.REVIEW_URL ?? 'http://127.0.0.1:5199';
-import { chromium } from 'playwright-core';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
+import { film, review } from './browser.ts';
 
-const out = process.argv[2] ?? '/tmp/wattcade-biomes'; mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
-try {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.addInitScript(() => {
-    let clock = 1000;
-    performance.now = () => clock;
-    window.__vclock = ms => { clock += ms; };
-  });
+await review('/tmp/wattcade-biomes', { viewport: { width: 1200, height: 800 } }, async ({ page, base, out }) => {
   const opts = encodeURIComponent(JSON.stringify({ startBiome: 11, startDistance: 500, terrainSeed: 17 }));
-  const url = `${reviewUrl}/dev/capture.html?game=warmup&manual=1&hour=14&opts=${opts}`;
+  const url = `${base}/dev/capture.html?game=warmup&manual=1&hour=14&opts=${opts}`;
   await page.goto(url); await page.waitForFunction(() => window.__advance);
   await page.evaluate(() => window.__advance(1000));
   await page.screenshot({ path: `${out}/sky-islands.png` });
@@ -48,16 +36,9 @@ try {
 
   await page.goto(`${url}&sec=15&color=%2319b5bc`); await page.waitForFunction(() => window.__advance);
   await page.evaluate(() => { for (let i = 0; i < 450; i++) window.__advance(1000 / 30); });
-  const encoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-f', 'image2pipe', '-vcodec', 'png', '-i', '-', '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', `${out}/sky-islands-motion.mp4`], { stdio: ['pipe', 'ignore', 'inherit'] });
-  const complete = once(encoder, 'exit');
-  for (let i = 0; i < 240; i++) {
+  await film(`${out}/sky-islands-motion.mp4`, 240, async (i) => {
     await page.evaluate(() => window.__advance(1000 / 30));
-    const frame = await page.screenshot();
-    if (!encoder.stdin.write(frame)) await once(encoder.stdin, 'drain');
-    if (i === 30) await page.screenshot({ path: `${out}/sky-in-motion.png` });
-  }
-  encoder.stdin.end(); const [code] = await complete;
-  if (code !== 0) throw new Error(`ffmpeg exited ${code}`);
-  if (errors.length) throw new Error(errors.join('\n'));
+    return page.screenshot(i === 30 ? { path: `${out}/sky-in-motion.png` } : {});
+  });
   console.log('Captured actual sky scene, six seeded variants and eight seconds of motion; caller state retained.');
-} finally { await browser.close(); }
+});

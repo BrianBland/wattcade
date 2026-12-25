@@ -4,6 +4,7 @@
  * Pure: the renderer supplies measure() and draws the plan.
  */
 
+import { ellipsize } from '../../kit/text';
 export const CHIP_W = 230;
 export const CHIP_PAD = 8;
 /** Minimum gap between the two strings when they share a line. */
@@ -97,7 +98,7 @@ export function profileChipPlan(
   const inner = Math.max(0, CHIP_W - CHIP_PAD * 2);
   const lw = measure(left), rw = measure(right);
   const clip = (text: string, w: number, x: number, y: number, align: 'left' | 'right'): ChipLine =>
-    w > inner ? { text: ellipsis(text, inner, measure), x, y, align, maxWidth: inner } : { text, x, y, align };
+    w > inner ? { text: ellipsize(text, inner, measure), x, y, align, maxWidth: inner } : { text, x, y, align };
 
   if (lw + CHIP_GAP + rw <= inner) {
     return {
@@ -116,16 +117,4 @@ export function profileChipPlan(
     left: clip(left, lw, CHIP_PAD, CHIP_LINE1, 'left'),
     right: clip(right, rw, rightAlign === 'right' ? CHIP_W - CHIP_PAD : CHIP_PAD, y2, rightAlign),
   };
-}
-
-/** Shorten until measure(text + ellipsis) fits maxW. Empty if even the ellipsis does not. */
-function ellipsis(text: string, maxW: number, measure: (text: string) => number): string {
-  const mark = '…';
-  let lo = 0, hi = text.length;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (measure(text.slice(0, mid).trimEnd() + mark) <= maxW) lo = mid;
-    else hi = mid - 1;
-  }
-  return (lo > 0 ? text.slice(0, lo).trimEnd() : '') + mark;
 }

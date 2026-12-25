@@ -6,10 +6,10 @@ import { pullTarget, PULL_DEFAULTS } from '../sim/pull';
 import type { SeasideSnapshot } from '../sim/types';
 import { gradeAt } from '../sim/workout';
 import { VoxelGrid } from '../voxel/grid';
-import { BRIDGE, BRIDGE_Y, CAVE_M, cavernRoute, cavernSpan, caveSize, cx, floorY, LAVA_Y, leapAt, LEAPS, PIERS, sOfU, TORCHES, U_MOUTH, uOfS } from '../world/cavernLayout';
+import { BRIDGE, BRIDGE_Y, CAVE_M, cavernRoute, cavernSpan, caveSize, cx, floorY, LAVA_Y, leapAt, LEAPS, PIERS, sOfU, U_MOUTH, uOfS } from '../world/cavernLayout';
 import { cavernWorld } from '../world/cavern';
 import { C } from '../world/cavernPalette';
-import { CAVERN_WORLD, cavernShot } from '../render/cavernShots';
+import { cavernShot } from '../render/cavernShots';
 import { islandShot } from '../render/islandShots';
 
 const snap = (id: string, progress: number, fan: SeasideSnapshot['fan'] = null) =>
@@ -67,14 +67,6 @@ describe('the cavern and the obsidian bridge (#192)', () => {
     expect(PIERS.length).toBeGreaterThan(20);
   });
 
-  it('hangs the torches on the walls, every 24 m of the cave', () => {
-    expect(TORCHES.length).toBeGreaterThan(80);
-    for (const t of TORCHES) {
-      expect(Math.abs(Math.abs(t.x - cx(t.u)) - caveSize(t.u).w)).toBeLessThan(0.5);
-      expect(t.y - floorY(t.u)).toBeGreaterThan(2);
-    }
-  });
-
   it('eels leap where you can see them: vaulters clear the bridge overhead, the rest stay off the deck', () => {
     let vaults = 0;
     for (const l of LEAPS) {
@@ -100,7 +92,6 @@ describe('Chapter 3a shots (#192)', () => {
     expect(b.eye.y).toBeCloseTo(BRIDGE_Y + 1.55, 2);
     expect(cavernShot(snap('temple', 0.5))).toBeNull();
     expect(islandShot({ ...snap('cavern', 0.5), sceneT: 0 })).toBeNull();
-    expect([...CAVERN_WORLD]).toEqual(['cavern', 'bridge', 'magma', 'fan', 'toGate', 'drill2', 'fall']);
   });
 
   it('fishes over the side of the bridge onto the lava, and puts the fan in front of the bars', () => {

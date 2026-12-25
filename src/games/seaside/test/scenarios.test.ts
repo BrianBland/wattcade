@@ -1,5 +1,5 @@
-import { describe } from 'vitest';
-import { scenarioTests } from '../../scenarioTests';
+import { describe, expect, it } from 'vitest';
+import { rideOnce, scenarioTests } from '../../scenarioTests';
 import { module } from '../index';
 import { scenarios } from '../scenarios';
 
@@ -12,4 +12,10 @@ const bigOne: (typeof scenarios)[number]['assert'] = (s, _st, run) => {
 
 describe('seaside scenarios', () => {
   scenarioTests(module, scenarios.map((sc) => ({ ...sc, assert: (s, st, run) => [...sc.assert(s, st, run), ...bigOne(s, st, run)] })));
+  it('not sprinting adds 10–15 min to the ride (fish fights are not paid back by the pace nudge)', () => {
+    const min = (script: string) => Number(rideOnce(module, scenarios.find((sc) => sc.script === script)!).summary['Ride minutes']);
+    const gap = min('z2') - min('target-follow');
+    expect(gap).toBeGreaterThanOrEqual(10);
+    expect(gap).toBeLessThanOrEqual(15);
+  }, 60_000);
 });

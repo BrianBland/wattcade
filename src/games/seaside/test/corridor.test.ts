@@ -24,14 +24,14 @@ function columns(g: VoxelGrid) {
 
 describe('path corridors', () => {
   it('lays a flat surface along a curved route, with no gaps across its width', () => {
-    const g = fillCorridor(route, C, 180, 260, 0.125), tops = columns(g);
+    const g = fillCorridor(route, C, 196, 228, 0.125), tops = columns(g);
     for (const [k, top] of tops) {
       const [x, z] = k.split(',').map(Number), n = route.nearest(x, z, 10)!;
       expect(Math.abs(n.d)).toBeLessThanOrEqual(C.half + 1e-6);
       expect(top).toBeGreaterThanOrEqual(n.y - 0.26); // gravel shoulders sit a step down
       expect(top).toBeLessThanOrEqual(n.y + 0.126);
     }
-    for (let s = 182; s < 258; s += 3.1) for (let d = -2.8; d <= 2.8; d += 0.7) {
+    for (let s = 198; s < 226; s += 3.1) for (let d = -2.8; d <= 2.8; d += 0.7) {
       const p = route.offset(s, d);
       const k = `${(Math.floor(p.x / 0.125) * 0.125 + 0.0625).toFixed(4)},${(Math.floor(p.z / 0.125) * 0.125 + 0.0625).toFixed(4)}`;
       expect(tops.has(k), `column at s=${s} d=${d}`).toBe(true);

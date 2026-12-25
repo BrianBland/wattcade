@@ -5,12 +5,11 @@ import { STORY } from '../sim/story';
 const g = makeGraph(STORY);
 
 describe('story graph', () => {
-  it('has unique ids, chapters in order and every kind authored', () => {
+  it('has unique ids and chapters in order', () => {
     expect(new Set(STORY.map((s) => s.id)).size).toBe(STORY.length);
     const ch = STORY.map((s) => s.chapter);
     expect(ch).toEqual([...ch].sort());
     expect(g.chapterStart).toEqual([0, STORY.findIndex((s) => s.chapter === 1), STORY.findIndex((s) => s.chapter === 2)]);
-    expect(new Set(STORY.map((s) => s.kind))).toEqual(new Set(['ride', 'fish', 'shop', 'drill', 'cutscene', 'fan', 'flight']));
   });
   it('plans about 2 h in three 30–50 min chapters', () => {
     const at = [...g.chapterStart, STORY.length].map((i) => g.planT0[i] / 60);

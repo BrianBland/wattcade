@@ -2,7 +2,7 @@ import type { AchievementDef, SessionRecord } from '../contracts';
 
 /**
  * Helpers for writing achievements (games import this from their `achievements.ts`). Keep it free of
- * registry/game imports: `achievements.ts` here imports the registry, and games import this file.
+ * registry/game imports: games import this file.
  */
 type Rec = Readonly<SessionRecord>;
 

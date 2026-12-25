@@ -1,4 +1,5 @@
 import type { GameModule } from '../contracts';
+import { ARCADE_IDS } from './ids';
 import { module as cloudcup } from './cloudcup';
 import { module as dungeon } from './dungeon';
 import { module as lighthouse } from './lighthouse';
@@ -14,8 +15,9 @@ import { module as penrose } from './penrose';
 import { module as spinfu } from './spinfu';
 import { module as ripcord } from './ripcord';
 
-/** Games shown in the arcade picker, most polished first (the picker sorts by the rider's recent plays; this breaks ties). */
-export const games: GameModule[] = [cadenza, hamster, watershed, dungeon, lighthouse, towerdefense, starfighter, fullsend, spinfu];
+const finished: Record<(typeof ARCADE_IDS)[number], GameModule> = { cadenza, hamster, watershed, dungeon, lighthouse, towerdefense, starfighter, fullsend, spinfu };
+/** Games shown in the arcade picker, in the order of `ARCADE_IDS` (finishing a game means moving it there from `wipGames`). */
+export const games: GameModule[] = ARCADE_IDS.map((id) => finished[id]);
 /**
  * Games still under construction: always in the picker and playable, but their card wears caution tape
  * (`isWip`) and they sort after finished games on ties. The headless runner has them too.

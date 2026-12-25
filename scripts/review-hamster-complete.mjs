@@ -1,15 +1,11 @@
-import { chromium } from 'playwright-core';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-const out = 'docs/visual-polish/hamster/complete'; mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-accelerated-2d-canvas', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
-const errors = []; page.on('pageerror', e => errors.push(e.message));
+import { review } from './browser.ts';
+await review('docs/visual-polish/hamster/complete', { viewport: { width: 1024, height: 768 }, port: 5212, args: ['--disable-accelerated-2d-canvas', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }, async ({ page, base, out }) => {
 const cdp = await page.context().newCDPSession(page);
 const capture = async name => { const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${out}/${name}.png`, Buffer.from(data, 'base64')); };
 async function paint() { await page.evaluate(() => { const { r } = window.__complete; for (let i = 0; i < 30; i++) { r.last = performance.now() / 1000 - .016; r.render(); } }); }
-try {
-  await page.goto(`${process.env.REVIEW_URL ?? 'http://127.0.0.1:5212'}/dev/hud-live.html?game=hamster&manual=1&fake=0&shop=1&menu=1`);
+  await page.goto(`${base}/dev/hud-live.html?game=hamster&manual=1&fake=0&shop=1&menu=1`);
   await page.waitForFunction(() => window.__hudLive?.ready);
   const names = ['shoebox', 'garage', 'startup', 'utility', 'megaproject', 'planet', 'star', 'galaxy'];
   for (let era = 0; era < 8; era++) {
@@ -83,5 +79,5 @@ try {
     assert.equal(result.paused, false); assert(Math.abs(result.end - result.width) < 1, 'headline tail must reach the visible reading window');
     await capture(`news-${name}-end`);
   }
-  assert.deepEqual(errors, []); console.log('All eight eras, market/vibes/rebirth, trial sizing and narrow layouts passed.');
-} finally { await browser.close(); }
+  console.log('All eight eras, market/vibes/rebirth, trial sizing and narrow layouts passed.');
+});

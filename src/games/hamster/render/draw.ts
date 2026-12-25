@@ -1,4 +1,5 @@
 // Shared Canvas 2D primitives for HAMSTERGRID: rounded rects, the hamster, the wheel.
+import { hexRgb, hslHex, rgbToHsl } from '../../../core/color';
 export type G = CanvasRenderingContext2D;
 export const TAU = Math.PI * 2;
 export const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -31,13 +32,8 @@ export const FURS: Record<string, Fur> = {
 };
 /** Shift a #rrggbb colour's hue (degrees) and lightness (−1..1 of the remaining range). */
 export function shiftColor(hex: string, dh: number, dl: number) {
-  const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, gg = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
-  const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); let h = 0, s = 0; const l0 = (mx + mn) / 2;
-  if (mx !== mn) { const dd = mx - mn; s = l0 > 0.5 ? dd / (2 - mx - mn) : dd / (mx + mn); h = mx === r ? (gg - b) / dd + (gg < b ? 6 : 0) : mx === gg ? (b - r) / dd + 2 : (r - gg) / dd + 4; h *= 60; }
-  h = (h + dh + 360) % 360; const l = dl >= 0 ? l0 + (1 - l0) * dl : l0 * (1 + dl);
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
-  const ch = (t: number) => { t = (t + 1) % 1; const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; return Math.round(Math.max(0, Math.min(1, v)) * 255); };
-  return '#' + ((ch(h / 360 + 1 / 3) << 16) | (ch(h / 360) << 8) | ch(h / 360 - 1 / 3)).toString(16).padStart(6, '0');
+  const [h, s, l] = rgbToHsl(...hexRgb(hex));
+  return hslHex((h + dh + 360) % 360, s, dl >= 0 ? l + (1 - l) * dl : l * (1 + dl));
 }
 /** Per-animal individuality, deterministic from a slot number: coat shade, size, ear size and a marking. */
 interface Quirk { hue: number; light: number; size: number; ear: number; mark: number }

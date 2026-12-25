@@ -1,14 +1,9 @@
-import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+import { review } from './browser.ts';
+await review('docs/visual-polish/hamster', { viewport: { width: 1024, height: 768 }, port: 5212, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }, async ({ page, base, out }) => {
 const cdp = await page.context().newCDPSession(page);
 const capture = async path => { const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(path, Buffer.from(data, 'base64')); };
-const errors = []; page.on('pageerror', e => errors.push(e.message));
-const base = process.env.REVIEW_URL ?? 'http://127.0.0.1:5212';
-const out = 'docs/visual-polish/hamster';
-try {
   for (const [name, era] of [['startup', 2], ['utility', 3]]) {
     await page.goto(`${base}/dev/hud-live.html?game=hamster&manual=1&fake=0&shop=1&menu=1`);
     await page.waitForFunction(() => window.__hudLive?.ready);
@@ -54,5 +49,5 @@ try {
     await page.evaluate(() => window.__machinery.session.sim.dispose?.());
     await page.setViewportSize({ width: 1024, height: 768 });
   }
-  assert.deepEqual(errors, []); console.log('Startup/Utility renders, real purchase reactions and stopped wheel clock passed.');
-} finally { await browser.close(); }
+  console.log('Startup/Utility renders, real purchase reactions and stopped wheel clock passed.');
+});

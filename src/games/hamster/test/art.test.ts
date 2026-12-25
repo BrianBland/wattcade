@@ -5,22 +5,14 @@ import { ferretRun, ferretRunIcon } from '../render/turbine';
 import { inventoryArt } from '../render/art';
 import { SCENES, type SceneState } from '../render/scenes';
 import { createGameSession, NullInput, testProfile } from '../../../core';
+import { stubContext } from '../../../ui/stubContext';
 import { module } from '../index';
 import type { HamsterSnapshot } from '../sim/sim';
 
-/** A 2D context stand-in that fails on any non-finite numeric argument. */
-function fakeCtx(extra: Record<string, unknown> = {}) {
+/** A 2D context stand-in that notes any non-finite numeric argument. */
+function fakeCtx() {
   const bad: string[] = [];
-  const grad = { addColorStop() {} };
-  const target: Record<string, unknown> = { globalAlpha: 1, measureText: () => ({ width: 10 }), createLinearGradient: () => grad, createRadialGradient: () => grad, ...extra };
-  const ctx = new Proxy(target, {
-    get(t, k: string) {
-      if (k in t) return t[k];
-      return (...args: unknown[]) => { if (args.some((a) => typeof a === 'number' && !Number.isFinite(a))) bad.push(k); };
-    },
-    set(t, k: string, v) { t[k] = v; return true; },
-  });
-  return { g: ctx as unknown as CanvasRenderingContext2D, bad };
+  return { g: stubContext((fn, args) => { if (args.some((a) => typeof a === 'number' && !Number.isFinite(a))) bad.push(fn); }), bad };
 }
 
 describe('workforce art', () => {
@@ -41,10 +33,10 @@ describe('workforce art', () => {
 
   it('frames ferretRunIcon pipe endpoints inside the 56-unit shop icon box', () => {
     const pipeXs: number[] = [];
-    ferretRunIcon(fakeCtx({
-      bezierCurveTo(_c1x: number, _c1y: number, _c2x: number, _c2y: number, x: number) { pipeXs.push(x); },
-      moveTo(x: number, y: number) { if (Math.abs(y - 33) < 0.01) pipeXs.push(x); },
-    }).g, 0.9);
+    ferretRunIcon(stubContext((fn, a) => {
+      if (fn === 'bezierCurveTo') pipeXs.push(a[4]);
+      else if (fn === 'moveTo' && Math.abs(a[1] - 33) < 0.01) pipeXs.push(a[0]);
+    }), 0.9);
     expect(pipeXs.length).toBeGreaterThanOrEqual(2);
     expect(Math.min(...pipeXs)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...pipeXs)).toBeLessThanOrEqual(56);

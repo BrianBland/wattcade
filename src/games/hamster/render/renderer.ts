@@ -1,3 +1,4 @@
+import { ellipsize, wrapText } from '../../kit/text';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { play, unlockAudio, type SfxName } from '../../../audio/sfx';
 import { createTrauma, damp, isReducedMotion, motionScale } from '../../../core/feel';
@@ -665,19 +666,7 @@ export class HamsterRenderer implements GameRenderer {
     if (s.items.length * (rh + gap) - this.scroll > listH) fade(p.y + p.h, false);
   }
   private wrap(g: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, lh: number, maxLines: number) {
-    const words = text.split(' '); let line = '', n = 0;
-    const drawLine = (value: string, truncated: boolean) => {
-      let fitted = value;
-      while (fitted.length && g.measureText(fitted + (truncated ? '…' : '')).width > w) { fitted = fitted.slice(0, -1); truncated = true; }
-      g.fillText(fitted.trimEnd() + (truncated ? '…' : ''), x, y + n * lh);
-    };
-    for (let i = 0; i < words.length; i++) {
-      const test = line ? `${line} ${words[i]}` : words[i];
-      if (g.measureText(test).width > w && line) {
-        if (n === maxLines - 1) { drawLine(line, true); return; }
-        drawLine(line, false); n++; line = words[i];
-      } else line = test;
-    }
-    if (line) drawLine(line, false);
+    const width = (s: string) => g.measureText(s).width, lines = wrapText(text, w, width);
+    lines.slice(0, maxLines).forEach((l, i) => g.fillText(ellipsize(l, w, width, i === maxLines - 1 && lines.length > maxLines), x, y + i * lh));
   }
 }

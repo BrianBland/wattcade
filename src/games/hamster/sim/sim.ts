@@ -1,5 +1,5 @@
 import type { ControlHint, GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
-import { damp, fastCadence } from '../../../core/feel';
+import { clamp, damp, fastCadence } from '../../../core/feel';
 import { personalFtp, powerCurve } from '../../../progression/powerProfile';
 import {
   ERAS, GENS, LEGS, MONOS, NEWS, PEPTIDES, PEPTIDE_NEWS, SPECIALS, UPG_TIERS, VIBES, eraOfGen,
@@ -44,7 +44,6 @@ export interface HamsterSnapshot {
 type EffKind = 'all' | 'ham' | 'leg' | 'cheap' | 'nodecay';
 interface Effect { id: string; label: string; kind: EffKind; mult: number; from: number; until: number }
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const TAB_LABEL: Record<TabId, string> = { gens: 'Hamsters', upgrades: 'Upgrades', market: 'Black Market', vibes: 'Vibes', rebirth: 'Reincarnate' };
 
 export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): GameSim {
@@ -667,4 +666,3 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     dispose() { persist(); ctx.resistance.clearAll(); ctx.resistance.useVirtualGears(false); },
   };
 }
-

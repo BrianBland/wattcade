@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Button, InputState, Profile } from '../../../contracts';
-import { createGameSession, runHeadless, testProfile, type InputSource } from '../../../core';
+import type { Profile } from '../../../contracts';
+import { createGameSession, runHeadless, testProfile } from '../../../core';
+import { TestPad } from '../../../core/testPad';
 import { module } from '../index';
 import { scenarios } from '../scenarios';
 import { scenarioTests } from '../../scenarioTests';
@@ -9,15 +10,8 @@ import { equivalence, fmtJ, genCost, kardashev, DEFAULT_ECON } from '../sim/econ
 import type { HamsterSave, HamsterSnapshot } from '../sim/sim';
 import { burstEventCopy } from '../render/renderer';
 
-class Pad implements InputSource {
-  private queue: Button[] = [];
-  private s: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
-  press(b: Button) { this.queue.push(b); }
-  beginTick() { this.s = { ...this.s, pressed: new Set(this.queue.splice(0, 1)) }; }
-  state() { return this.s; }
-}
 function session(opts: { gameData?: unknown; simOpts?: Record<string, unknown>; script?: string } = {}) {
-  const pad = new Pad();
+  const pad = new TestPad();
   const profile = testProfile({ gameData: opts.gameData ? { hamster: opts.gameData } : {} });
   let saved: unknown;
   const s = createGameSession({ game: module, profile, input: pad, seed: 3, fake: { script: opts.script ?? 'z2' }, simOpts: opts.simOpts, onSave: (d) => { saved = d; } });
@@ -213,7 +207,7 @@ describe('hamster zone & cadence targets', () => {
   function ride(cadence: number, ftp: number, hr: number | null, unlocks: string[], power?: Profile['power']) {
     const events: string[] = [];
     const profile = testProfile({ gameData: { hamster: { v: 1, gens: [10], bank: 0, unlocks } }, ...(power ? { power } : {}) });
-    const s = createGameSession({ game: module, profile, input: new Pad(), seed: 3, fake: { script: 'idle' }, onEmit: (e) => events.push(`${e.type}:${(e.data as any)?.completed ?? ''}`) });
+    const s = createGameSession({ game: module, profile, input: new TestPad(), seed: 3, fake: { script: 'idle' }, onEmit: (e) => events.push(`${e.type}:${(e.data as any)?.completed ?? ''}`) });
     s.fakeBike!.useScript(rider(cadence, ftp));
     s.fakeBike!.manual.hr = hr;
     return { s, events, snap: () => s.sim.snapshot() as HamsterSnapshot };
@@ -297,9 +291,4 @@ describe('hamster zone & cadence targets', () => {
 
 describe('hamster scenarios (runHeadless)', () => {
   scenarioTests(module, scenarios);
-  it('is deterministic', () => {
-    const a = runHeadless({ game: module, script: 'mash', minutes: 5, seed: 9, simOpts: { autopilot: true } }).summary;
-    const b = runHeadless({ game: module, script: 'mash', minutes: 5, seed: 9, simOpts: { autopilot: true } }).summary;
-    expect(a).toEqual(b);
-  });
 });

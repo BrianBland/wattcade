@@ -4,9 +4,9 @@ import { ProgramSync } from '../clock';
 /** The shell's loop at `fps`, whose picture freezes for `stallS` while the music plays on; frames of up to 0.25 s are played out. */
 function afterStall(fps: number, stallS: number) {
   const sync = new ProgramSync(), rows: { t: number; behindS: number; trim: number }[] = []; let audio = 10, sim = 10;
-  for (let f = 0; f < 10 * fps; f++) { audio += 1 / fps; sim += sync.update(audio, sim, true) / fps; } // in step
+  for (let f = 0; f < 10 * fps; f++) { audio += 1 / fps; sim += sync.update(audio, sim, true, 1 / fps) / fps; } // in step
   let dt = stallS;
-  for (let t = 0; t < 30; t += dt) { audio += dt; const trim = sync.update(audio, sim, true); sim += trim * Math.min(0.25, dt); dt = 1 / fps; rows.push({ t, behindS: audio - sim, trim }); }
+  for (let t = 0; t < 30; t += dt) { audio += dt; const frameS = Math.min(0.25, dt), trim = sync.update(audio, sim, true, frameS); sim += trim * frameS; dt = 1 / fps; rows.push({ t, behindS: audio - sim, trim }); }
   return rows;
 }
 
@@ -25,9 +25,9 @@ describe('catching up after a stall', () => {
 
   it('leaves small differences to the gentle nudge, and holds a picture that is far ahead', () => {
     const sync = new ProgramSync();
-    for (const behindS of [0.49, 0.3, 0.06, 0, -0.06, -0.24]) expect(Math.abs(sync.update(10, 10 - behindS, true) - 1)).toBeLessThanOrEqual(0.02 + 1e-9);
+    for (const behindS of [0.29, 0.2, 0.06, 0, -0.06, -0.24]) expect(Math.abs(sync.update(10, 10 - behindS, true) - 1)).toBeLessThanOrEqual(0.02 + 1e-9);
     expect(sync.update(10.02, 9.5, true)).toBe(4); expect(sync.update(10.04, 9.9, true)).toBe(4);
     expect(sync.update(10.06, 10.4, true)).toBe(0); // ahead again: catching up is over
-    expect(sync.update(10.4, 10.1, true)).toBeCloseTo(1.02);
+    expect(sync.update(10.4, 10.2, true)).toBeCloseTo(1.02);
   });
 });

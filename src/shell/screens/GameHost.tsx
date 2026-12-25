@@ -103,7 +103,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     pausedRef.current = p; setPaused(p); if (!p) { setHelp(false); setHistory(false); setVersions(false); setPauseFocus(0); }
     const s = sessionRef.current; if (!s) return;
     if (phaseRef.current === 'menu') { if (p) s.pause(); else s.resume(); return; } // trainer stays neutral; no music yet
-    if (p) { s.sim.receive?.({ type: 'inputCancel' }); s.pause(); debugActions.panic(true); music.current?.engine.pause(); } else { debugActions.panic(false); s.resume(); music.current?.engine.resume(); }
+    if (p) { s.sim.receive?.({ type: 'inputCancel' }); s.pause(); debugActions.panic(true); music.current?.engine.pause(); } else { debugActions.panic(false); s.resume(); if (music.current) { music.current.sync = new ProgramSync(); music.current.engine.resume(); } }
   };
   const shownControls = useRef(false); // the full card was shown this session (skip the "controls are in Menu" hint)
   /** GO: release the trainer, ease the game's resistance in and start the music. No splash or sound: the ride just starts (games that race can run their own countdowns). */
@@ -303,7 +303,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
                 // the music has finished: the heard position stops short of the end by the output latency, so let the sim run out on its own clock
                 session.media.setTrim(null); session.frame(dt);
               } else if (m && session.media) {
-                const trim = m.sync.update(m.engine.positionS(), session.media.positionS(), m.engine.playing());
+                const trim = m.sync.update(m.engine.positionS(), session.media.positionS(), m.engine.playing(), dt);
                 session.media.setTrim(trim);
                 if (trim > 0) session.frame(dt); else session.idle(dt); // hold the sim (not the bike) while the music buffers
                 if ((T.playS % 0.5) < dt) { for (const [k, v] of Object.entries(m.engine.debug())) session.ctx.debug?.(`music.${k}`, v); session.ctx.debug?.('music.err', +m.sync.errS.toFixed(3)); }

@@ -18,16 +18,16 @@ describe('Cadenza ride pacing', () => {
 
   it('lands the 3, 2, 1 countdown on the drop and allows early acceleration without raising the floor', () => {
     const tl = rideTimeline([[0, 50, 'verse'], [50, 100, 'drop'], [100, 150, 'break']]);
-    const track = buildTrack(tl, options), before = effortAt(track, 46, 'pro');
+    const track = buildTrack(tl, options), before = effortAt(track, 46);
     for (const [p, count] of [[47, 3], [48, 2], [49, 1]]) {
-      const e = effortAt(track, p, 'pro');
+      const e = effortAt(track, p);
       expect(e.countdown).toBe(count); expect(e.target.max).toBe(5);
       expect(e.target.min).toBe(before.target.min); expect(e.floorFtp).toBe(before.floorFtp);
     }
-    expect(effortAt(track, 50, 'pro')).toMatchObject({ countdown: null, phase: 'sprint', instruction: 'Sprint!' });
-    const after = effortAt(track, 66, 'pro');
+    expect(effortAt(track, 50)).toMatchObject({ countdown: null, phase: 'sprint', instruction: 'Sprint!' });
+    const after = effortAt(track, 66);
     expect(after).toMatchObject({ phase: 'hold', instruction: 'Ease Off', target: { min: 3, max: 5 } });
-    expect(effortAt(track, 71, 'pro').target).toMatchObject({ min: 3, max: 4 });
+    expect(effortAt(track, 71).target).toMatchObject({ min: 3, max: 4 });
   });
 
   it('extends brief breaks, longer on casual', () => {
@@ -43,8 +43,8 @@ describe('Cadenza ride pacing', () => {
       const recovery = track.rideBlocks.find((b) => b.phase === 'recover' && b.t0 <= 100 && b.t1 >= 100)!;
       expect(recovery.t1).toBe(110);
       expect(recovery.t1 - recovery.t0).toBeGreaterThanOrEqual(DIFF[difficulty].mixRestS / 2);
-      expect(effortAt(track, 108, 'pro')).toMatchObject({ phase: 'recover', countdown: 2, floorFtp: 0, ergFtp: 0.5, gradePct: 0.5 });
-      expect(effortAt(track, 110, 'pro')).toMatchObject({ phase: 'sprint', countdown: null });
+      expect(effortAt(track, 108)).toMatchObject({ phase: 'recover', countdown: 2, floorFtp: 0, ergFtp: 0.5, gradePct: 0.5 });
+      expect(effortAt(track, 110)).toMatchObject({ phase: 'sprint', countdown: null });
       expect(track.stunts.some((s) => s.kind === 'launch' && s.t0 === 110)).toBe(true);
     }
   });
@@ -71,7 +71,7 @@ describe('Cadenza ride pacing', () => {
 
   it('shows the new band during a transition while still accepting the old one', () => {
     const track = buildTrack(rideTimeline([[0, 60, 'verse'], [60, 100, 'build'], [100, 160, 'verse']]), options);
-    const e = effortAt(track, 61, 'pro');
+    const e = effortAt(track, 61);
     expect(e).toMatchObject({ phase: 'climb', transition: true, instruction: 'Harder', band: { min: 4, max: 5 }, target: { min: 2, max: 5 } });
   });
 
@@ -90,9 +90,9 @@ describe('Cadenza ride pacing', () => {
   it('keeps a build between breaks and lets a standard ride count down into the next musical drop', () => {
     const tl = rideTimeline([[0, 30, 'verse'], [30, 45, 'break'], [45, 60, 'build'], [60, 75, 'break'], [75, 105, 'drop'], [105, 150, 'verse']]);
     const track = buildTrack(tl, options);
-    expect(effortAt(track, 50, 'pro').phase).toBe('climb');
-    expect(effortAt(track, 72, 'pro')).toMatchObject({ phase: 'recover', countdown: 3, target: { min: 1, max: 5 } });
-    expect(effortAt(track, 75, 'pro').phase).toBe('sprint');
+    expect(effortAt(track, 50).phase).toBe('climb');
+    expect(effortAt(track, 72)).toMatchObject({ phase: 'recover', countdown: 3, target: { min: 1, max: 5 } });
+    expect(effortAt(track, 75).phase).toBe('sprint');
   });
 
   it('limits sprint duration, rejects closely spaced drops and rests in music without detected breaks', () => {
@@ -117,7 +117,7 @@ describe('Cadenza ride pacing', () => {
     const old = buildTrack(rideTimeline([[0, 60, 'verse'], [60, 100, 'break'], [100, 180, 'verse']]), options);
     const next = buildTrack(rideTimeline([[0, 40, 'build'], [40, 90, 'drop'], [90, 180, 'build']]), options);
     const extended = extendTrack(old, next, 75);
-    for (const p of [1, 40, 61, 74, 80, 99]) expect(effortAt(extended, p, 'pro')).toEqual(effortAt(old, p, 'pro'));
+    for (const p of [1, 40, 61, 74, 80, 99]) expect(effortAt(extended, p)).toEqual(effortAt(old, p));
     expect(extended.rideBlocks.every((b, i, xs) => i === 0 || b.t0 === xs[i - 1].t1)).toBe(true);
   });
 });

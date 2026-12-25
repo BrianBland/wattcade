@@ -47,7 +47,7 @@ const ONS_DECAY = [30, 16, 14];
  * onset's strength jumping in at its time and decaying; a the bass level. The road reads them at each point's own time,
  * so a kick is drawn where the ship will be when it plays.
  */
-export function bakeOnsets(path: Path, fromS: number, toS: number): { ons: THREE.DataTexture; onsRows: number } {
+function bakeOnsets(path: Path, fromS: number, toS: number): { ons: THREE.DataTexture; onsRows: number } {
   const t = path.track, rows = Math.max(2, Math.ceil((toS - fromS) * ONS_HZ));
   const env = new Float32Array(rows * 3);
   for (const o of t.onsets) {
@@ -66,8 +66,8 @@ export function bakeOnsets(path: Path, fromS: number, toS: number): { ons: THREE
 }
 
 const DECL = /* glsl */ `
-uniform sampler2D uSpec; uniform float uSpecFrom; uniform float uSpecRows; uniform float uNow;
-uniform vec4 uKickD; uniform vec4 uKickA; uniform vec2 uRip; uniform vec3 uLive; uniform vec4 uRings;
+uniform sampler2D uSpec; uniform float uSpecFrom; uniform float uSpecRows;
+uniform vec4 uKickD; uniform vec4 uKickA; uniform vec2 uRip; uniform vec2 uLive; uniform vec4 uRings;
 uniform sampler2D uOns; uniform float uOnsRows; uniform float uPulse; uniform vec4 uSect; uniform float uDropM; uniform float uFill;
 float spec(float x, float t) { return texture2D(uSpec, vec2(x, ((t - uSpecFrom) * ${HZ.toFixed(1)} + 0.5) / uSpecRows)).r; }
 vec4 ons(float t) { return texture2D(uOns, vec2(0.5, ((t - uSpecFrom) * ${ONS_HZ.toFixed(1)} + 0.5) / uOnsRows)); }
@@ -203,10 +203,10 @@ void main() {
   }
   gl_FragColor = vec4(c * fade * (1.0 - uOpen * 0.5), 1.0);
 }`;
-const CONE_VS = /* glsl */ `attribute float aPart; attribute vec4 aI; varying vec2 vUv; varying float vPart; varying float vDepth; varying float vRel;
+const CONE_VS = /* glsl */ `attribute float aPart; attribute float aI; varying vec2 vUv; varying float vPart; varying float vDepth; varying float vRel;
 void main() {
-  vUv = uv; vPart = aPart; vRel = aI.w - uCraftM;
-  float pump = clamp(uHits.x + uBeat * 0.6 + uBands.x * 0.3, 0.0, 1.3) * (0.7 + 0.3 * sin(aI.w * 0.35)) * uMotion;
+  vUv = uv; vPart = aPart; vRel = aI - uCraftM;
+  float pump = clamp(uHits.x + uBeat * 0.6 + uBands.x * 0.3, 0.0, 1.3) * (0.7 + 0.3 * sin(aI * 0.35)) * uMotion;
   vec3 p = position;
   if (aPart < 0.5) { p.z *= 1.0 + pump * 0.6; p.xy *= 1.0 - pump * 0.09 * step(p.z, 0.0); }
   if (aPart > 0.5 && aPart < 1.5) { p.xy *= 1.0 - pump * 0.09; p.z -= pump * 0.65; }
@@ -230,9 +230,9 @@ const CONE_SLOTS = 44, CONE_STEP = 8;
 export class ObsidianTrack {
   readonly group = new THREE.Group();
   private u = {
-    uSpec: { value: null as THREE.Texture | null }, uSpecFrom: { value: 0 }, uSpecRows: { value: 1 }, uNow: { value: 0 },
+    uSpec: { value: null as THREE.Texture | null }, uSpecFrom: { value: 0 }, uSpecRows: { value: 1 },
     uKickD: { value: new THREE.Vector4(999, 999, 999, 999) }, uKickA: { value: new THREE.Vector4() },
-    uRip: { value: new THREE.Vector2(999, 0) }, uLive: { value: new THREE.Vector3() },
+    uRip: { value: new THREE.Vector2(999, 0) }, uLive: { value: new THREE.Vector2() },
     /** Beat ring (offset ahead of the craft m, gain) and drop ring (offset, gain). */
     uRings: { value: new THREE.Vector4(999, 0, 999, 0) },
     uOns: { value: null as THREE.Texture | null }, uOnsRows: { value: 1 }, uPulse: { value: 0 },
@@ -286,7 +286,7 @@ export class ObsidianTrack {
     const tag = (geo: THREE.BufferGeometry, v: number) => (geo.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(v), 1)), geo);
     const rib = mergeGeometries([tag(cone, 0), tag(rim, 1), tag(surround, 2)])!;
     [cone, rim, surround].forEach((g) => g.dispose());
-    this.coneInfo = new THREE.InstancedBufferAttribute(new Float32Array(CONE_SLOTS * 4), 4);
+    this.coneInfo = new THREE.InstancedBufferAttribute(new Float32Array(CONE_SLOTS), 1);
     rib.setAttribute('aI', this.coneInfo);
     this.cones = new THREE.InstancedMesh(rib, mat(CONE_VS, CONE_FS), CONE_SLOTS); this.cones.frustumCulled = false;
     for (let i = 0; i < CONE_SLOTS; i++) this.cones.setMatrixAt(i, this.m.makeScale(0, 0, 0));
@@ -329,17 +329,12 @@ export class ObsidianTrack {
     this.b.makeBasis(fr.r, fr.u, this.s.copy(fr.f).negate()); this.q.setFromRotationMatrix(this.b);
     return this.m.compose(this.v, this.q, this.s.setScalar(1));
   }
-  private timeAt(d: number) {
-    const t = this.path.track; let lo = 0, hi = t.dist.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (t.dist[m] <= d) lo = m; else hi = m; }
-    return (lo + (d - t.dist[lo]) / (t.dist[hi] - t.dist[lo] || 1)) / t.hz;
-  }
 
-  /** Per frame: program time `p` (kick fronts, phrase ripple, live levels, gates, tunnel ribs). */
-  /** `pulse`: tunable `roadPulse` (the road drawn from the song's onsets: kick rungs, hat dashes, VU shoulders). */
+  /** Per frame: program time `p` (kick fronts, phrase ripple, live levels, gates, tunnel ribs). `pulse`: tunable
+   *  `roadPulse` (the road drawn from the song's onsets: kick rungs, hat dashes, VU shoulders). */
   update(p: number, pulse = false) {
     const u = this.u, path = this.path, t = path.track, craft = path.distAt(p);
-    u.uNow.value = p; u.uPulse.value = pulse ? 1 : 0;
+    u.uPulse.value = pulse ? 1 : 0;
     if (pulse) {
       let b0 = 1e6, b1 = 1e6, d0 = 1e6, d1 = 1e6;
       for (const z of t.zones) {
@@ -367,14 +362,14 @@ export class ObsidianTrack {
     // the beat ring runs forward at 70 m/s fading; the drop's white ring races out at 140 m/s while the flash decays
     const dropAge = -Math.log(Math.max(fl, 0.002)) / 1.8;
     u.uRings.value.set(ba * 70, Math.exp(-ba * 1.6) * U.uMotion.value, 6 + dropAge * 140, fl >= 0.002 ? Math.min(1, fl * 3) * 1.6 : 0);
-    u.uLive.value.set(Math.min(1, 0.55 * B.x + 0.6 * H.x + 0.12 * beat), Math.min(1, 0.55 * B.y + 0.6 * H.y + 0.12 * beat), Math.min(1, 0.55 * B.z + 0.6 * H.z + 0.12 * beat));
+    u.uLive.value.set(Math.min(1, 0.55 * B.x + 0.6 * H.x + 0.12 * beat), Math.min(1, 0.55 * B.y + 0.6 * H.y + 0.12 * beat));
     // gates open over the last ~110 m; the drop's gate (pulse) stays shut, seen from further, and bursts open over
     // the last ~30 m
     for (const g of this.gates) {
       const rel = g.d - craft, drop = Math.abs(g.t - this.dropT) < 0.3;
       g.drop.value = drop ? 1 : 0;
       g.o.visible = rel > -12 && rel < (drop ? 900 : 620);
-      const x = Math.min(1, Math.max(0, drop ? (30 - rel) / 24 : (120 - rel) / 105)); g.open.value = x * x * (3 - 2 * x);
+      g.open.value = drop ? THREE.MathUtils.smoothstep(30 - rel, 0, 24) : THREE.MathUtils.smoothstep(120 - rel, 0, 105);
     }
     // tunnel ribs slide with the craft
     const f = Math.floor((craft - 10) / CONE_STEP);
@@ -383,7 +378,7 @@ export class ObsidianTrack {
       for (let j = 0; j < CONE_SLOTS; j++) {
         const dd = (f + j) * CONE_STEP, inTunnel = path.at(dd, this.fr).tunnel > 0.5;
         this.cones.setMatrixAt(j, inTunnel ? this.place(dd, 0, 2) : this.m.makeScale(0, 0, 0));
-        this.coneInfo.setXYZW(j, this.timeAt(dd), 0, 0, dd);
+        this.coneInfo.setX(j, dd);
       }
       this.cones.instanceMatrix.needsUpdate = true; this.coneInfo.needsUpdate = true;
     }

@@ -46,12 +46,11 @@ export function stageFade(p: number, edge: number, depth = 0.85): number {
 }
 
 /** What a stage needs each frame besides the shared uniforms. */
-export interface StageFrame { p: number; phase: 'build' | 'launch' | 'drop' | 'break' | 'other'; since: number; onsets: ReadonlyArray<MediaOnset>; /** City tower stretch scale (tunable `cityStretch`). */ stretch?: number }
+interface StageFrame { p: number; phase: 'build' | 'launch' | 'drop' | 'break' | 'other'; since: number; onsets: ReadonlyArray<MediaOnset>; /** City tower stretch scale (tunable `cityStretch`). */ stretch?: number }
 export interface Stage {
-  readonly kind: StageKind;
   addTo(scene: THREE.Scene): void;
-  /** `keep`: leave the GPU resources alive (call `dispose` later, once the next world has drawn a frame). */
-  removeFrom(scene: THREE.Scene, keep?: boolean): void;
+  /** Leaves the GPU resources alive: call `dispose` later, once the next world has drawn a frame. */
+  removeFrom(scene: THREE.Scene): void;
   dispose(): void;
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t: number): void;
   update(f: StageFrame): void;
@@ -62,11 +61,8 @@ export function makeStage(kind: StageKind, path: Path, fromS: number, toS: numbe
   if (kind === 'eclipse') return new EclipseStage(path, fromS, toS);
   if (kind === 'jaws') return new JawsStage(path, fromS, toS);
   const city = new City(path, 1, fromS, toS, art);
-  return { kind, addTo: (s) => city.addTo(s), removeFrom: (s, keep) => city.removeFrom(s, keep), dispose: () => city.dispose(), follow: (c, f, t) => city.follow(c, f, t), update: (f) => city.update(f.stretch ?? 1) };
+  return { addTo: (s) => city.addTo(s), removeFrom: (s) => city.removeFrom(s), dispose: () => city.dispose(), follow: (c, f, t) => city.follow(c, f, t), update: (f) => city.update(f.stretch ?? 1) };
 }
-
-// ===== shared machinery =====
-const smooth = (x: number) => { const u = Math.max(0, Math.min(1, x)); return u * u * (3 - 2 * u); };
 
 interface Spot { x: number; y: number; z: number; yaw: number; w: number; dp: number; band: number; seed: number; d: number; amp: number }
 interface Row { off: number; jitter: number; w: number; dp: number; amp: number; band: number; skip?: number }
@@ -189,10 +185,9 @@ function disc(radius: number, reach: number, body: string) {
 
 /** Base: world-space towers (`near`) plus the far group that rides with the camera, facing down the track. */
 abstract class BaseStage implements Stage {
-  abstract readonly kind: StageKind;
   protected near = new THREE.Group(); protected far = new THREE.Group();
   addTo(scene: THREE.Scene) { scene.add(this.near, this.far); }
-  removeFrom(scene: THREE.Scene, keep = false) { scene.remove(this.near, this.far); if (!keep) this.dispose(); }
+  removeFrom(scene: THREE.Scene) { scene.remove(this.near, this.far); }
   dispose() { disposeObjects(this.near, this.far); }
   private pitch = 0; private lastT = -1; private dir = new THREE.Vector3();
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t = 0) {
@@ -208,7 +203,6 @@ abstract class BaseStage implements Stage {
   update(_f: StageFrame) {}
 }
 
-// ===== eclipse: backlit black skyline, a black sun wearing the whole mix =====
 const CENTRE_ECLIPSE = new THREE.Vector3(0, 100, -700);
 const SIL_FS = /* glsl */ `
 void main() {
@@ -284,7 +278,6 @@ void main() {
 }`;
 
 class EclipseStage extends BaseStage {
-  readonly kind = 'eclipse' as const;
   constructor(path: Path, fromS: number, toS: number) {
     super();
     const list = [
@@ -306,7 +299,6 @@ class EclipseStage extends BaseStage {
   }
 }
 
-// ===== jaws: floor and ceiling analyser bars, a giant speaker in the gap =====
 const CENTRE_JAWS = new THREE.Vector3(0, 55, -700);
 const CONE_FS = /* glsl */ `
 void main() {
@@ -386,7 +378,6 @@ void main() {
 }`;
 
 class JawsStage extends BaseStage {
-  readonly kind = 'jaws' as const;
   private uGap = { value: 120 };
   private kicks = Array.from({ length: 6 }, () => new THREE.Vector2(9, 0));
   private kickSrc: ReadonlyArray<MediaOnset> | null = null; private kickOn: MediaOnset[] = [];
@@ -413,7 +404,7 @@ class JawsStage extends BaseStage {
   update(f: StageFrame) {
     // the ceiling closes through the build and is ripped open by the drop
     this.uGap.value = f.phase === 'build' ? 120 - 93 * U.uBuild.value ** 1.4
-      : f.phase === 'launch' || f.phase === 'drop' ? 27 + 1500 * smooth(f.since / 1.4)
+      : f.phase === 'launch' || f.phase === 'drop' ? 27 + 1500 * THREE.MathUtils.smoothstep(f.since, 0, 1.4)
         : f.phase === 'break' ? 160 : 120;
     if (f.onsets !== this.kickSrc) { this.kickSrc = f.onsets; this.kickOn = f.onsets.filter((o) => o.band === 0).sort((a, b) => a.t - b.t); }
     const on = this.kickOn;

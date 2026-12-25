@@ -32,7 +32,7 @@ function flameTexture(): THREE.Texture {
 }
 
 /** Faceted loft: closed polygon `shape(w, h)` swept through sections [z, w, h, x?, y?] (−z = forward), capped. */
-export function loft(sections: Array<[number, number, number, number?, number?]>, shape: (w: number, h: number) => Array<[number, number]>): THREE.BufferGeometry {
+function loft(sections: Array<[number, number, number, number?, number?]>, shape: (w: number, h: number) => Array<[number, number]>): THREE.BufferGeometry {
   const rings = sections.map(([z, w, h, x = 0, y = 0]) => shape(w, h).map(([px, py]) => new THREE.Vector3(px + x, py + y, z)));
   const pos: number[] = [], k = rings[0].length;
   const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
@@ -48,7 +48,7 @@ export function loft(sections: Array<[number, number, number, number?, number?]>
   return g;
 }
 /** Flat plate from a planform [x, z] polygon, `thick` metres. */
-export function plate(pts: Array<[number, number]>, thick: number): THREE.BufferGeometry {
+function plate(pts: Array<[number, number]>, thick: number): THREE.BufferGeometry {
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z))), { depth: thick, bevelEnabled: false });
   g.rotateX(Math.PI / 2); g.translate(0, thick / 2, 0);
   return g.toNonIndexed();
@@ -72,19 +72,18 @@ function shade(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.BufferAttribute(c, 3));
   return g;
 }
-export const wedge = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.55, h * 0.75], [w, 0], [w * 0.6, -h * 0.5], [-w * 0.6, -h * 0.5], [-w, 0], [-w * 0.55, h * 0.75]];
-export const pod = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.8, h * 0.55], [w, -h * 0.2], [w * 0.5, -h], [-w * 0.5, -h], [-w, -h * 0.2], [-w * 0.8, h * 0.55]];
-export const round = (w: number, h: number): Array<[number, number]> => Array.from({ length: 18 }, (_, i) => [Math.cos((i / 18) * Math.PI * 2) * w, Math.sin((i / 18) * Math.PI * 2) * h]);
-export type Sec = [number, number, number, number?, number?];
-export const at = (secs: Sec[], x: number, y: number): Sec[] => secs.map(([z, w, h]) => [z, w, h, x, y]);
+const wedge = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.55, h * 0.75], [w, 0], [w * 0.6, -h * 0.5], [-w * 0.6, -h * 0.5], [-w, 0], [-w * 0.55, h * 0.75]];
+const pod = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.8, h * 0.55], [w, -h * 0.2], [w * 0.5, -h], [-w * 0.5, -h], [-w, -h * 0.2], [-w * 0.8, h * 0.55]];
+const round = (w: number, h: number): Array<[number, number]> => Array.from({ length: 18 }, (_, i) => [Math.cos((i / 18) * Math.PI * 2) * w, Math.sin((i / 18) * Math.PI * 2) * h]);
+type Sec = [number, number, number, number?, number?];
+const at = (secs: Sec[], x: number, y: number): Sec[] => secs.map(([z, w, h]) => [z, w, h, x, y]);
 
 /** Hull ids double as the `ship` cosmetic ids (src/cosmetics/catalog.ts). */
 export const CRAFT_KINDS = ['triad', 'lancer', 'manta'] as const;
 export type CraftKind = (typeof CRAFT_KINDS)[number];
-export const isCraftKind = (id: unknown): id is CraftKind => (CRAFT_KINDS as readonly unknown[]).includes(id);
 /** One engine as the ship's effects see it: nozzle centre, lip radius and lip z. */
 export type Engine = [x: number, y: number, r: number, z: number];
-export interface Parts { hull: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[]; cores: THREE.BufferGeometry[]; throats: THREE.BufferGeometry[]; trim: THREE.BufferGeometry[]; engines: Engine[] }
+interface Parts { hull: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[]; cores: THREE.BufferGeometry[]; throats: THREE.BufferGeometry[]; trim: THREE.BufferGeometry[]; engines: Engine[] }
 
 /**
  * A bell nozzle (the face the chase camera sees): an open lathe flaring from a narrow throat at z0 to a lip of radius
@@ -194,7 +193,7 @@ const TRAIL = 48, ARCS = 10, ARC_PTS = 6, BEAM = 2.4; // BEAM: exhaust length (m
 const HOT = new THREE.Color('#ff3b12'), WHITE_HOT = new THREE.Color('#ffd2b0'), HURT = new THREE.Color('#ff1020'), OD = new THREE.Color('#ff2bd6');
 
 /** `tier` = chain flourish level: 0 none, 1 (25+) gold trail, 2 (50+) rainbow trail, 3 (100+) wide rainbow trail + sparkle. */
-export interface CraftState { /** 0..1 art pass rim light. */ rim?: number; overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number; motionScale?: number; /** 0..1 launch barrel roll: the trail thins so the stage shows. */ roll?: number }
+interface CraftState { /** 0..1 art pass rim light. */ rim?: number; overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number; motionScale?: number; /** 0..1 launch barrel roll: the trail thins so the stage shows. */ roll?: number }
 const GOLD = new THREE.Color('#ffd23d');
 
 /**
@@ -218,9 +217,11 @@ export class Craft {
   private uRim = { value: 0 };
   private trailW = 0.09; private tipHalf: number;
   private tmp = new THREE.Vector3(); private col = new THREE.Color(); private hot = new THREE.Color();
+  /** Engine positions and wing-tip half-span in hull units, for the meters and ribbons hung on the hull. */
+  readonly engines: Engine[]; readonly tipX: number;
   constructor(color: string, kind: CraftKind = 'triad') {
     this.base = new THREE.Color(color);
-    const g = craftGeometry(kind);
+    const g = craftGeometry(kind); this.engines = g.engines; this.tipX = g.tipX;
     this.body = new THREE.MeshBasicMaterial({ color: this.base.clone().multiplyScalar(0.3), vertexColors: true, transparent: true, side: THREE.DoubleSide, toneMapped: false });
     this.edge = new THREE.LineBasicMaterial({ color, transparent: true, toneMapped: false });
     this.glass = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, toneMapped: false, depthWrite: false });

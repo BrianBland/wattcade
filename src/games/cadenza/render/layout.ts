@@ -18,8 +18,6 @@ export interface Layout {
   perf: Box;     // debugStats only: one line of frame stats, bottom-left of the usable area
   /** Phone portrait: score and target share one row, compact type (the world shows through above the road). */
   narrow: boolean;
-  /** Bottom of the top HUD band (score / target / song / shield). */
-  topH: number;
 }
 
 /** `lift(x, w)`: extra px a box along the bottom edge must rise to clear the shell's corner (`games/kit/hudCorner.ts`). */
@@ -55,5 +53,5 @@ export function layout(W: number, H: number, insetB: number, lift: (x: number, w
   const perf: Box = { x: pad, y: UH - 16 - pad, w: Math.min(W - 2 * pad, 300), h: 16 };
   const topH = Math.max(score.y + score.h, zone.y + zone.h, song.y + song.h, shield.y + shield.h);
   // narrow: centre the view in the band between the top HUD and the shell HUD (the horizon drops below the HUD)
-  return { UH, viewOffsetY: narrow ? (b - topH) / 2 : b / 2, score, zone, shield, song, pop, callout, menu, launch, recap, perf, narrow, topH };
+  return { UH, viewOffsetY: narrow ? (b - topH) / 2 : b / 2, score, zone, shield, song, pop, callout, menu, launch, recap, perf, narrow };
 }

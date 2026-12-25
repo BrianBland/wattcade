@@ -2,7 +2,7 @@
 // slowly once there is headroom. Frame times come from the renderer's own clock (a rAF-paced frame never reads faster
 // than the display, so "headroom" means holding full rate for a long while).
 
-export interface ScaleState { scale: number; ema: number; slowS: number; fastS: number; coolS: number; /** Climbs that ran slow again within PROBE_S: each doubles the wait before the next climb. */ fails: number; sinceClimbS: number }
+interface ScaleState { scale: number; ema: number; slowS: number; fastS: number; coolS: number; /** Climbs that ran slow again within PROBE_S: each doubles the wait before the next climb. */ fails: number; sinceClimbS: number }
 /** Slow: the frame-time average says about one frame in eight misses a 60 Hz vsync (rAF quantises to 16.7 / 33.3 ms). */
 export const SLOW_FRAME_S = 1 / 53, FAST_FRAME_S = 1 / 57, MIN_SCALE = 0.5;
 /** Fast this long before climbing (doubling per failed climb, so a device that can't hold the higher scale stops trying). */

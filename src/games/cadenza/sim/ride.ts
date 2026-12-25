@@ -8,13 +8,13 @@ export interface RideBlock { t0: number; t1: number; phase: Phase; target: ZoneT
  * doesn't stack efforts), `restS` = shortest break / outro recovery, `mixRestS` = recovery around a song handover,
  * `periodicRestS` after `maxWorkS` of uninterrupted work.
  */
-export interface RideConfig {
+interface RideConfig {
   buildZone: 3 | 4; dropZone: 4 | 5; holdZone: 3 | 4; sprintS: number;
   sprintEveryS: number; restS: number; mixRestS: number; maxWorkS: number; periodicRestS: number;
 }
 export const COUNTDOWN_S = 3;
 export const TRANSITION_S = 5;
-export const MIN_BLOCK_S = 30;
+const MIN_BLOCK_S = 30;
 const MUSICAL_EFFORT_S = 12;
 /** Recovery left shorter than this after making room for a sprint is not worth announcing. */
 const MIN_RECOVERY_S = 8;
@@ -22,7 +22,7 @@ const MIN_RECOVERY_S = 8;
 const MIN_SLIVER_S = 6;
 
 /** Rhythm-driven challenges need reliable analysis throughout their countdown and effort. */
-export function reliableRhythm(tl: MediaTimeline, t0: number, t1: number): boolean {
+function reliableRhythm(tl: MediaTimeline, t0: number, t1: number): boolean {
   if (tl.coverage === undefined) return true;
   const spans = [...tl.coverage].sort((a, b) => a.t0 - b.t0);
   if (spans.some((s) => s.t0 < t1 && s.t1 > t0 && !(s.rhythm >= 0.6))) return false;

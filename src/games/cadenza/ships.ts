@@ -13,5 +13,5 @@ export function selectedShip(p: Pick<Profile, 'achievements' | 'cosmetics' | 'ga
   return unlockedShips(p).find(s => s.id === saved)?.id ?? 'triad';
 }
 /** Road width is the ship's perk (difficulty sets density, not lanes): Manta flies 5 lanes, the others 3. */
-export type ShipLanes = typeof SHIPS[number]['lanes'];
+type ShipLanes = typeof SHIPS[number]['lanes'];
 export const shipLanes = (id: ShipId): ShipLanes => SHIPS.find(s => s.id === id)?.lanes ?? 3;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile, TimelineInput } from '../../../core';
 import { module } from '../index';
-import { SHIPS, selectedShip, shipLanes, unlockedShips } from '../ships';
+import { selectedShip, unlockedShips } from '../ships';
 import { MENU, type CadenzaSnapshot, type CadenzaSave } from '../sim/sim';
 
 describe('Cadenza-local ships', () => {

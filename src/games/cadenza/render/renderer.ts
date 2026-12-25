@@ -11,7 +11,7 @@ import { cameraMotionFx, createChaseCameraScratch, portraitFovBoost, solveChaseC
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
 import { makeStage, STAGE_GRADE, STAGE_ORDER, stageFade, stageFor, type Stage, type StageKind } from './stages';
-import { Craft, isCraftKind } from './craft';
+import { Craft } from './craft';
 import { chimeRatio } from './chime';
 import { selectedShip, type ShipId } from '../ships';
 import { Gauge, gaugeMarks } from './gauge';
@@ -21,7 +21,7 @@ import { paletteRow, U } from './look';
 import { newFrame, Path } from './path';
 import { Post } from './post';
 import { LeanPost } from './leanPost';
-import { advanceScale, initialScale, type ScaleState } from './renderScale';
+import { advanceScale, initialScale } from './renderScale';
 import { SteeringInterpolation } from './steering';
 import { buildTrackMeshes } from './trackMesh';
 import { bakeSpectrum, ObsidianTrack } from './obsidian';
@@ -73,8 +73,8 @@ export class CadenzaRenderer implements GameRenderer {
   private color = '#00f0ff';
   private windowBucket = -1; private pending?: PendingWorld; private track?: Track; private path?: Path; private world = new THREE.Group();
   private blocks?: Blocks; private stage?: Stage; private craft?: Craft; private gauge?: Gauge;
-  private craftKind: ShipId = 'triad'; private craftAs?: ShipId;
-  /** Launch exit burst (0..1 by rating, decays), and queued fireworks [time, kind]. */
+  private craftKind: ShipId = 'triad';
+  /** Launch exit burst (0..1 by rating, decays), and queued fireworks. */
   private launchKick = 0; private fireworks: Array<{ at: number; c: THREE.Color }> = []; private lastRecap = -2; // -2 = not primed (never replay a recap on mount)
   private streaks?: THREE.Mesh; private streakPos = new Float32Array(0); private streakQuad = new Float32Array(0);
   private hue = 200; private hueTarget = 200; private lastZone = -1; private lastCue = -1; private lastT = now(); private lastX = 0; private bank = 0;
@@ -97,7 +97,7 @@ export class CadenzaRenderer implements GameRenderer {
   private white = new THREE.Color('#ffffff');
   /** Art pass palette (eased toward the zone's row). */
   private palAcc = new THREE.Color(); private palAcc2 = new THREE.Color(); private palInit = false; private v2 = new THREE.Vector2();
-  private leanFlashPeak = 0; private leanFlashColor = new THREE.Color('#ffffff');
+  private leanFlashPeak = 0;
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
     this.profile = ctx.profile; this.debugStats = !!ctx.profile.settings?.debugStats;
@@ -113,8 +113,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.renderer = r;
     this.scene.background = new THREE.Color('#05040c');
     this.scene.add(this.world, this.camera);
-    const ship = selectedShip(ctx.profile); this.craftKind = ship; // built by the first prepare or render (ensureCraft)
-    this.craftAs = isCraftKind(ship) ? ship : undefined;
+    this.craftKind = selectedShip(ctx.profile); // built by the first prepare or render (ensureCraft)
     this.buildStreaks();
     this.post = new Post(r, this.scene, this.camera);
     this.flash = document.createElement('div');
@@ -210,7 +209,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.world.add(this.blocks.group, this.gauge.mesh);
     this.stage = nw.stageObj!;
     this.stage.addTo(this.scene);
-    this.world.remove(...oldWorld); oldStage?.removeFrom(this.scene, true);
+    this.world.remove(...oldWorld); oldStage?.removeFrom(this.scene);
     this.retire?.(); // a rebuild before the last one drew
     this.retire = () => { disposeObjects(...oldWorld); oldObsidian?.dispose(); oldStage?.dispose(); };
   }
@@ -235,7 +234,7 @@ export class CadenzaRenderer implements GameRenderer {
     const obj = (o: THREE.Object3D, extra?: () => void) => ({ add: (sc: THREE.Scene) => sc.add(o), remove: (sc: THREE.Scene) => sc.remove(o), dispose: () => { disposeObjects(o); extra?.(); } });
     const road = new ObsidianTrack(path, from, to), blocks = new Blocks(path, from, to, true), gauge = new Gauge(path, 0, true);
     return [
-      ...STAGE_ORDER.map((k) => { const st = makeStage(k, path, from, to, true); return { add: (sc: THREE.Scene) => st.addTo(sc), remove: (sc: THREE.Scene) => st.removeFrom(sc, true), dispose: () => st.dispose() }; }),
+      ...STAGE_ORDER.map((k) => { const st = makeStage(k, path, from, to, true); return { add: (sc: THREE.Scene) => st.addTo(sc), remove: (sc: THREE.Scene) => st.removeFrom(sc), dispose: () => st.dispose() }; }),
       obj(road.group, () => road.dispose()), obj(blocks.group), obj(gauge.mesh),
     ];
   }
@@ -268,9 +267,8 @@ export class CadenzaRenderer implements GameRenderer {
   }
   private draw() { if (this.useLean) this.lean?.render(); else this.post?.render(); }
 
-  /** The ship model and the stretch of track around `p` for this snapshot. */
+  /** The stretch of track around `p` for this snapshot. */
   private syncWorld(s: CadenzaSnapshot, p: number) {
-    this.ensureCraft(s.ship);
     const stage: StageKind = s.art ? stageFor(s.track, s.track.zones[zoneIndexAt(s.track, p)]?.song ?? 0) : 'city';
     if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket || !!s.art !== this.art || stage !== this.stageKind) { this.stageKind = stage; this.build(s.track, p, !!s.art); return; }
     // halfway through a window, start building the next one a piece per frame (its stage as the next window opens)
@@ -297,13 +295,13 @@ export class CadenzaRenderer implements GameRenderer {
 
   /** The ship model (`ship`, else the one chosen at mount), built on first need and swapped when the ship changes. */
   private ensureCraft(ship?: ShipId): Craft {
-    if (ship && ship !== this.craftKind) { this.craftKind = ship; this.craftAs = ship; }
+    if (ship && ship !== this.craftKind) { this.craftKind = ship; }
     else if (this.craft) return this.craft;
     if (this.craft) {
       this.scene.remove(this.craft.group, this.craft.trailMesh);
       disposeObjects(this.craft.group); disposeObjects(this.craft.trailMesh);
     }
-    this.craft = new Craft(this.color, this.craftAs);
+    this.craft = new Craft(this.color, this.craftKind);
     this.scene.add(this.craft.group, this.craft.trailMesh);
     return this.craft;
   }
@@ -403,7 +401,7 @@ export class CadenzaRenderer implements GameRenderer {
     const launching = !!s.launch?.active, since = p - zone.t0;
     const phase = launching ? 'launch' : zone.kind === 'drop' ? 'drop' : zone.kind === 'build' ? 'build' : zone.kind === 'break' ? 'break' : 'other';
     const opening = phase === 'drop' || phase === 'launch';
-    U.uDrop.value = (opening ? smooth01(since / 1.2) : phase === 'break' ? 0.15 : phase === 'build' ? 0 : 0.35) * fx;
+    U.uDrop.value = (opening ? THREE.MathUtils.smoothstep(since, 0, 1.2) : phase === 'break' ? 0.15 : phase === 'build' ? 0 : 0.35) * fx;
     U.uBuild.value = phase === 'build' ? Math.min(1, Math.max(0, since / Math.max(1, zone.t1 - zone.t0))) : 0;
     U.uFlash.value = opening ? Math.exp(-since * 1.8) * fx * preFx.flashScale : 0;
     this.stage?.update({ p, phase, since, onsets: t.onsets, stretch: s.cityStretch ?? 1 });
@@ -425,8 +423,8 @@ export class CadenzaRenderer implements GameRenderer {
     const under = this.degradation.level, over = s.menu ? 0 : s.effort.over * this.motion;
     const tier = s.chain >= 100 ? 3 : s.chain >= 50 ? 2 : s.chain >= 25 ? 1 : 0;
     const ms = motionScale(this.profile);
-    const rollNow = s.launch?.active ? Math.sin(Math.PI * Math.min(1, s.launch.progress * 1.15)) : 0;
-    this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier, motionScale: ms, roll: rollNow, rim: s.art ? 1 : 0 }, this.fr.r, this.fr.u);
+    const roll = s.launch?.active ? Math.sin(Math.PI * Math.min(1, s.launch.progress * 1.15)) : 0;
+    this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier, motionScale: ms, roll: roll, rim: s.art ? 1 : 0 }, this.fr.r, this.fr.u);
     // Triad's mixer meters on the nozzles (while the mixer is on)
     if (s.mixer && s.ship === 'triad') {
       if (this.mixerRig?.craft !== this.craft) { this.mixerRig?.remove(); this.mixerRig = new MixerRig(this.craft); }
@@ -436,7 +434,7 @@ export class CadenzaRenderer implements GameRenderer {
     // Lancer / Manta waveform ribbons (art pass)
     if (s.art && hasRibbons(s.ship)) {
       if (this.ribbons?.craft !== this.craft) this.ribbons = new ShipRibbons(this.craft, s.ship as 'lancer' | 'manta'); // an old craft took its ribbons with it
-      this.ribbons.update(dt, fx, rollNow);
+      this.ribbons.update(dt, fx, roll);
     } else if (this.ribbons) { if (this.ribbons.craft === this.craft) this.ribbons.remove(); this.ribbons = undefined; }
     this.musicFx?.({ degrade: under, ...(s.mixer ? { bands: s.mixer.levels } : {}) });
 
@@ -481,7 +479,6 @@ export class CadenzaRenderer implements GameRenderer {
     (sl.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
 
     // chase camera, rolling with the bank. A launch punches in close for the roll, then flings back out wide.
-    const roll = s.launch?.active ? Math.sin(Math.PI * Math.min(1, s.launch.progress * 1.15)) : 0;
     solveChaseCamera(path, dCraft, shipX, roll, this.camTarget, this.camLookTarget, this.camUpTarget, this.camScratch);
     if (!this.camInit) { this.camPos.copy(this.camTarget); this.camLook.copy(this.camLookTarget); this.camUp.copy(this.camUpTarget); this.camInit = true; }
     this.camPos.lerp(this.camTarget, 1 - Math.exp(-8 * dt));
@@ -513,7 +510,7 @@ export class CadenzaRenderer implements GameRenderer {
     }
     this.leanFlash = Math.max(0, this.leanFlash - dt / 0.35);
     (this.useLean ? this.lean! : this.post).set({
-      flash: this.leanFlash * this.leanFlashPeak, flashColor: this.leanFlashColor, fade, ...(s.art ? { grade: STAGE_GRADE[this.stageKind] } : {}),
+      flash: this.leanFlash * this.leanFlashPeak, fade, ...(s.art ? { grade: STAGE_GRADE[this.stageKind] } : {}),
       bloom: (0.26 + 0.22 * this.motion + (drop ? 0.14 : 0) + 0.18 * beat * fx + (s.overdrive ? 0.12 : 0)) * 0.85 * launchDamp,
       aberr: (0.0012 + 0.006 * this.down + 0.004 * beat * (drop ? 1 : 0.4) + 0.01 * this.hurt) * camFx.aberrScale,
       hurt: this.hurt * camFx.flashScale, time: tNow % 100, gray: under * (reduced ? 0.5 : 1),
@@ -531,16 +528,15 @@ export class CadenzaRenderer implements GameRenderer {
     for (let i = 0; i < n; i++) this.fireworks.push({ at: t + 0.12 + i * 0.28, c: palette[(i + Math.floor(t)) % palette.length].clone() });
   }
 
-  private flashOnce(opacity: number, color = '#ffffff') {
-    if (this.useLean) { if (opacity > 0) { this.leanFlash = 1; this.leanFlashPeak = opacity; this.leanFlashColor.set(color); } return; }
+  private flashOnce(opacity: number) {
+    if (this.useLean) { if (opacity > 0) { this.leanFlash = 1; this.leanFlashPeak = opacity; } return; }
     const f = this.flash; if (!f || opacity <= 0) return;
-    f.style.transition = 'none'; f.style.background = color; f.style.opacity = String(opacity);
+    f.style.transition = 'none'; f.style.opacity = String(opacity);
     requestAnimationFrame(() => { f.style.transition = 'opacity .35s'; f.style.opacity = '0'; });
   }
 }
 
 const dpr = () => (typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1);
-const smooth01 = (x: number) => { const u = Math.max(0, Math.min(1, x)); return u * u * (3 - 2 * u); };
 /** Seconds-ish decay rate of a hit envelope per band (kicks linger, hats snap). */
 const HIT_DECAY = [7, 10, 16] as const;
 function lastLE(xs: ArrayLike<number>, v: number): number {

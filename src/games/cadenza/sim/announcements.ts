@@ -2,8 +2,8 @@ import type { MediaContext } from '../../../contracts';
 import type { Track } from './track';
 
 /** Covers the effort/launch lead-in and the near road's steering targets. */
-export const CUE_LOOKAHEAD_S = 10;
-export interface TrackCue { id: string; t: number }
+const CUE_LOOKAHEAD_S = 10;
+interface TrackCue { id: string; t: number }
 
 /** Identity comes from the target itself, never its index in a revised array. */
 export function trackCues(track: Track): TrackCue[] {

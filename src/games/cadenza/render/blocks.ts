@@ -8,9 +8,9 @@ import { LW, newFrame, type Path } from './path';
  * Blocks wear the track's live palette rather than a fixed rainbow: the zone accent (`uAcc`), running toward white-hot as
  * the block is worth more. Value tier 0..1 = colour index / top index (the shader gets it in instanceColor.r).
  */
-export const blockTier = (color: number) => Math.max(0, color) / (COLOR_POINTS.length - 1);
+const blockTier = (color: number) => Math.max(0, color) / (COLOR_POINTS.length - 1);
 /** How far the top-value block runs toward white (× tier²). */
-export const BLOCK_WHITE = 0.25;
+const BLOCK_WHITE = 0.25;
 const WHITE = new THREE.Color('#ffffff');
 /**
  * Band pickups (art pass): each band's colour comes from the zone palette, pushed to full saturation so a dull second
@@ -25,7 +25,7 @@ export function updateBandColors(acc: THREE.Color, acc2: THREE.Color) {
   vivid(BAND_COLORS[2].copy(acc), 0.6).lerp(WHITE, 0.45);
 }
 /** A block's colour right now (for effects that leave the shader: absorb flash, miss shards). `band` = band pickups. */
-export function blockColor(color: number, out = new THREE.Color(), band?: number): THREE.Color {
+function blockColor(color: number, out = new THREE.Color(), band?: number): THREE.Color {
   const t = blockTier(color);
   return out.copy(band === undefined ? U.uAcc.value : BAND_COLORS[band] ?? BAND_COLORS[1]).lerp(WHITE, BLOCK_WHITE * t * t);
 }
@@ -35,7 +35,6 @@ const MINE_HOT = new THREE.Color('#ffffff'), MINE_DARK = new THREE.Color('#14141
 const CUBE_VS = /* glsl */ `
 attribute float aPhase;
 varying vec2 vUv; varying float vTier; varying float vDepth;
-mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0., -s, 0., 1., 0., s, 0., c); }
 void main() {
   vUv = uv; vTier = instanceColor.r;
   vec3 p = rotY(uTime * 1.7 + aPhase) * position;                     // spin
@@ -68,7 +67,6 @@ const FROST_VS = /* glsl */ `
 attribute float aPhase; attribute vec3 aBary;
 uniform float uBand;
 varying vec2 vUv; varying vec3 vBary; varying float vTier; varying float vDepth; varying vec3 vN; varying vec3 vView;
-mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0., -s, 0., 1., 0., s, 0., c); }
 void main() {
   vUv = uv; vBary = aBary; vTier = instanceColor.r;
   vec3 p = position, n = normal;
@@ -127,11 +125,10 @@ const bandGeometry = (b: number) => b === 0 ? withBary(new THREE.BoxGeometry(0.9
 const frostMaterial = (b: number) => shader(FROST_VS, frostFs(b === 0 ? 'uv' : 'bary'),
   { uBand: { value: b }, uCol: { value: BAND_COLORS[b] }, uWhite: { value: BLOCK_WHITE } }, { transparent: true, side: THREE.FrontSide });
 
-/** Mines: a jagged stellated ball. aTip = 0 at the core, 1 at a spike's point; aEdge = 1 on a spike's edges. */
+/** Mines: a jagged stellated ball. aTip = 0 at the core, 1 at a spike's point; aBary draws its edges. */
 const MINE_VS = /* glsl */ `
 attribute float aPhase; attribute float aTip; attribute vec3 aBary;
 varying float vTip; varying vec3 vBary; varying float vDepth; varying vec3 vN; varying float vPhase;
-mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0., -s, 0., 1., 0., s, 0., c); }
 mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1., 0., 0., 0., c, s, 0., -s, c); }
 void main() {
   vTip = aTip; vBary = aBary; vPhase = aPhase;
@@ -163,15 +160,14 @@ export function mineGeometry(): THREE.BufferGeometry {
   const push = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, ta: number, tb: number, tc: number) => {
     pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); tip.push(ta, tb, tc); bary.push(1, 0, 0, 0, 1, 0, 0, 0, 1);
   };
-  const ico1 = new THREE.IcosahedronGeometry(0.58, 1), core = ico1.index ? ico1.toNonIndexed() : ico1, cp = core.getAttribute('position');
+  const cp = new THREE.IcosahedronGeometry(0.58, 1).getAttribute('position'); // polyhedra are non-indexed
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i < cp.count; i += 3) { a.fromBufferAttribute(cp, i); b.fromBufferAttribute(cp, i + 1); c.fromBufferAttribute(cp, i + 2); push(a, b, c, 0, 0, 0); }
   // spike directions: the 12 icosahedron vertices and the 20 face centres
-  const ico = new THREE.IcosahedronGeometry(1, 0), ip = ico.getAttribute('position'), dirs: THREE.Vector3[] = [];
+  const ip = new THREE.IcosahedronGeometry(1, 0).getAttribute('position'), dirs: THREE.Vector3[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < ip.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(ip, i).normalize(), k = v.toArray().map((x) => x.toFixed(3)).join(); if (!seen.has(k)) { seen.add(k); dirs.push(v); } }
-  const flat = (ico.index ? ico.toNonIndexed() : ico).getAttribute('position'); // polyhedra are already non-indexed (no warning per window)
-  for (let i = 0; i < flat.count; i += 3) dirs.push(a.fromBufferAttribute(flat, i).add(b.fromBufferAttribute(flat, i + 1)).add(c.fromBufferAttribute(flat, i + 2)).normalize().clone());
+  for (let i = 0; i < ip.count; i += 3) dirs.push(a.fromBufferAttribute(ip, i).add(b.fromBufferAttribute(ip, i + 1)).add(c.fromBufferAttribute(ip, i + 2)).normalize().clone());
   const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), apex = new THREE.Vector3(), base = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   dirs.forEach((d, k) => {
     const len = 1.0 + 0.28 * (((k * 7) % 5) / 4), w = 0.17;           // uneven: 1.0..1.28 m out
@@ -247,9 +243,9 @@ interface Shard {
   pos: THREE.Vector3; vel: THREE.Vector3; rot: THREE.Euler; spin: THREE.Vector3; life: number; max: number; size: number;
   track: boolean; o: number; lx: number; ly: number; vo: number; vx: number; vy: number;
 }
-/** Track shards: start drifting back at this speed (m/s), then accelerate back this hard (m/s²) as the wall gives. */
 /** Pickups stay drawn this far behind the ship (dodged mines sliding past the camera). */
 const BEHIND_M = 40;
+/** Track shards: start drifting back at this speed (m/s), then accelerate back this hard (m/s²) as the wall gives. */
 const SLOW = { v0: 3, accel: 24, life: 0.5, spread: 2, drag: 1.6 };
 
 /** Blocks on the track, collected blocks flying into the ship, misses shattering into shards. */
@@ -263,7 +259,7 @@ export class Blocks {
   private slot: Int32Array; private visible: number[];
   private shards: THREE.InstancedMesh; private pool: Shard[] = []; private free: number[] = [];
   /** Each pickup mesh drawn as a window of track near the ship. */
-  private wins = new Map<THREE.InstancedMesh, TrackWindow>(); private gemWins: TrackWindow[] = [];
+  private wins = new Map<THREE.InstancedMesh, TrackWindow>();
   private prev: Uint8Array; private flies: Fly[] = []; private primed = false;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private fr = newFrame();
   private home: Float32Array; private tier = new THREE.Color(); private c = new THREE.Color();
@@ -298,7 +294,7 @@ export class Blocks {
         const b = t.blocks[k], d = path.distAt(b.t);
         if (b.color < 0) mineD[m++] = d; else { gemD[gemOf(k)][nx[gemOf(k)]++] = d; if (banded) for (let j = 0; j <= b.color; j++) beadD[bd++] = d; }
       } }
-    this.gems.forEach((mesh, g) => { const w = new TrackWindow(mesh, gemD[g]); this.wins.set(mesh, w); this.gemWins.push(w); });
+    this.gems.forEach((mesh, g) => { this.wins.set(mesh, new TrackWindow(mesh, gemD[g])); });
     this.wins.set(this.mines, new TrackWindow(this.mines, mineD));
     if (this.beads) this.wins.set(this.beads, new TrackWindow(this.beads, beadD));
     const next = new Array<number>(nGems).fill(0);

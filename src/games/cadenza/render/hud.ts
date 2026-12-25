@@ -9,8 +9,8 @@ const CSS = `
 .ws-box { position:absolute; box-sizing:border-box; }
 .ws-perf { font:600 11px/16px ui-monospace,Menlo,monospace; color:#cfd3e0; text-shadow:0 1px 0 #000; white-space:nowrap; pointer-events:none; text-transform:none; letter-spacing:0; font-style:normal; }
 .ws-score { padding:6px 12px; border-radius:6px; background:rgba(5,4,12,.58); border:1px solid color-mix(in srgb, var(--acc) 35%, transparent); }
-.ws-score > div > b { display:block; font-size:32px; font-weight:900; font-style:italic; letter-spacing:2px; line-height:1.05; text-shadow:0 0 12px var(--acc), 0 2px 0 #000; }
-.ws-score > div > span { display:block; margin-top:2px; font:800 14px system-ui; letter-spacing:0.8px; color:var(--acc-t); text-shadow:0 1px 2px #000; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ws-score > b { display:block; font-size:32px; font-weight:900; font-style:italic; letter-spacing:2px; line-height:1.05; text-shadow:0 0 12px var(--acc), 0 2px 0 #000; }
+.ws-score > span { display:block; margin-top:2px; font:800 14px system-ui; letter-spacing:0.8px; color:var(--acc-t); text-shadow:0 1px 2px #000; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ws-zone { text-align:right; padding:6px 12px; border-radius:6px; background:rgba(5,4,12,.58); border:1px solid color-mix(in srgb, var(--acc) 35%, transparent); }
 .ws-zone b { display:block; font-size:28px; font-weight:900; font-style:italic; letter-spacing:3px; line-height:1.05; color:var(--acc-t); text-shadow:0 0 14px var(--acc), 0 2px 0 #000; }
 .ws-zone span { display:block; font:800 15px system-ui; letter-spacing:1.5px; text-shadow:0 1px 2px #000; }
@@ -27,7 +27,6 @@ const CSS = `
 .ws-callout b.tick { animation:ws-tick .45s cubic-bezier(.2,1.6,.4,1); }
 @keyframes ws-tick { from { transform:scale(1.6); opacity:.2; } to { transform:none; opacity:1; } }
 .ws-callout span { display:block; margin-top:8px; font-size:clamp(15px,2.6vw,30px); font-weight:900; font-style:italic; letter-spacing:2px; color:#fff; text-shadow:0 0 10px var(--acc), 0 2px 0 #000; line-height:1.1; }
-.ws-callout span:empty { display:none; }
 .ws-menu { pointer-events:auto; background:#05040ccc; border:2px solid var(--acc); border-radius:6px; padding:18px 20px; box-shadow:0 0 40px color-mix(in srgb, var(--acc) 40%, transparent); display:flex; flex-direction:column; gap:8px; box-sizing:border-box; overflow-y:auto; }
 .ws-menu h2 { margin:0 0 4px; font-size:30px; font-style:italic; letter-spacing:6px; color:var(--acc-t); text-shadow:0 0 12px var(--acc); }
 .ws-row { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border:2px solid transparent; font:800 16px system-ui; letter-spacing:2px; cursor:pointer; }
@@ -64,8 +63,8 @@ const CSS = `
 .ws-recap canvas { width:100%; height:16px; border-radius:2px; }
 .ws-recap .ls { font-size:18px; letter-spacing:3px; }
 .ws-hud.narrow .ws-score, .ws-hud.narrow .ws-zone { padding:5px 9px; background:rgba(5,4,12,.42); }
-.ws-hud.narrow .ws-score > div > b { font-size:24px; letter-spacing:1px; }
-.ws-hud.narrow .ws-score > div > span { font-size:11px; letter-spacing:0.4px; }
+.ws-hud.narrow .ws-score > b { font-size:24px; letter-spacing:1px; }
+.ws-hud.narrow .ws-score > span { font-size:11px; letter-spacing:0.4px; }
 .ws-hud.narrow .ws-zone b { font-size:21px; letter-spacing:2px; }
 .ws-hud.narrow .ws-zone span { font-size:11px; letter-spacing:0.8px; line-height:1.25; }
 .ws-hud.narrow .ws-zone .ok, .ws-hud.narrow .ws-zone .low { font-size:12px; }
@@ -89,7 +88,6 @@ export class Hud {
   private score = this.el('ws-box ws-score'); private zone = this.el('ws-box ws-zone'); private song = this.el('ws-box ws-song');
   private shield = this.el('ws-box ws-shield'); private callout = this.el('ws-box ws-callout'); private menu = this.el('ws-box ws-menu');
   private launch = this.el('ws-box ws-launch'); private recapEl = this.el('ws-box ws-recap'); private popEl = this.el('ws-box ws-pop'); private perfEl = this.el('ws-box ws-perf');
-  private scoreText = document.createElement('div');
   private popUntil = 0; private recapUntil = 0; private launchKey = '';
   private send?: (a: unknown) => void;
   private lastKey = '';
@@ -98,7 +96,6 @@ export class Hud {
     if (!document.getElementById('ws-hud-css')) { const st = document.createElement('style'); st.id = 'ws-hud-css'; st.textContent = CSS; document.head.appendChild(st); }
     this.root = document.createElement('div'); this.root.className = 'ws-hud';
     for (const e of [this.score, this.zone, this.song, this.shield, this.popEl, this.callout, this.menu, this.launch, this.recapEl, this.perfEl]) this.root.appendChild(e);
-    this.score.appendChild(this.scoreText);
     this.shield.appendChild(document.createElement('i'));
     container.appendChild(this.root);
   }
@@ -192,7 +189,7 @@ export class Hud {
     }
     this.menu.style.display = 'none';
     for (const e of [this.score, this.zone, this.song, this.shield, this.popEl]) e.style.display = '';
-    this.put(this.scoreText, `<b>${s.score.toLocaleString()}</b><span>×${s.mult.toFixed(1)}${s.overdrive ? ' · OVERDRIVE' : ''}${s.chain >= 8 ? ` · chain ${s.chain}` : ''}</span>`);
+    this.put(this.score, `<b>${s.score.toLocaleString()}</b><span>×${s.mult.toFixed(1)}${s.overdrive ? ' · OVERDRIVE' : ''}${s.chain >= 8 ? ` · chain ${s.chain}` : ''}</span>`);
     const fmt = (x: number) => { const l = Math.max(0, Math.ceil(x - 1e-6)); return `${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')}`; };
     const e = s.effort;
     const band = `Z${e.min}${e.max !== e.min ? `–${e.max}` : ''}`;

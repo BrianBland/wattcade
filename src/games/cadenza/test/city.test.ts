@@ -50,6 +50,6 @@ describe('city road clearance', () => {
     const mat = towers.material as THREE.ShaderMaterial;
     expect(mat.uniforms.uStretch.value).toBe(0); expect(mat.uniforms.uArt.value).toBe(1);
     expect((masts.material as THREE.ShaderMaterial).uniforms.uStretch).toBe(mat.uniforms.uStretch); // one stretch for towers and masts
-    city.removeFrom(new THREE.Scene());
+    city.dispose();
   });
 });

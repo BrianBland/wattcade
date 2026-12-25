@@ -7,5 +7,5 @@ import type { Profile } from '../../../contracts';
  * typical curve makes of your FTP, between 1 and `maxK`. A typical or weaker sprinter keeps the zone floor (1); a
  * stronger one is asked for proportionally more. 1 without a hard effort near the length.
  */
-export const profileSprintScale = (profile: Pick<Profile, 'ftp' | 'power'>, sprintS: number, maxK: number, reach?: number) =>
-  Math.min(Math.max(1, maxK), Math.max(1, shapeRatio(powerCurve(profile), profile.ftp, sprintS, reach) ?? 1));
+export const profileSprintScale = (profile: Pick<Profile, 'ftp' | 'power'>, sprintS: number, maxK: number) =>
+  Math.min(Math.max(1, maxK), Math.max(1, shapeRatio(powerCurve(profile), profile.ftp, sprintS) ?? 1));

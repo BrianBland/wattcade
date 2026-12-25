@@ -58,7 +58,7 @@ describe('Cadenza rolling cues', () => {
       const cues = new Map(trackCues(track).map((c) => [c.id, c.t]));
       for (const [id, t] of announced) expect(cues.get(id), `${id} after revision ${q.timeline.revision}`).toBe(t);
       const cut = Math.ceil(frozen * old.hz);
-      for (const key of ['dist', 'speed', 'height', 'grade', 'curve', 'roll', 'tunnel'] as const)
+      for (const key of ['dist', 'speed', 'height', 'curve', 'roll', 'tunnel'] as const)
         expect(track[key].slice(0, cut)).toEqual(old[key].slice(0, cut));
       expect(track.zones.filter((z) => z.t0 < frozen).map(({ t1: _, ...z }) => z))
         .toEqual(old.zones.filter((z) => z.t0 < frozen).map(({ t1: _, ...z }) => z));
@@ -78,7 +78,7 @@ describe('Cadenza rolling cues', () => {
     const after = (s.sim.snapshot() as CadenzaSnapshot).track;
     expect(after.dist.slice(0, 550)).toEqual(before.dist.slice(0, 550));
     expect(trackCues(after).filter((c) => c.t < 55)).toEqual(trackCues(before).filter((c) => c.t < 55));
-    expect(effortAt(after, 42, 'pro')).toEqual(effortAt(before, 42, 'pro'));
+    expect(effortAt(after, 42)).toEqual(effortAt(before, 42));
   });
 
   it('protects a shown launch 10 seconds ahead even when the source does not freeze its revision', () => {
@@ -109,8 +109,8 @@ describe('Cadenza coverage confidence', () => {
     const track = buildTrack(timeline, options);
     expect(track.rideBlocks.filter((b) => b.phase === 'sprint').map((b) => b.t0)).toEqual([330, 480]);
     expect(track.stunts.filter((b) => b.kind === 'launch').map((b) => b.t0)).toEqual([330, 480]);
-    expect(effortAt(track, 35, 'pro').phase).toBe('hold');
-    expect(effortAt(track, 185, 'pro')).toMatchObject({ phase: 'recover', countdown: null }); // periodic rest still applies
+    expect(effortAt(track, 35).phase).toBe('hold');
+    expect(effortAt(track, 185)).toMatchObject({ phase: 'recover', countdown: null }); // periodic rest still applies
     expect(buildTrack({ ...timeline, coverage: [] }, options).stunts.some((b) => b.kind === 'launch')).toBe(false);
   });
 

@@ -29,14 +29,14 @@ export const U = {
  * Art pass palette: curated accent pairs and a sky colour per zone-hue sextant (red, yellow, green, cyan, blue,
  * magenta), so no zone hue turns the world to mud. Green is kept out of the world (the gauge owns "on target").
  */
-export const PALETTE: ReadonlyArray<{ acc: THREE.Color; acc2: THREE.Color; sky: THREE.Color }> = [
+const PALETTE: ReadonlyArray<{ acc: THREE.Color; acc2: THREE.Color; sky: THREE.Color }> = [
   ['#ff4d5e', '#2fe0ff', '#7a1030'], ['#ff9a1f', '#3d8bff', '#b8401a'], ['#19f0c8', '#ff3dc8', '#0c5a8c'],
   ['#00e5ff', '#ff2bd6', '#1b3fb0'], ['#4d9dff', '#ff4fa0', '#3a1fb0'], ['#ff3dc8', '#19f0c8', '#6a1fc0'],
 ].map(([a, b, c]) => ({ acc: new THREE.Color(a), acc2: new THREE.Color(b), sky: new THREE.Color(c) }));
 /** The palette row for a zone hue (degrees). */
 export const paletteRow = (hue: number) => PALETTE[Math.floor(((((hue + 30) % 360) + 360) % 360) / 60) % 6];
 
-export const GLSL_COMMON = /* glsl */ `
+const GLSL_COMMON = /* glsl */ `
 uniform vec3 uAcc; uniform vec3 uAcc2; uniform vec3 uFog; uniform vec3 uWarm;
 uniform float uBeat; uniform float uDown; uniform float uBeatAge; uniform vec3 uBands; uniform float uTime; uniform float uAcid;
 uniform float uCraftM; uniform float uNear; uniform float uFar; uniform float uMotion;
@@ -46,6 +46,7 @@ float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; retur
 // Contain invalid shader values before they enter half-float bloom targets.
 float finiteLight(float x) { return x >= 0.0 ? min(x, 64.0) : 0.0; }
 vec4 safeLight(vec4 c) { return vec4(finiteLight(c.r), finiteLight(c.g), finiteLight(c.b), clamp(c.a, 0.0, 1.0)); }
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0., -s, 0., 1., 0., s, 0., c); }
 float fogF(float depth) { return smoothstep(uNear, uFar, depth); }
 `;
 

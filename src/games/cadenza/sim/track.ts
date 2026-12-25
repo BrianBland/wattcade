@@ -18,15 +18,15 @@ export const DIFF: Record<Difficulty, { minGap: number; thr: number; grey: numbe
   elite: { minGap: 0.11, thr: 0.12, grey: 0.18, buildZone: 4, dropZone: 5, sprintS: 20, holdZone: 4, sprintEveryS: 75, restS: 12, mixRestS: 20, maxWorkS: 210, periodicRestS: 25 },
 };
 /** ERG watts (FTP fraction) per effort phase, for the ERG option. */
-export const ERG_FTP = { cruise: 0.65, climb: [0.75, 0.92], sprint: 1.12, hold: 0.88, recover: 0.5 } as const;
+const ERG_FTP = { cruise: 0.65, climb: [0.75, 0.92], sprint: 1.12, hold: 0.88, recover: 0.5 } as const;
 /** Lower bound of each power zone as an FTP fraction (Coggan, as core uses). */
 export const ZONE_FLOOR = [0, 0, 0.56, 0.76, 0.91, 1.06] as const;
-/** Block colours (purple → red) and their points. Grey = −1. */
+/** Points per value step (0 = lowest). Grey = −1. */
 export const COLOR_POINTS = [10, 20, 30, 50, 80] as const;
 /** Seconds a build's helix takes (one full banked turn). */
-export const HELIX_S = 9;
+const HELIX_S = 9;
 /** A drop's launch roll (s), and the block-free margin before / after it. */
-export const LAUNCH = { s: 2.6, clearBefore: 0.6, clearAfter: 0.3 } as const;
+const LAUNCH = { s: 2.6, clearBefore: 0.6, clearAfter: 0.3 } as const;
 
 /** `band`: the music band the block stands for (0 low, 1 mid, 2 high; see `assignBands`). */
 export interface Block { t: number; lane: number; color: number; zone: number; band: 0 | 1 | 2 }
@@ -53,11 +53,8 @@ export function assignBands(blocks: Block[], onsets: ReadonlyArray<{ t: number; 
     recent.push(blk.band); if (recent.length > 8) recent.shift();
   }
 }
-export interface Zone {
-  n: number; kind: SectionKind; t0: number; t1: number; energy: number; hue: number; song: number;
-  target: ZoneTarget; floorFtp: number;
-  /** Drops: the sprint lasts until here (capped by difficulty); the rest of the drop is a lower hold. */
-  sprintEnd?: number;
+interface Zone {
+  n: number; kind: SectionKind; t0: number; t1: number; hue: number; song: number;
 }
 export type Phase = 'cruise' | 'climb' | 'sprint' | 'hold' | 'recover';
 export interface Effort {
@@ -75,32 +72,31 @@ export interface Track {
   dist: Float64Array;   // metres travelled at each sample
   speed: Float32Array;  // m/s
   height: Float32Array; // visual track height (m, exaggerated by the renderer)
-  grade: Float32Array;  // visual road grade %; trainer demand comes from planned effort
   curve: Float32Array;  // heading (rad)
   zones: Zone[]; blocks: Block[];
   rideBlocks: RideBlock[];
   /** Bank (roll, rad; + = rolls right) per sample, and tunnel membership per sample (renderer only). */
   roll: Float32Array; tunnel: Uint8Array; tunnels: Array<{ t0: number; t1: number }>;
   /**
-   * Set pieces: builds that spiral up a banked 360° helix (the coil you rode is below you), and every drop opens with
+   * Set pieces: builds that spiral up a banked 360° helix (the coil you rode is below you), and every sprinted drop opens with
    * a launch: a 360° corkscrew roll on the drop with no blocks, where the rider punches it (rated by the sim).
    */
   stunts: Array<{ kind: 'helix' | 'launch'; t0: number; t1: number; zone: number }>;
   /** From the music, for the renderer's pulses and skyline (program seconds / curves at hz). */
-  beats: number[]; downbeats: number[]; phrases: number[]; bands: [number[], number[], number[]]; intensity: number[];
+  beats: number[]; downbeats: number[]; phrases: number[]; bands: [number[], number[], number[]];
 }
-export interface TrackOpts {
-  difficulty: Difficulty; mode: Mode; seed: number; vBase?: number; maxGrade?: number;
+interface TrackOpts {
+  difficulty: Difficulty; mode: Mode; seed: number; maxGrade?: number;
   /** Road width in lanes (odd; from the ship, default 3). Difficulty sets density, not lanes. */
   lanes?: number;
 }
 /** Nominal steering speed (lanes/s; the sim's `steerRate` default) that the reachability guard plans for. */
-export const REACH_LANES_PER_S = 9;
+const REACH_LANES_PER_S = 9;
 /** Most lanes a block may sit from the previous one, `dt` seconds later: reachable at 9 lanes/s, never less than 1. */
 export const maxLaneJump = (dt: number) => Math.max(1, Math.floor(REACH_LANES_PER_S * dt + 0.05));
 
-const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
-export function hexHue(hex: string | undefined): number {
+export const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+function hexHue(hex: string | undefined): number {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? ''); if (!m) return 200;
   const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
@@ -109,18 +105,8 @@ export function hexHue(hex: string | undefined): number {
   return Math.round(h * 60);
 }
 
-function targetFor(kind: SectionKind, d: (typeof DIFF)[Difficulty]): ZoneTarget {
-  // all power-based: sections are 10–60 s, far too short for heart rate to follow
-  switch (kind) {
-    case 'build': return { min: d.buildZone, max: (d.buildZone + 1) as 4 | 5, label: 'Climb', source: 'power' };
-    case 'drop': return { min: d.dropZone, max: 5, label: 'Sprint!', source: 'power' };
-    case 'break': case 'outro': return { min: 1, max: 2, label: 'Recover', source: 'power' };
-    default: return { min: 2, max: 3, label: 'Cruise', source: 'power' };
-  }
-}
-
 /** Effort follows the ride plan, independently of the music's visual sections. */
-export function effortAt(track: Track, p: number, difficulty: Difficulty): Effort {
+export function effortAt(track: Track, p: number): Effort {
   const blocks = track.rideBlocks, index = rideIndexAt(blocks, p), b = blocks[index], prev = blocks[index - 1];
   const prog = clamp((p - b.t0) / Math.max(1, b.t1 - b.t0), 0, 1);
   let target = { ...b.target }, instruction = target.label ?? 'Hold Steady';
@@ -148,7 +134,7 @@ export function sampleAt(arr: ArrayLike<number>, hz: number, p: number): number 
   const x = clamp(p * hz, 0, arr.length - 1), i = Math.floor(x), f = x - i;
   return i + 1 < arr.length ? arr[i] * (1 - f) + arr[i + 1] * f : arr[i];
 }
-export function zoneIndexAt(track: Track, p: number): number {
+export function zoneIndexAt(track: Pick<Track, 'zones'>, p: number): number {
   const z = track.zones;
   let lo = 0, hi = z.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (z[m].t0 <= p) lo = m; else hi = m - 1; }
@@ -158,24 +144,16 @@ export function zoneIndexAt(track: Track, p: number): number {
 export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
   const d = DIFF[o.difficulty], hz = tl.hz || 10, n = Math.max(2, Math.ceil(tl.durationS * hz) + 1);
   const rideBlocks = planRide(tl, d);
-  const rng = makeRng(o.seed * 101 + 7), maxGrade = o.maxGrade ?? 7, vBase = o.vBase ?? 26;
+  const rng = makeRng(o.seed * 101 + 7), maxGrade = o.maxGrade ?? 7, vBase = 26;
   const sections = tl.sections.length ? tl.sections : [{ t0: 0, t1: tl.durationS, kind: 'verse' as SectionKind, energy: 0.5 }];
   const songOf = (t: number) => Math.max(0, tl.songs.findIndex((s) => t >= s.t0 && t < s.t1));
   const zones: Zone[] = sections.map((s, i) => {
     const song = songOf(s.t0), base = hexHue(tl.songs[song]?.palette?.[0]);
-    const target = targetFor(s.kind, d);
-    return {
-      n: i + 1, kind: s.kind, t0: s.t0, t1: s.t1, energy: s.energy, song, hue: (base + i * 47) % 360, target,
-      floorFtp: target.min <= 1 ? 0 : ZONE_FLOOR[target.min], ...(s.kind === 'drop' ? { sprintEnd: Math.min(s.t1, s.t0 + d.sprintS) } : {}),
-    };
+    return { n: i + 1, kind: s.kind, t0: s.t0, t1: s.t1, song, hue: (base + i * 47) % 360 };
   });
-  const zoneAt = (p: number) => {
-    let lo = 0, hi = zones.length;
-    while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (zones[m].t0 <= p) lo = m; else hi = m; }
-    return lo;
-  };
+  const zoneAt = (p: number) => zoneIndexAt({ zones }, p);
 
-  const speed = new Float32Array(n), dist = new Float64Array(n), height = new Float32Array(n), grade = new Float32Array(n), curve = new Float32Array(n);
+  const speed = new Float32Array(n), dist = new Float64Array(n), height = new Float32Array(n), curve = new Float32Array(n);
   const roll = new Float32Array(n), tunnel = new Uint8Array(n);
   const phase = rng() * Math.PI * 2, curvePhase = rng() * Math.PI * 2;
   // Planned sprints launch; longer ones bank hard. Builds can helix when outside protected recovery.
@@ -224,7 +202,6 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
       default: want = 1.5 + 1.5 * Math.sin(x / 95 + phase);
     }
     g += (Math.max(0, want) - g) * (i ? 1 - Math.exp(-1 / hz / 2) : 1);
-    grade[i] = Math.round(g * 100) / 100;
     // the visual track: climbs with the grade, dives in drops (downhill rush), rolls elsewhere
     let vis = z.kind === 'drop' ? -6 - 4 * ema : z.kind === 'build' ? g : g - 1.2;
     let r = 0, yaw = 0;
@@ -283,22 +260,21 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
     }
   }
   return {
-    durationS: tl.durationS, onsets: tl.onsets, hz, lanes, maxGrade, dist, speed, height, grade, curve, zones, blocks, rideBlocks, roll, tunnel, tunnels, stunts,
-    beats: tl.beats, downbeats: tl.downbeats, phrases: tl.phrases, bands: tl.bands, intensity: tl.intensity,
+    durationS: tl.durationS, onsets: tl.onsets, hz, lanes, maxGrade, dist, speed, height, curve, zones, blocks, rideBlocks, roll, tunnel, tunnels, stunts,
+    beats: tl.beats, downbeats: tl.downbeats, phrases: tl.phrases, bands: tl.bands,
   };
 }
 
 /** Rough training load of riding a track at its targets (for the picker): TSS-ish and minutes per zone. */
-export function rateTrack(track: Track): { stars: number; tss: number; blocksPerMin: number; greyPct: number; minutesZ4: number } {
+export function rateTrack(track: Track): { stars: number; tss: number; blocksPerMin: number; minutesZ4: number } {
   const want: Record<Phase, number> = { cruise: 0.65, climb: 0.86, sprint: 1.1, recover: 0.5, hold: 0.88 };
   let f4 = 0, t = 0, z4 = 0;
   for (const b of track.rideBlocks) { const dt = b.t1 - b.t0, f = want[b.phase] * (b.target.min >= 4 ? 1.04 : 1); f4 += f ** 4 * dt; t += dt; if (b.target.min >= 4) z4 += dt; }
   const IF = t ? (f4 / t) ** 0.25 : 0, hours = t / 3600;
   const tss = Math.round(hours * IF * IF * 100);
   const bpm = track.blocks.length / Math.max(1, track.durationS / 60);
-  const greys = track.blocks.filter((b) => b.color < 0).length;
   const score = clamp((IF - 0.6) / 0.35, 0, 1) * 0.6 + clamp(bpm / 120, 0, 1) * 0.4;
-  return { stars: Math.max(1, Math.min(5, Math.round(1 + score * 4))), tss, blocksPerMin: Math.round(bpm), greyPct: Math.round((100 * greys) / Math.max(1, track.blocks.length)), minutesZ4: Math.round(z4 / 6) / 10 };
+  return { stars: Math.max(1, Math.min(5, Math.round(1 + score * 4))), tss, blocksPerMin: Math.round(bpm), minutesZ4: Math.round(z4 / 6) / 10 };
 }
 
 /** Publish newly analyzed road ahead without changing collected blocks or the ridden path. */
@@ -326,11 +302,11 @@ export function extendTrack(old: Track, next: Track, fromS: number): Track {
   for (let i = cut; i < next.dist.length; i++) {
     next.dist[i] += distOffset; next.height[i] += heightOffset; next.curve[i] += curveOffset;
     const f = Math.min(1, (i - cut) / (3 * old.hz));
-    for (const key of ['speed', 'grade'] as const) next[key][i] = old[key][cut] * (1 - f) + next[key][i] * f;
+    next.speed[i] = old.speed[cut] * (1 - f) + next.speed[i] * f;
     // roll blends from the old road's own roll (not its value at the cut), so a cut mid-launch keeps rolling smoothly
     next.roll[i] = old.roll[Math.min(i, old.roll.length - 1)] * (1 - f) + next.roll[i] * f;
   }
-  for (const key of ['dist', 'speed', 'height', 'grade', 'curve', 'roll', 'tunnel'] as const) next[key].set(old[key].subarray(0, cut));
+  for (const key of ['dist', 'speed', 'height', 'curve', 'roll', 'tunnel'] as const) next[key].set(old[key].subarray(0, cut));
   const before = old.zones.filter((z) => z.t0 < at).map((z) => ({ ...z, t1: Math.min(z.t1, at) }));
   next.zones = [...before, ...next.zones.filter((z) => z.t1 > at).map((z) => ({ ...z, t0: Math.max(z.t0, at) }))].map((z, n) => ({ ...z, n: n + 1 }));
   next.blocks = [...old.blocks.filter((b) => b.t < at), ...next.blocks.filter((b) => b.t >= at)].map((b) => ({ ...b, zone: zoneIndexAt(next, b.t) }));
@@ -339,7 +315,6 @@ export function extendTrack(old: Track, next: Track, fromS: number): Track {
   next.tunnels = [...old.tunnels.filter((s) => s.t0 < at).map((s) => ({ ...s, t1: Math.min(s.t1, at) })), ...next.tunnels.filter((s) => s.t1 > at).map((s) => ({ ...s, t0: Math.max(s.t0, at) }))];
   for (const key of ['beats', 'downbeats', 'phrases'] as const) next[key] = [...old[key].filter((t) => t < at), ...next[key].filter((t) => t >= at)];
   for (let i = 0; i < cut; i++) {
-    next.intensity[i] = old.intensity[i];
     for (let b = 0; b < 3; b++) next.bands[b][i] = old.bands[b][i];
   }
   return next;

@@ -281,8 +281,7 @@ export class City {
     }
   }
   addTo(scene: THREE.Scene) { scene.add(this.group, this.sky, this.ring, ...this.beams); }
-  /** `keep`: leave the GPU resources alive (call `dispose` later, once the next world has drawn a frame). */
-  removeFrom(scene: THREE.Scene, keep = false) { scene.remove(this.group, this.sky, this.ring, ...this.beams); if (!keep) this.dispose(); }
+  removeFrom(scene: THREE.Scene) { scene.remove(this.group, this.sky, this.ring, ...this.beams); }
   dispose() { disposeObjects(this.group, this.sky, this.ring, ...this.beams); }
 }
 const fract = (x: number) => x - Math.floor(x);

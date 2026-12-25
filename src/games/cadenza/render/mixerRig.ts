@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BAND_COLORS } from './blocks';
-import { craftGeometry, type Craft } from './craft';
+import type { Craft } from './craft';
+import { disposeObjects } from './dispose';
 import { shader } from './look';
 
 /**
@@ -27,12 +28,11 @@ export interface MixerView { meters: readonly number[]; low: number }
 export class MixerRig {
   private segs: THREE.InstancedMesh; private puffs: THREE.InstancedMesh;
   private jets: Array<{ jet: THREE.Mesh; u: { uCol: { value: THREE.Color }; uPow: { value: number }; uDead: { value: number } }; core: THREE.Mesh; r: number }>;
-  private engines: ReturnType<typeof craftGeometry>['engines'];
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private col = new THREE.Color();
   private added: THREE.Object3D[] = [];
 
   constructor(readonly craft: Craft) {
-    const engines = this.engines = craftGeometry('triad').engines;
+    const { engines } = craft;
     craft.setExhaust(false); // band jets replace the shared flames and glow sprites (they bloom the rings away)
     const Z = new THREE.Vector3(0, 0, 1), { m, q, p, s } = this;
     this.segs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), engines.length * SEG);
@@ -65,7 +65,7 @@ export class MixerRig {
   /** Per frame: meters, each band's energy 0..1 (flare), the beat pulse; `t` = seconds. */
   update(t: number, v: MixerView, energy: THREE.Vector3, beat: number) {
     const { m, q, p, s, col } = this, blink = 0.5 + 0.5 * Math.sign(Math.sin(t * 18));
-    this.engines.forEach(([x, y, , z], e) => {
+    this.craft.engines.forEach(([x, y, , z], e) => {
       const b = TRIAD_BAND[e], lvl = v.meters[b] ?? 1, dead = lvl < v.low, hit = energy.getComponent(b), band = BAND_COLORS[b];
       const lit = Math.round(lvl * SEG);
       for (let k = 0; k < SEG; k++) {
@@ -93,10 +93,8 @@ export class MixerRig {
 
   /** Take the meters off (the craft keeps going): restore the shared exhaust. */
   remove() {
-    for (const o of this.added) {
-      this.craft.hull.remove(o);
-      o.traverse((x) => { const mesh = x as THREE.Mesh; mesh.geometry?.dispose(); const mt = mesh.material as THREE.Material | undefined; mt?.dispose(); });
-    }
+    this.craft.hull.remove(...this.added);
+    disposeObjects(...this.added);
     this.added = [];
     this.craft.setExhaust(true);
   }

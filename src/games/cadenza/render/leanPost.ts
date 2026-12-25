@@ -5,7 +5,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
  * The lean post chain (tunable `leanPost`): built for a tile GPU that pays for every full-screen pass.
  *  1. the scene, once, into a half-float target (optionally multisampled: tunable `msaa`);
  *  2. bloom at quarter resolution and below: a 4-tap box prefilter with a soft threshold, four dual-filter
- *     downsamples and four tent upsamples (nine passes, together under a tenth of the scene's pixels);
+ *     downsamples and four tent upsamples (nine passes, together about a sixth of the scene's pixels);
  *  3. one pass to the canvas: chromatic aberration, bloom, dropout grey and tearing, scanlines, grain, vignette,
  *     hurt edge, ACES tone mapping, sRGB and the screen flash.
  * The old chain (UnrealBloomPass at half resolution, then lens, then output) read and wrote the full screen five times.
@@ -48,7 +48,7 @@ void main() {
 const FINAL = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom; uniform vec2 uBloomTexel;
 uniform float uBloom; uniform float uAberr; uniform float uHurt; uniform float uGray; uniform float uTime; uniform float uVignette; uniform float uScan;
-uniform vec3 uFlashCol; uniform float uFlash; uniform float uFade;
+uniform float uFlash; uniform float uFade;
 uniform vec3 uGain; uniform vec3 uLift; uniform float uSat; uniform float uToe;
 varying vec2 vUv;
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + fract(uTime * 0.618)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -80,7 +80,7 @@ void main() {
   gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlashCol, uFlash);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), uFlash);
 }`;
 
 const LEVELS = 5; // quarter … sixty-fourth resolution
@@ -88,9 +88,9 @@ const LEVELS = 5; // quarter … sixty-fourth resolution
 const BASE = [0.7, 0.8, 0.7, 0.45] as const;
 
 /** A colour grade: per-channel gain, a lift added after it, saturation and the toe's knee (blacks crush below it). */
-export interface Grade { gain: readonly [number, number, number]; lift: readonly [number, number, number]; sat: number; toe: number }
-export const NEUTRAL_GRADE: Grade = { gain: [1, 1, 1], lift: [0, 0, 0], sat: 1.2, toe: 0.015 };
-export interface LeanPostSettings { grade?: Grade; bloom: number; aberr: number; hurt: number; time: number; gray?: number; flash?: number; flashColor?: THREE.Color; /** 0..1 brightness (stage transitions). */ fade?: number }
+interface Grade { gain: readonly [number, number, number]; lift: readonly [number, number, number]; sat: number; toe: number }
+const NEUTRAL_GRADE: Grade = { gain: [1, 1, 1], lift: [0, 0, 0], sat: 1.2, toe: 0.015 };
+interface LeanPostSettings { grade?: Grade; bloom: number; aberr: number; hurt: number; time: number; gray?: number; flash?: number; /** 0..1 brightness (stage transitions). */ fade?: number }
 
 export class LeanPost {
   private scene: THREE.WebGLRenderTarget;
@@ -111,7 +111,7 @@ export class LeanPost {
     this.fin = mat(FINAL, {
       tScene: { value: this.scene.texture }, tBloom: { value: null }, uBloomTexel: { value: new THREE.Vector2() },
       uBloom: { value: 0.5 }, uAberr: { value: 0.0015 }, uHurt: { value: 0 }, uGray: { value: 0 }, uTime: { value: 0 }, uVignette: { value: 0.9 }, uScan: { value: 0.05 },
-      uFlashCol: { value: new THREE.Color(1, 1, 1) }, uFlash: { value: 0 }, uFade: { value: 1 },
+      uFlash: { value: 0 }, uFade: { value: 1 },
       uGain: { value: new THREE.Vector3(1, 1, 1) }, uLift: { value: new THREE.Vector3() }, uSat: { value: 1.2 }, uToe: { value: 0.015 },
     }, true);
   }
@@ -125,7 +125,7 @@ export class LeanPost {
   set(o: LeanPostSettings) {
     const u = this.fin.uniforms;
     u.uBloom.value = o.bloom; u.uAberr.value = o.aberr; u.uHurt.value = o.hurt; u.uTime.value = o.time; u.uGray.value = o.gray ?? 0;
-    u.uFlash.value = o.flash ?? 0; u.uFade.value = o.fade ?? 1; if (o.flashColor) (u.uFlashCol.value as THREE.Color).copy(o.flashColor);
+    u.uFlash.value = o.flash ?? 0; u.uFade.value = o.fade ?? 1;
     const g = o.grade ?? NEUTRAL_GRADE;
     (u.uGain.value as THREE.Vector3).fromArray(g.gain); (u.uLift.value as THREE.Vector3).fromArray(g.lift); u.uSat.value = g.sat; u.uToe.value = g.toe;
   }

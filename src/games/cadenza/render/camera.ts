@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Profile } from '../../../contracts';
 import { isReducedMotion, motionScale } from '../../../core/feel';
-import { LW, newFrame, type Frame, type Path } from './path';
+import { LW, newFrame, type Path } from './path';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
@@ -44,22 +44,10 @@ export function portraitFovBoost(aspect: number): number {
  * Keeps the ship cleanly above the bottom shell HUD inset even on steep climbs and tight banked helices,
  * while leaving flat/straight framing untouched (`~0.24`).
  */
-export const MAX_CRAFT_DROP_TAN = 0.27;
-export const MAX_LAUNCH_DROP_TAN = 0.24;
+const MAX_CRAFT_DROP_TAN = 0.27;
+const MAX_LAUNCH_DROP_TAN = 0.24;
 
-export interface ChaseCameraScratch {
-  fr: Frame;
-  back: Frame;
-  ahead: Frame;
-  craftPos: THREE.Vector3;
-  toCraft: THREE.Vector3;
-  toLook: THREE.Vector3;
-  viewF: THREE.Vector3;
-  viewR: THREE.Vector3;
-  viewU: THREE.Vector3;
-}
-
-export function createChaseCameraScratch(): ChaseCameraScratch {
+export function createChaseCameraScratch() {
   return {
     fr: newFrame(),
     back: newFrame(),
@@ -86,7 +74,7 @@ export function solveChaseCamera(
   outPos: THREE.Vector3,
   outLook: THREE.Vector3,
   outUp: THREE.Vector3,
-  sc: ChaseCameraScratch,
+  sc: ReturnType<typeof createChaseCameraScratch>,
 ): void {
   path.at(dCraft, sc.fr);
   sc.craftPos.copy(sc.fr.p).addScaledVector(sc.fr.r, shipX * LW).addScaledVector(sc.fr.u, 0.9);

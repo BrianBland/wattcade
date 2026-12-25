@@ -7,8 +7,8 @@ import { newFrame, type Path } from './path';
  * a tall white post marks the target (a fixed distance ahead) and a red post the ceiling. Reach the post: on target.
  */
 export const GAUGE = { targetM: 16, maxM: 25, backM: 3 } as const;
-export type GaugeState = 'under' | 'ok' | 'over' | 'free';
-export interface GaugeMarks { fill: number; target: number | null; ceil: number | null; state: GaugeState }
+type GaugeState = 'under' | 'ok' | 'over' | 'free';
+interface GaugeMarks { fill: number; target: number | null; ceil: number | null; state: GaugeState }
 
 /** Pure: value (FTP fraction, or rpm in ERG) against target / ceiling (0 = none) → metres ahead of the craft. */
 export function gaugeMarks(value: number, target: number, ceiling: number): GaugeMarks {
@@ -63,7 +63,7 @@ export class Gauge {
 
   get currentFill() { return this.shown; }
 
-  /** Per frame. `dCraft` = craft distance; `visible` 0..1 (fades out in menus). */
+  /** Per frame. `dCraft` = craft distance; `visible` 0 or 1 (off in menus and launches). */
   update(dCraft: number, g: GaugeMarks, t: number, dt: number, visible: number) {
     this.shown += (g.fill - this.shown) * (1 - Math.exp(-10 * dt)); // glide frame-rate-independently
     this.mesh.visible = visible > 1e-4;
@@ -89,8 +89,7 @@ export class Gauge {
     const tick = (at: number | null, c: THREE.Color, k: number) => {
       for (const side of [-1, 1]) {
         const a = at === null ? 0 : visible * k, d = dCraft + (at ?? 0);
-        const show = at !== null && a > 1e-4;
-        const hw = show ? 0.38 : 0, top = show ? 2.8 : 0;
+        const hw = at === null ? 0 : 0.38, top = at === null ? 0 : 2.8;
         for (const dd of [-hw, hw]) for (const h of [0, top]) put(d + dd, side * wall, h, c, a);
       }
     };

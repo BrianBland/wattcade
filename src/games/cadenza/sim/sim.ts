@@ -1,6 +1,6 @@
-import type { ControlHint, GameContext, GameHud, GameSim, MediaTimeline, SectionKind } from '../../../contracts';
+import { FIXED_DT, type ControlHint, type GameContext, type GameHud, type GameSim, type MediaTimeline, type SectionKind } from '../../../contracts';
 import { synthTimeline } from '../../../media/synth/queue';
-import { extendTrack, buildTrack, COLOR_POINTS, DIFF, DIFFICULTIES, effortAt, ZONE_FLOOR, zoneIndexAt, type Difficulty, type Mode, type Phase, type Track } from './track';
+import { extendTrack, buildTrack, clamp, COLOR_POINTS, DIFF, DIFFICULTIES, effortAt, ZONE_FLOOR, zoneIndexAt, type Difficulty, type Mode, type Phase, type Track } from './track';
 import { rideIndexAt } from './ride';
 import { profileSprintScale } from './personal';
 import { advanceCoaching, freshCoaching, type Direction } from './coaching';
@@ -8,12 +8,12 @@ import { Announcements } from './announcements';
 import { activeBands, bandLevels, catchBand, drainMeters, freshMeters, MIXER_DEFAULTS as MX, type Meters } from './mixer';
 import { SHIPS, selectedShip, shipLanes, unlockedShips, type ShipId } from '../ships';
 
-export type TrainerStyle = 'grade' | 'erg';
-export interface CadenzaOpts { seed?: number; autopilot?: boolean; difficulty?: Difficulty; mode?: Mode; menu?: boolean; trainer?: TrainerStyle }
+type TrainerStyle = 'grade' | 'erg';
+export interface CadenzaOpts { seed?: number; autopilot?: boolean; difficulty?: Difficulty; menu?: boolean; trainer?: TrainerStyle }
 export interface CadenzaSave {
   ship?: ShipId;
   plays?: number; sets?: number; bestScore?: number; best?: Record<string, number>;
-  lastDifficulty?: Difficulty; lastMode?: Mode; reducedFlash?: boolean; trainer?: TrainerStyle;
+  lastDifficulty?: Difficulty; reducedFlash?: boolean; trainer?: TrainerStyle;
 }
 /** One finished song's recap. `strip` = effort per second: 0 on target, 1 under, 2 over, 3 recovering (no target). */
 export interface SongRecap {
@@ -35,35 +35,35 @@ export function migrateBest(best: Record<string, number> | undefined): Record<st
 }
 /** Chain counts that set off a flourish: 25, 50, then every 50. */
 export const isChainMilestone = (c: number) => c === 25 || (c >= 50 && c % 50 === 0);
-export interface Cue { id: number; type: string; data?: Record<string, number | string | boolean> }
+interface Cue { id: number; type: string; data?: Record<string, number | string | boolean> }
 /** Block states for the renderer: 0 ahead, 1 collected, 2 missed, 3 grey hit, 4 grey dodged. */
 export const BLOCK = { AHEAD: 0, HIT: 1, MISS: 2, GREY_HIT: 3, GREY_DODGED: 4 } as const;
-export type LaunchRating = 'perfect' | 'great' | 'good' | 'weak';
+type LaunchRating = 'perfect' | 'great' | 'good' | 'weak';
 /** Launch ratio (avg power ÷ the sprint floor, or rpm ÷ 90 in ERG) needed per rating, and its bonus multiple. */
-export const LAUNCH_RATINGS: ReadonlyArray<{ r: LaunchRating; min: number; x: number }> = [
+const LAUNCH_RATINGS: ReadonlyArray<{ r: LaunchRating; min: number; x: number }> = [
   { r: 'perfect', min: 1.15, x: 3 }, { r: 'great', min: 1.0, x: 2 }, { r: 'good', min: 0.85, x: 1 }, { r: 'weak', min: -1, x: 0 },
 ];
 export const rateLaunch = (ratio: number) => LAUNCH_RATINGS.find((x) => ratio >= x.min)!;
 
 export interface CadenzaSnapshot {
   ship: ShipId;
-  p: number; durationS: number; started: boolean; done: boolean;
+  p: number; started: boolean; done: boolean;
   menu: { row: number; difficulty: Difficulty; mode: Mode; reducedFlash: boolean; trainer: TrainerStyle; left: number; ship: ShipId; ships: Array<{ id: ShipId; name: string; locked: boolean; hint: string; lanes: number }> } | null;
   track: Track; blockState: Uint8Array; x: number; previousX: number; steeringTick: number; lanes: number;
   score: number; mult: number; chain: number; shield: number; overdrive: boolean;
   dropout: { left: number } | null;
   /** The drop's launch roll: live meter while rolling, then the result for a few seconds. */
-  launch: { active: boolean; progress: number; ratio: number; rating: LaunchRating | null; bonus: number; age: number } | null;
-  zone: { index: number; n: number; kind: SectionKind; hue: number; left: number; label: string; floorFtp: number };
+  launch: { active: boolean; progress: number; ratio: number; rating: LaunchRating | null; bonus: number } | null;
+  zone: { index: number; kind: SectionKind; hue: number };
   /** The effort asked for right now: phase, the band's floor / ceiling watts (0 = none), seconds left in the phase. `min`/`max` = the band's zones. */
   effort: { ftp: number; ok: boolean; phase: Phase; watts: number; left: number; erg: boolean;
-    instruction: string; countdown: number | null; min: number; max: number; transition: boolean; coaching: Direction;
+    instruction: string; countdown: number | null; min: number; max: number; coaching: Direction;
     /** 0..1, eased: how far (and how long) the rider has been under the floor / over the zone's ceiling. Drives the fade and the overcharge. */
     under: number; over: number; ceilingWatts: number;
     /** For the track gauge: phase floor / ceiling as FTP fractions (0 = none) and rpm. */
     floorFtp: number; ceilingFtp: number; cadence: number; ergFloorRpm?: number; ergLaunchRpm?: number };
   song: { title: string; artist: string; credit?: string; /** Camelot key (e.g. `8A`), for in-key pickup chimes. */ key?: string } | null;
-  difficulty: Difficulty; mode: Mode; reducedFlash: boolean;
+  reducedFlash: boolean;
   cues: Cue[];
   /** Finished songs, oldest first (the renderer shows the newest as a recap card). */
   recaps: SongRecap[];
@@ -87,12 +87,8 @@ export interface CadenzaSnapshot {
 const MENU_ROWS = 6;
 export const MENU = { mode: 0, difficulty: 1, trainer: 2, flash: 3, ship: 4, start: 5 } as const;
 const MENU_AUTO_S = 25;
-const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
-const FIXED = 1 / 30;
 /** No off-target penalties in the first seconds of a ride (legs spinning up). */
 const START_GRACE_S = 6;
-/** Top of power zone z as an FTP fraction (Coggan); zone 5 tops out where 6 starts. */
-const zoneCeiling = (z: number) => (z >= 5 ? 1.21 : ZONE_FLOOR[z + 1]);
 const ease = (x: number, to: number, dt: number, tau: number) => x + (to - x) * (1 - Math.exp(-dt / tau));
 
 export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): GameSim {
@@ -140,7 +136,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
   };
   /** The effort at `p`, with sprints judged against your own sprint (never easier than the zone floor). */
   const effortNow = (p: number) => {
-    const e = effortAt(track, p, difficulty);
+    const e = effortAt(track, p);
     return e.phase === 'sprint' ? { ...e, floorFtp: e.floorFtp * sprintScale(DIFF[difficulty].sprintS) } : e;
   };
   const save: CadenzaSave = { ...(ctx.load<CadenzaSave>() ?? {}) };
@@ -170,15 +166,15 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
   // Achievement streak is stricter than the forgiving scoring combo.
   let cleanChain = 0, maxCleanChain = 0;
   let collected = 0, missed = 0, greysHit = 0, greysDodged = 0, dropouts = 0, overdriveS = 0, cleanZones = 0;
-  let zoneIdx = -1, zoneClean = true, zoneBlocks = 0, zoneOd = 0, zoneDur = 0, dropsHeld = 0, drops = 0, songsDone = 0;
+  let zoneIdx = -1, zoneClean = true, zoneBlocks = 0, zoneOd = 0, dropsHeld = 0, drops = 0, songsDone = 0;
   let ok = false, overdrive = false, ftp = 0, zoneSprint = 0;
   let under = 0, over = 0, underS = 0, ceiling = 0, underDrainS = 0, cadence = 0, cadenceInit = false;
   let coaching = freshCoaching(), effortIdx = -1, trainerGrade = 0;
   let nextLaunch = 0, launchSum = 0, launchT = 0, launchActive = false, launchResult: { rating: LaunchRating; bonus: number; ratio: number; at: number } | null = null;
   let launches = 0, perfectLaunches = 0, launchBonus = 0;
   const recaps: SongRecap[] = [];
-  const freshSong = () => ({ score0: score, collected: 0, missed: 0, maxChain: 0, chain0: chain, launches: [] as LaunchRating[], strip: [] as number[], t: 0, onS: 0, targetS: 0 });
-  let song = { score0: 0, collected: 0, missed: 0, maxChain: 0, chain0: 0, launches: [] as LaunchRating[], strip: [] as number[], t: 0, onS: 0, targetS: 0 };
+  const freshSong = () => ({ score0: score, collected: 0, missed: 0, maxChain: 0, launches: [] as LaunchRating[], strip: [] as number[], t: 0, onS: 0, targetS: 0 });
+  let song = freshSong();
   const closeSong = (k: number) => {
     const meta = timeline.songs[k], total = song.collected + song.missed;
     recaps.push({
@@ -203,7 +199,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
     track = buildTrack(timeline, { difficulty, mode, seed, maxGrade: tun.maxGrade(), lanes: shipLanes(ship) });
     announcements.setTrack(track, position());
     blockState = new Uint8Array(track.blocks.length);
-    save.lastDifficulty = difficulty; save.lastMode = mode; save.reducedFlash = reducedFlash; save.trainer = trainer; save.ship = ship; ctx.save(save);
+    save.lastDifficulty = difficulty; save.reducedFlash = reducedFlash; save.trainer = trainer; save.ship = ship; ctx.save(save);
     ctx.resistance.useVirtualGears(true);
   };
   if (!menu) startRide();
@@ -258,7 +254,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
     if (inp.pressed.has('right') || inp.pressed.has('a')) step = 1;
     const heldDir = (inp.held.has('right') || inp.held.has('a') ? 1 : 0) - (inp.held.has('left') || inp.held.has('z') ? 1 : 0);
     if (step) { holdDir = step; holdT = -0.3; } // first repeat after 0.3 s, then every 0.15 s
-    else if (heldDir && heldDir === holdDir) { holdT += FIXED; if (holdT >= 0.15) { holdT = 0; step = heldDir; } }
+    else if (heldDir && heldDir === holdDir) { holdT += FIXED_DT; if (holdT >= 0.15) { holdT = 0; step = heldDir; } }
     else holdDir = 0;
     if (step) laneTarget = clamp(Math.round(laneTarget) + step, -h, h);
   };
@@ -294,7 +290,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
   };
   const actions: Array<{ type: string; value?: unknown }> = [];
   const launchProgress = (p: number) => { const L = launchList()[nextLaunch]; return L ? clamp((p - L.t0) / (L.t1 - L.t0), 0, 1) : 0; };
-  let lastEffort = effortAt(track, 0, difficulty);
+  let lastEffort = effortAt(track, 0);
 
   return {
     receive(a: unknown) { if (a && typeof a === 'object' && 'type' in a) actions.push(a as { type: string; value?: unknown }); },
@@ -320,11 +316,10 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
       announcements.show(p);
       const bike = ctx.bike();
 
-      // zone bookkeeping
       const zi = zoneIndexAt(track, p), z = track.zones[zi];
       if (zi !== zoneIdx) {
         closeZone();
-        zoneIdx = zi; zoneClean = true; zoneBlocks = 0; zoneOd = 0; zoneDur = 0; zoneSprint = 0;
+        zoneIdx = zi; zoneClean = true; zoneBlocks = 0; zoneOd = 0; zoneSprint = 0;
         cue('zone', { n: z.n, kind: z.kind });
       }
       for (let s = songsDone; s < timeline.songs.length; s++) if (p >= timeline.songs[s].t1 - 0.05) { closeSong(s); songsDone = s + 1; cue('songDone', { n: songsDone }); }
@@ -344,14 +339,14 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
       overdrive = e.phase === 'sprint' && ok && dropoutLeft < 0;
       if (overdrive && !wasOd) cue('overdrive', undefined, false);
       // off target: under fades the world (and drains the shield after a grace), over overcharges the ship
-      ceiling = erg || e.target.max === 5 ? 0 : zoneCeiling(e.target.max);
+      ceiling = erg || e.target.max === 5 ? 0 : ZONE_FLOOR[e.target.max + 1];
       const short = !ok && p > START_GRACE_S ? clamp((e.floorFtp - ftp) / Math.max(0.1, e.floorFtp) / 0.15, 0.35, 1) : 0;
       const hot = ceiling && ftp > ceiling + 0.03 ? clamp((ftp - ceiling) / 0.15, 0.35, 1) : 0;
       under = ease(under, short, dt, short > under ? 1.2 : 0.35);
       over = ease(over, hot, dt, hot > over ? 1.5 : 0.6);
       underS = ok ? 0 : underS + dt;
       coaching = advanceCoaching(coaching, e.countdown || e.transition ? null : !ok ? 'harder' : hot ? 'easier' : null, dt);
-      zoneDur += dt; if (e.phase === 'sprint') zoneSprint += dt;
+      if (e.phase === 'sprint') zoneSprint += dt;
       if (overdrive) { zoneOd += dt; overdriveS += dt; }
       lastEffort = e;
 
@@ -392,7 +387,6 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
         ctx.resistance.set({ id: 'track', mode: 'sim', gradePct: trainerGrade });
       }
 
-      // steering
       steer();
       const h = half();
       previousX = x; steeringTick++;
@@ -463,27 +457,27 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
       if (!menu) announcements.show(p);
       const song = timeline.songs.find((s) => p >= s.t0 && p < s.t1) ?? timeline.songs[0];
       return {
-        p, durationS: track.durationS, started, done,
+        p, started, done,
         ship,
         menu: menu ? { row: menuRow, difficulty, mode, reducedFlash, trainer, ship, ships: SHIPS.map(s => ({ id: s.id, name: s.name, locked: !availableShips.some(a => a.id === s.id), hint: s.hint, lanes: s.lanes })), left: Math.max(0, MENU_AUTO_S - menuT) } : null,
         track, blockState, x, previousX, steeringTick, lanes: track.lanes,
         score, mult: mult(), chain, shield, overdrive, dropout: dropoutLeft >= 0 ? { left: dropoutLeft } : null,
         launch: launchActive
-          ? { active: true, progress: launchProgress(p), ratio: launchT > 0 ? launchSum / launchT : 0, rating: null, bonus: 0, age: 0 }
-          : launchResult && p - launchResult.at < 3 ? { active: false, progress: 1, ratio: launchResult.ratio, rating: launchResult.rating, bonus: launchResult.bonus, age: p - launchResult.at } : null,
-        zone: { index: zi, n: z.n, kind: z.kind, hue: z.hue, left: Math.max(0, z.t1 - p), label: z.target.label ?? '', floorFtp: z.floorFtp },
+          ? { active: true, progress: launchProgress(p), ratio: launchT > 0 ? launchSum / launchT : 0, rating: null, bonus: 0 }
+          : launchResult && p - launchResult.at < 3 ? { active: false, progress: 1, ratio: launchResult.ratio, rating: launchResult.rating, bonus: launchResult.bonus } : null,
+        zone: { index: zi, kind: z.kind, hue: z.hue },
         effort: {
           ftp, ok, phase: lastEffort.phase, watts: lastEffort.phase === 'recover' ? 0 : Math.round(ZONE_FLOOR[lastEffort.band.min] * ctx.profile.ftp), left: lastEffort.left, erg: trainer === 'erg',
           instruction: lastEffort.countdown ? String(lastEffort.countdown) : coaching.direction === 'harder' ? trainer === 'erg' ? 'Keep Spinning' : 'Harder'
             : coaching.direction === 'easier' ? 'Ease Off' : trainer === 'erg' && lastEffort.instruction === 'Harder' ? 'Keep Spinning' : lastEffort.instruction,
-          countdown: lastEffort.countdown, min: lastEffort.band.min, max: lastEffort.band.max, transition: lastEffort.transition,
+          countdown: lastEffort.countdown, min: lastEffort.band.min, max: lastEffort.band.max,
           coaching: lastEffort.countdown || lastEffort.transition ? null : coaching.direction,
-          under, over, ceilingWatts: trainer === 'erg' || lastEffort.band.max >= 5 ? 0 : Math.round(zoneCeiling(lastEffort.band.max) * ctx.profile.ftp),
+          under, over, ceilingWatts: trainer === 'erg' || lastEffort.band.max >= 5 ? 0 : Math.round(ZONE_FLOOR[lastEffort.band.max + 1] * ctx.profile.ftp),
           floorFtp: lastEffort.phase === 'recover' ? 0 : lastEffort.floorFtp, ceilingFtp: ceiling, cadence: Math.round(cadence),
           ergFloorRpm: tun.ergFloorRpm(), ergLaunchRpm: tun.ergLaunchRpm(),
         },
         song: song ? { title: song.title, artist: song.artist, ...(song.credit ? { credit: song.credit.text } : {}), ...(song.key ? { key: song.key } : {}) } : null,
-        difficulty, mode, reducedFlash, cues, recaps,
+        reducedFlash, cues, recaps,
         art: tun.artPass(), cityStretch: tun.cityStretch(), leanPost: tun.leanPost(), roadPulse: tun.roadPulse(), renderScale: tun.renderScale(), msaa: tun.msaa(),
         mixer: tun.mixer() && ship === 'triad' ? { meters: [...meters] as Meters, levels: bandLevels(meters, tun.mixerLow()), low: tun.mixerLow() } : null,
         // The fake rider prepares during the countdown, just as a rider can now do without an over-power warning.

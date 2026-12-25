@@ -16,10 +16,9 @@ function projectCraftScreenY(
   W: number,
   H: number,
   insetB: number,
-  fov = 70,
 ): number {
   const L = layout(W, H, insetB);
-  const cam = new THREE.PerspectiveCamera(fov, W / H, 0.3, 2000);
+  const cam = new THREE.PerspectiveCamera(70, W / H, 0.3, 2000);
   cam.setViewOffset(W, H, 0, L.viewOffsetY, W, H);
   cam.updateProjectionMatrix();
 

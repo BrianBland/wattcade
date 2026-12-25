@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { shader } from './look';
-import { LW, newFrame, type Path } from './path';
+import { newFrame, type Path } from './path';
 
 /** The ribbon, its walls, tunnel tubes, light pylons and phrase arches. Geometry covers only the nearby road. */
 
@@ -69,7 +69,7 @@ void main() {
   gl_FragColor = vec4(mix(c, uFog, fogF(vDepth)), 1.0);
 }`;
 
-export function buildTrackMeshes(path: Path, fromS = 0, toS = path.track.durationS): THREE.Group {
+export function buildTrackMeshes(path: Path, fromS: number, toS: number): THREE.Group {
   const g = new THREE.Group(), t = path.track, W = path.halfWidth;
   const first = Math.max(0, Math.min(path.n - 2, Math.floor(fromS * t.hz)));
   const last = Math.max(first + 1, Math.min(path.n - 1, Math.ceil(toS * t.hz)));
@@ -155,5 +155,3 @@ export function buildTrackMeshes(path: Path, fromS = 0, toS = path.track.duratio
   arches.count = phrases.length; arches.frustumCulled = false; g.add(arches);
   return g;
 }
-
-export { LW };

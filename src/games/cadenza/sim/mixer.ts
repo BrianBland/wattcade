@@ -7,7 +7,7 @@
 import type { Block } from './track';
 
 export type Meters = [number, number, number];
-export interface MixerTune { drain: number; fill: number; miss: number; low: number; windowS: number }
+interface MixerTune { drain: number; fill: number; miss: number; low: number; windowS: number }
 export const MIXER_DEFAULTS: MixerTune = { drain: 0.035, fill: 0.09, miss: 0.06, low: 0.25, windowS: 4 };
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
@@ -20,7 +20,7 @@ export function activeBands(blocks: readonly Block[], from: number, p: number, w
   while (i > 0 && blocks[i].t > p - windowS) i--;
   for (; i < blocks.length && blocks[i].t < p + windowS; i++) {
     const b = blocks[i];
-    if (b.color >= 0 && b.t > p - windowS) on[b.band ?? 1] = true;
+    if (b.color >= 0 && b.t > p - windowS) on[b.band] = true;
   }
   return on;
 }
@@ -31,9 +31,8 @@ export function drainMeters(m: Meters, active: readonly boolean[], dt: number, t
 }
 
 /** A caught block refills its band; a missed one costs it. */
-export function catchBand(m: Meters, band: number | undefined, tune: MixerTune, caught = true): void {
-  const b = band === 0 || band === 2 ? band : 1;
-  m[b] = clamp01(m[b] + (caught ? tune.fill : -tune.miss));
+export function catchBand(m: Meters, band: 0 | 1 | 2, tune: MixerTune, caught = true): void {
+  m[band] = clamp01(m[band] + (caught ? tune.fill : -tune.miss));
 }
 
 /** Music level 0..1 for a meter: full at or above `low`, fading to silent at 40 % of `low`. */

@@ -1,5 +1,5 @@
 export type Direction = 'harder' | 'easier' | null;
-export interface Coaching { direction: Direction; pending: Direction; pendingS: number; clearS: number }
+interface Coaching { direction: Direction; pending: Direction; pendingS: number; clearS: number }
 export const freshCoaching = (): Coaching => ({ direction: null, pending: null, pendingS: 0, clearS: 0 });
 
 /** Require sustained deviation, then a little time back in range before clearing the cue. */

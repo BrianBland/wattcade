@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { craftGeometry, type Craft } from './craft';
+import type { Craft } from './craft';
 import { U } from './look';
 
 /**
@@ -23,11 +23,11 @@ export class ShipRibbons {
   private mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   private sparks?: { pts: THREE.Points; pos: Float32Array; col: Float32Array; vel: Float32Array; age: Float32Array; tips: Array<[number, number, number]>; next: number; lastHat: number };
   constructor(readonly craft: Craft, kind: 'lancer' | 'manta') {
-    const e = craftGeometry(kind).engines, acc = () => U.uAcc.value, acc2 = () => U.uAcc2.value;
+    const e = craft.engines, acc = () => U.uAcc.value, acc2 = () => U.uAcc2.value;
     if (kind === 'lancer') {
       this.add(e[0][0], e[0][1], e[0][3] + 0.1, 0, 0.13, acc, 0.8);
       this.add(e[1][0], e[1][1], e[1][3] + 0.1, 1, 0.13, acc2, 0.7);
-      this.addSparks(craftGeometry(kind).tipX);
+      this.addSparks(craft.tipX);
     } else {
       for (const [x, y, , z] of e) {
         const inner = Math.abs(x) < 0.3;
@@ -75,8 +75,7 @@ export class ShipRibbons {
     }
     sp.pts.geometry.attributes.position.needsUpdate = true; sp.pts.geometry.attributes.aCol.needsUpdate = true;
   }
-  /** Per frame; `motion` scales the swing (reduced motion / recovery calm it). */
-  /** `roll` 0..1: the launch barrel roll thins them so the stage shows. */
+  /** Per frame; `motion` scales the swing (reduced motion / recovery calm it); `roll` 0..1: the launch barrel roll thins them so the stage shows. */
   update(dt: number, motion: number, roll = 0) {
     this.acc += dt; this.phase += dt * 9;
     const hits = U.uHits.value;

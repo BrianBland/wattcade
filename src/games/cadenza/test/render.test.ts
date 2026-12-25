@@ -7,7 +7,10 @@ import { buildTrack, extendTrack } from '../sim/track';
 import { Path } from '../render/path';
 import { buildTrackMeshes } from '../render/trackMesh';
 import { City } from '../render/city';
-import { Blocks } from '../render/blocks';
+import { Blocks, TrackWindow } from '../render/blocks';
+import { makeStage, stageFade, stageFor, STAGE_ORDER } from '../render/stages';
+import { ObsidianTrack } from '../render/obsidian';
+import { BLOCK } from '../sim/sim';
 import { disposeObjects } from '../render/dispose';
 
 function longTrack() {
@@ -24,16 +27,15 @@ it('renders bounded, finite geometry near either end of a four-hour video', () =
     expect(towers.count).toBeLessThan(1500);
     expect((blocks.group.children[0] as THREE.InstancedMesh).instanceMatrix.count).toBe(1); // capacity: only this slice's pickups
     world.traverse((o) => { const a = (o as THREE.Mesh).geometry?.getAttribute('position'); if (a) expect(Array.from(a.array).every(Number.isFinite)).toBe(true); });
-    const scene = new THREE.Scene(); city.addTo(scene); city.removeFrom(scene);
+    const scene = new THREE.Scene(); city.addTo(scene); city.removeFrom(scene); city.dispose();
     expect(scene.children).toHaveLength(0);
     disposeObjects(world, blocks.group);
   }
 });
 it('preserves more than the JS argument limit of ridden samples when analyzing a late window', () => {
   const old = longTrack(), next = longTrack();
-  old.intensity[130000] = 0.37; old.bands[2][130000] = 0.81;
+  old.bands[2][130000] = 0.81;
   const extended = extendTrack(old, next, 14000);
-  expect(extended.intensity[130000]).toBe(0.37);
   expect(extended.bands[2][130000]).toBe(0.81);
   expect(extended.dist[140001]).toBeGreaterThan(extended.dist[140000]);
 });
@@ -46,8 +48,7 @@ it('releases shared geometry/materials once and instance buffers for every remov
   expect(ad).toHaveBeenCalledTimes(1); expect(bd).toHaveBeenCalledTimes(1);
 });
 
-it('art pass: one frosted mesh per band, value beads per pickup, beads hidden once caught', async () => {
-  const { BLOCK } = await import('../sim/sim');
+it('art pass: one frosted mesh per band, value beads per pickup, beads hidden once caught', () => {
   const track = longTrack(), path = new Path(track);
   track.blocks = [
     { t: 30, lane: 0, color: 0, zone: 0, band: 0 }, { t: 31, lane: 1, color: 4, zone: 0, band: 2 },
@@ -71,8 +72,7 @@ it('art pass: one frosted mesh per band, value beads per pickup, beads hidden on
   disposeObjects(blocks.group);
 });
 
-it('art pass stages: picked per song from a set offset, never the same twice in a row, built and removed cleanly', async () => {
-  const { makeStage, stageFor, STAGE_ORDER } = await import('../render/stages');
+it('art pass stages: picked per song from a set offset, never the same twice in a row, built and removed cleanly', () => {
   const kinds = Array.from({ length: 8 }, (_, n) => stageFor({ durationS: 1801 }, n));
   for (let n = 1; n < kinds.length; n++) expect(kinds[n]).not.toBe(kinds[n - 1]);
   expect(new Set(kinds)).toEqual(new Set(STAGE_ORDER));
@@ -87,13 +87,12 @@ it('art pass stages: picked per song from a set offset, never the same twice in 
     let tris = 0;
     scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; const a = g?.getAttribute('position'); if (a) { expect(Array.from(a.array as ArrayLike<number>).every(Number.isFinite)).toBe(true); tris += a.count; } });
     expect(tris).toBeGreaterThan(0);
-    stage.removeFrom(scene);
+    stage.removeFrom(scene); stage.dispose();
     expect(scene.children).toHaveLength(0);
   }
 });
 
-it('art pass road: obsidian deck, ladders, a gate per phrase in the window, tunnel ribs only in tunnels', async () => {
-  const { ObsidianTrack } = await import('../render/obsidian');
+it('art pass road: obsidian deck, ladders, a gate per phrase in the window, tunnel ribs only in tunnels', () => {
   const track = longTrack(), path = new Path(track);
   track.phrases = [20, 50, 400];
   track.tunnel.fill(0);
@@ -110,8 +109,7 @@ it('art pass road: obsidian deck, ladders, a gate per phrase in the window, tunn
 });
 
 describe('stage transitions', () => {
-  it('dip through dark across a stage change and are untouched elsewhere', async () => {
-    const { stageFade } = await import('../render/stages');
+  it('dip through dark across a stage change and are untouched elsewhere', () => {
     expect(stageFade(100, 120)).toBe(1);
     expect(stageFade(119.5, 120)).toBe(1);
     expect(stageFade(120, 120)).toBeCloseTo(0.15, 5); // darkest on the boundary
@@ -124,8 +122,7 @@ describe('stage transitions', () => {
   });
 });
 
-it('pickups draw only the stretch of track near the ship', async () => {
-  const { TrackWindow } = await import('../render/blocks');
+it('pickups draw only the stretch of track near the ship', () => {
   const n = 100, mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), n);
   const d = Float32Array.from({ length: n }, (_, i) => i * 10), phase = new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => i), 1);
   const w = new TrackWindow(mesh, d), m = new THREE.Matrix4();

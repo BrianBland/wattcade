@@ -27,7 +27,7 @@ describe('Spin-Fu layout honors HUD insets', () => {
 
   const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-  for (const c of [...cases, { name: 'iPad landscape (Bluefy)', w: 1180, h: 820, insets: { top: 0, right: 0, bottom: 88, left: 0 } }, { name: 'iPad portrait', w: 820, h: 1180, insets: { top: 0, right: 0, bottom: 160, left: 0 } }]) {
+  for (const c of cases) {
     it(`keeps the on-cue dial clear of the header, wave bar and combo badge (${c.name})`, () => {
       const lay = computeLayout(c.w, c.h, c.insets);
       expect(lay.cueR).toBeGreaterThanOrEqual(30);

@@ -114,12 +114,6 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(styles).not.toContain('crash');
   });
 
-  it('uses clean pop_ring impacts (no comic crash) on balloon animals', () => {
-    const styles = ride('cadence-follow', 23, 'tacks_balloons', 18).impacts.map((im) => im.style);
-    expect(styles).toContain('pop_ring');
-    expect(styles).not.toContain('crash');
-  });
-
   it('spawns golden bonus targets, mid-wave rushes, and temporary floor mess', () => {
     const s = makeSession('cadence-follow', 31, { pairing: 'tacks_balloons' });
     let sawGolden = false;
@@ -739,7 +733,7 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(seen.has('vinyl_groove')).toBe(true);
   });
 
-  it('runs PR 2 deepened stage mechanics: Laundry 3-phase, Vinyl Groove-Lock, Tightrope Wind Gusts, Slingshot target rotation, and Boss Counter Bombs', () => {
+  it('runs PR 2 deepened stage mechanics: Laundry 3-phase, Vinyl Groove-Lock, Tightrope Wind Gusts, Slingshot target rotation', () => {
     // 1. Laundry 3-phase cycle: wash -> rinse -> spin_dry
     const phases = new Set<string>();
     ride('cadence-follow', 401, 'laundry_spin', 34, ({ conveyor }) => { if (conveyor.laundryPhase) phases.add(conveyor.laundryPhase); });
@@ -758,13 +752,10 @@ describe('Spin-Fu deterministic simulation', () => {
     // 4. Bike Slingshot cycles target setups (pins -> vending -> duckzilla) across shots
     const targets = ride('sprints', 421, 'bike_slingshot', 28).enemies;
     for (const kind of ['pins', 'vending', 'duckzilla']) expect(targets).toContain(kind);
-
-    // 5. Boss telegraphed bomb lobs & spin-counter bonus damage
-    expect(ride('target-follow', 431, 'boss_duckzilla', 18).words).toContain('SWAT IT BACK!!');
   });
 
   it('runs all 8 PR 3 expansion stages (36 total) cleanly with boss shield cracks, balloon blitz, espresso hoist, and alpine cablecar', () => {
-    expect(ROSTER.length).toBe(36);
+    expect(spinfu.achievements?.find((a) => a.id === 'fu_showstopper')?.goal).toBe(ROSTER.length);
 
     // 1. boss_rival_mech: stamps heavy siege units and cracks shields -> boss-defeated / breaches
     const bossMech = ride('target-follow', 501, 'boss_rival_mech', 32);

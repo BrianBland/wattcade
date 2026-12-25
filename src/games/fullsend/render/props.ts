@@ -14,11 +14,15 @@ export function drawCanyonFloor(g: G, x: number, topY: number, floorY: number, H
   }
   const wall = lava ? '#2a1414' : ice ? '#7fb6d8' : '#4a3426';
   const deep = lava ? '#1a0a0a' : ice ? '#3f7fa8' : '#2a1d16';
-  for (let y = Math.round(topY); y < H; y++) {
-    const k = Math.min(1, (y - topY) / Math.max(1, floorY - topY));
-    g.fillStyle = k < 0.5 ? wall : deep; g.fillRect(x, y, 1, 1);
-    if (y > floorY) break;
+  // one stroke per shade, not one per pixel: a leap shows hundreds of these columns at once
+  const top = Math.round(topY), depth = Math.max(1, floorY - topY);
+  let turn = top, end = top; // the row where the deep shade starts, and the first row below the wall
+  while (end < H) {
+    if ((end - topY) / depth < 0.5) turn = end + 1;
+    if (end++ > floorY) break;
   }
+  g.fillStyle = wall; g.fillRect(x, top, 1, turn - top);
+  g.fillStyle = deep; g.fillRect(x, turn, 1, end - turn);
   const fy = Math.round(floorY);
   const surf = lava ? (Math.sin(dd * 0.7 + t * 3) > 0.6 ? '#ffd23b' : '#ff6a1a') : ice ? '#bfe9ff' : '#4aa3d8';
   rect(g, surf, x, fy, 1, 2);

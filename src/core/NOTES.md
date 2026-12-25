@@ -35,7 +35,7 @@ scenario (mixerCommands/events as counts, plus ok/failures), exits 1 on failure.
 `npx vitest run src/core` (zones, crank revs, sprints, mixer, TTL, ERG convergence, determinism, headless, tuning, loop).
 ## Gaps
 No DataHub unit tests with real device mocks beyond fake; ControllerDevice adapter untested. No FIT export.
-- `cooldown.ts` (pure, sim-safe): effort-scaled cooldowns — `refillRate(powerZone)` (Z1 = 1x up to Z5 = 3.2x), `startCooldown`/`tickCooldown`/`completeCooldown` (e.g. on a sprint)/`readyFrac`. Draw with `games/kit/actionButton.ts`.
+- `cooldown.ts` (pure, sim-safe): effort-scaled cooldowns — `refillRate(powerZone)` (Z1 = 1x up to Z5 = 3.2x), `startCooldown`/`tickCooldown`/`completeCooldown` (e.g. on a sprint)/`readyFrac`.
 - `pressGuard.ts` (pure, sim-safe): `PressGuard` commit debounce (`pass(now, holdS?)`, `arm`, `reset`; default `COMMIT_GUARD_S` 0.15 s). A menu commit (buy/confirm/open/start/back) re-arms it; another inside the hold is a double tap or button bounce and is dropped. Sims pass sim seconds; never guard D-pad moves. The shell's shared instance is `shell/commitGuard.ts`.
 - Native shifts send ratios independent of gradient; capability/connection revision restores gearing on reconnect. Panic selects native gear 1; ERG remains watts-only.
 - `feel.ts` (pure, sim-safe): motion-comfort helpers (`isReducedMotion(profile)`, `motionScale(profile)`) plus deterministic game-feel primitives (`createHitstop`, `createTrauma`, `volumePreservingXZ`, `createSpring`).

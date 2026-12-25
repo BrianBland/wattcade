@@ -107,7 +107,7 @@ if (hitTest(button, pointerX, pointerY, !canStart)) start();
 
 Three.js renderers can mount the DOM kit beside the WebGL canvas, or draw these primitives in an overlay canvas. Keep resize/inset updates and cleanup in the renderer.
 
-Provide a matching keyboard/controller action and an accessible DOM control or equivalent accessible representation for interactive Canvas content. The Canvas specimens in the gallery are read-only images with descriptions. Keep game-specific menus behind their current implementation until their follow-up migration is reviewed. `games/kit/actionButton.ts` is the legacy glowing helper; new UI should use this library, with existing callers migrated during the game-owned-widget pass.
+Provide a matching keyboard/controller action and an accessible DOM control or equivalent accessible representation for interactive Canvas content. The Canvas specimens in the gallery are read-only images with descriptions. Keep game-specific menus behind their current implementation until their follow-up migration is reviewed.
 
 ## Motion and feedback
 

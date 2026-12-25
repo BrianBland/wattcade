@@ -20,7 +20,32 @@ interface Playing {
 
 type MusicStinger = 'bossExposed' | 'bossPhase' | 'ambushStart';
 
-const clampF = (ctx: BaseAudioContext, hz: number) => Math.max(24, Math.min(ctx.sampleRate * 0.44, hz));
+/**
+ * Makes the audio nodes of one note or effect, and disconnects them all once its last source has ended. The browser
+ * would otherwise keep processing a finished note until garbage collection happens to free it.
+ */
+export function oneShot(ctx: BaseAudioContext) {
+  const nodes: AudioNode[] = [];
+  let playing = 0;
+  const own = <T extends AudioNode>(n: T): T => { nodes.push(n); return n; };
+  const source = <T extends AudioScheduledSourceNode>(n: T): T => {
+    playing++;
+    n.onended = () => { if (--playing === 0) for (const o of nodes) o.disconnect(); };
+    return own(n);
+  };
+  return {
+    sampleRate: ctx.sampleRate,
+    own,
+    createOscillator: () => source(ctx.createOscillator()),
+    createBufferSource: () => source(ctx.createBufferSource()),
+    createGain: () => own(ctx.createGain()),
+    createBiquadFilter: () => own(ctx.createBiquadFilter()),
+    createWaveShaper: () => own(ctx.createWaveShaper()),
+  };
+}
+export type OneShot = ReturnType<typeof oneShot>;
+
+const clampF = (c: OneShot, hz: number) => Math.max(24, Math.min(c.sampleRate * 0.44, hz));
 
 /** Deterministic micro-variation hash in [-1, 1] for round-robin drum & pluck humanization. */
 function hitVar(t0: number, salt: number): number {
@@ -111,6 +136,7 @@ export class DungeonMusic {
       const roomTap = c.createGain(); roomTap.gain.setValueAtTime(0.0001, now); roomTap.connect(rack.musicRoomSend);
       const revTap = c.createGain(); revTap.gain.setValueAtTime(0.0001, now); revTap.connect(rack.musicRevSend);
       const dlyTap = c.createGain(); dlyTap.gain.setValueAtTime(0.0001, now); dlyTap.connect(rack.musicDlySend);
+      dlyTap.channelCountMode = 'explicit'; // always stereo: the delay behind it resets, with a faint click, when its input turns mono or stereo
       for (const g of [bus, roomTap, revTap, dlyTap]) {
         g.gain.setTargetAtTime(1.0, handoffAt, 0.08);
       }
@@ -200,14 +226,14 @@ function playScoreNote(
   spb: number,
   intensityMult = 1,
 ): void {
-  const c = rack.ctx;
+  const c = oneShot(rack.ctx);
   const vol = Math.max(0.0002, n.vol * intensityMult);
   const dur = Math.max(0.04, n.dur * spb);
   const bright = n.bright ?? 1;
   const vRand = hitVar(t0, n.midi + n.inst.charCodeAt(0) * 13);
 
   const route = (src: AudioNode, roomAmt = n.room ?? 0, revAmt = n.reverb ?? 0, dlyAmt = n.delay ?? 0): void => {
-    const out = n.pan ? makePanner(c, n.pan) : src;
+    const out = n.pan ? c.own(makePanner(rack.ctx, n.pan)) : src;
     if (out !== src) src.connect(out);
     out.connect(dryBus);
     if (roomAmt > 0.01) {

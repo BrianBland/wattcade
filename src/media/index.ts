@@ -12,7 +12,7 @@ export { rateQueue } from './rating';
 export { searchOnline, type OnlineProvider } from './online/client';
 
 export { mediaServerConfig, saveMediaServerConfig, subscribeMediaServer } from './online/config';
-export { checkMediaServer, loadAudioRange } from './online/client';
+export { checkMediaServer, loadAudioWindow } from './online/client';
 
 export { RollingQueue, estimatedAnalysis, type SeedWindow } from './online/rolling';
 export { PreviewPrefetch, type PartialPreview } from './online/prefetch';

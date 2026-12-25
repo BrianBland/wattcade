@@ -33,6 +33,7 @@ it('extracts bounded exact audio windows and cleans up after range failures', as
     expect(args[args.indexOf('--download-sections') + 1]).toBe('*28-62');
     expect(args).toContain('--force-keyframes-at-cuts');
     expect(args[args.indexOf('--audio-format') + 1]).toBe('wav');
+    expect(args).not.toContain('--recode-video');
     await writeFile(join(dir, 'track.wav'), Buffer.from('WAV')); return '';
   };
   expect((await extractRange(`https://youtu.be/${id}`, 28, 34, run)).toString()).toBe('WAV');
@@ -40,6 +41,21 @@ it('extracts bounded exact audio windows and cleans up after range failures', as
   for (const [start, duration] of [[-1, 30], [0, 41], [0, 0], [43200, 30], [NaN, 1]]) await expect(extractRange(`https://youtu.be/${id}`, start, duration, run)).rejects.toThrow('range');
   await expect(extractRange(`https://youtu.be/${id}`, 28, 34, async (args) => { dir = dirname(args[args.indexOf('-o') + 1]); throw new Error('timeout'); })).rejects.toThrow('timeout');
   await expect(access(dir)).rejects.toThrow();
+});
+
+it('packs the same 44.1 kHz stereo WAV into 16-bit FLAC when asked, and never passes one format off as the other', async () => {
+  const argsFor = async (format?: 'flac') => {
+    let args: string[] = [];
+    await extractRange(`https://youtu.be/${id}`, 28, 34, async (a) => { args = a; await writeFile(join(dirname(a[a.indexOf('-o') + 1]), `track.${format ?? 'wav'}`), 'audio'); return ''; }, undefined, format);
+    return args.filter((_, i) => args[i - 1] !== '-o');
+  };
+  const wav = await argsFor(), flac = await argsFor('flac');
+  expect(wav).toContain('ExtractAudio+ffmpeg_o:-ar 44100 -ac 2');
+  const at = flac.indexOf('--recode-video');
+  expect(flac.slice(at, at + 4)).toEqual(['--recode-video', 'flac', '--postprocessor-args', 'VideoConvertor+ffmpeg_o:-sample_fmt s16']);
+  expect([...flac.slice(0, at), ...flac.slice(at + 4)]).toEqual(wav);
+  const onlyWav: RunExtractor = async (a) => { await writeFile(join(dirname(a[a.indexOf('-o') + 1]), 'track.wav'), 'WAV'); return ''; };
+  await expect(extractRange(`https://youtu.be/${id}`, 28, 34, onlyWav, undefined, 'flac')).rejects.toThrow('did not produce');
 });
 
 it('explains why a direct long mixtape or a search with only filtered results cannot be queued', async () => {

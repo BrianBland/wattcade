@@ -1,6 +1,7 @@
 import { measureMedia, measureMediaSync, type MediaTimings } from '../media/online/timing';
 /** The only shell file that imports runtime singletons from core / input / progression / devices (src/shell/AGENTS.md). */
 import type { SongAnalysis, SongMeta } from '../media';
+import { MixOpening } from '../media/online/opening';
 import { unitsFor, measurementText } from '../units';
 import type { Button, GameModule, InputState, MediaTimeline, Profile, Seconds, SessionRecord, TrainerCommand, ResistanceEffect } from '../contracts';
 import { ANALYSIS_SR, analyzeInWorker, analyzeWindowInWorker, decodeMono, estimatedAnalysis, IdbStorage, loadAudioRange, MediaLibrary, mediaServerConfig, MixEngine, paletteFromImageBlob, renderSynthWav, RollingQueue } from '../media';
@@ -392,6 +393,7 @@ export const activeSession = (): SessionLike | null => active;
 const current = (): GameSession | null => active ?? lobby;
 
 export function startSession(game: GameModule, profile: Profile, onSave: (d: unknown) => void, media?: { timeline: MediaTimeline; announce?(id: string, t: number): void }): SessionLike {
+  if (!media) opening.clear(); // the rider has moved on from the mix
   input.applySettings(profile.settings); debugState.timeScale = 1;
   const useFake = fakeMode || !anyReal();
   activeGameId = game.id;
@@ -439,13 +441,19 @@ function downmix(buffer: AudioBuffer): Float32Array {
   }
   return pcm;
 }
+const opening = new MixOpening();
+/** The picker's queue: the downloads of its opening are kept for a restart, in place of the last mix's. */
+export function keepOpening(songs: readonly SongMeta[]): void { if (songs.length) opening.mix(songs, mediaServerConfig().bufferS); }
+/** One decoded piece of a streamed song. */
+const streamPiece = (song: SongMeta, startS: number, durationS: number, config: ReturnType<typeof mediaServerConfig>, signal: AbortSignal, timings?: MediaTimings): Promise<AudioBuffer> =>
+  opening.piece(song, startS, durationS, (data) => measureMedia(timings, 'decode', () => mediaEngine().ctx.decodeAudioData(data)),
+    async (decode) => decode(await measureMedia(timings, 'fetch', () => loadAudioRange(song, startS, durationS, config, signal))));
 /**
  * Picker preview: fetch one range of a streamed song and analyze it the way the ride does (window analysis + beat
  * features, tempo hint), so the ride can reuse it. Retain decoded audio within the picker budget for playback at Start.
  */
 export async function prepareStreamWindow(song: SongMeta, startS: number, durationS: number, signal: AbortSignal, timings?: MediaTimings) {
-  const data = await measureMedia(timings, 'fetch', () => loadAudioRange(song, startS, durationS, mediaServerConfig(), signal));
-  const buffer = await measureMedia(timings, 'decode', () => mediaEngine().ctx.decodeAudioData(data));
+  const buffer = await streamPiece(song, startS, durationS, mediaServerConfig(), signal, timings);
   if (signal.aborted) throw new Error('Preview was cancelled.');
   return async (hint?: { bpm: number }) => {
     if (signal.aborted) throw new Error('Preview was cancelled.');
@@ -470,10 +478,10 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
   const rolling = new RollingQueue(items, mode, config.bufferS, async (index, startS, durationS, signal) => {
     const meta = metas[index]!;
     if (meta.sourceUrl) {
-      const data = await measureMedia(timings, 'fetch', () => loadAudioRange(meta, startS, durationS, config, signal));
-      const buffer = await measureMedia(timings, 'decode', () => ctx.decodeAudioData(data));
-      return async (hint?: { bpm: number }) => {
+      const buffer = await streamPiece(meta, startS, durationS, config, signal, timings);
+      return async (hint?: { bpm: number }, known?: boolean) => {
         if (signal.aborted) throw new Error('Media queue was closed.');
+        if (known) return { buffer }; // after a restart: the ride keeps what it learned the first time
         const key = `${meta.id}:${startS}`, seeded = seedAnalysis.get(key);
         seedAnalysis.delete(key);
         if (seeded) return { buffer, ...seeded };
@@ -502,6 +510,7 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
     };
   }, 2, timings);
   if (seeds) metas.forEach((m, i) => { const w = m?.sourceUrl ? seeds.get(m.id) : undefined; if (w) measureMediaSync(timings, 'commit', () => rolling.seed(i, w)); });
+  seeds?.clear(); // the loader above can still see it: left full, it holds up to 128 MB of the picker's decoded audio all ride
   return { ids, mode, items, plan: rolling.plan, timeline: rolling.timeline, rolling, timings };
 }
 /** Call from user gestures (iOS only lets audio start from one). Cheap after the first time. */

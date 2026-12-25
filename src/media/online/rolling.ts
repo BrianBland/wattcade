@@ -21,10 +21,10 @@ export interface RangeSource {
   /** Register a cue a game has shown (program time); later revisions never move it (MediaContext.announce). */
   announce?(id: string, t: number): void;
 }
-interface WindowResult { buffer: AudioBuffer; analysis: SongAnalysis; /** Per-beat features (times relative to the buffer start). */ beats?: BeatFeature[] }
+interface WindowResult { buffer: AudioBuffer; /** Absent when the queue said the window is `known`. */ analysis?: SongAnalysis; /** Per-beat features (times relative to the buffer start). */ beats?: BeatFeature[] }
 /** A window already analysed elsewhere (picker preview), in the ride's own format; seeds analysis and, when retained, decoded audio. */
 export interface SeedWindow { startS: number; endS: number; bufferStartS: number; analysis: SongAnalysis; beats: BeatFeature[]; buffer?: AudioBuffer }
-type WindowLoader = (index: number, startS: number, durationS: number, signal: AbortSignal, hint?: { bpm: number }) => Promise<WindowResult | ((hint?: { bpm: number }) => Promise<WindowResult>)>;
+type WindowLoader = (index: number, startS: number, durationS: number, signal: AbortSignal, hint?: { bpm: number }) => Promise<WindowResult | ((hint?: { bpm: number }, known?: boolean) => Promise<WindowResult>)>;
 
 /** Honest placeholders: no invented beats or drops; only duration is known. */
 export function estimatedAnalysis(durationS: number): SongAnalysis {
@@ -199,16 +199,17 @@ export class RollingQueue implements RangeSource {
         },
         consume: async ({ e, start, end }, loaded) => {
           const bufferStart = Math.max(0, start - CONTEXT_S);
-          const result = typeof loaded === 'function' ? await loaded(hint(e.index)) : loaded;
+          const result = typeof loaded === 'function' ? await loaded(hint(e.index), this.committed.has(this.key(e.index, start))) : loaded;
           if (!this.alive || controller !== this.controller) return;
           // Search durations can be rounded to whole seconds. Only the final window may end slightly early.
           const tolerance = end === this.items[e.index].analysis.durationS ? 1 : 0.1;
           if (result.buffer.duration + tolerance < end - bufferStart) throw new Error('The server returned an incomplete audio window.');
           const key = this.key(e.index, start);
           this.cache.set(key, { startS: start, endS: end, bufferStartS: bufferStart, buffer: result.buffer });
-          if (!this.committed.has(key)) {
+          const { analysis, beats } = result;
+          if (analysis && !this.committed.has(key)) {
             measureMediaSync(this.timings, 'commit', () => {
-              mergeWindow(this.items[e.index].analysis, result.analysis, bufferStart, start, end, result.beats);
+              mergeWindow(this.items[e.index].analysis, analysis, bufferStart, start, end, beats);
               this.committed.add(key);
               const spans = this.analysed.get(e.index) ?? []; spans.push([start, end]); this.analysed.set(e.index, spans);
               this.revise(Math.max(0, progTime(e.segs, start)));

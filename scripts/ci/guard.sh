@@ -85,7 +85,8 @@ if [ "$(git rev-list --count "$GOOD..$FAILED")" -le 1 ]; then CULPRIT=$FAILED
 else
   git bisect start "$FAILED" "$GOOD" >/dev/null
   git bisect run "$WORK/check.sh" > "$WORK/bisect.log" 2>&1 || true
-  CULPRIT=$(sed -n 's/^\([0-9a-f]\{40\}\) is the first bad commit.*/\1/p' "$WORK/bisect.log" | head -1)
+  # newer git puts quotes around the word: "<sha> is the first 'bad' commit"
+  CULPRIT=$(sed -n "s/^\([0-9a-f]\{40\}\) is the first '\{0,1\}bad'\{0,1\} commit.*/\1/p" "$WORK/bisect.log" | head -1)
   git bisect reset >/dev/null 2>&1
 fi
 if [ -z "$CULPRIT" ]; then

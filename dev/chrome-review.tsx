@@ -1,5 +1,5 @@
 // Working chrome review: production components over a real game renderer.
-import { h, render } from 'preact';
+import { render } from 'preact';
 import './hud-live';
 import './chrome-variants';
 import { defaultProfile, xpForLevel } from '../src/progression';
@@ -43,7 +43,7 @@ else if(view==='summary')render(<Summary record={record} award={award} xpAfter={
 else if(view==='achievements')render(<Achievements profile={{...profiles[0],achievements:['first_ride'],lifetime:{...profiles[0].lifetime,kj:1800,seconds:14400,sessions:8,sprints:16}}} onBack={()=>toast('Back to arcade')}/>,root);
 else if(view==='arcade')render(<ArcadeMenu games={pickerGames} profile={profiles[0]} onPlay={g=>toast(`Play ${g.title}`)} onNav={to=>toast(`Open ${to}`)} onEndRide={()=>toast('Ride ended')}/>,root);
 else if(view==='media')render(<MediaPicker game={games[0]} profile={profiles[0]} onStart={()=>toast('Start music ride')} onBack={()=>toast('Back to arcade')}/>,root);
-else if(view==='controls')render(<GameIntro game={games[0]} hud={{targetZone:{min:2,max:3},controls:[{button:'left',label:'Move left'},{button:'right',label:'Move right'},{button:'a',label:'Boost'},{button:'b',label:'Brake'}]}} profile={profiles[0]} mode="pre" count={null} onStart={()=>toast('Start ride')} onBack={()=>toast('Back to arcade')}/>,root);
+else if(view==='controls')render(<GameIntro game={games[0]} hud={{targetZone:{min:2,max:3},controls:[{button:'left',label:'Move left'},{button:'right',label:'Move right'},{button:'a',label:'Boost'},{button:'b',label:'Brake'}]}} profile={profiles[0]} mode="pre" onStart={()=>toast('Start ride')} onBack={()=>toast('Back to arcade')}/>,root);
 else if(view==='loading'||view==='error')render(<div class="game-loading chrome-ui"><UiMessage busy={view==='loading'} tone={view==='error'?'error':'info'} title={view==='error'?'Could not start the ride':'Preparing your ride'} action={<UiButton onClick={()=>toast('Back to arcade')}>Back</UiButton>}>{view==='error'?'The scene could not be loaded. Try again from the arcade.':'Your ride starts when the scene is ready.'}</UiMessage></div>,root);
 else if(view==='history')render(<PauseHistory ftp={200} onClose={()=>toast('Back to pause')}/>,root);
 else if(view==='pause')render(<PauseMenu layout="auto" onLayout={on} onResume={on} onQuit={on} onHelp={on} onRestart={on} onHistory={on} onExtension={on}/>,root);

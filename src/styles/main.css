@@ -88,9 +88,8 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .dbg .btngrid { display: grid; grid-template-columns: repeat(4, 34px); gap: 2px; }
 .dbg .btngrid span { text-align: center; padding: 2px 0; border: 1px solid #1b4a66; border-radius: 3px; color: #5a8aa6; }
 .dbg .btngrid span.on { background: var(--lime); color: #000; border-color: var(--lime); }
-/* in-game HUD strip: solid band below the play area */
+/* in-game HUD strip, floats over the bottom of the game */
 .hud { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 10px; height: var(--hud-h); padding: 0 8px calc(4px + env(safe-area-inset-bottom, 0px)); pointer-events: none; z-index: 20; user-select: none; -webkit-user-select: none; }
-/* The centre has one instrument row and one history row. */
 .zw { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .zw-main { display: flex; flex-direction: column-reverse; gap: 7px; min-width: 0; }
 .zw-zone { width: 100%; min-width: 0; }
@@ -122,7 +121,7 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .zw-chart > i { flex: 1; min-width: 0; opacity: .8; }
 .zw-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
-/* controller pad: hoods flank the stats, mirroring the Ride (L: paddle, shifters, D-pad | R: face, shifters, paddle) */
+/* touch keys, floating above the bar at both ends as on the Ride (L: shifters, D-pad | R: face, shifters) */
 .hood { display: flex; align-items: center; gap: 6px; pointer-events: auto; touch-action: none; }
 .pc { display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
 .pc.unused { opacity: .5; }
@@ -202,7 +201,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .toasts { position: fixed; top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast.good { border-color: var(--lime); box-shadow: 0 0 18px #b6ff3b55; }
 
-/* ---- phase 2 screens ---- */
 .small { font-size: 13px; }
 .gap-top { margin-top: 14px !important; margin-bottom: 8px !important; }
 .reveal { animation: screenIn .5s cubic-bezier(.2, .8, .2, 1) both; }
@@ -264,22 +262,9 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .gc-stats .needs { color: #ffb08a; }
 .di-toggle-row { display: flex; justify-content: center; }
 
-/* ---- phase 4: game intro, countdown, result banner ---- */
+/* ---- game intro ---- */
 .overlay-modal.intro { background: #0008; z-index: 30; }
 .intro-card { max-width: min(760px, 94vw); gap: 14px; }
-.intro-count { position: absolute; inset: 0; z-index: 31; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
-.intro-count b { font: 900 clamp(110px, 22vw, 220px)/1 system-ui; color: #fff; text-shadow: 0 0 40px var(--neon), 0 6px 0 #000; animation: countPop .9s cubic-bezier(.2, .8, .2, 1) both; }
-.intro-count small { font: 800 22px system-ui; color: #fff; text-shadow: 0 2px 4px #000; letter-spacing: 3px; text-transform: uppercase; }
-@keyframes countPop { 0% { transform: scale(2.2); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.8); opacity: 0; } }
-.overlay-modal.result { z-index: 35; background: radial-gradient(ellipse at center, #000c 0%, #000e 70%); cursor: pointer; }
-.result-card { display: flex; flex-direction: column; align-items: center; gap: 16px; animation: screenIn .4s ease-out; }
-.result-card h1 { margin: 0; font: 900 clamp(48px, 9vw, 96px)/1 system-ui; text-transform: uppercase; letter-spacing: 4px; color: var(--pink); text-shadow: 0 0 30px #ff2bd6aa, 0 5px 0 #000; }
-.result-stats { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
-.result-stats > div { display: flex; flex-direction: column; align-items: center; padding: 10px 18px; border-radius: 14px; background: #ffffff12; border: 1px solid var(--glass-line); animation: screenIn .4s ease-out both; }
-.result-stats > div:nth-child(2) { animation-delay: .1s; } .result-stats > div:nth-child(3) { animation-delay: .2s; } .result-stats > div:nth-child(4) { animation-delay: .3s; }
-.result-stats small { font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; }
-.result-stats b { font-size: 28px; color: var(--neon); font-variant-numeric: tabular-nums; }
-.result-xp { font: 900 40px system-ui; color: var(--lime); text-shadow: 0 0 18px #b6ff3b88; }
 .pause-actions .btn { flex: 1; justify-content: center; }
 
 /* Full-screen toggle: tiny, top-right, above everything but the debug overlay. */

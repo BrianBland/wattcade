@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import {mkdirSync,writeFileSync} from 'node:fs';
-import {chromium} from 'playwright-core';
-const base=process.env.REVIEW_URL??'http://127.0.0.1:5212',out=process.argv[2]??'/tmp/hud-gestures';mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-try {
- const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true}),errors=[];
- page.on('pageerror',e=>errors.push(e.message));
+import {writeFileSync} from 'node:fs';
+import { review } from './browser.ts';
+await review('/tmp/hud-gestures',{viewport:{width:390,height:844},hasTouch:true,port:5212,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']},async({page,base,out})=>{
  await page.addInitScript(()=>{window.__pads=[];Object.defineProperty(navigator,'getGamepads',{value:()=>window.__pads,configurable:true});});
  await page.goto(`${base}/dev/hud-live.html?game=warmup&manual=1&fake=0&layout=auto`);await page.waitForFunction(()=>window.__hudLive?.ready);
  assert.equal(await page.locator('.controller-navigation').count(),0);assert.equal(await page.locator('.floating-controls').count(),0);
@@ -49,5 +45,5 @@ try {
  await page.screenshot({path:`${out}/hamster-touch.png`});
  await page.goto(`${base}/dev/hud-live.html?game=towerdefense&manual=1&legend=0&fake=0`);await page.waitForFunction(()=>window.__hudLive?.ready);
  assert.equal(await page.locator('.floating-controls button>b').count(),0);await page.screenshot({path:`${out}/towerdefense-touch.png`});
- assert.deepEqual(errors,[]);writeFileSync(`${out}/checks.json`,JSON.stringify({errors,controllerHeight,touchHeight,swipe:true,wheel:true,noPurchaseOnDrag:true,cancel:true,tapPurchase:true,liveAttachDetach:true,touchLabels:true},null,2));console.log('Native gesture, touch-label and controller-guide checks passed');
-}finally{await browser.close()}
+ writeFileSync(`${out}/checks.json`,JSON.stringify({controllerHeight,touchHeight,swipe:true,wheel:true,noPurchaseOnDrag:true,cancel:true,tapPurchase:true,liveAttachDetach:true,touchLabels:true},null,2));console.log('Native gesture, touch-label and controller-guide checks passed');
+});

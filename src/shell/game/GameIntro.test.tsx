@@ -16,7 +16,7 @@ it('installs Escape handling before the newly opened guide can resume the underl
   ];
   try{
     act(()=>{
-      render(<GameIntro game={{title:'Test ride',blurb:'Ride.',id:'test'} as GameModule} profile={{gameData:{}} as Profile} hud={{controls}} mode="help" count={null} onStart={()=>{}} onBack={back}/>,host);
+      render(<GameIntro game={{title:'Test ride',blurb:'Ride.',id:'test'} as GameModule} profile={{gameData:{}} as Profile} hud={{controls}} mode="help" onStart={()=>{}} onBack={back}/>,host);
       // No frame/effect wait: users can close help immediately after it appears.
       window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
     });

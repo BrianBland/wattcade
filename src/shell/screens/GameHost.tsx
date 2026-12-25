@@ -349,7 +349,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null} chrome={chrome} gameId={game.id}
         onControls={() => { if (canPause(phaseRef.current)) { setPause(true); setHelp(true); } }} />}
       {session && !loading && !error && phase === 'intro' && (
-        <GameIntro game={game} hud={hud} profile={profile} fake={isFake()} scrollRef={introScroll} mode="pre" count={null}
+        <GameIntro game={game} hud={hud} profile={profile} fake={isFake()} scrollRef={introScroll} mode="pre"
           startLabel={session.sim.inMenu?.() ? 'Next: choose your setup →' : undefined}
           onStart={startFromCard} onBack={() => leave(onAbandon)} />
       )}

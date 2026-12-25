@@ -4,7 +4,7 @@ import { createGameSession, NullInput, testProfile } from '../../core';
 import { synthTimeline } from '../../media/synth/queue';
 import { buildPad, compactButtons } from './padModel';
 
-it('preserves every mapped button and game-specific shifter across all eight games and menu/play states', () => {
+it('preserves every mapped button and game-specific shifter across all games and menu/play states', () => {
   for (const game of allGames) for (const playing of [false, true]) {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' },
       media: { timeline: synthTimeline({ style: 'edm', songs: 1, short: true }) },

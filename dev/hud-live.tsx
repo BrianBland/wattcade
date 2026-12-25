@@ -1,5 +1,5 @@
 // Real shared HUD and renderer, for all-game control/viewport review.
-import { h, render } from 'preact';
+import { render } from 'preact';
 import { createGameSession, testProfile } from '../src/core';
 import { getGame } from '../src/games/registry';
 import { synthTimeline } from '../src/media/synth/queue';

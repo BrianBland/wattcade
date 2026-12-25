@@ -6,7 +6,7 @@
 - Colors match controller buttons. Charge, readiness and usability differ; no letter tiles/touch buttons in controller statuses.
 - Touch keeps full labels, quotes, primary-control selection and semantic pointer holds. Unmounting on connect cancels held gestures.
 - `ControlLegend` shows every binding, stable family order, explicit spatial overrides, physical maps and custom shifters/paddles.
-- GameHost shows controls after built-in loadout menus and waits for explicit Start; A/B and D-pad scrolling work before countdown.
+- GameHost shows controls after built-in loadout menus and waits for explicit Start; A/B and D-pad scrolling work before it.
 - Controls during play pauses into the same guide; Escape returns to Pause. Help/history do not reserve viewport space.
 - Fake-bike instructions appear only in Pause/help. Target zones, cadence guidance and gear/trainer state stay persistent.
 - `readHudInsets` supplies actual bar/action rectangles plus a conservative combined envelope. No action strip means no extra inset.
@@ -25,6 +25,6 @@
 - Main integration preserves right-aligned controller status indicators on landscape viewports >=701px wide and >=501px high, matching Purgatour inventory placement; compact/portrait indicators stay centered.
 - Minimal chrome (`GameModule.chrome = { hud: 'minimal', menu }`, GameHost → HudLayer `chrome`): no instrument bar or History/Controls tools and no bar inset; one corner Menu button (not an occlusion) styled from `menu` via `--gm-*` vars; floating touch controls/statuses drop to the bottom edge and are the only reserved height. Spin-Fu is the first user.
 - No bar (`GameModule.chrome = { hud: 'mark', mark, sides? }`; Cadenza and Watershed): the game's own art shows live value vs. target in grade and ERG, and the shell adds only what's here. `.game-host.no-bar` makes `--hud-h` the safe area; `insets.occlusions` holds just the corner mark (games lift corner content with `games/kit/hudCorner.ts`).
-  - `MarkHud.tsx` / `mark.css`: a bare pause mark in the game's colours (56 px tap area, no box); the gear for 1.2 s after a shift; without a controller, two small gear keys and `sides` (hold or tap the left or right of the screen for that button; chevrons fade after `SIDE_LESSONS` uses, `sides.ts`). `sides.edges` leaves the middle to the game's own taps and drags. Everything else must be tappable in the world.
+  - `MarkHud.tsx` / `mark.css`: a bare pause mark in the game's colours (64 px tap area, 72 px on tablets, no box); the gear for 1.2 s after a shift; without a controller, two small gear keys and `sides` (hold or tap the left or right of the screen for that button; chevrons fade after `SIDE_LESSONS` uses, `sides.ts`). `sides.edges` leaves the middle to the game's own taps and drags. Everything else must be tappable in the world.
   - `lostDevice.ts`: with no bar to go grey, a dropped trainer or strap says so in words. All games get it.
   - `barPref.ts`: Pause > Power bar brings the instrument bar back per game (`wattcade.powerBar.*`); `activeChrome` is the one place that decides. So a mark game keeps `hud()` complete (`games/chrome.test.ts`).

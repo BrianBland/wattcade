@@ -10,7 +10,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch:width<800 });
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(()=>{const visual=new EventTarget();Object.assign(visual,{height:innerHeight,width:innerWidth,offsetTop:0,offsetLeft:0,scale:1});Object.defineProperty(window,'visualViewport',{value:visual});window.__keyboardHeight=h=>{visual.height=h;visual.dispatchEvent(new Event('resize'));};});
-    for (const view of (process.env.CHROME_REVIEW_VIEWS??'connect,riders,new-rider,edit-rider,pause,achievement,result,summary,achievements,arcade,media,controls,loading,error').split(',')) {
+    for (const view of (process.env.CHROME_REVIEW_VIEWS??'connect,riders,new-rider,edit-rider,pause,achievement,summary,achievements,arcade,media,controls,loading,error').split(',')) {
       await page.goto(`${base}/dev/chrome-review.html?game=warmup&manual=1&fake=0&legend=0&view=${view}`);
       await page.waitForFunction(() => window.__chromeReview?.ready && window.__hudLive?.ready);
       await page.waitForTimeout(350);
@@ -63,8 +63,8 @@ try {
         assert.equal(a.y,b.y);assert.equal(a.width,b.width);assert.ok(b.y+b.height<=height);
       }
       if (view === 'achievement') await page.waitForSelector('.achievement-toast');
-      if (['summary','result','achievements','loading','error'].includes(view)) {
-        const action=page.locator(view==='summary'?'.screen-head .btn':view==='result'?'.result-card .btn':view==='achievements'?'.screen-head .btn':'.ui-message .ui-button');
+      if (['summary','achievements','loading','error'].includes(view)) {
+        const action=page.locator(view==='summary'?'.screen-head .btn':view==='achievements'?'.screen-head .btn':'.ui-message .ui-button');
         await action.focus();await page.keyboard.press('Enter');await page.waitForSelector('.toast');
         assert.equal(await page.locator('.toast').count(),1,`${context}: native action should fire once`);
       }

@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright-core';
+import { launch } from './browser.ts';
 const base = process.env.CHROME_REVIEW_URL ?? 'http://127.0.0.1:5173';
 (async () => {
-  const b = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
-    args: ['--no-sandbox']
-  });
+  const b = await launch();
   try {
     for (const [width, height] of [[320, 568], [1180, 820]]) {
       const p = await b.newPage({

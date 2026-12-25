@@ -246,13 +246,6 @@
 .achievements-screen .screen-head {position:sticky;top:0;z-index:2;background:var(--ui-color-background);padding:8px 0}
 .achievements-screen>* {flex-shrink:0}
 .achievements-screen>.stats {background:transparent;padding:0;border-bottom:1px solid var(--ui-color-line)}
-.chrome-ui.result {background:color-mix(in srgb,var(--ui-color-background) 90.98%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;padding:24px;overflow:auto;cursor:default}
-.chrome-ui .result-card {width:min(720px,100%);max-height:100%;overflow:auto;align-items:flex-start;padding:32px;background:var(--ui-color-background);gap:24px}
-.chrome-ui .result-card h1 {font:900 clamp(32px,6vw,56px)/1.1 var(--ui-font-family);letter-spacing:-1px;text-transform:none;color:var(--ui-color-text);text-shadow:none;margin:0}
-.chrome-ui .result-stats {justify-content:flex-start;gap:24px}
-.chrome-ui .result-stats>div {padding:8px 0;background:none;border:0;border-radius:0;animation:none;align-items:flex-start}
-.chrome-ui .result-stats b {font-size:26px;color:var(--ui-color-text)}
-.chrome-ui .result-xp {font:750 32px/1.2 var(--ui-font-family);color:var(--ui-color-gold);text-shadow:none}
 .chrome-ui.menu {background:linear-gradient(100deg,color-mix(in srgb,var(--ui-color-background) 86.67%,transparent),color-mix(in srgb,var(--ui-color-background) 33.33%,transparent));padding:24px;gap:16px}
 .chrome-ui.menu .topbar {padding:8px 0;background:transparent;border:0;border-bottom:1px solid var(--ui-color-line);border-radius:0;gap:8px;flex:none}
 .chrome-ui.menu .who {min-width:150px;max-width:220px}.chrome-ui.menu .who>b {font:700 18px var(--ui-font-family)}
@@ -293,8 +286,6 @@
 .chrome-ui.control-intro .controls-card {background:var(--ui-color-background);color:var(--ui-color-text);font-family:var(--ui-font-family);border-radius:var(--ui-size-radius);box-shadow:none}
 .chrome-ui.control-intro .controls-card .btn.primary {background:var(--ui-color-accent);color:var(--ui-color-on-accent)}
 .chrome-ui.control-intro .key-hints {padding:0;margin:0}
-.intro-count b {text-shadow:0 3px 0 var(--ui-color-background);animation:ui-count-in .8s ease-out both}
-@keyframes ui-count-in {from{opacity:0;transform:scale(1.1)}20%,80%{opacity:1;transform:scale(1)}to{opacity:0}}
 .drivein .di-osd {color:var(--ui-color-accent);text-shadow:1px 1px 0 var(--ui-color-background)}
 .drivein .di-sound {min-height:var(--ui-size-touch);border-radius:var(--ui-size-radius);background:var(--ui-color-background);box-shadow:none;color:var(--ui-color-text)}
 .drivein .di-bar {background:var(--ui-color-background);border-radius:0;color:var(--ui-color-text);font-family:var(--ui-font-family)}
@@ -304,7 +295,6 @@
 }
 @media(max-width:760px){
  .chrome-ui .summary-grid {grid-template-columns:minmax(0,1fr);gap:16px}.summary .summary-grid>.panel {padding:16px}
- .chrome-ui .result-card {padding:20px;gap:16px}.chrome-ui .result-stats {gap:16px}
  .chrome-ui.menu {padding:16px 12px;gap:12px}.chrome-ui.menu .who {min-width:110px;max-width:140px}.chrome-ui.menu .topbar {gap:4px}
  .chrome-ui.menu .gc-info {padding:12px}.chrome-ui.menu .gc-info h3 {font-size:22px}
  .chrome-ui.media-picker .mp-row {flex-wrap:wrap}.chrome-ui.media-picker .mp-row>.mp-title {min-width:100px}
@@ -312,9 +302,8 @@
 }
 @media(max-height:550px){
  .chrome-ui.menu .topbar {flex-wrap:nowrap;overflow-x:auto;padding:4px}
- .chrome-ui .result-card {padding:20px;gap:12px}.chrome-ui .result-stats .ui-readout>b {font-size:20px}
 }
-@media(prefers-reduced-motion:reduce){.chrome-ui *,.cosmetic-ui *,.intro-count b{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(prefers-reduced-motion:reduce){.chrome-ui *,.cosmetic-ui *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 /* Keyboard search takes over the visible viewport; keep these rules after normal media layouts. */
 .chrome-ui.media-picker.keyboard-open,.screens.with-hud .chrome-ui.media-picker.keyboard-open {height:100%;padding:8px;gap:0}
 .chrome-ui.media-picker.keyboard-open .mp-cols {display:flex;flex:1;min-height:0}
@@ -441,7 +430,7 @@
 .cosmetic-ui :is(.item-tile,.pick-card):is(.focused,:focus-visible) {outline:2px solid var(--ui-color-focus);outline-offset:2px;transform:none;box-shadow:none}
 .cosmetic-ui .reward-outfit>.rider-av {width:180px;height:180px;margin:auto;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--ui-color-violet) 12%,var(--ui-color-background)))}
 .cosmetic-ui .reward-actions {gap:8px}
-.chrome-ui .summary-grid>.panel,.chrome-ui .result-card,.chrome-ui .ui-message {border-top:1px solid var(--ui-color-line)}
+.chrome-ui .summary-grid>.panel,.chrome-ui .ui-message {border-top:1px solid var(--ui-color-line)}
 .chrome-ui .chrome-eyebrow::before {background:var(--ui-color-orange)}
 @media(max-width:760px){
  .chrome-ui .connection-layout {gap:16px}

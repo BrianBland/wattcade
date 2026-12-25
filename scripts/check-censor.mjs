@@ -1,15 +1,9 @@
-import { chromium } from 'playwright-core';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { review } from './browser.ts';
 
-const out = process.argv[2] ?? 'docs/visual-polish/wardrobe/implemented';
-const url = process.env.REVIEW_URL ?? 'http://127.0.0.1:5199';
-mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
-try {
-  const page = await browser.newPage({ viewport: { width: 1536, height: 1100 } });
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+await review('/tmp/wattcade-wardrobe', { viewport: { width: 1536, height: 1100 } }, async ({ page, base, out }) => {
   for (const slot of ['featured', 'bottoms']) {
-    await page.goto(`${url}/dev/wardrobe-catalog.html?slot=${slot}`);
+    await page.goto(`${base}/dev/wardrobe-catalog.html?slot=${slot}`);
     await page.waitForFunction(() => window.__catalogReady);
     await page.locator('#board').screenshot({ path: `${out}/${slot}.png` });
     if (slot === 'featured') {
@@ -108,8 +102,7 @@ try {
     }
     return { backgrounds, transforms, poses, clipping: true, transparency: true, callerState: true, png: proof.toDataURL().split(',')[1] };
   });
-  if (errors.length) throw new Error(errors.join('\n'));
   writeFileSync(`${out}/censor-scene-proof.png`, Buffer.from(png, 'base64'));
   writeFileSync(`${out}/censor-checks.json`, JSON.stringify(checks, null, 2) + '\n');
   console.log(JSON.stringify(checks));
-} finally { await browser.close(); }
+});

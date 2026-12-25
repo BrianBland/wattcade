@@ -12,16 +12,15 @@ import { useMenuNav } from '../useMenuNav';
 import './controls.css';
 
 /** Full controls guide before riding (first play) or from Pause. Starting is always explicit. */
-export function GameIntro({ game, hud, profile, mode, count, onStart, onBack, fake, scrollRef, startLabel }: {
+export function GameIntro({ game, hud, profile, mode, onStart, onBack, fake, scrollRef, startLabel }: {
   game: GameModule; hud: GameHud; profile: Profile; mode: 'pre' | 'help';
-  count: number | null; onStart: () => void; onBack: () => void; fake?: boolean;
+  onStart: () => void; onBack: () => void; fake?: boolean;
   scrollRef?: RefObject<HTMLDivElement | null>;
   /** Replaces "Start ride →" (e.g. when the game's own setup menu comes next). */
   startLabel?: string;
 }) {
   const ownRef = useRef<HTMLDivElement>(null), card = scrollRef ?? ownRef, tz = hud.targetZone;
   useLayoutEffect(() => {
-    if (count != null) return;
     const el = card.current; if (!el) return;
     const previous = document.activeElement as HTMLElement | null;
     el.querySelector<HTMLButtonElement>('.intro-actions .primary')?.focus({ preventScroll: true });
@@ -37,13 +36,12 @@ export function GameIntro({ game, hud, profile, mode, count, onStart, onBack, fa
     };
     window.addEventListener('keydown', key, true);
     return () => { window.removeEventListener('keydown', key, true); if (previous?.isConnected) previous.focus(); };
-  }, [count, mode]);
+  }, [mode]);
   // Help uses pause-menu input; GameHost owns pre-game press edges and scrolling.
   useEffect(() => mode === 'help' ? onMenuPress(p => {
     if (p.has('down')) card.current?.scrollBy({ top: 140, behavior: 'smooth' });
     if (p.has('up')) card.current?.scrollBy({ top: -140, behavior: 'smooth' });
   }) : undefined, [mode]);
-  if (count != null) return <div class="intro-count" key={count}><b>{count > 0 ? count : 'GO!'}</b>{count > 0 && <small>Get pedaling</small>}</div>;
   let best: string | null = null;
   try { best = game.progressLine?.(profile.gameData[game.id]) ?? null; } catch { /* old save */ }
   return <div class="overlay-modal chrome-ui intro control-intro"><div ref={card} class="modal intro-card controls-card" role="dialog" aria-modal="true" aria-label={`${game.title} controls`}>
@@ -63,5 +61,5 @@ export function GameIntro({ game, hud, profile, mode, count, onStart, onBack, fa
 
 export function IntroHelp({ game, hud, profile, onClose, fake }: { game: GameModule; hud: GameHud; profile: Profile; onClose: () => void; fake?: boolean }) {
   useMenuNav(1, 1, onClose, onClose);
-  return <GameIntro game={game} hud={hud} profile={profile} mode="help" count={null} onStart={onClose} onBack={onClose} fake={fake} />;
+  return <GameIntro game={game} hud={hud} profile={profile} mode="help" onStart={onClose} onBack={onClose} fake={fake} />;
 }

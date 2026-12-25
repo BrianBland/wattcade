@@ -16,7 +16,7 @@ import { controlsSignature, needsControls, playControls } from '../game/controls
 import { PauseMenu, pauseTailStart } from './PauseMenu';
 import { GameIntro, IntroHelp } from '../game/GameIntro';
 import { endingStep, MAX_RECAP_S } from '../game/ending';
-import { adoptWarm, disposeWarm, takeWarmGame } from '../game/prewarm';
+import { adoptWarm, disposeWarm, hasPinnedCode, takeWarmGame } from '../game/prewarm';
 import { rememberInsets } from '../game/gameInsets';
 import { activeChrome, barOptional, loadPowerBar, savePowerBar, topRightTaken } from '../hud/barPref';
 import { achievementToast, toast } from '../components/Toasts';
@@ -137,7 +137,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
 
   useEffect(() => {
     loadingRef.current = true; setLoading(true); setError('');
-    const warmJob = takeWarmGame(game.id, profile.id);
+    let warmJob = takeWarmGame(game.id, profile.id); // cleared once its game is adopted or disposed; else leaving disposes it
     let raf = 0, disposed = false, ro: ResizeObserver | null = null, renderer: GameRenderer | null = null, warmHost: HTMLElement | null = null;
     const readInsets = (): Insets => readHudInsets(mount.current, probe.current);
     const remember = (i: Insets) => { const el = mount.current; if (el) rememberInsets(game.id, el.clientWidth, el.clientHeight, hasConnectedController(), i, noBarRef.current); return i; };
@@ -161,7 +161,9 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     (async () => {
       try {
         // Live updates (src/live): start from this game's pinned versions; back up the save when the logic changes
-        const liveRun = live.isEnabled() ? await resolveLiveRun(game, profile).catch(() => null) : null; // no await when off
+        // (usually resolved with the warm game already; no await when live updates are off)
+        const resolved = warmJob && hasPinnedCode(game.id, profile.id) ? (await warmJob)?.liveRun : null;
+        const liveRun = live.isEnabled() ? resolved ?? await resolveLiveRun(game, profile).catch(() => null) : null;
         if (disposed) return;
         liveRun?.notes.forEach((n) => toast(n));
         let startProfile = profile;
@@ -195,10 +197,11 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         debugActions.panic(true); // trainer neutral through the controls card and the game's menu, until GO
         const musicFx = music.current ? (fx: MusicFx) => music.current?.engine.setFx(fx) : undefined;
         let warm = warmJob ? await warmJob : null; // loaded while the rider rode to the portal
-        if (warm && renderGame !== game) { disposeWarm(warm); warm = null; } // a live-updated renderer: the warm one is the built-in
+        if (disposed) return;
+        warmJob = null;
+        if (warm && warm.from !== renderGame) { disposeWarm(warm); warm = null; } // another version's renderer: load the right one
         const mountCtx = { profile, send: (a: unknown) => session.sim.receive?.(a), insets: readInsets(), musicFx, hudControls: true };
         if (warm) {
-          if (disposed) { disposeWarm(warm); return; }
           warm.attach((a) => session.sim.receive?.(a), musicFx);
           adoptWarm(warm, mount.current!); warmHost = warm.host;
           renderer = warm.renderer; rendererRef.current = renderer;
@@ -325,6 +328,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     })();
     return () => {
       disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
+      void warmJob?.then((w) => { if (w) disposeWarm(w); });
       renderer?.unmount(); rendererRef.current = null; releaseWake(); setLiveHost(null);
       music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(); music.current = null; duckAmbient('music', false);
     };

@@ -143,7 +143,7 @@ export function keepRenderersLoadable(games: GameModule[], base: string | null =
   }
 }
 
-interface LiveRun {
+export interface LiveRun {
   /** Layers the game starts with (missing versions fall back to built-in). */
   layers: Layers;
   sim: GameModule; render: GameModule;

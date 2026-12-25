@@ -13,48 +13,40 @@ export interface Vec3 { x: number; y: number; z: number }
 export interface Leaf { key: string; job: TileJob; d: number }
 interface Entry<D> { key: string; job: TileJob; data?: D; building: boolean; seen: number }
 
-export interface StreamOpts {
-  /** Seconds of travel ahead to prefetch, and fixed distances (m) ahead. */ lookaheadS?: number[]; lookaheadM?: number[];
-  /** Forget tiles unwanted for this long (s). */ keepS?: number;
-  /** Hard cap on cached tiles (least recently wanted go first). */ maxTiles?: number;
-  /** Prop segments: length (m) and range (m). */ propSeg?: number; propRange?: number;
-  /** Off-route cameras (cuts, set pieces) count as route; set false to anchor detail to the camera only. */ useRoute?: boolean;
-}
-
+// prefetch this far ahead (seconds of travel, and fixed metres), forget tiles unwanted for KEEP_S, cap the cache, prop segments (m)
+const LOOKAHEAD_S = [1.5, 3, 6], LOOKAHEAD_M = [40, 120], KEEP_S = 8, MAX_TILES = 1600, PROP_SEG = 64, PROP_RANGE = 260;
 const PREFETCH = 1e6;
 
 export class TileStreamer<D> {
   readonly tiles = new Map<string, Entry<D>>();
   /** The display set for the latest update. */ wanted: Leaf[] = [];
-  stats = { requested: 0, evicted: 0, prefetched: 0 };
+  stats = { evicted: 0 };
   private queue = new Map<string, number>();
   private split = new Set<string>();
   private routeD = new Map<string, number>();
   private segBox = new Map<string, { x0: number; x1: number; z0: number; z1: number }>();
   private time = 0;
-  private readonly o: Required<StreamOpts>;
   private readonly lod;
 
-  constructor(readonly world: WorldDef, o: StreamOpts = {}) {
+  constructor(readonly world: WorldDef) {
     this.lod = lodOf(world);
-    this.o = { lookaheadS: [1.5, 3, 6], lookaheadM: [40, 120], keepS: 8, maxTiles: 1600, propSeg: 64, propRange: 260, useRoute: true, ...o };
   }
 
   /** Pick the display set for a camera, queue what's missing, prefetch ahead on the route, evict stale tiles. */
-  update(cam: Vec3, time: number, at?: { routeS: number; speed: number }, extra: Vec3[] = []): void {
+  update(cam: Vec3, time: number, at?: { routeS: number; speed: number }): void {
     this.time = time;
     // Recompute queued priorities for this frame: old display jobs must not outrank the new camera.
     for (const k of this.queue.keys()) this.queue.set(k, Infinity);
     const sel = this.select(cam, true);
     this.wanted = sel;
     for (const l of sel) this.want(l, l.d);
-    const ahead: Vec3[] = [...extra];
+    const ahead: Vec3[] = [];
     if (at) {
       const r = this.world.route, eye = this.world.eye;
-      const ds = [...this.o.lookaheadS.map((t) => at.speed * t), ...this.o.lookaheadM].filter((d) => d > 1);
+      const ds = [...LOOKAHEAD_S.map((t) => at.speed * t), ...LOOKAHEAD_M].filter((d) => d > 1);
       for (const d of ds) { const p = r.at(Math.min(r.length, at.routeS + d)); ahead.push({ x: p.x, y: p.y + eye, z: p.z }); }
     }
-    for (const p of ahead) for (const l of this.select(p, false)) if (this.want(l, PREFETCH + l.d)) this.stats.prefetched++;
+    for (const p of ahead) for (const l of this.select(p, false)) this.want(l, PREFETCH + l.d);
     for (const [k, priority] of this.queue) if (priority === Infinity) this.queue.delete(k);
     this.evict();
   }
@@ -87,24 +79,21 @@ export class TileStreamer<D> {
 
   get(key: string): D | undefined { return this.tiles.get(key)?.data; }
 
-  private want(l: Leaf, prio: number): boolean {
+  private want(l: Leaf, prio: number) {
     let e = this.tiles.get(l.key);
     if (!e) { e = { key: l.key, job: l.job, building: false, seen: this.time }; this.tiles.set(l.key, e); }
     e.seen = this.time;
-    if (e.data !== undefined || e.building) return false;
-    const q = this.queue.get(l.key);
-    if (q === undefined) { this.queue.set(l.key, prio); this.stats.requested++; return true; }
-    if (prio < q) this.queue.set(l.key, prio);
-    return false;
+    if (e.data !== undefined || e.building) return;
+    if (prio < (this.queue.get(l.key) ?? Infinity)) this.queue.set(l.key, prio);
   }
 
   private evict() {
     const shown = new Set(this.wanted.map((l) => l.key));
-    const stale = (e: Entry<D>) => !shown.has(e.key) && !e.building && this.time - e.seen > this.o.keepS;
+    const stale = (e: Entry<D>) => !shown.has(e.key) && !e.building && this.time - e.seen > KEEP_S;
     for (const [k, e] of this.tiles) if (stale(e)) { this.tiles.delete(k); this.queue.delete(k); this.stats.evicted++; }
-    if (this.tiles.size > this.o.maxTiles) {
+    if (this.tiles.size > MAX_TILES) {
       const old = [...this.tiles.values()].filter((e) => !shown.has(e.key) && !e.building).sort((a, b) => a.seen - b.seen);
-      for (const e of old.slice(0, this.tiles.size - this.o.maxTiles)) { this.tiles.delete(e.key); this.queue.delete(e.key); this.stats.evicted++; }
+      for (const e of old.slice(0, this.tiles.size - MAX_TILES)) { this.tiles.delete(e.key); this.queue.delete(e.key); this.stats.evicted++; }
     }
     if (this.routeD.size > 50_000) this.routeD.clear();
   }
@@ -132,7 +121,7 @@ export class TileStreamer<D> {
       if (x0 >= b.x1 || z0 >= b.z1 || x0 + S <= b.x0 || z0 + S <= b.z0) return;
       const dx = Math.max(x0 - cam.x, 0, cam.x - (x0 + S)), dz = Math.max(z0 - cam.z, 0, cam.z - (z0 + S));
       const dc = Math.hypot(dx, dz, Math.max(0, Math.abs(cam.y) - 30) * 0.5);
-      const d = this.o.useRoute ? Math.max(Math.min(this.routeDist(x0, z0, S), dc), dc / L.routeAlpha) : dc;
+      const d = Math.max(Math.min(this.routeDist(x0, z0, S), dc), dc / L.routeAlpha);
       const key = `${x0},${z0},${S}`;
       const thr = L.splitK * S * (display && this.split.has(key) ? L.hysteresis : 1);
       if (S > L.minTile && d < thr) { nextSplit.add(key); const h = S / 2; visit(x0, z0, h); visit(x0 + h, z0, h); visit(x0, z0 + h, h); visit(x0 + h, z0 + h, h); }
@@ -152,10 +141,10 @@ export class TileStreamer<D> {
       }
     }
     if (w.scatter?.length) {
-      const seg = this.o.propSeg;
+      const seg = PROP_SEG;
       for (let i = 0; i * seg < len; i++) {
         const d = boxD(this.box(i, seg, 60));
-        if (d < this.o.propRange) out.push({ key: `props:${i}`, job: { kind: 'props', s0: i * seg, len: seg }, d });
+        if (d < PROP_RANGE) out.push({ key: `props:${i}`, job: { kind: 'props', s0: i * seg, len: seg }, d });
       }
     }
     if (display) this.split = nextSplit;

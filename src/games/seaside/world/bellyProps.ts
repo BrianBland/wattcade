@@ -3,18 +3,17 @@
 // already cut, one end face per layer, the cracks that let the sea light in). World-space grids are built in world
 // coordinates around an origin at their spot; rig grids are in the rig's own space.
 import { VoxelGrid } from '../voxel/grid';
-import { noise2 } from '../voxel/noise';
+import { hash2 as rnd, noise2 } from '../voxel/noise';
 import { BELLY_LAYERS, type PartId } from '../sim/belly';
 import { textAt, textWidth } from './coastBuild';
-import { drillAxis, gutFloor, gutPoint, JUNK, PART_SPOTS, TUNNEL_R } from './bellyLayout';
+import { gutFloor, gutPoint, JUNK, PART_SPOTS, TUNNEL_R } from './bellyLayout';
 import { L } from './laterPalette';
 
-export const rnd = (a: number, b: number, c = 0) => { let h = (a * 374761393 + b * 668265263 + c * 982451653) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 type V3 = [number, number, number];
 const at = (u: number, d: number): V3 => { const p = gutPoint(u, d); return [p.x, p.y, p.z]; };
 const grid = (size: number, o: V3) => new VoxelGrid(size, [Math.round(o[0] / size) * size, Math.round(o[1] / size) * size, Math.round(o[2] / size) * size]);
 /** Fill voxels of `g` in a world box whose centre passes fn. */
-function fill(g: VoxelGrid, min: V3, max: V3, fn: (x: number, y: number, z: number) => number) {
+export function fill(g: VoxelGrid, min: V3, max: V3, fn: (x: number, y: number, z: number) => number) {
   const s = g.size, o = g.origin;
   const lo = [0, 1, 2].map((a) => Math.floor((min[a] - o[a]) / s)), hi = [0, 1, 2].map((a) => Math.ceil((max[a] - o[a]) / s));
   for (let x = lo[0]; x <= hi[0]; x++) for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) {
@@ -259,7 +258,3 @@ export function buildCracks(stage: number): VoxelGrid {
   }
   return g;
 }
-
-/** World placement of the tunnel space. */
-export const tunnelOrigin = () => drillAxis();
-export const TUNNEL_TOTAL = TOTAL;

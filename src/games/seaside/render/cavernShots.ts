@@ -8,21 +8,22 @@
 import type { DrillView } from '../sim/belly';
 import type { FanView } from '../sim/fan';
 import { fallView, TILT_S, type FallView } from '../sim/gate';
-import { STORY } from '../sim/story';
+import { scene as sc } from '../sim/story';
 import type { SeasideSnapshot } from '../sim/types';
 import { BRIDGE_Y, cavernRoute, cavernSpan, GATE, GATE_DEPTH, GATE_U, gateAxis, LAVA_Y, smooth, STOP_S, U_MOUTH, uOfS, cx } from '../world/cavernLayout';
 import { BIT_REACH, REST_BACK } from './bellyShots';
-import type { V3 } from './morningShots';
+import { v, type V3 } from './rideCam';
+import { clamp01, lerp } from '../voxel/noise';
 
 /** Chapter 3b's effects: the drill in hand, the bore, the cracks and the tilt, the fall. */
-export interface GateFx {
+interface GateFx {
   /** Bars → drill: 0 bars .. 1 the drill in hand (null = bars only). */ unfold: number | null;
   /** The drill at work (null = not drilling). */ drill: (DrillView & { /** bit back off the face (m) */ back: number }) | null;
   /** The floor going in Drill II's last minute 0..1 (cracks, tilt, shudder); 1 through the fall. */ crack: number;
   /** The fall (null before it). */ fall: FallView | null;
 }
 
-export interface CavernFx {
+interface CavernFx {
   /** Out of the cave into the lava's light 0..1. */ hall: number;
   /** Heat shimmer at the screen edges 0..1. */ shimmer: number;
   /** Eels leaping out of the lava. */ eels: boolean;
@@ -38,10 +39,6 @@ export interface CavernShot {
 }
 
 export const CAVERN_WORLD = new Set(['cavern', 'bridge', 'magma', 'fan', 'toGate', 'drill2', 'fall']);
-const sc = (id: string) => STORY.find((x) => x.id === id)!;
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
 
 /** The riding eye at route metres s, looking `ahead` m on (and `dy` m below eye height there). */
 export function cavernCam(s: number, ahead = 24, dy = -0.4, eyeH = 1.55): { eye: V3; target: V3 } {
@@ -57,7 +54,7 @@ export function gateDrillCam(depth: number, back: number, tilt = 0): { eye: V3; 
 }
 
 /** How far into the hall's light a point of the route is (the mouth glows ahead for the last ~140 m of the cave). */
-export const hallLight = (s: number) => smooth(U_MOUTH - 140, U_MOUTH + 25, uOfS(s));
+const hallLight = (s: number) => smooth(U_MOUTH - 140, U_MOUTH + 25, uOfS(s));
 
 export function cavernShot(s: Pick<SeasideSnapshot, 'sceneId' | 'speed'> & { scene: { progress: number }; fan?: FanView | null; drill?: DrillView | null }): CavernShot | null {
   const id = s.sceneId, p = s.scene.progress;

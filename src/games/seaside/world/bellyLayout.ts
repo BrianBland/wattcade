@@ -3,21 +3,17 @@
 // (the grade you feel is the slope you see), and five chambers joined by narrow necks: the antechamber where you wake,
 // the rib nave, the bile pools, the junk chamber, and the boat chamber where the survey boat lies, ending at a flat
 // stomach wall (the drill face). The ride spans and the spare parts' places come from the story.
-import { STORY } from '../sim/story';
+import { railM, scene } from '../sim/story';
 import { PARTS, type PartId } from '../sim/belly';
 import { gradeAt } from '../sim/workout';
+import { depthTable } from './depthTable';
 import { RouteSpline } from './route';
+import { smooth } from '../voxel/noise';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
-const railM = (id: string) => { const l = scene(id).length; return 'm' in l ? l.m : 0; };
 /** Rail metres of the belly ride and the spare-parts ride (one after the other along the gut). */
 export const BELLY_M = railM('belly'), PARTS_M = railM('spareParts');
 
-const DU = 0.25, U0 = -16, U1 = 940, N = Math.round((U1 - U0) / DU) + 1;
-const idx = (u: number) => Math.max(0, Math.min(N - 1.001, (u - U0) / DU));
-const table = (f: (u: number) => number) => { const t = new Float64Array(N); for (let i = 0; i < N; i++) t[i] = f(U0 + i * DU); return t; };
-const read = (t: Float64Array, u: number) => { const f = idx(u), i = Math.floor(f), k = f - i; return t[i] + (t[i + 1] - t[i]) * k; };
-const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const DU = 0.25, U0 = -16, { n: N, table, read, arc, uAt } = depthTable(U0, 940, DU);
 
 /** Centreline x at depth u: a slow sway, so the gut ahead always bends out of sight. */
 const cxRaw = (u: number) => 11 * Math.sin(u / 52) + 3.5 * Math.sin(u / 19 + 1);
@@ -25,19 +21,9 @@ const CX = table(cxRaw);
 export const gutX = (u: number) => read(CX, u);
 
 /** Horizontal arc length along the centreline from u = 0 (the route's s). */
-const S = (() => {
-  const t = new Float64Array(N), i0 = Math.round(-U0 / DU);
-  for (let i = i0 + 1; i < N; i++) t[i] = t[i - 1] + Math.hypot(DU, CX[i] - CX[i - 1]);
-  for (let i = i0 - 1; i >= 0; i--) t[i] = t[i + 1] - Math.hypot(DU, CX[i + 1] - CX[i]);
-  return t;
-})();
+const S = arc(CX);
 export const sOfU = (u: number) => read(S, u);
-export function uOfS(s: number): number {
-  let lo = 0, hi = N - 1;
-  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; }
-  const k = (s - S[lo]) / (S[hi] - S[lo] || 1);
-  return U0 + (lo + Math.max(0, Math.min(1, k))) * DU;
-}
+export const uOfS = (s: number) => uAt(S, s);
 
 /** Depths of the story beats: the belly ride, the spare-parts ride, and the stomach wall (the drill face). */
 export const GUT = (() => {
@@ -58,9 +44,9 @@ const YB = (() => {
 })();
 export const gutY = (u: number) => read(YB, u);
 
-export interface Chamber { id: string; u0: number; u1: number; r: number; /** width × r */ wide: number; ribs: boolean; pools: number }
+interface Chamber { id: string; u0: number; u1: number; r: number; /** width × r */ wide: number; ribs: boolean; pools: number }
 /** Bile-pool threshold: lower = more pools. */
-export const CHAMBERS: readonly Chamber[] = [
+const CHAMBERS: readonly Chamber[] = [
   { id: 'ante', u0: GUT.back - 2, u1: 70, r: 5.4, wide: 1.15, ribs: false, pools: 0.7 },
   { id: 'nave', u0: 70, u1: 230, r: 8, wide: 1.1, ribs: true, pools: 0.7 },
   { id: 'pools', u0: 230, u1: 400, r: 7, wide: 1.32, ribs: false, pools: 0.52 },

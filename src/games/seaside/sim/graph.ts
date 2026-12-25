@@ -1,5 +1,5 @@
 // Pure queries over the ordered scene list: plan time, route distance, effort plan, chapters, checkpoints, resume.
-import type { ChapterId, Scene, SeasideSave } from './types';
+import type { Scene, SeasideSave } from './types';
 
 export interface Graph {
   scenes: readonly Scene[];
@@ -20,12 +20,6 @@ export function makeGraph(scenes: readonly Scene[]): Graph {
   });
   return { scenes, planT0, routeS0, chapterStart };
 }
-
-export const totalPlanS = (g: Graph) => g.planT0[g.scenes.length];
-export const chapterPlanS = (g: Graph, ch: ChapterId) => {
-  const a = g.chapterStart[ch], b = g.chapterStart[ch + 1] ?? g.scenes.length;
-  return g.planT0[b] - g.planT0[a];
-};
 
 /** Plan seconds from story start at `progress` (0..1) through scene `index`. */
 export const planElapsed = (g: Graph, index: number, progress: number) => g.planT0[index] + progress * g.scenes[index].planS;

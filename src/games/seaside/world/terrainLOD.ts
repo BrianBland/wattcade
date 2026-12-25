@@ -9,18 +9,13 @@ import { geometryFrom, voxelMaterial } from '../voxel/three';
 import { mergeMeshData } from '../voxel/merge';
 import { lodOf, type WorldDef } from './def';
 import { TileBuilder, type PartRole, type TileData, type TileJob } from './tileBuild';
-import { TileStreamer, type StreamOpts, type Vec3 } from './streaming';
+import { TileStreamer, type Vec3 } from './streaming';
 
-export interface TerrainLODOpts {
+interface TerrainLODOpts {
   /** Worker threads (0 = build synchronously on the calling thread). Default: min(4, cores − 1). */ workers?: number;
   water: { time: { value: number }; amp: number; scale?: { value: number } };
-  /** Tiles at or below this size cast realtime shadows (only without a baked sun). */ shadowTile?: number;
-  stream?: StreamOpts;
-  /** Main-thread ms per frame for building clusters ahead of a swap. */ budgetMs?: number;
 }
 interface Cluster { sig: string; group: THREE.Group; faces: number; fade?: { u: { value: THREE.Vector2 }; t0: number; mats: THREE.Material[] } }
-
-const now = () => globalThis.performance?.now() ?? 0;
 
 export class TerrainLOD {
   readonly root = new THREE.Group();
@@ -44,7 +39,7 @@ export class TerrainLOD {
 
   constructor(readonly world: WorldDef, private o: TerrainLODOpts) {
     this.lod = lodOf(world);
-    this.streamer = new TileStreamer<TileData>(world, o.stream);
+    this.streamer = new TileStreamer<TileData>(world);
     this.baked = !!world.sun && world.terrain.kind === 'height';
     const n = o.workers ?? Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1));
     for (let i = 0; i < n && typeof Worker !== 'undefined'; i++) {
@@ -60,20 +55,20 @@ export class TerrainLOD {
 
   dispose() {
     this.pool.forEach((p) => p.w.terminate());
-    for (const [k, c] of this.clusters) this.dropCluster(k, c);
+    this.clusters.forEach((c) => this.dropGroup(c));
     this.staged.forEach((c) => this.dropGroup(c));
     this.fading.forEach((c) => this.dropGroup(c));
     this.mats.forEach((m) => m.dispose());
   }
 
   /** Stream for a camera position (and its place on the route, for prefetch); swap in the new set when complete. */
-  update(cam: Vec3, time = this.time + 1 / 60, at?: { routeS: number; speed: number }, extra: Vec3[] = []) {
+  update(cam: Vec3, time: number, at?: { routeS: number; speed: number }) {
     const c = new THREE.Vector3(cam.x, cam.y, cam.z);
     // camera cuts (or time jumping) swap instantly; continuous motion cross-fades
     this.instant = c.distanceTo(this.lastCam) > 20 || time < this.time || time - this.time > 0.5;
     this.time = time; this.lastCam.copy(c); this.frameMs = 0;
     this.stepFades();
-    this.streamer.update(cam, time, at, extra);
+    this.streamer.update(cam, time, at);
     this.pump();
     this.tryApply();
   }
@@ -103,20 +98,20 @@ export class TerrainLOD {
         const j = st.next();
         if (!j) break;
         slot.busy = j.key;
-        slot.w.postMessage({ type: 'build', id: 0, job: j.job });
+        slot.w.postMessage({ type: 'build', job: j.job });
       }
     }
     this.stats.pending = st.pending() + this.pool.filter((p) => p.busy).length;
   }
 
   private onBuilt(slot: { busy: string | null }, d: TileData) {
-    const t0 = now();
+    const t0 = performance.now();
     const key = slot.busy!;
     slot.busy = null;
     if (this.streamer.done(key, d)) { this.stats.built++; this.stats.buildMs += d.ms; }
     this.pump();
     this.tryApply();
-    this.stats.onBuiltMaxMs = Math.max(this.stats.onBuiltMaxMs, now() - t0);
+    this.stats.onBuiltMaxMs = Math.max(this.stats.onBuiltMaxMs, performance.now() - t0);
   }
 
   private mat(role: PartRole, size: number, fade?: { value: THREE.Vector2 }): THREE.Material {
@@ -143,7 +138,7 @@ export class TerrainLOD {
   private tryApply() {
     const st = this.streamer, sig = this.sig();
     if (sig === this.shownSig || !st.ready()) return;
-    const t0 = now(), budget = this.waiters.length ? Infinity : (this.o.budgetMs ?? 6);
+    const t0 = performance.now(), budget = this.waiters.length ? Infinity : 6;
     const groups = new Map<string, Array<{ key: string; job: TileJob; data: TileData }>>();
     for (const l of st.wanted) {
       const ck = this.clusterKey(l.job);
@@ -155,12 +150,12 @@ export class TerrainLOD {
       const csig = members.map((m) => m.key).sort().join('|');
       sigs.set(ck, csig);
       if (this.clusters.get(ck)?.sig === csig || this.staged.has(csig)) continue;
-      if (this.frameMs + (now() - t0) >= budget) { complete = false; continue; }
+      if (this.frameMs + (performance.now() - t0) >= budget) { complete = false; continue; }
       const c = this.makeCluster(members);
       c.sig = csig;
       this.staged.set(csig, c);
     }
-    this.frameMs += now() - t0;
+    this.frameMs += performance.now() - t0;
     this.stats.applyMaxMs = Math.max(this.stats.applyMaxMs, this.frameMs);
     if (!complete) return;
     // the swap: staged clusters in, replaced ones out
@@ -205,7 +200,7 @@ export class TerrainLOD {
       if (!merged) continue;
       const mesh = new THREE.Mesh(geometryFrom(merged), this.mat(role, voxel));
       mesh.userData.voxel = voxel; mesh.userData.role = role;
-      mesh.castShadow = role === 'prop' || (role === 'land' && !this.baked && S > 0 && S <= (this.o.shadowTile ?? 32));
+      mesh.castShadow = role === 'prop' || (role === 'land' && !this.baked && S > 0 && S <= 32);
       mesh.receiveShadow = role !== 'glow' && S <= 64;
       group.add(mesh); faces += merged.faces;
     }
@@ -217,7 +212,6 @@ export class TerrainLOD {
     c.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     c.fade?.mats.forEach((m) => m.dispose());
   }
-  private dropCluster(ck: string, c: Cluster) { this.dropGroup(c); this.clusters.delete(ck); }
 
   /** Remove a cluster from the live set: dissolve it out (or drop it now on cuts). */
   private retire(ck: string, c: Cluster) {

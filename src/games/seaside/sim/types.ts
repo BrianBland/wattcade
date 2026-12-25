@@ -1,5 +1,4 @@
-// The seam between the Seaside sim and its renderer (and other Seaside issues). #184 owns the base fields;
-// later issues add fields additively and say so in their PR.
+// The seam between the Seaside sim and its renderer.
 import type { ReentryView } from './flight';
 import type { FishingLocation } from './catalogue';
 import type { FishingView } from './fishing';
@@ -44,7 +43,7 @@ export interface PullPlan {
   size: number;
 }
 
-/** Post-processing preset names from the prototype (`render/looks.ts` on the storyboard branch). */
+/** Post-processing preset names (`render/looks.ts`). */
 export type LookName = 'morning' | 'midday' | 'belly' | 'jungle' | 'lava' | 'reentry' | 'fever';
 
 export interface MonologueLine {
@@ -74,7 +73,7 @@ export interface Scene {
   fishing?: FishingLocation;
 }
 
-export interface MonologueView { id: number; text: string; age: number; life: number }
+export interface MonologueView { text: string; age: number; life: number }
 export interface MenuView { items: Array<{ id: string; label: string }>; index: number; autoIn: number }
 
 export interface SeasideSnapshot {
@@ -86,11 +85,8 @@ export interface SeasideSnapshot {
   routeS: number;
   /** Virtual speed (m/s); 0 in effort-gated and fixed-time scenes. */
   speed: number;
-  /** Planned effort right now, as a fraction of FTP. */
-  effortTarget: number;
   monologue: MonologueView | null;
   look: { name: LookName; dream: number };
-  // ---- additive (#184) ----
   scene: { index: number; count: number; kind: SceneKind; title: string; progress: number };
   /** Seconds since the chapter card appeared (null when none is showing). */
   chapterCard: { name: string; age: number } | null;
@@ -98,28 +94,20 @@ export interface SeasideSnapshot {
   over: boolean;
   /** For headless scripts (`target-follow`, `cadence-follow`). */
   hooks: { powerFtp: number; cadence: number };
-  // ---- additive (#186) ----
   /** The sprint in progress: fish fights wait on `stamina`; set pieces run their window. */
   pull: { size: number; ftp: number; durS: number; t: number; stamina: number; setPiece: boolean } | null;
-  /** Cadence band the scene asks for (drill, fan), else null. */
-  cadenceBand: [number, number] | null;
-  // ---- additive (#187) ----
   /** The fishing stop in progress (spots, cast, bite, fight, haul, card), else null. */
   fishing: FishingView | null;
-  // ---- additive (#188) ----
   economy: EconomySave;
   shop: ShopView | null;
-  // ---- additive (#190) ----
   /** Eyes open: how awake you are 0..1 (pedalling opens the eyes), else null. */
   wake: number | null;
   /** Spare parts: the survey boat's rig along the chamber, which are in hand, and the one in reach. */
   parts: PartsView | null;
   /** A drill scene: layer, phase, bored depth. */
   drill: DrillView | null;
-  // ---- additive (#192) ----
   /** The cooling fan: how hot the eel still glows (creeps back out of the cadence band), then eating it. */
   fan: FanView | null;
-  // ---- additive (#194) ----
   /** Re-entry and the wings, else null. */
   flight: FlightView | null;
 }
@@ -131,7 +119,7 @@ export type FlightView =
   | { phase: 'wings'; x: number; bank: number; ribbon: number; inRibbon: boolean; flap: number; down: boolean; align: number };
 
 export interface PartsView {
-  items: Array<{ id: PartId; name: string; at: number; got: boolean; auto: boolean }>;
+  items: Array<{ id: PartId; name: string; at: number; got: boolean }>;
   reach: PartId | null;
   /** Scene progress when the last part came in (the bars unfold into the drill), else null. */
   allAt: number | null;

@@ -98,7 +98,7 @@ describe('fishing stop', () => {
     expect(z2.f.caught.length).toBe(2);
     // haul-up, then the card, then the next spot
     const order = z2.log.map((e) => e.type).join();
-    expect(order).toBe('cast,bite,hook,landed,slot,cast,bite,hook,landed,slot,done');
+    expect(order).toBe('cast,bite,hook,landed,slot,cast,bite,hook,landed,slot');
   });
 
   it('only a rider who stops pedalling loses a fish: it escapes, a retry, then the stop moves on', () => {

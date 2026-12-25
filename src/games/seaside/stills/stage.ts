@@ -7,13 +7,11 @@ import type { MeshOpts } from '../voxel/mesh';
 
 export interface Stage { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; stats: string[]; /** animated scenes: pose everything for time t (s); pure in t */ tick?: (t: number) => void; /** suggested clip length (s) */ duration?: number }
 
-export function makeStage(canvas: HTMLCanvasElement, w: number, h: number, sky: { zenith: number; horizon: number; fog: number; fogDensity: number; sunDir: THREE.Vector3; sunColor: number; sunI: number; hemiSky: number; hemiGround: number; hemiI: number }, o: { preserve?: boolean; shadowMap?: number; antialias?: boolean } = {}): Stage {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: o.antialias ?? true, preserveDrawingBuffer: o.preserve ?? true });
+export function makeStage(canvas: HTMLCanvasElement, w: number, h: number, sky: { zenith: number; horizon: number; fog: number; fogDensity: number; sunDir: THREE.Vector3; sunColor: number; sunI: number; hemiSky: number; hemiGround: number; hemiI: number }, o: { preserve?: boolean; shadowMap?: number; } = {}): Stage {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: o.preserve ?? true });
   renderer.setPixelRatio(1);
   renderer.setSize(w, h, false);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();

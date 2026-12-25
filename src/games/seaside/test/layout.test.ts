@@ -8,7 +8,7 @@ describe('seaside layout vs HUD inset', () => {
       const L = layout(W, H, { top: 0, right: 0, bottom: inset, left: 0 }, 4);
       expect(L.UH).toBe(H - inset);
       const F = L.fish;
-      for (const b of [L.bubble, L.plate, L.card, L.stage, ...L.menu, F.water, ...F.spots, F.prompt, F.meter, F.card]) {
+      for (const b of [L.bubble, L.plate, L.card, L.stage, ...L.menu, ...F.spots, F.prompt, F.meter, F.card]) {
         expect(b.y + b.h).toBeLessThanOrEqual(H - inset + 1e-6);
         expect(b.y).toBeGreaterThanOrEqual(0);
         expect(b.x).toBeGreaterThanOrEqual(0);

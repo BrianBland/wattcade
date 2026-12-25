@@ -4,6 +4,7 @@
 import { pickFish, SPOTS, type FishCatch, type FishingLocation, type Spot } from './catalogue';
 import { Pull, pullTarget, type PullTuning } from './pull';
 import type { PullPlan } from './types';
+import { clamp01 } from '../voxel/noise';
 
 export type FishPhase = 'spot' | 'cast' | 'wait' | 'bite' | 'pull' | 'haul' | 'escape' | 'card' | 'done';
 
@@ -60,8 +61,7 @@ export type FishingEvent =
   | { type: 'hook'; fish: FishCatch; late: boolean }
   | { type: 'landed'; fish: FishCatch; pull: Pull }
   | { type: 'escaped'; fish: FishCatch; pull: Pull; retry: boolean }
-  | { type: 'slot'; slot: number }
-  | { type: 'done' };
+  | { type: 'slot'; slot: number };
 
 export interface FishingView {
   location: FishingLocation;
@@ -77,12 +77,11 @@ export interface FishingView {
   fish?: FishCatch;
   /** Fish landed at this stop. */
   caught: FishCatch[];
-  slot: number; slots: number; tries: number;
+  slot: number; slots: number;
   /** Seconds until the rod casts itself (spot) or the hook sets itself (bite); -1 otherwise. */
   autoIn: number;
 }
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 export class FishingStop {
   phase: FishPhase = 'spot';
@@ -202,11 +201,11 @@ export class FishingStop {
         break;
       case 'card':
         this.tension = 0;
-        if (this.phaseT >= t.cardS || (inp.a && this.phaseT >= 0.8)) this.next(ev);
+        if (this.phaseT >= t.cardS || (inp.a && this.phaseT >= 0.8)) this.next();
         break;
       case 'escape':
         this.tension = 0;
-        if (this.phaseT >= t.escapeS) this.next(ev);
+        if (this.phaseT >= t.escapeS) this.next();
         break;
       case 'done':
         this.tension = 0;
@@ -220,9 +219,8 @@ export class FishingStop {
     this.slot++; this.tries = 0; this.retry = false;
   }
 
-  private next(ev: FishingEvent[]) {
-    if (this.slot >= this.slots.length) { ev.push({ type: 'done' }); this.go('done'); }
-    else this.go('spot');
+  private next() {
+    this.go(this.slot >= this.slots.length ? 'done' : 'spot');
   }
 
   view(t: FishingTuning): FishingView {
@@ -233,7 +231,7 @@ export class FishingStop {
       cast: this.cast, tension: +this.tension.toFixed(3), stamina: this.pull ? +this.pull.stamina.toFixed(3) : this.phase === 'haul' || this.phase === 'card' ? 0 : 1,
       twitch: this.twitch, nibbleAge: this.nibbleAge,
       ...(this.fish && { fish: this.fish }),
-      caught: this.caught.slice(), slot: this.slot, slots: this.slots.length, tries: this.tries, autoIn,
+      caught: this.caught.slice(), slot: this.slot, slots: this.slots.length, autoIn,
     };
   }
 }

@@ -4,7 +4,7 @@ import { baseFtp, checkpointsOf, effortAt, makeGraph, planElapsed, resumePoint, 
 import { MonologueQueue } from './monologue';
 import { ESCAPE_LINES, fishHeft, type FishCatch } from './catalogue';
 import { FISHING_DEFAULTS, FishingStop, type FishingEvent, type FishingTuning } from './fishing';
-import { bankCatch, buy, canHookBigOne, ensureRod, equipForScene, migrateEconomy, owns, receipt, requiredRod, saleCents, sellCreel, shortForRod, stock, type ShopId, type ShopView } from './economy';
+import { bankCatch, buy, ensureRod, equipForScene, migrateEconomy, owns, receipt, requiredRod, saleCents, sellCreel, shortForRod, stock, type ShopId, type ShopView } from './economy';
 import { effortRate, railSpeed } from './pace';
 import { PERSONAL_PULL_DEFAULTS, personalShare, Pull, PULL_DEFAULTS, pullTarget, type PersonalPullTuning, type PullResult, type PullTuning } from './pull';
 import { personalFtp, powerCurve } from '../../../progression/powerProfile';
@@ -18,7 +18,6 @@ import { coolEnd, FAN_DEFAULTS, fanView, stepHeat, type FanTuning } from './fan'
 import { alignAt, FLIGHT_DEFAULTS, FLIGHT_START, flapPhase, inRibbon, reentryView, ribbonAt, ribbonFactor, steerFrom, stepFlight, type FlightState, type FlightTuning } from './flight';
 
 export interface SeasideOpts {
-  seed?: number;
   /** Start at this chapter's first scene, skipping the menu (scenarios, dev page). */
   chapter?: ChapterId;
   /** Use this save instead of profile.gameData.seaside (scenarios). */
@@ -256,7 +255,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     }
     if (sc.id === 'bigOne') {
       bigOneRod = economy.rod;
-      ctx.emit({ type: 'bigOneReady', data: { rod: economy.rod, ready: canHookBigOne(economy) } });
+      ctx.emit({ type: 'bigOneReady', data: { rod: economy.rod } });
     }
     visited.add(sc.id);
     applyTrainer();
@@ -353,7 +352,6 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
         }
         break;
       }
-      case 'done': break;
     }
   };
 
@@ -398,7 +396,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
   const partsView = (): PartsView => {
     const set = new Set(got.keys());
     return {
-      items: PARTS.map((x) => ({ ...x, got: got.has(x.id), auto: !!got.get(x.id)?.auto })),
+      items: PARTS.map((x) => ({ ...x, got: got.has(x.id) })),
       reach: partInReach(Math.min(1, progress), set, btun.partReach())?.id ?? null, allAt,
     };
   };
@@ -440,7 +438,6 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
       else if (o.action === 'prev') step = -1;
       else if (o.action) action = o.action;
     }
-    pending = [];
     shop.index = (shop.index + step + n) % n;
     if (action === 'leave') { leaveShop(); return; }
     if (action === 'bonus' || (action === 'buy' && shop.index === offers.length)) { startBonus(); return; }
@@ -483,7 +480,6 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     }
     if (shop && !bonus) updateShop(dt);
     else if (bonus) {
-      pending = [];
       bonus.t += dt; storyT -= dt; // optional fishing adds time without a catch-up pace debt
       updateFishing(dt, baseFtp(bonus.scene) * ftp * tun.planScale(), frac);
       if (bonus.t + 1e-6 >= bonus.duration) {
@@ -494,7 +490,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
         shop!.index = 0; persistEconomy();
       }
     }
-    else if (fishing) { pending = []; updateFishing(dt, planW, frac); }
+    else if (fishing) updateFishing(dt, planW, frac);
     else if ('m' in sc.length) {
       let target = railSpeed(b.power3s, planW, sc.length.m / sc.planS, lag, { exponent: tun.exponent(), gain: tun.gain(), max: tun.max(), maxAhead: tun.maxAhead(), cap: tun.cap() });
       if (sc.kind === 'flight') { // the wings: bank with the paddles; the ribbon carries you, missing it only slows the glide
@@ -524,7 +520,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     pending = [];
     if (pull?.setPiece) { const r = pull.tick(dt, frac, pt()); if (r !== 'pulling') endPull(r); }
     const pl = sc.pulls[nextPull];
-    if (!pull && !fishing && !shop && pl && (sc.id !== 'bigOne' || canHookBigOne(economy)) && progress * sc.planS >= pl.atS) startPull(pl);
+    if (!pull && !fishing && !shop && pl && progress * sc.planS >= pl.atS) startPull(pl);
     const e = effortAt(sc, Math.min(1, progress) * sc.planS);
     effortTarget = pull ? pull.ftp : e >= 1 ? baseFtp(sc) : e;
     for (const line of sc.monologue) if (line.at > before && line.at <= progress) mono.push(line.text, storyT);
@@ -598,9 +594,9 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     hooks,
     snapshot(): SeasideSnapshot {
       const sc = g.scenes[index], next = g.scenes[Math.min(last, index + 1)];
-      const p = Math.min(1, progress), band = cadenceBand(sc, wt());
+      const p = Math.min(1, progress);
       return {
-        chapter: sc.chapter, sceneId: sc.id, sceneT, routeS: routeAt(g, index, p), speed, effortTarget,
+        chapter: sc.chapter, sceneId: sc.id, sceneT, routeS: routeAt(g, index, p), speed,
         monologue: mono.view(),
         look: { name: sc.look, dream: sc.dream + (next.dream - sc.dream) * p },
         scene: { index, count: g.scenes.length, kind: sc.kind, title: sc.title, progress: p },
@@ -608,7 +604,6 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
         menu: menuView(), over: phase === 'done',
         hooks: hooks(),
         pull: pull && { size: pull.size, ftp: pull.ftp, durS: pull.durS, t: pull.t, stamina: pull.stamina, setPiece: pull.setPiece },
-        cadenceBand: band,
         fishing: fishing && fishing.view(ft()),
         economy: structuredClone(economy), shop: shopView(),
         wake: sc.id === 'eyesOpen' ? Math.max(wake, wakeFloor(p)) : null,

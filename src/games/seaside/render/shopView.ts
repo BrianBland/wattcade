@@ -2,7 +2,7 @@ import type { Insets } from '../../../contracts';
 import type { ShopId } from '../sim/economy';
 import { stillPierStand, stillShop } from '../stills/shopStill';
 import type { Stage } from '../stills/stage';
-import * as THREE from 'three';
+import { disposeSet } from './dispose';
 
 /** A locked diorama, rendered only on entry / resize. All interactive paper stays in the foreground canvas. */
 export class ShopDiorama {
@@ -31,16 +31,7 @@ export class ShopDiorama {
   hide(): void { this.canvas.style.display = 'none'; }
   dispose(): void {
     if (!this.stage) return;
-    const geometry = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>(), textures = new Set<THREE.Texture>();
-    this.stage.scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      geometry.add(o.geometry);
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        materials.add(m);
-        for (const value of Object.values(m)) if (value instanceof THREE.Texture) textures.add(value);
-      }
-    });
-    geometry.forEach((g) => g.dispose()); textures.forEach((t) => t.dispose()); materials.forEach((m) => m.dispose());
+    disposeSet(this.stage.scene);
     this.stage.sun.shadow.dispose(); this.stage.renderer.dispose(); this.stage = null; this.kind = null; this.size = '';
   }
 }

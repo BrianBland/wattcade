@@ -4,7 +4,7 @@ import { flatWorld } from './fixtures';
 
 /** Ride the test world at `speed` with a pool finishing `perTick` jobs per tick; record when keys were asked for and shown. */
 function ride(speed: number, seconds: number, perTick: number) {
-  const w = flatWorld(), st = new TileStreamer<object>(w, { keepS: 4 });
+  const w = flatWorld(), st = new TileStreamer<object>(w);
   const requested = new Map<string, number>(), shown = new Map<string, number>();
   const dt = 0.1;
   let t = 0;
@@ -67,7 +67,7 @@ describe('route streaming', () => {
 });
 
 it('prioritizes the current display after a camera cut over obsolete queued tiles', () => {
-  const w = flatWorld({ corridor: undefined }), st = new TileStreamer<object>(w, { useRoute: false, lookaheadS: [], lookaheadM: [] });
+  const w = flatWorld({ corridor: undefined }), st = new TileStreamer<object>(w);
   st.update({ x: 0, y: 1.5, z: 0 }, 0);
   const before = new Set(st.wanted.map((l) => l.key));
   st.update({ x: 150, y: 1.5, z: -850 }, 0.1);

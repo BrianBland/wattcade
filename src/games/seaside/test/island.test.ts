@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { STORY } from '../sim/story';
+import { scene } from '../sim/story';
 import { gradeAt } from '../sim/workout';
-import type { SeasideSnapshot } from '../sim/types';
 import { VoxelGrid } from '../voxel/grid';
 import { approachLane, HALL, HEAD, headWorld, islandRoute, islandSpan, PLATEAU_Y, radialH, RAILS, roadY, SEA_Y, SHORE_R } from '../world/islandLayout';
 import { islandStructures, massifTop } from '../world/islandBuild';
@@ -10,7 +9,6 @@ import { I } from '../world/islandPalette';
 import { headPoint, ISLAND_WORLD, islandShot, statuePoint } from '../render/islandShots';
 import { bellyShot } from '../render/bellyShots';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
 const snap = (id: string, progress: number) =>
   ({ sceneId: id, sceneT: 0, speed: 5, wake: null, parts: null, drill: null, pull: null, scene: { progress } }) as unknown as Parameters<typeof islandShot>[0];
 

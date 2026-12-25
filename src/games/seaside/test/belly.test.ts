@@ -1,35 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Button, InputState } from '../../../contracts';
-import { createGameSession, NullInput, testProfile, type InputSource } from '../../../core';
-import { module } from '../index';
+import { TimelineInput } from '../../../core';
 import { BELLY_LAYERS, drillView, lidOpen, PARTS, planZ3S, wakeFloor } from '../sim/belly';
-import { STORY } from '../sim/story';
-import type { SeasideSnapshot } from '../sim/types';
+import { scene } from '../sim/story';
+import { sessionAt as at } from './fixtures';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
 
-/** Presses A for one tick every `everyS` seconds. */
-class Tapper implements InputSource {
-  private t = 0; private next = 0;
-  private s: { -readonly [K in keyof InputState]: InputState[K] } = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
-  constructor(private everyS: number) {}
-  beginTick(dt: number) {
-    this.t += dt;
-    const p = new Set<Button>();
-    if (this.t >= this.next) { p.add('a'); this.next = this.t + this.everyS; }
-    this.s.pressed = p;
-  }
-  state() { return this.s; }
-}
-
-const at = (sceneId: string, progress = 0, script = 'z2', input: InputSource = new NullInput()) => {
-  const events: Array<{ type: string; data?: Record<string, unknown> }> = [];
-  const s = createGameSession({
-    game: module, profile: testProfile(), input, fake: { script }, seed: 1,
-    simOpts: { skipMenu: true, save: { checkpoint: { sceneId, progress } } }, onEmit: (e) => events.push(e as never),
-  });
-  return { s, events, snap: () => s.sim.snapshot() as SeasideSnapshot };
-};
+/** Presses A once a second. */
+const tapper = () => new TimelineInput(Array.from({ length: 400 }, (_, i) => [{ t: i, press: 'a' as const }, { t: i + 0.5, release: 'a' as const }]).flat());
 const until = (s: { step(n: number): void }, done: () => boolean, maxS: number) => { for (let i = 0; i < maxS && !done(); i++) s.step(30); };
 
 describe('Eyes open (#190)', () => {
@@ -62,7 +39,7 @@ describe('Spare parts (#190)', () => {
   });
 
   it('grabs with A in reach, and scoops up anything ridden past (generous)', () => {
-    const tap = at('spareParts', 0, 'z2', new Tapper(1));
+    const tap = at('spareParts', 0, 'z2', tapper());
     until(tap.s, () => tap.snap().sceneId !== 'spareParts', 400);
     const parts = tap.events.filter((e) => e.type === 'part');
     expect(parts.map((e) => e.data?.id)).toEqual(['bit', 'gearbox', 'chain']);

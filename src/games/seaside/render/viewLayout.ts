@@ -3,17 +3,17 @@
 // rest on that area's bottom edge. Pure.
 import type { Insets } from '../../../contracts';
 
-export interface ViewLayout {
+interface ViewLayout {
   /** Camera view offset (px, + = image shifted up) for PerspectiveCamera.setViewOffset. */ offsetY: number;
   /** Canvas y (px) of the optical centre. */ centreY: number;
   /** Canvas y (px) the top of the bars/gloves should sit at. */ handsY: number;
   /** Visible band (px) above the HUD. */ top: number; bottom: number;
 }
 
-export function viewLayout(H: number, insets: Insets, handsFrac = 0.16): ViewLayout {
+export function viewLayout(H: number, insets: Insets): ViewLayout {
   const top = Math.max(0, insets.top), bottom = Math.max(top + 1, H - Math.max(0, insets.bottom));
   const centreY = (top + bottom) / 2;
-  const handsY = bottom - (bottom - top) * handsFrac;
+  const handsY = bottom - (bottom - top) * 0.16;
   return { offsetY: H / 2 - centreY, centreY, handsY, top, bottom };
 }
 

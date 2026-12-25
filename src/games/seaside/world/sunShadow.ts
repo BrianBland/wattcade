@@ -7,14 +7,13 @@
 const NONE = -1e6; // 'no occluder' (finite so interpolation never makes NaN)
 
 export interface ShadowLevel { cell: number; x0: number; x1: number; z0: number; z1: number }
-export interface SunShadowData { hx: number; hz: number; slope: number; levels: Array<{ L: ShadowLevel; S: Float32Array }> }
 /** A lazily built patch level: `cell` m cells in `size` m patches; tiles with voxels ≤ maxVoxel m use it. */
 export interface PatchSpec { cell: number; size: number; maxVoxel: number; /** sunward apron (m), default size / 3 */ apron?: number }
 type Height = (x: number, z: number) => number;
 
 class Level {
   readonly nx: number; readonly nz: number;
-  S: Float32Array;
+  readonly S: Float32Array;
   constructor(readonly L: ShadowLevel) {
     this.nx = Math.round((L.x1 - L.x0) / L.cell) + 1; this.nz = Math.round((L.z1 - L.z0) / L.cell) + 1;
     this.S = new Float32Array(this.nx * this.nz);
@@ -33,13 +32,12 @@ class Level {
 export class SunShadow {
   private levels: Level[] = []; // finest first
   readonly hx: number; readonly hz: number; readonly slope: number;
-  private height: Height | null = null;
   private specs: PatchSpec[] = []; // coarsest first
   private patches: Array<Map<number, Level>> = [];
   /** Patch levels swept so far (for stats). */ patchCount = 0;
 
   /** sun: direction TOWARD the sun. height(x, z): terrain surface (use max(h, sea level) for water). Levels coarsest first. */
-  constructor(sun: { x: number; y: number; z: number }, height: Height, levels: ShadowLevel[], patches: PatchSpec[] = []) {
+  constructor(sun: { x: number; y: number; z: number }, private height: Height, levels: ShadowLevel[], patches: PatchSpec[] = []) {
     const hl = Math.hypot(sun.x, sun.z);
     this.hx = sun.x / hl; this.hz = sun.z / hl; this.slope = sun.y / hl;
     if (Math.abs(this.hz) < 0.2) throw new Error('SunShadow sweeps along z; sun must have a z component');
@@ -48,11 +46,6 @@ export class SunShadow {
       this.sweep(lv, height, (x, z) => this.staticAt(x, z));
       this.levels.unshift(lv);
     }
-    this.setPatches(height, patches);
-  }
-
-  private setPatches(height: Height, patches: PatchSpec[]) {
-    this.height = height;
     this.specs = [...patches].sort((a, b) => b.cell - a.cell);
     this.patches = this.specs.map(() => new Map());
   }
@@ -68,7 +61,7 @@ export class SunShadow {
       const ap = sp.apron ?? sp.size / 3, ax = Math.abs(this.hx / this.hz) * ap;
       const x0 = ix * sp.size, z0 = iz * sp.size;
       lv = new Level({ cell: sp.cell, x0: x0 - (this.hx < 0 ? ax : 0), x1: x0 + sp.size + (this.hx > 0 ? ax : 0), z0: z0 - (this.hz < 0 ? ap : 0), z1: z0 + sp.size + (this.hz > 0 ? ap : 0) });
-      this.sweep(lv, this.height!, (qx, qz) => this.specAt(j - 1, qx, qz));
+      this.sweep(lv, this.height, (qx, qz) => this.specAt(j - 1, qx, qz));
       this.patches[j].set(key, lv);
       this.patchCount++;
       if (this.patches[j].size > 96) this.patches[j].delete(this.patches[j].keys().next().value!); // oldest first
@@ -97,18 +90,6 @@ export class SunShadow {
         lv.S[k * nx + i] = occ - drop;
       }
     }
-  }
-
-  /** Plain data (structured-clone friendly) to rebuild this field in a worker without re-sweeping. */
-  serialize(): SunShadowData {
-    return { hx: this.hx, hz: this.hz, slope: this.slope, levels: this.levels.map((l) => ({ L: l.L, S: l.S })) };
-  }
-  /** Static levels only; pass the height function and patch specs again to keep building patches. */
-  static fromData(d: SunShadowData, height?: Height, patches: PatchSpec[] = []): SunShadow {
-    const sh = Object.create(SunShadow.prototype) as SunShadow;
-    Object.assign(sh, { hx: d.hx, hz: d.hz, slope: d.slope, levels: d.levels.map((x) => Object.assign(new Level(x.L), { S: x.S })), patchCount: 0 });
-    sh.setPatches(height ?? (() => NONE), height ? patches : []);
-    return sh;
   }
 
   /** Shadow height at (x, z) for geometry of voxel size `voxel` (the finest patch level allowed for it): points below it are in shadow. */

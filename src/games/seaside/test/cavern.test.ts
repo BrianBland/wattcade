@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, NullInput, testProfile } from '../../../core';
-import { module } from '../index';
-import { STORY } from '../sim/story';
+import { sessionAt } from './fixtures';
+import { scene } from '../sim/story';
 import { coolEnd, FAN_DEFAULTS, fanView, stepHeat } from '../sim/fan';
 import { pullTarget, PULL_DEFAULTS } from '../sim/pull';
 import type { SeasideSnapshot } from '../sim/types';
@@ -13,7 +12,6 @@ import { C } from '../world/cavernPalette';
 import { CAVERN_WORLD, cavernShot } from '../render/cavernShots';
 import { islandShot } from '../render/islandShots';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
 const snap = (id: string, progress: number, fan: SeasideSnapshot['fan'] = null) =>
   ({ sceneId: id, speed: 5, scene: { progress }, fan }) as Parameters<typeof cavernShot>[0];
 
@@ -139,10 +137,7 @@ describe('magma fishing and the cooling fan (#192)', () => {
   });
 
   const run = (fanRpmLo?: number) => {
-    const s = createGameSession({
-      game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1,
-      simOpts: { skipMenu: true, save: { v: 1, rides: 1, chapterSelect: true, checkpoint: { sceneId: 'fan', progress: 0 } } },
-    });
+    const { s: s } = sessionAt('fan', 0);
     if (fanRpmLo) s.tuning.set('seaside.fanRpmLo', fanRpmLo);
     const shots: SeasideSnapshot[] = [];
     let t = 0;
@@ -165,16 +160,10 @@ describe('magma fishing and the cooling fan (#192)', () => {
   });
 
   it('asks for the fan band while cooling, not while eating', () => {
-    const s = createGameSession({
-      game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1,
-      simOpts: { skipMenu: true, save: { v: 1, rides: 1, chapterSelect: true, checkpoint: { sceneId: 'fan', progress: 0.2 } } },
-    });
+    const { s: s } = sessionAt('fan', 0.2);
     s.step(5);
     expect(s.sim.hud!().targetCadence).toMatchObject({ min: 80, max: 100 });
-    const e = createGameSession({
-      game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1,
-      simOpts: { skipMenu: true, save: { v: 1, rides: 1, chapterSelect: true, checkpoint: { sceneId: 'fan', progress: 0.8 } } },
-    });
+    const { s: e } = sessionAt('fan', 0.8);
     e.step(5);
     expect(e.sim.hud!().targetCadence).toBeUndefined();
     expect((e.sim.snapshot() as SeasideSnapshot).fan!.eat).toBeGreaterThan(0);

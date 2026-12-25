@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FISH, type FishCatch } from '../sim/catalogue';
-import { bankCatch, buy, canHookBigOne, ensureRod, item, migrateEconomy, saleCents, sellCreel, shortForRod, type ItemId } from '../sim/economy';
+import { bankCatch, buy, ensureRod, item, migrateEconomy, saleCents, sellCreel, shortForRod, type ItemId } from '../sim/economy';
 import { migrateSave } from '../sim/save';
 
 const catchFish: FishCatch = { id: 'rockfish', name: 'Rockfish', kg: 2.1, lenM: 0.4, value: 9, size: 0.5, credit: 0.5 };
@@ -31,7 +31,6 @@ describe('Lou’s economy', () => {
     expect(buy(e, 'shop1', 'surf')).toBe('owned');
     buy(e, 'pierStand', 'deep');
     expect(e).toMatchObject({ cash: 1200, rod: 'deep', rods: ['pier', 'surf', 'deep'], extras: ['bucketHat'], debt: 0 });
-    expect(canHookBigOne(e)).toBe(true);
   });
   it('credit packs the required rod, consumes cash, forfeits extras and records the remaining account', () => {
     const e = migrateEconomy({ cash: 200, extras: ['lures', 'bucketHat'] });
@@ -39,7 +38,7 @@ describe('Lou’s economy', () => {
     expect(e).toMatchObject({ cash: 0, debt: 3800, extras: [], rod: 'surf' });
     expect(e.receipts[0].lines.map((l) => l.label)).toContain('Left behind: Bucket hat');
     expect(buy(e, 'shop1', 'bobber', true)).toBe('short');
-    ensureRod(e, 'pierStand'); expect(canHookBigOne(e)).toBe(true);
+    ensureRod(e, 'pierStand'); expect(e.rod).toBe('deep');
     expect(e.debt).toBe(12800); expect(e.cash).toBeGreaterThanOrEqual(0);
   });
   it('pays Lou’s account first when later fish are sold', () => {

@@ -1,3 +1,4 @@
+import { clamp01, smooth } from '../voxel/noise';
 // Chapter 3b (#193), pure: the beats the sim and the renderer share. Drill II's last minute (the tunnel tilts forward
 // on its own, cracks spider out, the floor drops away) and the fall: you tip into the hole, rubble falls alongside,
 // then black; a white dot dead ahead grows into the Earth; silence, then the one music cue as it swells.
@@ -16,8 +17,6 @@ export interface FallView {
   /** How much of it is still just a white dot 0..1 (1 = a point of light, 0 = blue, green, clouds). */ white: number;
 }
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** The fall at `t` s into a cutscene of `planS` s. The Earth grows exponentially (a dot for a long while, then it
  *  swells), reaching ~0.3 rad as re-entry takes over. */

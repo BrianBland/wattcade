@@ -7,7 +7,7 @@ import { scenarios } from '../scenarios';
 const bigOne: (typeof scenarios)[number]['assert'] = (s, _st, run) => {
   if (!run.events.some((e) => e.type === 'scene' && e.data?.id === 'bigOne')) return [];
   const ready = run.events.find((e) => e.type === 'bigOneReady')?.data;
-  return ready?.rod === 'deep' && ready.ready === true && s['Big One rod'] === 'deep' ? [] : [`Big One: ${JSON.stringify(ready)}, rod ${s['Big One rod']}`];
+  return ready?.rod === 'deep' && s['Big One rod'] === 'deep' ? [] : [`Big One: ${JSON.stringify(ready)}, rod ${s['Big One rod']}`];
 };
 
 describe('seaside scenarios', () => {

@@ -4,20 +4,17 @@
 // spiralling up the flank to a plateau, swings in, and runs straight across the plateau into the monkey head's mouth
 // and on down the temple hall. Every road height is the scenes' trainer grade integrated along its rail (the slope you
 // see is the grade you feel); the ground is a function of the radius alone, read off the road.
-import { STORY } from '../sim/story';
+import { railM, scene } from '../sim/story';
 import { gradeAt } from '../sim/workout';
 import { RouteSpline } from './route';
+import { lerp, smooth } from '../voxel/noise';
 
 export const SEA_Y = 0;
 /** Where the sand meets the water (m from the centre). */
 export const SHORE_R = 300;
 const BEACH_R = 296, LAND_THETA = 0.55;
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
-const railM = (id: string) => { const l = scene(id).length; return 'm' in l ? l.m : 0; };
 export const RAILS = { paddle: railM('paddle'), boardwalk: railM('boardwalk'), cutStones: railM('cutStones'), monkeyMouth: railM('monkeyMouth'), temple: railM('temple') };
-const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 type P2 = [number, number];
 const dir = (a: number): P2 => [Math.cos(a), Math.sin(a)];

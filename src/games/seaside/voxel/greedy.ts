@@ -4,18 +4,7 @@
 // matches meshChunk exactly. Per-voxel brightness jitter is NOT
 // baked here (it would stop every merge) — use voxelMaterial() to apply it in the fragment shader instead.
 import { CHUNK, VoxelGrid } from './grid';
-import { DEFAULT_AO, type MeshData, type MeshOpts } from './mesh';
-
-class Buf {
-  a: Float32Array; n = 0;
-  constructor(cap: number) { this.a = new Float32Array(cap); }
-  push3(x: number, y: number, z: number) {
-    if (this.n + 3 > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; }
-    this.a[this.n++] = x; this.a[this.n++] = y; this.a[this.n++] = z;
-  }
-}
-
-const FACES: Array<[0 | 1 | 2, 1 | -1]> = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]];
+import { Buf, DEFAULT_AO, FACES, type MeshData, type MeshOpts } from './mesh';
 
 export function meshChunkGreedy(grid: VoxelGrid, chunkKey: number, opts: MeshOpts): MeshData {
   const data = grid.chunks.get(chunkKey);
@@ -81,7 +70,7 @@ export function meshChunkGreedy(grid: VoxelGrid, chunkKey: number, opts: MeshOpt
         any = true;
       }
       if (!any) continue;
-      // greedy rectangles; non-uniform-AO faces are 1×1
+      // greedy rectangles; bits 16 / 17 of the key say whether it may grow along u / w (uneven AO limits it to strips)
       for (let j = lo[w]; j <= hi[w]; j++) for (let i = lo[u]; i <= hi[u]; ) {
         const key = mask[i + j * CHUNK];
         if (!key) { i++; continue; }

@@ -1,3 +1,4 @@
+import { clamp, clamp01, smooth } from '../voxel/noise';
 // Chapter 3c (#194): re-entry and wing flight. Pure.
 // Re-entry is a timed set piece: the air ignites, then the scene's one sprint (the storyboard's 25 s all-out) grows the
 // wings and slows the fall; it can't fail, effort only scales the fire and the shake. The wings are a rail ride: the
@@ -24,9 +25,6 @@ export const WINGS = { reach: 60, alignP: 0.8, landP: 0.985 } as const;
  *  cloud deck rushes past and you come out under it, high over the coast. */
 export const REENTRY = { igniteS: 4, coolS: 14, cloudS: 44, outS: 50 } as const;
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const clamp01 = (x: number) => clamp(x, 0, 1);
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** How strongly the glide is pulled onto the road at progress p (0 = free, 1 = on it). */
 export const alignAt = (p: number) => smooth(WINGS.alignP, WINGS.landP, p);

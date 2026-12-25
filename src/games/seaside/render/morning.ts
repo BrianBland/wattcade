@@ -9,10 +9,11 @@ import type { SeasideSnapshot } from '../sim/types';
 import { addGrid, addGridWork } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
-import { hash2 } from '../voxel/noise';
+import { ease, hash2, clamp01, lerp } from '../voxel/noise';
 import { CH1, coastRoute, edgeD, pierGeom, roadX, SEA_LEVEL } from '../world/coastLayout';
 import { groundAt } from '../world/coast';
 import { FishingRig } from './fishingRig';
+import { LANE, lerpV } from './rideCam';
 import { bigOneView, morningShot, shopDoor, type MorningShot, type V3 } from './morningShots';
 import { textAt, textWidth } from '../world/coastBuild';
 import { EVENING } from './flightShots';
@@ -28,14 +29,11 @@ const GULL_SCENES = new Set(['title', 'highway', 'turnout1', 'rollers', 'toPier'
 const BIG_PLAN_S = STORY.find((s) => s.id === 'bigOne')!.planS;
 import type { WorldView } from './worldView';
 
-export const MORNING_PAL = definePalette({
-  white: 0xf7f6f1, white2: 0xe9e8e2, grey: 0x9aa3ab, dark: 0x2c2f33, beak: 0xf0b72c, red: 0xc8382c, glass: 0x34495a, lamp: 0xfff2c0, stone: 0xd9d3c4,
+const MORNING_PAL = definePalette({
+  white: 0xf7f6f1, grey: 0x9aa3ab, dark: 0x2c2f33, beak: 0xf0b72c, red: 0xc8382c, glass: 0x34495a, lamp: 0xfff2c0, stone: 0xd9d3c4,
 });
 const PAL = MORNING_PAL, P = PAL.idx;
 const NONE = { cast: false, receive: false };
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const mixHex = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), clamp01(t)).getHex();
 
 /** A gull: sitting (wings folded) or flying (wings up). Faces +x. */
@@ -258,7 +256,7 @@ export class MorningSet {
   /** Highway traffic: cars coming the other way and overtaking, on the highway scenes (and while you fish at the turnout). */
   private cars(id: string, shot: MorningShot, pose: Pose, t: number, dt: number) {
     const on = (id === 'title' ? shot.fx.lids > 0.5 : TRAFFIC_SCENES.has(id)) && shot.fx.under === 0;
-    const r = coastRoute(), lat = r.nearest(pose.eye.x, pose.eye.z, 60)?.d ?? 4.2;
+    const r = coastRoute(), lat = r.nearest(pose.eye.x, pose.eye.z, 60)?.d ?? LANE;
     const cars = this.traffic.step(t, dt, shot.s, lat, on), live = new Set<number>();
     for (const c of cars) {
       live.add(c.id);
@@ -355,4 +353,3 @@ export class MorningSet {
   }
 }
 
-const lerpV = (a: V3, b: V3, k: number): V3 => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) });

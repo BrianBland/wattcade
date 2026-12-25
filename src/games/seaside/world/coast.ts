@@ -13,17 +13,15 @@ import {
 } from './coastLayout';
 import { coastStructures, fillStructures, morningScatter } from './coastBuild';
 
-export { CH1, COAST, COAST_FOLD, coastRoute, edgeD, pierGeom, roadX, roadY, SEA_LEVEL, sAtZ, sOfZ, TURNOUT, zOfS } from './coastLayout';
-export { T as TerrainType };
 const C = COAST.idx;
 
 /** World extent (the pier reaches ~0.6 km west of the harbour). */
-export const BOUNDS: Region = { x0: -2400, x1: 1800, z0: -8400, z1: 160 };
+const BOUNDS: Region = { x0: -2400, x1: 1800, z0: -8400, z1: 160 };
 /** Clear inland shoulder (m past the flat verge, square to the road) before the hills may rise. */
 const SHOULDER = 4;
 const benchSlope = (z: number) => 0.06 + 0.35 * Math.min(1, spurK(z));
 
-export const enum T { ROAD = 1, GRAVEL, VERGE, CLIFF, SHORE, SEA, INLAND, CUT, TURNOUT, SAND, PAVE }
+const enum T { ROAD = 1, GRAVEL, VERGE, CLIFF, SHORE, SEA, INLAND, CUT, TURNOUT, SAND, PAVE }
 
 const STACKS: Array<[number, number, number, number]> = [ // x offset from edge, z, radius, height above sea
   [-26, -40, 5, 13], [-48, -95, 8, 9], [-20, -128, 3.5, 7], [-70, -210, 11, 22], [-35, -300, 6, 10], [-90, -520, 14, 26], [-60, -820, 18, 30],
@@ -32,9 +30,9 @@ const STACKS: Array<[number, number, number, number]> = [ // x offset from edge,
 let stackXZ: Array<[number, number, number, number]> | null = null;
 const stacks = () => (stackXZ ??= STACKS.map(([ox, sz, r, sh]) => [roadX(sz) + edgeD(sz) + ox, sz, r, sh]));
 
-export interface Sample { h: number; t: T; d: number }
+interface Sample { h: number; t: T; d: number }
 
-export function sample(x: number, z: number, out: Sample): Sample {
+function sample(x: number, z: number, out: Sample): Sample {
   const rx = roadX(z), ry = roadY(z), d = x - rx, s = sOfZ(z), tw = townAt(s);
   const ad = Math.abs(d);
   out.d = d;
@@ -67,18 +65,18 @@ export function sample(x: number, z: number, out: Sample): Sample {
   if (tw > 0.02) { // the harbour: a sea wall, a beach, then the sea floor shelving away
     const wall = SEA_LEVEL + 1.6 - past * 0.07 - Math.max(0, past - 40) * 0.25 + (fbm(x / 6, z / 6, 2, 18) - 0.5) * 0.3;
     const h = topY - (topY - wall) * smooth(0, 0.8, past);
-    out.h = h * tw + harbourless(x, z, d, e, past, topY) * (1 - tw);
+    out.h = h * tw + harbourless(x, z, past, topY) * (1 - tw);
     out.t = out.h <= SEA_LEVEL ? T.SEA : past < 1 ? T.CLIFF : T.SAND;
     return out;
   }
-  out.h = harbourless(x, z, d, e, past, topY);
+  out.h = harbourless(x, z, past, topY);
   const cove = fbm(x / 40, z / 40, 2, 17), run = 2.5 + 6 * fbm(x / 30, z / 30, 3, 11);
   out.t = out.h <= SEA_LEVEL ? T.SEA : out.h < SEA_LEVEL + 1.6 ? (cove > 0.58 && past < run + 14 ? T.SAND : T.SHORE) : T.CLIFF;
   return gorge(x, z, d, out);
 }
 
 /** Cliff face, rocky shelf, sea floor and sea stacks beyond the edge. */
-function harbourless(x: number, z: number, _d: number, _e: number, past: number, topY: number): number {
+function harbourless(x: number, z: number, past: number, topY: number): number {
   const run = 2.5 + 6 * fbm(x / 30, z / 30, 3, 11);
   const ledge = Math.round(fbm(x / 6, z / 6, 2, 12) * 3) * 1.1;
   let h = topY - (topY - (SEA_LEVEL + 1.2)) * smooth(0, run, past) - ledge * smooth(0.5, 2, past) * (1 - smooth(run - 1, run, past));
@@ -232,7 +230,7 @@ export function fillTerrain(grid: VoxelGrid, reg: Region, opts: TerrainFill) {
 }
 
 /** A Monterey cypress: twisted trunk, flat wind-swept canopy leaning inland (+x). */
-export function cypress(g: VoxelGrid, base: readonly number[], size: number, seed: number) {
+function cypress(g: VoxelGrid, base: readonly number[], size: number, seed: number) {
   const [bx, by, bz] = base;
   const lean = 0.6;
   const top = [bx + size * lean * 0.5, by + size * 0.75, bz];
@@ -296,7 +294,7 @@ function sign(g: VoxelGrid, x: number, y: number, z: number, kind: 'shield' | 'c
 const scrubClump = (g: VoxelGrid, x: number, y: number, z: number, seed: number) =>
   g.wellipsoid([x, y + 0.2, z], [0.6 + hash2(seed, 3, 40), 0.55, 0.7 + hash2(seed, 4, 40)], (a, b, c) => { const r = hash2(a * 3 + b, c, 41); return r < 0.4 ? C.scrub : r < 0.8 ? C.scrub2 : C.scrub3; });
 
-export const coastScatter = (): ScatterRule[] => [
+const coastScatter = (): ScatterRule[] => [
   { // W-beam guardrail on the sea side: a post every 1.9 m and the beam to the next post (gap at the turnout)
     id: 'guardrail', every: 1.9, d: -6.4, voxel: 1 / 16, skip: builtUp,
     place(g, p) {
@@ -340,7 +338,7 @@ export const coastScatter = (): ScatterRule[] => [
   ...morningScatter(),
 ];
 
-export const COAST_SKY = {
+const COAST_SKY = {
   zenith: 0x5aa9e0, horizon: 0xe9e4d6, fog: 0xdfe6e4, fogDensity: 0.0008,
   sunDir: [-0.5, 0.52, 0.62] as const, sunColor: 0xfff0d2, sunI: 2.6, hemiSky: 0xc4e2f5, hemiGround: 0xb8975e, hemiI: 1.05,
   plane: { y: SEA_LEVEL - 0.5, color: COAST.hex.deep }, shadows: true,
@@ -361,7 +359,7 @@ export function coastWorld(): WorldDef {
     bounds: BOUNDS, route: r, eye: 1.5, rig: { lane: 4.2, gaze: { ahead: 74, d: -16, dy: -5.5 } },
     terrain: { kind: 'height', fill: fillTerrain, height: (x, z) => Math.max(groundAt(x, z), SEA_LEVEL) },
     corridor: {
-      half: 6.2, support: 'ground', span: spanAt, thickness: 0.5, clearance: 6, edgeSkirt: 0.4, voxel: 0.125, farVoxel: 0.5, near: 100, seg: 32, range: 1500,
+      half: 6.2, support: 'ground', span: spanAt, thickness: 0.5, edgeSkirt: 0.4, voxel: 0.125, farVoxel: 0.5, near: 100, seg: 32, range: 1500,
       surface: coastSurface(),
       graded: { end: pierGeom().start },
     },

@@ -7,7 +7,7 @@ import { CAR_COLOURS } from './traffic';
 export const CARS_PAL = definePalette({
   b0: 0xd9483b, b1: 0xf2e6c9, b2: 0x3f86b8, b3: 0x5f8f5a, b4: 0xe8b33a, b5: 0x8a8f96,
   roof: 0xf4f1ea, glass: 0x2d4a63, glass2: 0x5d7f99, tyre: 0x1d1e20, hub: 0xb8bec4, chrome: 0xd9dde2, dark: 0x2a2c30,
-  lamp: 0xfff4c8, tail: 0xc8231b, board: 0xf3efe2, boardStripe: 0xe06a2c, wood: 0x8a6440,
+  lamp: 0xfff4c8, tail: 0xc8231b, board: 0xf3efe2, boardStripe: 0xe06a2c,
 });
 const P = CARS_PAL.idx;
 const BODY = [P.b0, P.b1, P.b2, P.b3, P.b4, P.b5];

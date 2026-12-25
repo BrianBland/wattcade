@@ -29,11 +29,6 @@ export class VoxelGrid {
   /** World coordinate of the low corner of voxel index i on axis a. */
   wc(i: number, a: 0 | 1 | 2): number { return this.origin[a] + i * this.size; }
 
-  /** Fill a vertical run [y0, y1] (inclusive voxel indices). */
-  column(x: number, z: number, y0: number, y1: number, v: number | ((y: number) => number)): void {
-    for (let y = y0; y <= y1; y++) this.set(x, y, z, typeof v === 'number' ? v : v(y));
-  }
-
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, v: number): void {
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) this.set(x, y, z, v);
   }

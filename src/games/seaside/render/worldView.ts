@@ -7,7 +7,7 @@ import type { Insets } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
 import { addGridWork, aimSun, makeStage, type Stage } from '../stills/stage';
 import type { WorldDef } from '../world/def';
-import { TerrainLOD, type TerrainLODOpts } from '../world/terrainLOD';
+import { TerrainLOD } from '../world/terrainLOD';
 import { buildBars, KIT } from '../world/rider';
 import { applyLookState, LookDirector } from './looks';
 import { PerfGovernor, type PixelSetting } from './perf';
@@ -16,11 +16,10 @@ import { rowToCameraY, viewLayout } from './viewLayout';
 import { warmScene } from '../../kit/warmScene';
 import { finish, type Work } from '../../kit/sliced';
 
-export interface WorldViewOpts {
+interface WorldViewOpts {
   /** Drawing-buffer pixels per CSS pixel (default min(devicePixelRatio, 1.5)). */ pixelRatio?: number;
   pixel?: PixelSetting;
   workers?: number;
-  stream?: TerrainLODOpts['stream'];
   /** Keep the drawing buffer (screenshots, capture scripts). */ preserve?: boolean;
   /** Dev builds: element that receives the fps / triangles / draw calls overlay text. */ overlay?: HTMLElement | null;
   /** Leave the build (bars, terrain, lights) to whoever runs `work` (a game loading in the background). */ defer?: boolean;
@@ -79,7 +78,7 @@ export class WorldView {
   private insets: Insets = NO_INSETS;
   private W = 1; private H = 1; private ratio: number;
   private lastT = -1; private lastReal = 0; private wallT = 0; private baseBarsY = -0.31;
-  private overlayAcc = { n: 0, ms: 0, worst: 0, at: 0, text: '' };
+  private overlayAcc = { n: 0, ms: 0, worst: 0, text: '' };
   private tmpV = new THREE.Vector3(); private tmpQ = new THREE.Quaternion();
 
   constructor(canvas: HTMLCanvasElement, public world: WorldDef, private o: WorldViewOpts = {}) {
@@ -92,7 +91,7 @@ export class WorldView {
     this.stage.renderer.info.autoReset = false; // count the whole frame (scene + post passes) for the overlay
     this.post = new PostFX(this.stage.renderer, 1, 1);
     this.director = new LookDirector(world.look);
-    this.governor = new PerfGovernor({}, o.pixel === 'on' ? 2 : 0);
+    this.governor = new PerfGovernor(o.pixel === 'on' ? 2 : 0);
     this.stage.camera.add(this.bars);
     this.work = this.build();
     if (!o.defer) finish(this.work);
@@ -108,7 +107,7 @@ export class WorldView {
   }
 
   private makeTerrain() {
-    const t = new TerrainLOD(this.world, { workers: this.o.workers, water: { time: this.uTime, amp: this.world.waterAmp ?? 0.09, scale: this.uWaveK }, stream: this.o.stream });
+    const t = new TerrainLOD(this.world, { workers: this.o.workers, water: { time: this.uTime, amp: this.world.waterAmp ?? 0.09, scale: this.uWaveK } });
     this.stage.scene.add(t.root);
     return t;
   }
@@ -127,7 +126,6 @@ export class WorldView {
       pl.rotation.x = -Math.PI / 2; pl.position.y = sk.plane.y; pl.renderOrder = -0.5;
       this.extras.push(pl);
     }
-    for (const l of sk.lights ?? []) { const pl = new THREE.PointLight(l.color, l.intensity, l.dist, 1.6); pl.position.set(...l.p); this.extras.push(pl); }
     this.extras.forEach((e) => st.scene.add(e));
     this.director.set(this.world.look); this.director.snap();
   }

@@ -1,11 +1,13 @@
 // Look presets: per-material switches (bevel, cool light) + post-processing. The "dream" dial follows the story:
 // mundane-but-faintly-dreamy in the Morning, stranger by Midday, a fever dream by Evening. Scene changes never
 // switch looks hard: LookDirector blends every parameter from the current state to the next preset.
+import { ease } from '../voxel/noise';
 import * as THREE from 'three';
 import { LOOK } from '../voxel/three';
 import { POST_DEFAULTS, type PostParams } from './post';
+import { lerp } from '../voxel/noise';
 
-export interface LookPreset { label: string; bevel: number; cool: number; post: Partial<PostParams> | null }
+interface LookPreset { label: string; bevel: number; cool: number; post: Partial<PostParams> | null }
 
 export const LOOKS: Record<string, LookPreset> = {
   raw: { label: 'A · raw boxes', bevel: 0, cool: 0, post: null },
@@ -14,7 +16,6 @@ export const LOOKS: Record<string, LookPreset> = {
   pixel: { label: 'D · chunky pixels (⅓ res) + dither', bevel: 0.8, cool: 1, post: { pixel: 3, outline: 0.9, grade: 0.9, posterize: 18, dither: 0.9 } },
   morning: { label: 'E · Morning: mundane, faintly dreamy', bevel: 1, cool: 1, post: { outline: 0.55, grade: 0.8, pastel: 0.3, saturation: 0.95, bloom: 0.35, threshold: 0.92, halation: 0.6, dream: 0.18 } },
   midday: { label: 'F · Midday: stranger', bevel: 1, cool: 1, post: { outline: 0.8, ink: new THREE.Color(0x3a1d4a), grade: 1, pastel: 0.15, saturation: 1.15, bloom: 0.6, threshold: 0.8, halation: 0.8, dream: 0.55 } },
-  // per-scene grades for the later-story stills
   belly: { label: 'Belly (Midday)', bevel: 1, cool: 0.6, post: { outline: 0.7, ink: new THREE.Color(0x3a0a2a), grade: 0.8, saturation: 1.1, bloom: 0.6, threshold: 0.95, halation: 0.5, dream: 0.4 } },
   jungle: { label: 'Monkey mouth (Midday)', bevel: 1, cool: 1, post: { outline: 0.8, ink: new THREE.Color(0x1f2a12), grade: 0.9, pastel: 0.1, saturation: 1.1, bloom: 0.45, threshold: 0.85, halation: 0.6, dream: 0.45 } },
   lava: { label: 'Obsidian bridge (Evening)', bevel: 1, cool: 0.7, post: { outline: 0.9, ink: new THREE.Color(0x2a0606), grade: 1, saturation: 1.2, bloom: 0.55, threshold: 0.95, halation: 0.7, dream: 0.75 } },
@@ -29,14 +30,13 @@ export function applyLook(name: string, detail?: number): LookPreset {
 }
 
 /** A fully resolved look: material switches + every post parameter. */
-export interface LookState { bevel: number; cool: number; detail: number; post: PostParams }
+interface LookState { bevel: number; cool: number; detail: number; post: PostParams }
 
 export function resolveLook(name: string): LookState {
   const l = LOOKS[name] ?? LOOKS.raw;
   return { bevel: l.bevel, cool: l.cool, detail: l.bevel > 0 ? 1 : 0, post: { ...POST_DEFAULTS, ink: POST_DEFAULTS.ink.clone(), ...l.post, ...(l.post?.ink ? { ink: l.post.ink.clone() } : {}) } };
 }
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const NUM_KEYS = (Object.keys(POST_DEFAULTS) as Array<keyof PostParams>).filter((k) => typeof POST_DEFAULTS[k] === 'number' && k !== 'pixel');
 
 /** Blend two looks (t 0 → a, 1 → b). `pixel` is a render-target size, so it switches at the midpoint (it is a mode, not a grade). */
@@ -54,7 +54,6 @@ export function mixLook(a: LookState, b: LookState, t: number): LookState {
 /** Posterize levels indistinguishable from none (blends to and from 0 = off pass through it). */
 const POSTERIZE_OFF = 256;
 
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /**
  * Chunky-pixel levels: 0 = native, 1 = half resolution, 2 = a third, with a posterize + dither grade so the fallback

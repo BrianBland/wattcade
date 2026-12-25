@@ -115,7 +115,7 @@ function archBridge(ground: (x: number, z: number) => number): Structure {
 }
 
 // -- the pier: pilings, cap beams, stringers, rails, lamps, the entrance arch and the stand at the end --
-export const PIER_STAND = { from: 22, to: 12, d0: 1.8, d1: 6.0 } as const; // metres back from the end, across
+const PIER_STAND = { from: 22, to: 12, d0: 1.8, d1: 6.0 } as const; // metres back from the end, across
 function pier(): Structure {
   const P = pierGeom(), L = P.end - P.start, st = PIER_STAND, cell = 0.14, sign = 'PIER', sw = textWidth(sign, cell);
   return along(P.start - 1.6, P.end, 6.4, SEA_LEVEL - 7, P.y + 5.6, (q) => {
@@ -255,7 +255,7 @@ function board(g: VoxelGrid, p: { x: number; z: number; tx: number; tz: number }
   }
 }
 
-/** Metres back from the pier's end where the rider stops to fish (render/morningShots.ts uses the same). */
+/** Metres back from the pier's end where the rider stops to fish (render/rideCam.ts uses the same). */
 export const PIER_FISH_BACK = 50; // between the lamps (every 40 m from 20 m along): none in the eyeline at the rail
 
 export function morningScatter(): ScatterRule[] {

@@ -37,9 +37,9 @@ function workoutPlan(run: Run): string[] {
 const STOPS = STORY.filter((x) => x.fishing).map((x) => ({ id: x.id, bites: x.pulls.length }));
 
 /** Catches per stop: every stop gets its planned bites; `min` of them must be landed. */
-function catchesPerStop(run: Run, min: (bites: number) => number, stops = STOPS): string[] {
+function catchesPerStop(run: Run, min: (bites: number) => number): string[] {
   const f: string[] = [];
-  for (const st of stops) {
+  for (const st of STOPS) {
     const caught = ofType(run, 'catch').filter((e) => e.data?.scene === st.id).length;
     const bites = ofType(run, 'pull').filter((e) => e.data?.scene === st.id).length;
     if (bites < st.bites) f.push(`${st.id}: ${bites} bites, want ≥ ${st.bites}`);

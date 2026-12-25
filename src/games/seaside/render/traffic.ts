@@ -5,24 +5,24 @@ import { hash2 } from '../voxel/noise';
 
 /** Car lanes (m right of the centre line), travelling with you and toward you. */
 export const CAR_LANE = { with: 1.75, toward: -1.75 } as const;
-/** Car models in traffic.ts's builder (render/morning.ts). */
-export const CAR_MODELS = 4;
+/** Car models (`buildCar` in render/cars.ts). */
+const CAR_MODELS = 4;
 export const CAR_COLOURS = 6;
 
 export interface Car { id: number; s: number; dir: 1 | -1; v: number; cruise: number; model: number; colour: number }
 
-export interface TrafficOpts {
+interface TrafficOpts {
   /** Seconds between possible cars, the chance one comes, and the share coming toward you. */ slotS: number; chance: number; toward: number;
   /** Where cars appear: ahead (oncoming) and behind (overtaking), m from the rider. */ ahead: number; behind: number;
   /** Road metres cars may drive on. */ road: [number, number];
 }
-export const TRAFFIC: TrafficOpts = { slotS: 16, chance: 0.6, toward: 0.6, ahead: 520, behind: 140, road: [0, 7580] };
+const TRAFFIC: TrafficOpts = { slotS: 16, chance: 0.6, toward: 0.6, ahead: 520, behind: 140, road: [0, 7580] };
 
 export class Traffic {
   cars: Car[] = [];
   private slot = -1;
   private next = 0;
-  constructor(private o: TrafficOpts = TRAFFIC, private seed = 7) {}
+  constructor(private o: TrafficOpts = TRAFFIC) {}
 
   /**
    * Advance `dt` story seconds with the rider at route metres `s` and lateral `lat`; `on` = traffic runs (the highway
@@ -33,7 +33,7 @@ export class Traffic {
     const slot = Math.floor(t / o.slotS);
     if (slot !== this.slot) { // one roll per slot (a jump in time skips the slots in between)
       this.slot = slot;
-      const h = (k: number) => hash2(slot, k, this.seed);
+      const h = (k: number) => hash2(slot, k, 7);
       const dir: 1 | -1 = h(2) < o.toward ? -1 : 1;
       const at = dir < 0 ? s + o.ahead : s - o.behind;
       if (on && h(1) < o.chance && at > o.road[0] && at < o.road[1] && this.cars.length < 4) {

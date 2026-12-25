@@ -11,6 +11,11 @@ export function shopLayout(W: number, H: number, insets: Insets): ShopLayout {
   const paperY = Math.max(top + 66, Math.min(top + (bottom - top) * 0.43, messageY - 130));
   const paperH = Math.max(0, messageY - paperY - 10);
   const navW = 44, buyW = Math.min(150, Math.max(84, w * 0.26));
+  const buttons = {
+    prev: { x, y: footer, w: navW, h: buttonH }, next: { x: x + navW + gap, y: footer, w: navW, h: buttonH },
+    buy: { x: x + 2 * (navW + gap), y: footer, w: buyW, h: buttonH },
+    leave: { x: x + 2 * (navW + gap) + buyW + gap, y: footer, w: w - 2 * (navW + gap) - buyW - gap, h: buttonH },
+  };
   if (w >= 700 && bottom - top < 380) {
     const sideW = Math.min(230, w * 0.26), centreX = x + sideW + 12, centreW = w - sideW * 2 - 24;
     return {
@@ -18,19 +23,13 @@ export function shopLayout(W: number, H: number, insets: Insets): ShopLayout {
       tag: { x, y: top, w: sideW, h: footer - top - 12 },
       receipt: { x: right - sideW, y: top, w: sideW, h: footer - top - 12 },
       message: { x: centreX, y: top + 68, w: centreW, h: 44 },
-      bonus: { x: centreX, y: top + 120, w: centreW, h: 44 },
-      prev: { x, y: footer, w: navW, h: buttonH }, next: { x: x + navW + gap, y: footer, w: navW, h: buttonH },
-      buy: { x: x + 2 * (navW + gap), y: footer, w: buyW, h: buttonH },
-      leave: { x: x + 2 * (navW + gap) + buyW + gap, y: footer, w: w - 2 * (navW + gap) - buyW - gap, h: buttonH },
+      bonus: { x: centreX, y: top + 120, w: centreW, h: 44 }, ...buttons,
     };
   }
   return {
     title: { x, y: top, w, h: 52 },
     tag: { x, y: paperY + Math.min(12, paperH * 0.06), w: tagW, h: Math.min(188, paperH - 12) },
     receipt: { x: right - receiptW, y: paperY, w: receiptW, h: paperH },
-    message: { x, y: messageY, w, h: 44 }, bonus: { x, y: messageY + 48, w, h: 44 },
-    prev: { x, y: footer, w: navW, h: buttonH }, next: { x: x + navW + gap, y: footer, w: navW, h: buttonH },
-    buy: { x: x + 2 * (navW + gap), y: footer, w: buyW, h: buttonH },
-    leave: { x: x + 2 * (navW + gap) + buyW + gap, y: footer, w: w - 2 * (navW + gap) - buyW - gap, h: buttonH },
+    message: { x, y: messageY, w, h: 44 }, bonus: { x, y: messageY + 48, w, h: 44 }, ...buttons,
   };
 }

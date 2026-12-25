@@ -7,7 +7,7 @@ import { module } from '../src/games/seaside';
 import { FishingRig } from '../src/games/seaside/render/fishingRig';
 import { WorldView } from '../src/games/seaside/render/worldView';
 import type { SeasideSnapshot } from '../src/games/seaside/sim/types';
-import { edgeD, roadX, sAtZ, SEA_LEVEL } from '../src/games/seaside/world/coast';
+import { edgeD, roadX, sAtZ, SEA_LEVEL } from '../src/games/seaside/world/coastLayout';
 import { getWorld } from '../src/games/seaside/world/worlds';
 
 const q = new URLSearchParams(location.search);

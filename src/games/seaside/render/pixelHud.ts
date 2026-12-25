@@ -145,22 +145,22 @@ export function pixelPanel(g: CanvasRenderingContext2D, box: Box, u: number, st:
 const TAIL = ['...#PPP#', '..#PP#..', '.#P#....', '##......'];
 
 /** The monologue bubble: a paper panel with a stepped tail off its bottom edge, pointing down-left (toward you). */
-export function pixelBubble(g: CanvasRenderingContext2D, box: Box, u: number, st: PanelStyle = PAPER): Box {
-  const b = pixelPanel(g, box, u, st), tx = b.x + 6 * u, ty = b.y + b.h - u;
+export function pixelBubble(g: CanvasRenderingContext2D, box: Box, u: number): Box {
+  const b = pixelPanel(g, box, u, PAPER), tx = b.x + 6 * u, ty = b.y + b.h - u;
   TAIL.forEach((row, dy) => { for (let i = 0; i < row.length; i++) {
     const c = row[i];
     if (c === '.') continue;
-    g.fillStyle = c === '#' ? st.ink : st.fill;
+    g.fillStyle = c === '#' ? PAPER.ink : PAPER.fill;
     g.fillRect(tx + (i - 3) * u, ty + dy * u, u, u);
   } });
   return b;
 }
 
 /** A pixel bar (meters): ink frame, track, fill to k. */
-export function pixelBar(g: CanvasRenderingContext2D, box: Box, u: number, k: number, fill: string, track = 'rgba(20,18,16,.55)', ink = '#2a2622'): Box {
+export function pixelBar(g: CanvasRenderingContext2D, box: Box, u: number, k: number, fill: string): Box {
   const b = snapBox(box, u);
-  g.fillStyle = ink; g.fillRect(b.x + u, b.y, b.w - 2 * u, b.h); g.fillRect(b.x, b.y + u, b.w, b.h - 2 * u);
-  g.fillStyle = track; g.fillRect(b.x + u, b.y + u, b.w - 2 * u, b.h - 2 * u);
+  g.fillStyle = '#2a2622'; g.fillRect(b.x + u, b.y, b.w - 2 * u, b.h); g.fillRect(b.x, b.y + u, b.w, b.h - 2 * u);
+  g.fillStyle = 'rgba(20,18,16,.55)'; g.fillRect(b.x + u, b.y + u, b.w - 2 * u, b.h - 2 * u);
   const fw = Math.round(((b.w - 2 * u) * Math.max(0, Math.min(1, k))) / u) * u;
   g.fillStyle = fill; g.fillRect(b.x + u, b.y + u, fw, b.h - 2 * u);
   return b;

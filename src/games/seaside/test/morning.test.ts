@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { STORY } from '../sim/story';
+import { scene } from '../sim/story';
 import { BIG_ONE, bigOneView, MORNING_WORLD, morningShot, rideSpan } from '../render/morningShots';
 import { bridge, CH1, coastRoute, edgeD, pierGeom, PULLOUTS, roadY, ROLLERS_PROFILE, SEA_LEVEL, spanAt, TOWN_Y, zOfS } from '../world/coastLayout';
 import { corridorCarve, fillCorridor } from '../world/corridor';
 import { coastStructures, fillStructures, PIER_FISH_BACK, textAt, textWidth } from '../world/coastBuild';
-import { coastWorld, groundAt } from '../world/coast';
+import { groundAt } from '../world/coast';
 import { VoxelGrid } from '../voxel/grid';
 import { flatWorld } from './fixtures';
 import { RouteSpline } from '../world/route';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
 const snap = (id: string, progress: number, extra: Record<string, unknown> = {}) =>
   ({ sceneId: id, sceneT: 0, speed: 8, pull: null, scene: { progress }, ...extra }) as Parameters<typeof morningShot>[0];
 const finite = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].every(Number.isFinite);
@@ -136,7 +135,6 @@ describe('corridor spans and structures', () => {
   });
 
   it('puts the pier rails along the edges and nothing out over the water past its end', () => {
-    coastWorld();
     const list = coastStructures(groundAt), r = coastRoute(), P = pierGeom(), t = r.tangent(P.end), e = r.at(P.end);
     const probe = (x: number, z: number, y: number) => { for (const st of list) { const c = st.column(x, z, 0.125); const v = c?.(y); if (v) return v; } return 0; };
     const side = r.offset(P.end - 30.06, 6.08);

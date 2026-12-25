@@ -1,4 +1,4 @@
-// Three.js glue: one mesh per non-empty chunk.
+// Three.js glue: one mesh per cluster of chunks.
 import * as THREE from 'three';
 import { VoxelGrid } from './grid';
 import { meshChunk, type MeshData, type MeshOpts } from './mesh';
@@ -6,12 +6,6 @@ import { mergeMeshData } from './merge';
 import { meshChunkGreedy } from './greedy';
 import { finish, type Work } from '../../kit/sliced';
 
-/**
- * Global look switches shared by every voxel material (uniform objects, so a look can change at runtime with no rebuild).
- *   bevel: per-cube edge shading — faces read as individual blocks, even when greedy-merged (0..1)
- *   cool:  hue-shifted lighting — shadow/ambient light shifts cool, direct sun warm (0..1)
- *   detail: mixed-size cubes — some cubes render as 2×2 or 4×4 smaller bevelled cubes (0..1), at every LOD
- */
 const VOX_GLSL = `
 float vxHash(vec3 c) { return fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 // bevel: within bw of a cube edge, tilt the shading toward that edge's outward direction (lit from lt, above-left)
@@ -25,6 +19,12 @@ float vxBevel(vec3 fr, vec3 n, float bw, vec3 lt) {
 }
 `;
 
+/**
+ * Global look switches shared by every voxel material (uniform objects, so a look can change at runtime with no rebuild).
+ *   bevel: per-cube edge shading — faces read as individual blocks, even when greedy-merged (0..1)
+ *   cool:  hue-shifted lighting — shadow/ambient light shifts cool, direct sun warm (0..1)
+ *   detail: mixed-size cubes — some cubes render as 2×2 or 4×4 smaller bevelled cubes (0..1), at every LOD
+ */
 export const LOOK = { bevel: { value: 0 }, cool: { value: 0 }, detail: { value: 0 } };
 
 /**

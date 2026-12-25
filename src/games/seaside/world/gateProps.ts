@@ -4,24 +4,14 @@
 // end, and the cracks that spider out over the walls in Drill II's last minute (lava light coming through).
 import { GATE_LAYERS, layerAt } from '../sim/belly';
 import { VoxelGrid } from '../voxel/grid';
-import { noise2 } from '../voxel/noise';
+import { hash2 as rnd, noise2 } from '../voxel/noise';
 import { GATE_DEPTH, GATE_TUNNEL_R } from './cavernLayout';
+import { fill } from './bellyProps';
 import { L } from './laterPalette';
-import { rnd } from './bellyProps';
 
-type V3 = [number, number, number];
 const R = GATE_TUNNEL_R, D = GATE_DEPTH;
 /** The floor that drops away: under the end of the bore (z below this, |x| < FLOOR_HOLE.half). */
 export const FLOOR_HOLE = { z0: -D, z1: -(D - 2.2), half: 1.05 } as const;
-
-function fill(g: VoxelGrid, min: V3, max: V3, fn: (x: number, y: number, z: number) => number) {
-  const s = g.size, o = g.origin;
-  const lo = [0, 1, 2].map((a) => Math.floor((min[a] - o[a]) / s)), hi = [0, 1, 2].map((a) => Math.ceil((max[a] - o[a]) / s));
-  for (let x = lo[0]; x <= hi[0]; x++) for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) {
-    const v = fn(o[0] + (x + 0.5) * s, o[1] + (y + 0.5) * s, o[2] + (z + 0.5) * s);
-    if (v) g.set(x, y, z, v);
-  }
-}
 
 const PAL: Record<string, readonly number[]> = {
   basalt: [L.basalt3, L.basalt, L.basalt2], obsidian: [L.obsidian, L.obsidian2, L.obsidian, L.obsidianEdge], geode: [L.geode, L.geode2, L.geode],
@@ -29,7 +19,7 @@ const PAL: Record<string, readonly number[]> = {
 const tint = (layer: number, n: number) => { const p = PAL[GATE_LAYERS[layer].id]; return p[Math.min(p.length - 1, Math.floor(n * p.length))]; };
 const wallR = (th: number, z: number) => R + 0.07 * Math.sin(th * 7 + z * 9) + 0.04 * noise2(Math.cos(th) * 3, z * 3, 63);
 const inHole = (x: number, y: number, z: number) => y < -0.3 && Math.abs(x) < FLOOR_HOLE.half && z > FLOOR_HOLE.z0 - 0.4 && z < FLOOR_HOLE.z1;
-/** Crystals poking out of the geode's walls and face: [x, y, z, length, angle]. */
+/** Random draw that decides where the geode's crystals poke out. */
 const crystalAt = (i: number, j: number) => rnd(i, j, 64);
 
 /** The bored tunnel's walls over the whole depth (`part` 'walls' everything but the floor that drops, 'floor' just that

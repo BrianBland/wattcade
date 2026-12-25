@@ -51,7 +51,7 @@ describe('the Seaside mix follows the scene graph (#197)', () => {
   });
 
   it('follows the bike: drill pitch and the fan from cadence', () => {
-    const drill = (rpm: number) => voicesFor(at('drill1', 0.5, { drill: { phase: 'bore', k: 0.5, layer: 0, layerK: 0, depth: 0, total: 1, ftp: 0.8, left: 10 } }), bike(rpm), 0).drill!;
+    const drill = (rpm: number) => voicesFor(at('drill1', 0.5, { drill: { phase: 'bore', k: 0.5, layer: 0, layerK: 0, depth: 0, total: 1 } }), bike(rpm), 0).drill!;
     expect(drill(80).freq).toBeGreaterThan(drill(60).freq);
     expect(drill(0).gain).toBe(0);
     const fan = (rpm: number) => voicesFor(at('fan', 0.5, { fan: { glow: 0.5, heat: 0, inBand: true, eat: 0 } }), bike(rpm), 0).fan!;

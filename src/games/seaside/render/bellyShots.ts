@@ -3,20 +3,21 @@
 // length from the face (which moves in as the depth grows); the breakthrough swims out through the hole and up.
 // The renderer (render/belly.ts) poses the world, the drill rig and the effects from this.
 import { BELLY_LAYERS, lidOpen, PARTS, type DrillView } from '../sim/belly';
-import { STORY } from '../sim/story';
+import { scene as sc } from '../sim/story';
 import type { SeasideSnapshot } from '../sim/types';
 import { gradeAt } from '../sim/workout';
 import { drillAxis, GUT, gutPoint, gutRoute, PART_SPOTS, sOfU } from '../world/bellyLayout';
-import type { V3 } from './morningShots';
+import { lerpV, v, type V3 } from './rideCam';
+import { clamp01, lerp, smooth } from '../voxel/noise';
 
-export interface BellyFx {
+interface BellyFx {
   /** Eyelids 0 shut .. 1 open, and how soft the view still is 0..1 (bloom haze). */ lids: number; haze: number;
   /** Heartbeat pulse 0..1 right now. */ heart: number;
   /** Floor heave: camera roll (rad), from the trainer's swell. */ roll: number;
   /** Bars → drill: 0 bars .. 1 the drill in hand (null = bars only). */ unfold: number | null;
   /** The drill at work (null = not drilling). */ drill: (DrillView & { /** bit back off the face (m) */ back: number }) | null;
-  /** Breakthrough: the face bursting 0..1, water in 0..1, rising 0..1, white-out at the surface 0..1. */
-  burst: number; flood: number; rise: number; white: number;
+  /** Breakthrough: water in 0..1, rising 0..1, white-out at the surface 0..1. */
+  flood: number; rise: number; white: number;
   /** Seconds since the stomach wall went (null before). */ since: number | null;
 }
 
@@ -28,15 +29,9 @@ export interface BellyShot {
 }
 
 export const BELLY_WORLD = new Set(['eyesOpen', 'belly', 'spareParts', 'drill1', 'breakthrough']);
-const NO_FX: BellyFx = { lids: 1, haze: 0, heart: 0, roll: 0, unfold: null, drill: null, burst: 0, flood: 0, rise: 0, white: 0, since: null };
+const NO_FX: BellyFx = { lids: 1, haze: 0, heart: 0, roll: 0, unfold: null, drill: null, flood: 0, rise: 0, white: 0, since: null };
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
-const lerpV = (a: V3, b: V3, k: number) => v(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
 const win = (x: number, a: number, b: number, e: number) => smooth(a - e, a + e, x) * (1 - smooth(b - e, b + e, x));
-const sc = (id: string) => STORY.find((x) => x.id === id)!;
 
 /** Route metres each ride runs between. */
 export function bellySpan(id: string): [number, number] | null {
@@ -52,7 +47,7 @@ export function heartbeat(t: number, bpm: number): number {
 }
 
 /** The riding eye at route metres s: low over the floor, looking down the gut. */
-export function gutCam(s: number): { eye: V3; target: V3 } {
+function gutCam(s: number): { eye: V3; target: V3 } {
   const r = gutRoute(), p = r.at(Math.max(0, s)), g = r.at(Math.min(r.length, s + 26));
   return { eye: v(p.x, p.y + 1.55, p.z), target: v(g.x, g.y + 1.1, g.z) };
 }
@@ -68,7 +63,7 @@ export function drillCam(depth: number, back: number): { eye: V3; target: V3 } {
 
 const BREAK = sc('breakthrough'), SPRINT_S = BREAK.pulls[0]?.planS ?? 15;
 /** Breakthrough beats (s): the wall goes, out through the hole by the end of the sprint, the surface at the end. */
-export const BREAK_T = { burstS: 1.4, outS: SPRINT_S, surfaceS: BREAK.planS };
+export const BREAK_T = { outS: SPRINT_S, surfaceS: BREAK.planS };
 
 /** The belly shot for this snapshot, or null when the scene isn't one of Chapter 2a's. */
 export function bellyShot(s: Pick<SeasideSnapshot, 'sceneId' | 'sceneT' | 'speed' | 'wake' | 'parts' | 'drill'> & { scene: { progress: number } }): BellyShot | null {
@@ -103,15 +98,15 @@ export function bellyShot(s: Pick<SeasideSnapshot, 'sceneId' | 'sceneT' | 'speed
     }
     case 'breakthrough': {
       const B = BREAK_T, A = drillAxis(), total = BELLY_LAYERS.reduce((a, l) => a + l.m, 0);
-      const burst = smooth(0, B.burstS, t), out = smooth(0.4, B.outS, t), rise = smooth(B.outS * 0.5, B.surfaceS, t);
+      const out = smooth(0.4, B.outS, t), rise = smooth(B.outS * 0.5, B.surfaceS, t);
       const start = drillCam(total, 0).eye;
       // forward through the hole and out of the fish, then up toward the light
       const z = lerp(start.z, A.z - total - 6, out) - 2 * rise, y = A.y + 0.2 + 3 * out ** 2 + 46 * rise;
       const look = smooth(B.outS * 0.4, B.outS * 1.1, t);
       const eye = v(A.x, y, z), target = v(A.x, y + 0.2 + 12 * look, z - 4 + 2.5 * look);
       return { s: gutRoute().length, speed: 0, eye, target, bars: false,
-        fx: { ...NO_FX, unfold: 1 - smooth(B.outS * 0.6, B.outS, t), burst, flood: smooth(0.1, 2.2, t), rise, white: smooth(B.surfaceS - 5, B.surfaceS - 0.5, t), since: t,
-          drill: { phase: 'crack', k: 1, layer: 2, layerK: 1, depth: total, total, ftp: 0, left: 0, back: 0 } } };
+        fx: { ...NO_FX, unfold: 1 - smooth(B.outS * 0.6, B.outS, t), flood: smooth(0.1, 2.2, t), rise, white: smooth(B.surfaceS - 5, B.surfaceS - 0.5, t), since: t,
+          drill: { phase: 'crack', k: 1, layer: 2, layerK: 1, depth: total, total, back: 0 } } };
     }
   }
   return null;

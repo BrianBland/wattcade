@@ -15,7 +15,7 @@ import {
 } from './cavernLayout';
 import { C, CAVE, CAVE_GLOW } from './cavernPalette';
 
-export const CAVERN_BOUNDS: Region = { x0: -200, x1: 230, z0: -Math.ceil(HALL_END + 20), z1: 16 };
+const CAVERN_BOUNDS: Region = { x0: -200, x1: 230, z0: -Math.ceil(HALL_END + 20), z1: 16 };
 const SHADES = [[C.grey, C.grey2, C.grey3], [C.brown, C.brown2, C.brown3], [C.red, C.red2, C.red3]];
 const PATHS = [C.pathG, C.pathB, C.pathR];
 /** The back wall the cave mouth opens through (m of u before the mouth). */
@@ -60,7 +60,7 @@ function ceilAt(x: number, z: number, ad: number, w: number, h: number, natural:
 }
 
 /** Bank / cliff height of the hall at a column (the lava river is LAVA_Y), and the far end wall where the gate goes. */
-export function hallGround(x: number, z: number): number {
+function hallGround(x: number, z: number): number {
   const u = -z, lx = Math.abs(x - cx(u)), e = lx - riverHalf(u);
   if (u > GATE_U || (u > GATE_U - GATE.out && lx > GATE.half && lx < GATE.half + GATE.pilaster)) return WALL_TOP;
   if (e < 0) return LAVA_Y;
@@ -70,7 +70,7 @@ export function hallGround(x: number, z: number): number {
 }
 
 /** Floor height for the cave (props stand on it), the hall's banks beyond the mouth. */
-export function cavernGround(x: number, z: number): number {
+function cavernGround(x: number, z: number): number {
   const u = -z;
   if (u > U_MOUTH) return hallGround(x, z);
   const { w, stone: st } = caveSize(u), ad = Math.abs(x - cx(u));
@@ -205,7 +205,7 @@ export function cavernWorld(): WorldDef {
     bounds: CAVERN_BOUNDS, route, eye: 1.55, rig: { lane: 0, gaze: { ahead: 24, d: 0, dy: -0.4 } },
     terrain: { kind: 'height', fill: fillCavern, height: cavernGround },
     corridor: {
-      half: BRIDGE.half, support: 'span', start: BRIDGE.s0 - 2, thickness: BRIDGE.thickness, clearance: 2.5, voxel: 0.125, farVoxel: 0.5, near: 200, seg: 32, range: 900,
+      half: BRIDGE.half, support: 'span', start: BRIDGE.s0 - 2, thickness: BRIDGE.thickness, voxel: 0.125, farVoxel: 0.5, near: 200, seg: 32, range: 900,
       surface: obsidianSurface(BRIDGE.half, { glass: [C.obsidian, C.obsidian2, C.obsidian, C.obsidian2, C.obsidian, C.obsidian2, C.obsidian, C.obsidian2, C.obsidian, C.glint], edge: C.obsidianEdge, lip: 0.14 }), // nothing in the cave (`start`)
     },
     scatter: [{ id: 'torch', every: TORCH_EVERY, offset: 10, d: 0, voxel: 0.04, skip: (s) => s > route.length || s > BRIDGE.s0 - 30, place: (g, p) => placeTorch(g, p.s) }],

@@ -1,11 +1,12 @@
 // Shared kit for the later-story stills: one palette, a voxel-by-callback filler, lit + glowing layers, FP bars.
 import * as THREE from 'three';
 import { VoxelGrid } from '../../voxel/grid';
+import { hash2 as rnd } from '../../voxel/noise';
 import { buildClusteredMeshes, voxelMaterial } from '../../voxel/three';
 import { LATER, L } from '../../world/laterPalette';
 import { addGrid, type Stage } from '../stage';
 
-export { LATER, L };
+export { L };
 
 /** Lit voxels: greedy-merged, per-cube noise in the shader. */
 export function addLit(st: Stage, name: string, g: VoxelGrid, jitter = 0.08, shadows = { cast: true, receive: true }, parent: THREE.Object3D = st.scene) {
@@ -21,7 +22,7 @@ export function addGlow(st: Stage, name: string, g: VoxelGrid, intensity = 2.2, 
   return grp;
 }
 
-export const rnd = (a: number, b: number, c = 0) => { let h = (a * 374761393 + b * 668265263 + c * 982451653) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export { rnd };
 
 /** Instanced glowing (or lit) cubes for particles; call set(i, …) each frame, then commit(n). */
 export class Particles {

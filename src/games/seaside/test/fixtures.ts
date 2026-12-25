@@ -1,4 +1,7 @@
 // A cheap test world: flat ground at y = 0 (grass 1, rock 2) with a curved route and a ground corridor.
+import { createGameSession, NullInput, testProfile, type InputSource } from '../../../core';
+import { module } from '../index';
+import type { SeasideSnapshot } from '../sim/types';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
 import type { CorridorDef, WorldDef } from '../world/def';
@@ -9,7 +12,7 @@ export const PAL = definePalette({ grass: 0x40a040, rock: 0x808080, asphalt: 0x3
 const P = PAL.idx;
 
 export const flatCorridor: CorridorDef = {
-  half: 3, support: 'ground', thickness: 0.5, clearance: 4, voxel: 0.125, farVoxel: 0.5, near: 100, seg: 32, range: 600,
+  half: 3, support: 'ground', thickness: 0.5, voxel: 0.125, farVoxel: 0.5, near: 100, seg: 32, range: 600,
   surface: roadSurface({ asphalt: [P.asphalt], yellow: P.yellow, white: P.white, gravel: [P.gravel], dirt: P.dirt, paved: 2.5, lane: 1.5 }),
 };
 
@@ -34,4 +37,12 @@ export function flatWorld(over: Partial<WorldDef> = {}): WorldDef {
     corridor: flatCorridor, sky: { zenith: 0, horizon: 0, fog: 0, fogDensity: 0, sunDir: [0.5, 0.5, 0.5], sunColor: 0, sunI: 1, hemiSky: 0, hemiGround: 0, hemiI: 1 },
     look: 'raw', lod: { minTile: 8 }, ...over,
   };
+}
+
+/** A ride picked up at a scene (from a saved checkpoint), with everything it emits. */
+export function sessionAt(sceneId: string, progress = 0, script = 'z2', input: InputSource = new NullInput()) {
+  const events: Array<{ type: string; data?: Record<string, unknown> }> = [];
+  const s = createGameSession({ game: module, profile: testProfile(), input, fake: { script }, seed: 1,
+    simOpts: { skipMenu: true, save: { checkpoint: { sceneId, progress } } }, onEmit: (e) => events.push(e as never) });
+  return { s, events, snap: () => s.sim.snapshot() as SeasideSnapshot };
 }

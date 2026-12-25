@@ -33,7 +33,7 @@ describe('monologue queue', () => {
   it('drops stale lines', () => {
     const q = new MonologueQueue(() => ({ lifeS: 4, gapS: 1, staleS: 10 }));
     q.push('old', 0);
-    run(q, 0, 12, true);
-    expect(q.pending()).toBe(0);
+    const r = run(q, 0, 12, true);
+    expect(run(q, r.t, 5).seen).toEqual([]);
   });
 });

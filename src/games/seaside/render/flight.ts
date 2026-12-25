@@ -13,11 +13,10 @@ import { disposeSet } from './dispose';
 import { earthTextures } from './gate';
 import { cypressAt, EVENING, FLIGHT_S0, flightShot, glideAt, WINGS_LEN, type FlightShot } from './flightShots';
 import type { WorldView } from './worldView';
+import { clamp01, lerp } from '../voxel/noise';
 
 const NONE = { cast: false, receive: false };
 const STREAKS = 160, RIBBON = 220, PUFFS = 70;
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const mixHex = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), clamp01(t)).getHex();
 
 /** A wing: a fan of long primary feathers sweeping up and out from the shoulder (camera space, `sx` = side); `k`
@@ -105,9 +104,8 @@ export class FlightSet {
     // atmosphere: space (black, the fire's glow at the horizon) → the evening coast
     const e = fx.evening, glow = re ? re.fire * 0.3 : 0;
     const space = { zenith: 0x02030a, horizon: mixHex(0x0a1030, 0xc8501a, glow), fog: 0x000000 };
-    const eve = { zenith: EVENING.zenith, horizon: EVENING.horizon, fog: EVENING.fog };
     const atmos = {
-      zenith: mixHex(space.zenith, eve.zenith, e), horizon: mixHex(space.horizon, eve.horizon, e), fog: mixHex(space.fog, eve.fog, e),
+      zenith: mixHex(space.zenith, EVENING.zenith, e), horizon: mixHex(space.horizon, EVENING.horizon, e), fog: mixHex(space.fog, EVENING.fog, e),
       density: lerp(0, EVENING.density, e), sunColor: EVENING.sunColor, sunI: lerp(2.6, EVENING.sunI, e), hemiI: lerp(0.5, EVENING.hemiI, e), sunDir: EVENING.sunDir,
     };
     // shake: the eye jitters and rolls while the air burns

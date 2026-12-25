@@ -4,6 +4,7 @@
 // then blows off again. Never blocks: progress only ever moves forward, so `heat` is only ever a setback on screen.
 // After the cooling segment of the effort plan comes the eating.
 import type { Scene } from './types';
+import { clamp01 } from '../voxel/noise';
 
 export interface FanTuning {
   /** Glow regained per second out of the band, and the most it can come back. */
@@ -27,12 +28,10 @@ export interface FanView {
 /** Scene progress where the cooling ends (the end of the effort plan's first segment) and the eating starts. */
 export const coolEnd = (sc: Pick<Scene, 'effort' | 'planS'>) => sc.effort.length > 1 ? sc.effort[0][0] / sc.planS : 1;
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
 /** Step the regained glow: it creeps back out of the band (only while cooling), and blows off in the band. */
 export function stepHeat(heat: number, inBand: boolean, cooling: boolean, dt: number, t: FanTuning): number {
-  if (!cooling) return Math.max(0, heat - t.creepPerS * t.recoverK * dt);
-  return inBand ? Math.max(0, heat - t.creepPerS * t.recoverK * dt) : Math.min(t.creepMax, heat + t.creepPerS * dt);
+  return cooling && !inBand ? Math.min(t.creepMax, heat + t.creepPerS * dt) : Math.max(0, heat - t.creepPerS * t.recoverK * dt);
 }
 
 export function fanView(sc: Pick<Scene, 'effort' | 'planS'>, progress: number, heat: number, inBand: boolean): FanView {

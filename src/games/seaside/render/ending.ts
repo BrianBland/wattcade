@@ -108,7 +108,7 @@ export class EndingSet {
   constructor(private view: WorldView) {
     const st = view.stage;
     // the rider: bike, body, legs (a frame per crank angle), wings at the shoulder blades, the halo
-    const bike = new VoxelGrid(0.025); buildBike(bike, [0, 0, 0], 0);
+    const bike = new VoxelGrid(0.025); buildBike(bike);
     addGrid(st, 'angel bike', bike, { palette: KIT.linear, jitter: 0.02 }, this.rider, NONE);
     addGrid(st, 'angel', buildRider(), { palette: RIDER.linear, jitter: 0.02 }, this.rider, NONE);
     [1, -1].forEach((sx, side) => {

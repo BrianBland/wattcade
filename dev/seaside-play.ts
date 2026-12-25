@@ -1,4 +1,4 @@
-// Dev harness: ride the Seaside story (placeholder scenes) on the fake bike without the shell.
+// Dev harness: ride the Seaside story on the fake bike without the shell.
 //   /dev/seaside-play.html?script=z2&speed=30&scene=drill1&inset=120
 // ?scene=<id>[&progress=0..1] starts there (as if resuming a save); ?menu=1 shows the chapter-select menu; keys 1–5 set ×1/×10/×30/×60/×120.
 // Fishing (#187): ?scene=turnout1 (pier, beach, magma); arrows / N M pick a spot, L = A (cast, strike). window.__session for scripts.

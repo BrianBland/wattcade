@@ -8,7 +8,8 @@ import { STORY } from '../sim/story';
 import type { FlightView, SeasideSnapshot } from '../sim/types';
 import { coastRoute, edgeD, SEA_LEVEL, zOfS } from '../world/coastLayout';
 import { groundAt } from '../world/coast';
-import { rideCam, type V3 } from './rideCam';
+import { lerpV, EYE, LANE, rideCam, v, type V3 } from './rideCam';
+import { lerp, smooth } from '../voxel/noise';
 
 const WINGS = STORY.find((s) => s.id === 'wings')!, REENTRY_SCENE = STORY.find((s) => s.id === 'reentry')!, SUNSET = STORY.find((s) => s.id === 'sunset')!;
 /** Route metres where you touch down: the Sunset ride from here (over the gorge bridge, past Lou's) ends just as the
@@ -17,12 +18,10 @@ export const LAND_S = LIFT_S - ('m' in SUNSET.length ? SUNSET.length.m : 1350);
 /** The glide's length along the route (the wings' rail length). */
 export const WINGS_LEN = 'm' in WINGS.length ? WINGS.length.m : 1680;
 export const FLIGHT_S0 = LAND_S - WINGS_LEN;
-/** Riding lane (m right of the centre line): the landing puts you here, as the Morning's riding camera has it. */
-export const LANE = 4.2;
 /** The cypress on the cliff edge you skim over (progress along the glide), and how far over its crown you pass (m). */
 export const CYPRESS = { p: 0.93, height: 11, clear: 2.4 } as const;
 
-export interface FlightFx {
+interface FlightFx {
   /** Re-entry (null in the glide). */ reentry: ReentryView | null;
   /** The glide (null in re-entry). */ wings: Extract<FlightView, { phase: 'wings' }> | null;
   /** The voxel world shows (out under the clouds). */ terrain: boolean;
@@ -39,10 +38,6 @@ export const FLIGHT_WORLD = new Set(['reentry', 'wings']);
 export const EVENING = { zenith: 0x2f4a8a, horizon: 0xffa368, fog: 0xeab08e, density: 0.0007, sunColor: 0xffb068, sunI: 1.9, hemiI: 0.8,
   /** low in the west-northwest, over the sea ahead-left of the ride north */ sunDir: [-0.8, 0.14, -0.56] as [number, number, number] } as const;
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
 
 /** Eased keyframe curve: [progress, value] pairs, smoothstep between neighbours (flat at each key). */
 function keyed(keys: ReadonlyArray<readonly [number, number]>, p: number): number {
@@ -56,7 +51,7 @@ let geo: { off: Array<[number, number]>; y: Array<[number, number]>; cypress: V3
 function flightGeo() {
   if (geo) return geo;
   const r = coastRoute(), sc = FLIGHT_S0 + CYPRESS.p * WINGS_LEN, cOff = edgeD(zOfS(sc)) + 3, c = r.offset(sc, cOff);
-  const base = groundAt(c.x, c.z), land = r.offset(LAND_S, LANE).y + 1.5, top = base + CYPRESS.height;
+  const base = groundAt(c.x, c.z), land = r.offset(LAND_S, LANE).y + EYE, top = base + CYPRESS.height;
   geo = {
     off: [[0, -250], [0.45, -230], [0.78, -70], [CYPRESS.p, cOff], [1, LANE]],
     y: [[0, SEA_LEVEL + 640], [0.4, SEA_LEVEL + 330], [0.78, land + 45], [CYPRESS.p, top + CYPRESS.clear], [1, land]],
@@ -75,21 +70,15 @@ export function glideAt(p: number, x = 0): V3 {
   return v(q.x, keyed(G.y, p), q.z);
 }
 
-/** The Morning's riding camera at the landing (the Sunset ride starts on it). */
-function landedCam(): { eye: V3; target: V3 } {
-  return rideCam(LAND_S);
-}
-
 /** The glide camera: on the line, looking ahead along it and a little down; the last few metres settle onto the
  *  riding camera exactly. */
 export function glideCam(p: number, x: number): { eye: V3; target: V3 } {
   const eye = glideAt(p, x), ahead = glideAt(p + 70 / WINGS_LEN, x), down = lerp(14, 2, smooth(0.6, 0.95, p));
   const target = v(ahead.x, ahead.y - down, ahead.z);
-  const k = smooth(0.965, 1, p), L = landedCam();
+  const k = smooth(0.965, 1, p), L = rideCam(LAND_S);
   return { eye: lerpV(eye, L.eye, k), target: lerpV(target, L.target, k) };
 }
 
-const lerpV = (a: V3, b: V3, k: number): V3 => v(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
 
 /** The flight shot for this snapshot, or null outside re-entry and the wings. */
 export function flightShot(s: Pick<SeasideSnapshot, 'sceneId' | 'speed' | 'flight'> & { scene: { progress: number } }, t = 0): FlightShot | null {

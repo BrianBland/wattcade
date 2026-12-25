@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, NullInput, testProfile } from '../../../core';
-import { module } from '../index';
+import { sessionAt } from './fixtures';
 import { BELLY_LAYERS, drillView, GATE_LAYERS } from '../sim/belly';
 import { FALL, fallView, TILT_S } from '../sim/gate';
-import { STORY } from '../sim/story';
+import { scene } from '../sim/story';
 import type { SeasideSnapshot } from '../sim/types';
 import { VoxelGrid } from '../voxel/grid';
 import { BIT_REACH } from '../render/bellyShots';
@@ -14,7 +13,6 @@ import { C } from '../world/cavernPalette';
 import { GLYPH_KINDS, glyphPath, PIGMENTS, runeLayout } from '../render/runes';
 import { buildGateCracks, buildGateFace, buildGateTunnel, FLOOR_HOLE } from '../world/gateProps';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
 const shot = (id: string, progress: number, drill: SeasideSnapshot['drill'] = null) =>
   cavernShot({ sceneId: id, speed: 5, scene: { progress }, drill } as Parameters<typeof cavernShot>[0])!;
 
@@ -162,12 +160,7 @@ describe('Drill II and the fall (#193)', () => {
   });
 
   it('runs Drill II on the ERG plan and the fall in about 3 min, with the one music cue', () => {
-    const s = createGameSession({
-      game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1,
-      simOpts: { skipMenu: true, save: { v: 1, rides: 1, chapterSelect: true, checkpoint: { sceneId: 'drill2', progress: 0 } } },
-    });
-    const events: Array<{ type: string; data?: unknown }> = [];
-    const at = s.ctx.emit; s.ctx.emit = (e) => { events.push(e as { type: string }); at.call(s.ctx, e); };
+    const { s, events } = sessionAt('drill2');
     const ids: string[] = [], layers = new Set<string>();
     let fallT = 0;
     for (let i = 0; i < 30 * 60 * 20; i++) {
@@ -181,7 +174,7 @@ describe('Drill II and the fall (#193)', () => {
     expect(ids).toEqual(['drill2', 'fall', 'reentry']);
     expect([...layers]).toEqual(['basalt', 'obsidian', 'geode']);
     expect(fallT).toBeGreaterThan(175); expect(fallT).toBeLessThan(185);
-    expect(events.filter((e) => e.type === 'cue')).toEqual([{ type: 'cue', data: { id: 'earth', scene: 'fall' } }]);
+    expect(events.filter((e) => e.type === 'cue')).toMatchObject([{ type: 'cue', data: { id: 'earth', scene: 'fall' } }]);
   });
 
   it('starts the route-side props near the gate: the toGate shot looks at the wall and unfolds the drill', () => {

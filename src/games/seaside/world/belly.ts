@@ -1,13 +1,12 @@
 // The belly, the first enclosed world: a shape function (no heightfield) — a winding flesh gut of chambers (layout in
 // bellyLayout.ts) with rib vaults, bile pools and bioluminescent spots, closed by a flat stomach wall where the drill
 // goes in. Stretched along the ride.
-import { fbm, noise2 } from '../voxel/noise';
+import { fbm, hash2 as rnd, noise2 } from '../voxel/noise';
 import type { WorldDef } from './def';
 import { L, LATER } from './laterPalette';
 import { chamberAt, drillAxis, floorRipple, GUT, gutR, gutRoute, gutWide, gutX, gutY, TUNNEL_R } from './bellyLayout';
 
 const Q = 0.15; // pattern cell (m): patterns stay put at every LOD voxel size
-const rnd = (a: number, b: number, c = 0) => { let h = (a * 374761393 + b * 668265263 + c * 982451653) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const GLOW = new Set([L.spot, L.spot2, L.bile, L.bile2]);
 const Y0 = -2.5, Y1 = 19;
 const AX = drillAxis();

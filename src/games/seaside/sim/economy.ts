@@ -1,8 +1,8 @@
 // All money is integer cents. The catalogue owns weight and $/kg; the fishing mechanic’s late-hook credit scales the rate.
 import { FISH, type FishCatch, type FishId } from './catalogue';
 
-export type RodId = 'pier' | 'surf' | 'deep';
-export type ExtraId = 'lures' | 'bucketHat' | 'bobber' | 'barBell';
+type RodId = 'pier' | 'surf' | 'deep';
+type ExtraId = 'lures' | 'bucketHat' | 'bobber' | 'barBell';
 export type ShopId = 'shop1' | 'pierStand';
 export type ItemId = 'surf' | 'deep' | ExtraId;
 export interface Item { id: ItemId; name: string; cents: number; note: string }
@@ -14,14 +14,14 @@ export const ITEMS: readonly Item[] = [
   { id: 'bobber', name: 'Bobber', cents: 400, note: 'Red above, white below.' },
   { id: 'barBell', name: 'Bar bell', cents: 1000, note: 'For the way home.' },
 ];
-export const RODS: readonly RodId[] = ['pier', 'surf', 'deep'];
-export const EXTRAS: readonly ExtraId[] = ['lures', 'bucketHat', 'bobber', 'barBell'];
+const RODS: readonly RodId[] = ['pier', 'surf', 'deep'];
+const EXTRAS: readonly ExtraId[] = ['lures', 'bucketHat', 'bobber', 'barBell'];
 export const requiredRod = (shop: ShopId): 'surf' | 'deep' => shop === 'shop1' ? 'surf' : 'deep';
 export const stock = (shop: ShopId) => ITEMS.filter((i) => i.id === requiredRod(shop) || EXTRAS.includes(i.id as ExtraId));
 export const item = (id: ItemId) => ITEMS.find((i) => i.id === id)!;
 export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
-export interface ScaleFish { id: FishId; kg: number; credit?: number }
-export interface ReceiptLine { label: string; cents: number }
+interface ScaleFish { id: FishId; kg: number; credit?: number }
+interface ReceiptLine { label: string; cents: number }
 export interface Receipt { shop: ShopId; lines: ReceiptLine[] }
 export interface EconomySave {
   v: 1; cash: number; debt: number; rod: RodId; rods: RodId[]; extras: ExtraId[];
@@ -49,7 +49,6 @@ export function migrateEconomy(raw: unknown): EconomySave {
 }
 export const owns = (e: EconomySave, id: ItemId) => RODS.includes(id as RodId) ? e.rods.includes(id as RodId) : e.extras.includes(id as ExtraId);
 export const shortForRod = (e: EconomySave, shop: ShopId) => !owns(e, requiredRod(shop)) && e.cash < item(requiredRod(shop)).cents;
-export const canHookBigOne = (e: EconomySave) => e.rod === 'deep';
 export const saleCents = (f: ScaleFish) => Math.round(f.kg * FISH[f.id].perKg * (f.credit ?? 1) * 100);
 export function bankCatch(e: EconomySave, f: FishCatch): void { e.creel.push({ id: f.id, kg: f.kg, credit: f.credit }); }
 export function receipt(e: EconomySave, shop: ShopId): Receipt {

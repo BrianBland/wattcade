@@ -3,6 +3,7 @@
 // wall, Drill II (the bit spinning with your cadence into basalt, obsidian that throws sparks, a geode's crystals),
 // the cracks spidering out and the tunnel tilting in its last minute, the floor dropping away, and the fall: rubble
 // alongside you, then black, and a white dot dead ahead that grows into the Earth.
+import { ease } from '../voxel/noise';
 import * as THREE from 'three';
 import { GATE_LAYERS, layerAt } from '../sim/belly';
 import type { SeasideSnapshot } from '../sim/types';
@@ -15,11 +16,10 @@ import type { CavernShot } from './cavernShots';
 import { disposeSet } from './dispose';
 import type { V3 } from './morningShots';
 import type { WorldView } from './worldView';
+import { clamp01 } from '../voxel/noise';
 
 const NONE = { cast: false, receive: false };
 const CHIPS = 90, SPARKS = 160, RUBBLE = 60;
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 export const GATE_SCENES = new Set(['toGate', 'drill2', 'fall']);
 
 /** A painted Earth (equirectangular canvas: oceans, land, desert, ice caps) and its clouds. */
@@ -59,7 +59,7 @@ export class GateSet {
   private tunnel = new THREE.Group(); private floor = new THREE.Group();
   private faces: THREE.Group[] = []; private cracks: THREE.Group[] = [];
   private sparks: Particles; private chips: Particles; private rubble: Particles;
-  private earth = new THREE.Group(); private dot: THREE.Mesh; private earthMats: THREE.MeshBasicMaterial[] = [];
+  private earth = new THREE.Group(); private dot: THREE.Mesh;
   private spinA = 0;
   private cam = new THREE.PerspectiveCamera();
   private v = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1);
@@ -68,10 +68,9 @@ export class GateSet {
     const st = view.stage;
     // painted glyphs: a few shared inscriptions (each in its own paint set), one material per stone so they
     // can brighten on their own
-    const sets = PIGMENTS;
-    const strips = sets.map((pg, i) => runeTexture(1, 6, 11 + i, pg, 70)), patches = sets.map((pg, i) => runeTexture(2, 2, 31 + i, pg, 64));
+    const strips = PIGMENTS.map((pg, i) => runeTexture(1, 6, 11 + i, pg, 70)), patches = PIGMENTS.map((pg, i) => runeTexture(2, 2, 31 + i, pg, 64));
     GLYPH_STONES.forEach((s, i) => {
-      const p = glyphPanel(s), m = runeDecal((s.kind === 'column' ? strips : patches)[(i * 7) % sets.length], p.w, p.h);
+      const p = glyphPanel(s), m = runeDecal((s.kind === 'column' ? strips : patches)[(i * 7) % PIGMENTS.length], p.w, p.h);
       m.position.set(p.x, p.y, p.z); m.rotation.y = p.facing * Math.PI / 2;
       this.decals.push({ m, u: s.u, base: s.kind === 'column' ? 1.6 : 2.2 }); this.root.add(m);
     });
@@ -108,7 +107,7 @@ export class GateSet {
     this.chips = new Particles(st, CHIPS, { lit: true, parent: this.root });
     this.rubble = new Particles(st, RUBBLE, { intensity: 0.5, parent: this.root });
     // the Earth, in camera space straight ahead: a point of white light first, then the planet
-    const tex = earthTextures(), mat = (o: THREE.MeshBasicMaterialParameters) => { const m = new THREE.MeshBasicMaterial({ fog: false, depthTest: false, depthWrite: false, ...o }); this.earthMats.push(m); return m; };
+    const tex = earthTextures(), mat = (o: THREE.MeshBasicMaterialParameters) => new THREE.MeshBasicMaterial({ fog: false, depthTest: false, depthWrite: false, ...o });
     const ground = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat({ map: tex.ground }));
     const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.012, 48, 32), mat({ map: tex.clouds, transparent: true }));
     const air = new THREE.Mesh(new THREE.SphereGeometry(1.06, 48, 32), mat({ color: 0x5ab8ff, transparent: true, opacity: 0.35, side: THREE.BackSide, blending: THREE.AdditiveBlending }));

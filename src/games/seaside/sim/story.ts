@@ -120,3 +120,6 @@ function build(r: Raw): Scene {
 }
 
 export const STORY: readonly Scene[] = RAW.map(build);
+export const scene = (id: string): Scene => STORY.find((s) => s.id === id)!;
+/** Rail metres of a scene (0 when it runs on time). */
+export const railM = (id: string) => { const l = scene(id).length; return 'm' in l ? l.m : 0; };

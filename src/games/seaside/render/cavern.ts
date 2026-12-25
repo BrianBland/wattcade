@@ -10,28 +10,24 @@ import type { SeasideSnapshot } from '../sim/types';
 import { addGrid } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
-import { hash2 } from '../voxel/noise';
+import { ease, hash2, clamp01, lerp } from '../voxel/noise';
 import { cx, GATE_U, LAVA_Y, LEAP_EVERY, leapAt, LEAPS, TORCH_EVERY, TORCHES, U_MOUTH } from '../world/cavernLayout';
 import { GATE_SCENES, GateSet } from './gate';
 import { CAVERN_SKY } from '../world/cavern';
 import { FishingRig } from './fishingRig';
 import { castTarget } from './fishingPose';
 import { cavernShot, type CavernShot } from './cavernShots';
-import type { V3 } from './morningShots';
+import { lerpV, type V3 } from './rideCam';
 import type { WorldView } from './worldView';
 
 const PAL = definePalette({
-  crust: 0x2a1410, ember: 0xff4a10, lava: 0xff7a1a, lava2: 0xffb02a, hot: 0xffe08a,
+  crust: 0x2a1410, lava: 0xff7a1a, lava2: 0xffb02a, hot: 0xffe08a,
   steel: 0x8e959c, steel2: 0x5f656c, dark: 0x2a2d32, red: 0xc9452e, stick: 0x6e5236,
   eel: 0x6f7a62, eel2: 0x58624e, eelBelly: 0x9aa088, eelEye: 0x1a1a1a, seam: 0xffb02a,
 });
 const P = PAL.idx;
 const NONE = { cast: false, receive: false };
 const N_LIGHTS = 5, N_EELS = 10;
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-const lerpV = (a: V3, b: V3, k: number): V3 => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) });
 interface Pose { eye: V3; target: V3 }
 
 /** A magma eel (head at +x, ~4.6 m before scaling): dark cooled bands over a molten body, a white-hot belly seam. */
@@ -110,7 +106,6 @@ export class CavernSet {
     const glowPal = PAL.linear.map((x, i) => (Math.floor(i / 3) === P.crust ? x : x * 2.3));
     const proto = new THREE.Group();
     addGrid(st, 'magma eel', buildMagmaEel(), { palette: glowPal, jitter: 0 }, proto, NONE, new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
-    proto.removeFromParent();
     for (let i = 0; i < N_EELS; i++) { const g = new THREE.Group(), inner = proto.clone(); inner.scale.setScalar(2.6); g.add(inner); g.visible = false; this.eels.push(g); this.root.add(g); }
     // the fan and the eel on its stick, in front of the bars
     const fan = buildFan();

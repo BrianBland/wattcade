@@ -6,7 +6,7 @@
 // rides the same coast (render/ending.ts). The HUD pieces (bubble, plate, card, menu, fishing prompts, the end title) are a 2D canvas on top.
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
-import type { LookName, SeasideSnapshot } from '../sim/types';
+import type { SeasideSnapshot } from '../sim/types';
 import { getWorld } from '../world/worlds';
 import { MorningSet } from './morning';
 import { BellySet } from './belly';
@@ -37,12 +37,8 @@ import { finish, nextFrame, sliced } from '../../kit/sliced';
 import titleFontUrl from './fonts/bodoni-moda-800-italic.woff2?url';
 
 const PARTS_PLAN_S = STORY.find((x) => x.id === 'spareParts')!.planS;
-const SKY: Record<LookName, [string, string]> = {
-  morning: ['#cfe6ee', '#7cc3d3'], midday: ['#bfe3f5', '#4fa3c9'], belly: ['#4a1830', '#b4507a'],
-  jungle: ['#c9e3b0', '#5aa35a'], lava: ['#2a0c10', '#c2451c'], reentry: ['#1a0a20', '#f07a2a'], fever: ['#141a33', '#7a3a8a'],
-};
 
-/** The end title's face (Bodoni Moda 800 italic, OFL), fetched once when the ending comes up; until then it falls back. */
+/** The end title's face (Bodoni Moda 800 italic, OFL), fetched once when a title comes up; until then it falls back. */
 let titleFont: Promise<unknown> | null = null;
 function loadTitleFont(): void {
   if (titleFont || typeof FontFace === 'undefined') return;
@@ -228,38 +224,37 @@ export class SeasideRenderer implements GameRenderer {
     if (s.sceneId !== 'title') this.setBlur(0);
     if (!s.menu && ENDING_WORLD.has(s.sceneId)) {
       const shot = this.ensureEnding().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
-      if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawEndingHud(g, s, shot); return; }
+      if (shot) { this.drawEndingHud(g, s, shot); return; }
     }
     if (!s.menu && FLIGHT_WORLD.has(s.sceneId)) {
       const shot = this.ensureFlight().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
-      if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawFlightHud(g, s, shot); return; }
+      if (shot) { this.drawFlightHud(g, s, shot); return; }
     }
     if (!s.menu && CAVERN_WORLD.has(s.sceneId)) {
       const shot = this.ensureCavern().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
-      if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawCavernHud(g, s, shot); return; }
+      if (shot) { this.drawCavernHud(g, s, shot); return; }
     }
     if (!s.menu && ISLAND_WORLD.has(s.sceneId)) {
       const shot = this.ensureIsland().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
-      if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawIslandHud(g, s, shot, dt); return; }
+      if (shot) { this.drawIslandHud(g, s, shot, dt); return; }
     }
     if (!s.menu && BELLY_WORLD.has(s.sceneId)) {
       const ftp = this.profile?.ftp || 200;
       const shot = this.ensureBelly().frame(s, this.clock, dt, { cadence: bike?.cadence3s ?? 0, powerFtp: (bike?.power3s ?? 0) / ftp });
-      if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawBellyHud(g, s, shot); return; }
+      if (shot) { this.drawBellyHud(g, s, shot); return; }
     }
     if (this.onMorning(s)) {
       const shot = this.ensureWorld().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
-      if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawWorldHud(g, s, shot); return; }
+      if (shot) { this.drawWorldHud(g, s, shot); return; }
     }
     this.worldCanvas!.style.display = 'none';
     if (this.overlayEl) this.overlayEl.style.display = 'none';
-    const L = layout(W, H, this.insets, s.menu?.items.length ?? 0, s.fishing?.spots.length ?? 3);
+    const L = layout(W, H, this.insets, s.menu?.items.length ?? 0);
     this.menuRows = L.menu;
     this.shopTargets = [];
-    this.spotBoxes = s.fishing?.phase === 'spot' ? L.fish.spots : [];
+    this.spotBoxes = [];
 
     if (s.shop && s.shop.bonusRemaining === null && !s.menu) {
-      this.spotBoxes = [];
       this.diorama?.show(s.shop.id, W, H, this.insets);
       g.clearRect(0, 0, W, H);
       this.shopTargets = drawShop(g, s.shop, shopLayout(W, H, this.insets));
@@ -268,9 +263,8 @@ export class SeasideRenderer implements GameRenderer {
     this.diorama?.hide();
 
     // background: full bleed, tinted by the look and dream dial
-    const [a, b] = SKY[s.look.name];
     const grad = g.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, a); grad.addColorStop(1, b);
+    grad.addColorStop(0, '#cfe6ee'); grad.addColorStop(1, '#7cc3d3');
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
     if (s.look.dream > 0) { g.fillStyle = `rgba(160,60,200,${0.25 * s.look.dream})`; g.fillRect(0, 0, W, H); }
 
@@ -283,38 +277,23 @@ export class SeasideRenderer implements GameRenderer {
       g.beginPath(); g.moveTo(W / 2 - 900 / d, y); g.lineTo(W / 2 + 900 / d, y); g.stroke();
     }
 
-    if (s.menu) { this.drawMenu(g, s, L.menu); return; }
+    if (s.menu) this.drawMenu(g, s, L.menu);
+  }
 
-    // stage placeholder (fishing draws its own)
-    g.fillStyle = 'rgba(128,128,128,.35)'; g.strokeStyle = 'rgba(40,40,40,.6)'; g.lineWidth = 2;
-    g.fillRect(L.stage.x, L.stage.y, L.stage.w, L.stage.h); g.strokeRect(L.stage.x, L.stage.y, L.stage.w, L.stage.h);
-    if (s.fishing) drawFishing(g, s.fishing, L.fish, L.stage, s.sceneT);
-    g.fillStyle = '#1b1b1b'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (!s.fishing) {
-      g.font = `600 ${Math.round(Math.min(40, L.stage.h * 0.12))}px system-ui, sans-serif`;
-      g.fillText(s.scene.title, W / 2, L.stage.y + L.stage.h * 0.42);
-      g.font = `${Math.round(Math.min(20, L.stage.h * 0.06))}px system-ui, sans-serif`;
-      g.fillText(`${s.scene.kind} · ${s.sceneId} · ${s.speed > 0 ? `${(s.speed * 3.6).toFixed(0)} km/h · ` : ''}target ${Math.round(s.effortTarget * 100)}% FTP`,
-        W / 2, L.stage.y + L.stage.h * 0.58);
-    }
-
-    // plate: chapter, scene n/N, progress
-    const p = L.plate;
-    g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(p.x, p.y, p.w, p.h);
-    g.fillStyle = 'rgba(40,110,140,.8)'; g.fillRect(p.x, p.y + p.h - 6, p.w * s.scene.progress, 6);
-    g.fillStyle = '#222'; g.textAlign = 'left'; g.font = `${Math.round(p.h * 0.38)}px system-ui, sans-serif`;
-    g.fillText(`${['Morning', 'Midday', 'Evening'][s.chapter]} · ${s.scene.index + 1}/${s.scene.count} ${s.scene.title}`, p.x + 12, p.y + p.h * 0.45);
-    g.textAlign = 'right'; g.fillText(`${Math.round(s.routeS)} m · dream ${s.look.dream.toFixed(2)}`, p.x + p.w - 12, p.y + p.h * 0.45);
-    this.drawBubbleAndCard(g, s, L);
+  /** Show the world canvas and start its HUD: a clean canvas, a fishing stop's prompts, no other tap targets. */
+  private beginHud(g: CanvasRenderingContext2D, s: SeasideSnapshot): ReturnType<typeof layout> {
+    const L = layout(this.W, this.H, this.insets, 0, s.fishing?.spots.length ?? 3);
+    this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block';
+    g.clearRect(0, 0, this.W, this.H);
+    this.menuRows = []; this.shopTargets = [];
+    this.spotBoxes = s.fishing?.phase === 'spot' ? L.fish.spots : [];
+    if (s.fishing) drawFishing(g, s.fishing, L.fish);
+    return L;
   }
 
   /** Over the voxel world: the title, fishing prompts, the monologue, the chapter card, a thin progress line. */
   private drawWorldHud(g: CanvasRenderingContext2D, s: SeasideSnapshot, shot: MorningShot): void {
-    const { W, H } = this, L = layout(W, H, this.insets, 0, s.fishing?.spots.length ?? 3);
-    g.clearRect(0, 0, W, H);
-    this.menuRows = []; this.shopTargets = [];
-    this.spotBoxes = s.fishing?.phase === 'spot' ? L.fish.spots : [];
-    if (s.fishing) drawFishing(g, s.fishing, L.fish, L.stage, s.sceneT, true);
+    const { W, H } = this, L = this.beginHud(g, s);
     this.setBlur((this.morning?.blur ?? 0) * Math.min(16, W / 60));
     if (shot.fx.lids < 1) this.drawLids(g, L, shot.fx.lids);
     if (s.sceneId === 'title') { // small serif "Seaside" in the fog (pale while the eyes are still shut)
@@ -328,18 +307,13 @@ export class SeasideRenderer implements GameRenderer {
     // the title is the Morning's card: no second card on top of it
     const card = s.sceneId === 'title' ? null : s.chapterCard;
     if (shot.fx.black > 0) { g.fillStyle = `rgba(0,0,0,${shot.fx.black})`; g.fillRect(0, 0, W, H); }
-    const p = L.plate; // progress through the scene: a hairline above the HUD
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(p.x, p.y + p.h - 3, p.w, 3);
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(p.x, p.y + p.h - 3, p.w * s.scene.progress, 3);
     this.drawBubbleAndCard(g, { ...s, chapterCard: card }, L);
   }
 
   /** Over the gut: eyelids and the heartbeat in the dark, the parts tally and the drill popup, the depth meter,
    *  the white-out at the surface, then the usual bubble, card and progress line. */
   private drawBellyHud(g: CanvasRenderingContext2D, s: SeasideSnapshot, shot: BellyShot): void {
-    const { W, H } = this, L = layout(W, H, this.insets), B = bellyHud(W, H, this.insets), fx = shot.fx;
-    g.clearRect(0, 0, W, H);
-    this.menuRows = []; this.shopTargets = []; this.spotBoxes = [];
+    const { W, H } = this, L = this.beginHud(g, s), B = bellyHud(W, H, this.insets), fx = shot.fx;
     if (fx.lids < 1) this.drawLids(g, L, fx.lids, fx.heart);
     if (s.parts) { // three tags: what's in hand
       const T = B.tally, w = T.w / PARTS.length;
@@ -356,9 +330,6 @@ export class SeasideRenderer implements GameRenderer {
     const d = fx.drill;
     if (d && fx.since === null) this.drawDrillMeter(g, B.meter, d, BELLY_LAYERS, d.phase === 'rest' ? 'clear the chips' : d.phase === 'crack' ? 'cracking…' : BELLY_LAYERS[d.layer].name, 'rgba(20,6,18,.55)');
     if (fx.white > 0) { g.fillStyle = `rgba(250,253,255,${fx.white})`; g.fillRect(0, 0, W, H); }
-    const p = L.plate;
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(p.x, p.y + p.h - 3, p.w, 3);
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(p.x, p.y + p.h - 3, p.w * s.scene.progress, 3);
     this.drawBubbleAndCard(g, s, L);
   }
 
@@ -397,11 +368,7 @@ export class SeasideRenderer implements GameRenderer {
   /** Over the island: fishing prompts on the beach, the white of the surface fading, the fire's warmth once the
    *  fish is cooking, then the usual bubble, card and progress line. */
   private drawIslandHud(g: CanvasRenderingContext2D, s: SeasideSnapshot, shot: IslandShot, dt: number): void {
-    const { W, H } = this, L = layout(W, H, this.insets, 0, s.fishing?.spots.length ?? 3);
-    g.clearRect(0, 0, W, H);
-    this.menuRows = []; this.shopTargets = [];
-    this.spotBoxes = s.fishing?.phase === 'spot' ? L.fish.spots : [];
-    if (s.fishing) drawFishing(g, s.fishing, L.fish, L.stage, s.sceneT, true);
+    const { W, H } = this, L = this.beginHud(g, s);
     // the screen warms once something is cooking (the beach's first catch), and stays warm a while after
     if (s.sceneId === 'beach' && s.fishing?.caught.length && this.cooked === null) this.cooked = 0;
     if (this.cooked !== null) {
@@ -415,20 +382,13 @@ export class SeasideRenderer implements GameRenderer {
       if (s.sceneId !== 'beach' && s.scene.progress > 0.4) this.cooked = null;
     }
     if (shot.fx.white > 0) { g.fillStyle = `rgba(250,253,255,${shot.fx.white})`; g.fillRect(0, 0, W, H); }
-    const p = L.plate;
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(p.x, p.y + p.h - 3, p.w, 3);
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(p.x, p.y + p.h - 3, p.w * s.scene.progress, 3);
     this.drawBubbleAndCard(g, s, L);
   }
 
   /** Over the cavern: fishing prompts at the magma, the fan's glow gauge (the eel's heat, creeping back out of the
    *  band), then the usual bubble, card and progress line. */
   private drawCavernHud(g: CanvasRenderingContext2D, s: SeasideSnapshot, shot: CavernShot): void {
-    const { W, H } = this, L = layout(W, H, this.insets, 0, s.fishing?.spots.length ?? 3);
-    g.clearRect(0, 0, W, H);
-    this.menuRows = []; this.shopTargets = [];
-    this.spotBoxes = s.fishing?.phase === 'spot' ? L.fish.spots : [];
-    if (s.fishing) drawFishing(g, s.fishing, L.fish, L.stage, s.sceneT, true);
+    const { W, H } = this, L = this.beginHud(g, s);
     const gd = shot.fx.gate?.drill;
     if (gd) this.drawDrillMeter(g, bellyHud(W, H, this.insets).meter, gd, GATE_LAYERS, shot.fx.gate!.crack > 0.08 ? 'cracking…' : gd.phase === 'start' ? 'Keep it turning' : GATE_LAYERS[gd.layer].name, 'rgba(20,8,6,.6)');
     const fan = shot.fx.fan;
@@ -444,18 +404,13 @@ export class SeasideRenderer implements GameRenderer {
       pixelText(g, fan.eat > 0 ? 'done' : fan.inBand ? 'cooling' : 'heating up', M.x, M.y + M.h + 12, 2, '#fff2e0');
       g.globalAlpha = 1;
     }
-    const p = L.plate;
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(p.x, p.y + p.h - 3, p.w, 3);
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(p.x, p.y + p.h - 3, p.w * s.scene.progress, 3);
     this.drawBubbleAndCard(g, s, L);
   }
 
   /** Over re-entry and the wings: the white of the cloud deck, a soft chevron toward the ribbon when you've
    *  drifted off it, then the usual bubble, card and progress line. */
   private drawFlightHud(g: CanvasRenderingContext2D, s: SeasideSnapshot, shot: FlightShot): void {
-    const { W, H } = this, L = layout(W, H, this.insets), w = shot.fx.wings;
-    g.clearRect(0, 0, W, H);
-    this.menuRows = []; this.shopTargets = []; this.spotBoxes = [];
+    const { W, H } = this, L = this.beginHud(g, s), w = shot.fx.wings;
     if (shot.fx.white > 0) { g.fillStyle = `rgba(252,250,246,${shot.fx.white})`; g.fillRect(0, 0, W, H); }
     if (w && !w.inRibbon && w.align < 0.5) {
       // a pixel double chevron at the screen edge, toward the ribbon (dark under-stroke so it reads on white cloud)
@@ -468,18 +423,13 @@ export class SeasideRenderer implements GameRenderer {
       }
       g.globalAlpha = 1;
     }
-    const p = L.plate;
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(p.x, p.y + p.h - 3, p.w, 3);
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(p.x, p.y + p.h - 3, p.w * s.scene.progress, 3);
     this.drawBubbleAndCard(g, s, L);
   }
 
   /** Over the ending: the title over the sunset (above you), the white cut to the morning, then the usual bubble, card
    *  and progress line. */
   private drawEndingHud(g: CanvasRenderingContext2D, s: SeasideSnapshot, shot: EndingShot): void {
-    const { W, H } = this, L = layout(W, H, this.insets), fx = shot.fx;
-    g.clearRect(0, 0, W, H);
-    this.menuRows = []; this.shopTargets = []; this.spotBoxes = [];
+    const { W, H } = this, L = this.beginHud(g, s), fx = shot.fx;
     if (fx.title > 0) { // the title, big, in the evening light
       const T = endTitle(W, L.UH, this.insets.top), px = Math.round(T.px);
       g.globalAlpha = fx.title; g.fillStyle = '#fffaf0'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -494,9 +444,6 @@ export class SeasideRenderer implements GameRenderer {
       g.shadowBlur = 0; g.globalAlpha = 1;
     }
     if (fx.white > 0) { g.fillStyle = `rgba(255,252,246,${fx.white})`; g.fillRect(0, 0, W, H); }
-    const p = L.plate;
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(p.x, p.y + p.h - 3, p.w, 3);
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(p.x, p.y + p.h - 3, p.w * s.scene.progress, 3);
     this.drawBubbleAndCard(g, s, L);
   }
 
@@ -508,6 +455,9 @@ export class SeasideRenderer implements GameRenderer {
   }
 
   private drawBubbleAndCard(g: CanvasRenderingContext2D, s: SeasideSnapshot, L: ReturnType<typeof layout>): void {
+    const p = L.plate; // progress through the scene: a hairline above the HUD
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(p.x, p.y + p.h - 3, p.w, 3);
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(p.x, p.y + p.h - 3, p.w * s.scene.progress, 3);
     // monologue bubble, top-left: pixel text on paper, sized to the line (wrapped in two if it must), tail toward you
     if (s.monologue) {
       const m = s.monologue, fade = Math.min(1, m.age / 0.3, (m.life - m.age) / 0.4), bb = L.bubble;

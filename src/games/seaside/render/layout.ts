@@ -1,8 +1,8 @@
-// Foreground boxes for the placeholder renderer. Everything sits in the usable height above the shell HUD.
+// Foreground boxes for the renderer's HUD. Everything sits in the usable height above the shell HUD.
 import type { HudOcclusion, Insets } from '../../../contracts';
 
 export interface Box { x: number; y: number; w: number; h: number }
-export interface SeasideLayout {
+interface SeasideLayout {
   /** Usable height (H − insets.bottom). */
   UH: number;
   /** Monologue bubble, top-left (storyboard). */
@@ -13,15 +13,13 @@ export interface SeasideLayout {
   card: Box;
   /** Chapter-select menu rows. */
   menu: Box[];
-  /** The placeholder scene box (grey). */
+  /** Between the bubble and the plate: the fishing boxes sit in it. */
   stage: Box;
   /** Fishing (#187), inside the stage: tappable spot markers, the prompt, the stamina meter, the catch card. */
   fish: FishLayout;
 }
 
 export interface FishLayout {
-  /** Water band the spots, bobber and line are drawn in. */
-  water: Box;
   spots: Box[];
   prompt: Box;
   meter: Box;
@@ -66,7 +64,6 @@ export function endCredits(W: number, UH: number, top: number, n: number): { ys:
 /** Fishing boxes inside the stage (so above the HUD too): markers ≥ 44 px tall for touch. */
 export function fishLayout(stage: Box, n: number): FishLayout {
   const { x, y, w, h } = stage;
-  const water = { x, y: y + h * 0.3, w, h: h * 0.7 };
   const mh = Math.max(44, Math.min(64, h * 0.14)), mw = Math.min(200, (w - 24) / Math.max(1, n) - 12);
   const spots = Array.from({ length: n }, (_, i) => {
     const cx = x + (w * (i + 0.5)) / n;
@@ -77,14 +74,14 @@ export function fishLayout(stage: Box, n: number): FishLayout {
   const meter = { x: x + (w - pw) / 2, y: prompt.y + ph + 8, w: pw, h: Math.max(10, ph * 0.3) };
   const cw = Math.min(w * 0.8, 380), ch = Math.min(h * 0.62, 200);
   const card = { x: x + (w - cw) / 2, y: y + (h - ch) / 2, w: cw, h: ch };
-  return { water, spots, prompt, meter, card };
+  return { spots, prompt, meter, card };
 }
 
 export const inside = (b: Box, x: number, y: number) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
 export const overlaps = (a: Box, b: HudOcclusion) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Chapter 2a's HUD pieces (#190): the depth meter scratched down the left, the parts tally top-right, the popup. */
-export interface BellyHud { meter: Box; tally: Box; popup: Box }
+interface BellyHud { meter: Box; tally: Box; popup: Box }
 export function bellyHud(W: number, H: number, insets: Insets): BellyHud {
   const L = layout(W, H, insets), pad = Math.max(12, Math.min(W, L.UH) * 0.03), left = Math.max(0, insets.left), right = Math.max(0, insets.right);
   const top = L.bubble.y + L.bubble.h + pad, bottom = L.plate.y - pad;

@@ -12,7 +12,7 @@ import { buildFish, FISH_PAL } from '../world/fish';
 import { buildBobber, buildRod, buildRodPiece, KIT } from '../world/rider';
 import { fishPose } from './fishingPose';
 
-export interface RigPlace {
+interface RigPlace {
   /** The water surface height (m). */
   waterY: number;
   /** Lateral metres for spot x = ±1; metres out for far = 0 and far = 1. */
@@ -50,7 +50,7 @@ export class FishingRig {
   private *build(): Work {
     const st = this.st, cam = st.camera;
     const dir = new THREE.Vector3(-0.3, 0.8, -1).normalize();
-    yield* addGridWork(st, 'rod handle', buildRod([dir.x, dir.y, dir.z], ROD_LEN, false).grid, { palette: KIT.linear, jitter: 0.04 }, this.rod, NONE); yield;
+    yield* addGridWork(st, 'rod handle', buildRod([dir.x, dir.y, dir.z]), { palette: KIT.linear, jitter: 0.04 }, this.rod, NONE); yield;
     const blankRoot = new THREE.Group();
     blankRoot.position.copy(dir).multiplyScalar(0.07);
     blankRoot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -106,10 +106,10 @@ export class FishingRig {
   }
 
   /** The water point for spot `x` (−1..1) at `far` (0..1), out from the camera along its flat forward. */
-  water(x: number, far: number, p: RigPlace, out = new THREE.Vector3()): THREE.Vector3 {
+  water(x: number, far: number, p: RigPlace): THREE.Vector3 {
     const cam = this.st.camera, fwd = cam.getWorldDirection(new THREE.Vector3()); fwd.y = 0; fwd.normalize();
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
-    return out.copy(cam.position).addScaledVector(fwd, (p.near ?? 7) + (p.reach ?? 26) * far).addScaledVector(right, x * (p.spread ?? 9)).setY(p.waterY);
+    return cam.position.clone().addScaledVector(fwd, (p.near ?? 7) + (p.reach ?? 26) * far).addScaledVector(right, x * (p.spread ?? 9)).setY(p.waterY);
   }
 
   update(view: FishingView | null, t: number, place: RigPlace): void {
@@ -148,18 +148,17 @@ export class FishingRig {
     for (let i = 0; i <= 40; i++) { const k = i / 40; this.linePts[i].lerpVectors(tip, end, k); this.linePts[i].y -= Math.sin(Math.PI * k) * pose.sag; }
     this.lineGeo.setFromPoints(this.linePts);
     // rings + splashes at the water point
-    const at = water;
     this.rings.forEach((r, i) => {
       const ev = pose.rings[i];
       r.grp.visible = !!ev;
-      if (ev) { r.grp.position.set(at.x, place.waterY + 0.02, at.z); r.grp.scale.setScalar(0.3 + ev.age * 2.4 * ev.size); r.mat.opacity = 1 - ev.age; }
+      if (ev) { r.grp.position.set(water.x, place.waterY + 0.02, water.z); r.grp.scale.setScalar(0.3 + ev.age * 2.4 * ev.size); r.mat.opacity = 1 - ev.age; }
     });
     let si = 0;
     for (const sp of pose.splashes) {
       if (sp.age < 0 || sp.age > 0.9) continue;
       for (let p = 0; p < (sp.big ? 22 : 12) && si < 64; p++) {
         const a = p * 2.39, v = (sp.big ? 2.4 : 1.4) * (0.6 + ((p * 37) % 10) / 20), up = (sp.big ? 4.2 : 2.6) * (0.6 + ((p * 53) % 10) / 25);
-        this.v.set(at.x + Math.cos(a) * v * sp.age, place.waterY + up * sp.age - 4.9 * sp.age * sp.age, at.z + Math.sin(a) * v * sp.age);
+        this.v.set(water.x + Math.cos(a) * v * sp.age, place.waterY + up * sp.age - 4.9 * sp.age * sp.age, water.z + Math.sin(a) * v * sp.age);
         if (this.v.y < place.waterY - 0.05) continue;
         this.m4.compose(this.v, this.q, new THREE.Vector3(1, 1, 1).multiplyScalar(1 - sp.age)); this.splash.setMatrixAt(si++, this.m4);
       }

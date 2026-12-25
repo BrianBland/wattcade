@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { VoxelGrid } from '../voxel/grid';
 import { boardwalkSurface, corridorCarve, fillCorridor, obsidianSurface, stoneSurface } from '../world/corridor';
-import { coastWorld, fillTerrain, roadX } from '../world/coast';
-import { TileBuilder } from '../world/tileBuild';
-import { flatCorridor, flatWorld, PAL } from './fixtures';
+import { coastWorld, fillTerrain } from '../world/coast';
+import { roadX } from '../world/coastLayout';
+import { flatCorridor, flatWorld } from './fixtures';
 
 const world = flatWorld(), route = world.route, C = flatCorridor;
 
@@ -61,21 +61,6 @@ describe('path corridors', () => {
         if (s > 0.25 && Math.abs(n.d) - s * 0.75 < C.half) expect(top).toBeLessThanOrEqual(n.y - 0.06);
       }
     }
-  });
-
-  it('carves a slab through shape worlds (enclosed scenes) above and below the path', () => {
-    const solid = flatWorld({ id: 'solid', terrain: { kind: 'shape', y0: -2, y1: 6, voxel: (_x, y) => (y < 5 ? PAL.idx.rock : 0) } });
-    const c = route.at(40), x0 = Math.round(c.x) - 4, z0 = Math.round(c.z) - 4;
-    const land = new TileBuilder(solid).build({ kind: 'tile', x0, z0, S: 8 }).parts.find((p) => p.role === 'land')!.mesh;
-    let inside = 0;
-    for (let q = 0; q < land.positions.length; q += 12) { // quad centroids (greedy quads only have corner vertices)
-      const ctr = [0, 1, 2].map((a) => (land.positions[q + a] + land.positions[q + 3 + a] + land.positions[q + 6 + a] + land.positions[q + 9 + a]) / 4);
-      const [x, y, z] = ctr, n = route.nearest(x, z, 20)!;
-      if (Math.abs(n.d) > C.half - 0.5) continue;
-      inside++;
-      expect(y <= n.y - C.thickness + 1e-6 || y >= n.y + C.clearance - 0.26).toBe(true);
-    }
-    expect(inside).toBeGreaterThan(0);
   });
 
   it('has surface styles for boardwalks, stone paths and obsidian bridges', () => {

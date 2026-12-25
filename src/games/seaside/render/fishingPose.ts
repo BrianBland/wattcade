@@ -2,10 +2,11 @@
 // line ends (and its sag), the bobber, ripples / splashes and the fish. Both the canvas placeholder and the voxel rig
 // read it, so the animation is the same everywhere (and testable). Timings follow the prototype (`stills/ride.ts` on
 // the storyboard branch).
+import { ease } from '../voxel/noise';
 import { FISHING_DEFAULTS } from '../sim/fishing';
 import type { FishingView } from '../sim/fishing';
 
-export interface FishPose {
+interface FishPose {
   /** Rod swing (rad-ish): − back over the shoulder (wind-up, pull), + forward (the cast). */
   rodSwing: number;
   /** Blank bend 0..1 (load). */
@@ -24,7 +25,6 @@ export interface FishPose {
   fish: { leap: number; roll: number; hang: boolean; haul: number } | null;
 }
 
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const seg = (u: number, a: number, b: number) => Math.max(0, Math.min(1, (u - a) / (b - a)));
 const T = FISHING_DEFAULTS;
 

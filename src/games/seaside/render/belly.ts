@@ -3,6 +3,7 @@
 // lights that travel with you, the walls breathing with the heartbeat, the bars unfolding into the drill, the bit
 // spinning with your cadence, the tunnel face of each layer, chips and sparks, the cracks, the flood and the swim up
 // toward the light (which grows with your power).
+import { ease } from '../voxel/noise';
 import * as THREE from 'three';
 import { disposeSet } from './dispose';
 import type { SeasideSnapshot } from '../sim/types';
@@ -15,15 +16,12 @@ import {
 } from '../world/bellyProps';
 import { bellyShot, BREAK_T, type BellyShot } from './bellyShots';
 import { LOOKS } from './looks';
-import type { V3 } from './morningShots';
+import { lerpV, type V3 } from './rideCam';
 import type { WorldView } from './worldView';
+import { clamp01, lerp } from '../voxel/noise';
 
 const NONE = { cast: false, receive: false };
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const mixHex = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), clamp01(t)).getHex();
-const lerpV = (a: V3, b: V3, k: number): V3 => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) });
 const BELLY_POST = LOOKS.belly.post!;
 const N_LIGHTS = 4, CHIPS = 90, SPARKS = 160, WATER = 160, MOTES = 60;
 interface Pose { eye: V3; target: V3 }
@@ -46,7 +44,7 @@ export class BellySet {
   private blend: { from: Pose; t0: number; dur: number } | null = null;
   private spinA = 0; private light = 0;
   private cam = new THREE.PerspectiveCamera();
-  private v = new THREE.Vector3(); private v2 = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1);
+  private v = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1);
 
   constructor(private view: WorldView) {
     const st = view.stage;
@@ -141,7 +139,6 @@ export class BellySet {
     this.rig.visible = unfold > 0;
     this.rig.position.set(0, this.view.handsY * (0.66 / 0.46) + 0.05 - 0.6 * (1 - ease(unfold)), -0.66);
     this.bit.visible = unfold > 0.55;
-    this.bit.scale.set(1, 1, 1);
     const d = fx.drill, layer = d ? layerAtDepth(d.depth) : 0, L0 = BELLY_LAYERS[layer];
     const boring = !!d && fx.since === null && (d.phase === 'bore' || d.phase === 'crack');
     // bit: spins with cadence (bucks with the layer's chatter), aimed at the face

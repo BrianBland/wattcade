@@ -3,11 +3,12 @@
 // lifts the eyes to the monkey head; inside the hall the light drops and the eyes end on the statue.
 import { STORY } from '../sim/story';
 import type { SeasideSnapshot } from '../sim/types';
-import { HALL, headWorld, islandRoute, islandSpan, PLATEAU_Y, SEA_Y } from '../world/islandLayout';
+import { headWorld, islandRoute, islandSpan, PLATEAU_Y, SEA_Y } from '../world/islandLayout';
 import { PLINTH } from '../world/islandBuild';
-import type { V3 } from './morningShots';
+import { lerpV, v, type V3 } from './rideCam';
+import { lerp, smooth } from '../voxel/noise';
 
-export interface IslandFx {
+interface IslandFx {
   /** Paddling: the paddle wheels are out (null = not paddling); the bob of each stroke (m). */ paddle: number | null;
   /** Fading in from the breakthrough's white-out 0..1. */ white: number;
   /** In the dark of the head and the hall 0..1. */ inside: number;
@@ -24,11 +25,6 @@ export interface IslandShot {
 
 export const ISLAND_WORLD = new Set(['paddle', 'beach', 'boardwalk', 'cutStones', 'monkeyMouth', 'temple']);
 const NO_FX: IslandFx = { paddle: null, white: 0, inside: 0, eyes: 0, shafts: false };
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
-const lerpV = (a: V3, b: V3, k: number) => v(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
 const planS = (id: string) => STORY.find((x) => x.id === id)!.planS;
 
 /** The riding eye at route metres s. */
@@ -71,6 +67,3 @@ export function islandShot(s: Pick<SeasideSnapshot, 'sceneId' | 'sceneT' | 'spee
   }
   return { s: at, speed: s.speed, ...cam, bars: true, rod: false, place: null, fx };
 }
-
-/** Where (m past the face) the hall's floor ends: the statue stands just before it. */
-export const HALL_END = HALL.len;

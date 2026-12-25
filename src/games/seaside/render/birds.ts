@@ -7,11 +7,11 @@ import type { Stage } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
 
-export const BIRD_PAL = definePalette({ white: 0xf2f1ec, white2: 0xdcdbd4, grey: 0x8e979f, dark: 0x2c2f33, beak: 0xf0b72c, foot: 0xe08a3a });
+const BIRD_PAL = definePalette({ white: 0xf2f1ec, white2: 0xdcdbd4, grey: 0x8e979f, dark: 0x2c2f33, beak: 0xf0b72c });
 const P = BIRD_PAL.idx;
 const NONE = { cast: false, receive: false };
 
-export interface BirdShape {
+interface BirdShape {
   /** grid voxel size (m) */ vox: number; body: [number, number, number]; head: number; neck: number;
   /** wing span from the shoulder (one side), inner chord, and how far the outer wing sweeps back */ span: number; chord: number; sweep: number;
   /** wingtip and back colours */ tip: number; back: number;

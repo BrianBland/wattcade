@@ -6,34 +6,18 @@
 // where the bridge scene ends; leaping eels and the torch cages are placed from here too. Chapter 3b (#193) rides on
 // along it: glyphs painted on loose rocks, then on columns lining the way, then the gate wall, where the drill goes in.
 import { GATE_LAYERS } from '../sim/belly';
-import { STORY } from '../sim/story';
+import { railM, scene } from '../sim/story';
 import { gradeAt } from '../sim/workout';
+import { hash2 as rnd } from '../voxel/noise';
+import { depthTable } from './depthTable';
 import { RouteSpline } from './route';
+import { lerp, smooth } from '../voxel/noise';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
-const railM = (id: string) => { const l = scene(id).length; return 'm' in l ? l.m : 0; };
 /** Rail metres: the cave ride, the bridge ride, and Toward the gate (#193) on along the bridge. */
-export const CAVE_M = railM('cavern'), BRIDGE_M = railM('bridge'), GATE_M = railM('toGate');
+export const CAVE_M = railM('cavern');
+const BRIDGE_M = railM('bridge'), GATE_M = railM('toGate');
 
-const DU = 0.5, U0 = -16, U1 = 4800, N = Math.round((U1 - U0) / DU) + 1;
-const idx = (u: number) => Math.max(0, Math.min(N - 1.001, (u - U0) / DU));
-const table = (f: (u: number) => number) => { const t = new Float64Array(N); for (let i = 0; i < N; i++) t[i] = f(U0 + i * DU); return t; };
-const read = (t: Float64Array, u: number) => { const f = idx(u), i = Math.floor(f), k = f - i; return t[i] + (t[i + 1] - t[i]) * k; };
-export const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
-/** Arc length along a centreline table from u = 0. */
-function arc(cx: Float64Array): Float64Array {
-  const t = new Float64Array(N), i0 = Math.round(-U0 / DU);
-  for (let i = i0 + 1; i < N; i++) t[i] = t[i - 1] + Math.hypot(DU, cx[i] - cx[i - 1]);
-  for (let i = i0 - 1; i >= 0; i--) t[i] = t[i + 1] - Math.hypot(DU, cx[i + 1] - cx[i]);
-  return t;
-}
-function uAt(S: Float64Array, s: number): number {
-  let lo = 0, hi = N - 1;
-  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; }
-  return U0 + (lo + Math.max(0, Math.min(1, (s - S[lo]) / (S[hi] - S[lo] || 1)))) * DU;
-}
+const DU = 0.5, U0 = -16, { n: N, table, read, arc, uAt } = depthTable(U0, 4800, DU);
 
 /** The cave winds: bends tight enough that the way on is always out of sight. Straight for the stone passage. */
 const caveSway = (u: number) => smooth(40, 140, u) * (9 * Math.sin(u / 38) + 4 * Math.sin(u / 17 + 1) - 4 * Math.sin(1));
@@ -62,7 +46,8 @@ export const floorY = (u: number) => read(Y, u);
 export const BRIDGE_Y = floorY(U_MOUTH), LAVA_Y = BRIDGE_Y - 20, WALL_TOP = BRIDGE_Y + 55;
 /** The bridge's rail: from the mouth to the gate landing. Magma fishing and the fan stand where the bridge scene ends. */
 export const BRIDGE = { s0: CAVE_M, s1: CAVE_M + BRIDGE_M + GATE_M, stand: CAVE_M + BRIDGE_M, half: 0.9, thickness: 0.55 };
-export const U_GATE = uOfS(BRIDGE.s1), HALL_END = U_GATE + 40;
+const U_GATE = uOfS(BRIDGE.s1);
+export const HALL_END = U_GATE + 40;
 /** The gate wall's face (u), on a multiple of 8 m so every LOD's voxels put the face exactly there (the painted
  *  inscription lies on it). The route ends just short of it. */
 export const GATE_U = Math.ceil((U_GATE + 20) / 8) * 8;
@@ -126,11 +111,8 @@ export function cavernSpan(id: 'cavern' | 'bridge' | 'magma' | 'fan' | 'toGate' 
   return [BRIDGE.stand, BRIDGE.stand];
 }
 
-/** A world point at depth u, `d` metres right of the centreline (travel is −z, so right is +x), on the floor. */
-export const cavePoint = (u: number, d: number) => ({ x: cx(u) + d, y: floorY(u), z: -u });
-
 /** Torch cages on the cave walls every 24 m of rail, alternating sides (the renderer lights the few ahead). */
-export interface Torch { s: number; u: number; side: number; x: number; y: number; z: number }
+interface Torch { s: number; u: number; side: number; x: number; y: number; z: number }
 export const TORCH_EVERY = 24;
 export function torchAt(k: number): Torch {
   const s = 10 + k * TORCH_EVERY, u = uOfS(s), side = k % 2 ? 1 : -1, { w } = caveSize(u);
@@ -142,8 +124,7 @@ export const TORCHES: readonly Torch[] = Array.from({ length: Math.floor((CAVE_M
 
 /** One eel's leap, in hall coordinates: from (lx0, u0) to (lx1, u1) on the lava, apex `h` m above it, looping every
  *  `period` s (airborne for `air` of it). Vaulters cross over the bridge. */
-export interface Leap { u0: number; lx0: number; u1: number; lx1: number; h: number; period: number; phase: number; air: number; vault: boolean }
-const rnd = (a: number, b: number) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+interface Leap { u0: number; lx0: number; u1: number; lx1: number; h: number; period: number; phase: number; air: number; vault: boolean }
 export const LEAP_EVERY = 30;
 export const LEAPS: readonly Leap[] = (() => {
   const out: Leap[] = [];
@@ -192,3 +173,5 @@ export function glyphPanel(st: GlyphStone): { x: number; y: number; z: number; w
   const h = st.kind === 'column' ? 4.8 : Math.min(1.8, st.top - LAVA_Y - 0.6), y = st.top - (st.kind === 'column' ? 1.6 : 0.25) - h / 2;
   return { x: st.face - st.side * 0.02, y, z: st.z, w: 2 * st.hz * 0.82, h, facing: -st.side };
 }
+
+export { smooth };

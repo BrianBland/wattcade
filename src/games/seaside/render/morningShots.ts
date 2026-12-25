@@ -7,12 +7,13 @@ import { STORY } from '../sim/story';
 import type { SeasideSnapshot } from '../sim/types';
 import { CH1, coastRoute, pierGeom, roadX, SEA_LEVEL, win, zOfS, bridge } from '../world/coastLayout';
 import { LAND_S } from './flightShots';
-import { easeArrive, easeArriveD, easeDepart, easeDepartD, legAt, morningLegs, onRoad, pointAhead, rideCam, STOPS, type Leg, type V3 } from './rideCam';
+import { easeArrive, easeArriveD, easeDepart, easeDepartD, legAt, lerpV, morningLegs, onRoad, rideCam, STOPS, v, type Leg, type V3 } from './rideCam';
+import { clamp01, lerp, smooth } from '../voxel/noise';
 
 export type { V3 } from './rideCam';
 export { rideCam } from './rideCam';
 
-export interface MorningFx {
+interface MorningFx {
   /** Title card: marine-layer fog, 1 = thick. */ fog: number;
   /** Title card: eyelids, 0 shut .. 1 open; the world out of focus, 0 sharp .. 1 blurred. */ lids: number; blur: number;
   /** Highway 1: the big white bird's glide 0..1 (null = not in the sky), where it is and which way it flies. */ bird: number | null;
@@ -20,7 +21,7 @@ export interface MorningFx {
   /** The sea going glassy 0..1. */ calm: number;
   /** Gulls on the pier's end posts: 0 sitting .. 1 gone (null = none in shot). */ gulls: number | null;
   /** The Big One's shadow sliding in under the pier 0..1 (null = none). */ shadow: number | null;
-  /** Yanked off the end 0..1; seconds since the splash (null = none); under water 0..1. */ yank: number; splash: number | null; under: number;
+  /** Seconds since the splash (null = none); under water 0..1. */ splash: number | null; under: number;
   /** Under: the dark 0..1, the ring of teeth closing 0..1, black 0..1. */ dark: number; mouth: number; black: number;
 }
 
@@ -34,16 +35,11 @@ export interface MorningShot {
   fx: MorningFx;
 }
 
-const NO_FX: MorningFx = { fog: 0, lids: 1, blur: 0, bird: null, calm: 0, gulls: null, shadow: null, yank: 0, splash: null, under: 0, dark: 0, mouth: 0, black: 0 };
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
+const NO_FX: MorningFx = { fog: 0, lids: 1, blur: 0, bird: null, calm: 0, gulls: null, shadow: null, splash: null, under: 0, dark: 0, mouth: 0, black: 0 };
 const add = (a: V3, b: V3, k = 1): V3 => v(a.x + b.x * k, a.y + b.y * k, a.z + b.z * k);
-const lerpV = (a: V3, b: V3, k: number): V3 => v(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
 
 /** Metres the title rolls you along the road from a standstill while your eyes open. */
-export const TITLE_ROLL = 200;
+const TITLE_ROLL = 200;
 
 /** How a ride scene lies on the coast: its rail (route metres its progress runs between: the scene's rail length), a leg
  *  riding off a stop at its start and/or one riding to a stop at its end, and where the eyes are at those stops. */
@@ -113,19 +109,19 @@ export function shopDoor(): V3 {
 }
 
 /** Where the rollers' crest looks: out over the coast opening up ahead (the creek mouth, the far point). */
-export function crestView(at: number): V3 {
+function crestView(at: number): V3 {
   const p = coastRoute().offset(at + 520, -260);
   return v(p.x, SEA_LEVEL + 14, p.z);
 }
 
 /** Crossing the bridge the eyes go across the gorge, up the creek valley inland (just over the parapet). */
-export function gorgeView(at: number): V3 {
+function gorgeView(at: number): V3 {
   const p = coastRoute().offset(at + 45, 55);
   return v(p.x, p.y - 6, p.z);
 }
 
 /** The title's eyelids at t seconds: shut, a slit, shut again, half open, a long blink, then open (a quick blink later). */
-export function titleLids(t: number): number {
+function titleLids(t: number): number {
   const keys: Array<[number, number]> = [[0, 0], [2.5, 0], [6, 0.32], [7.6, 0.04], [9, 0.04], [13.5, 0.62], [15.2, 0.12], [16, 0.12], [22, 1], [31, 1], [31.15, 0.05], [31.45, 1]];
   let i = 0;
   while (i < keys.length - 2 && keys[i + 1][0] <= t) i++;
@@ -161,7 +157,7 @@ export function bigOneView(t: number, pull: SeasideSnapshot['pull']): FishingVie
   const B = BIG_ONE, F = FISHING_DEFAULTS;
   const base: FishingView = {
     location: 'pier', phase: 'spot', phaseT: t, spot: 0, spots: [{ id: 'end', name: 'Off the end', x: 0, far: 1 }], cast: 1,
-    tension: 0, stamina: 1, twitch: false, nibbleAge: 99, caught: [], slot: 0, slots: 1, tries: 0, autoIn: -1,
+    tension: 0, stamina: 1, twitch: false, nibbleAge: 99, caught: [], slot: 0, slots: 1, autoIn: -1,
   };
   if (t < B.castAt) return base;
   if (t < B.castAt + F.castS) return { ...base, phase: 'cast', phaseT: t - B.castAt };
@@ -176,7 +172,7 @@ export function bigOneView(t: number, pull: SeasideSnapshot['pull']): FishingVie
 export function morningShot(s: Pick<SeasideSnapshot, 'sceneId' | 'sceneT' | 'speed' | 'pull'> & { scene: { progress: number }; fishing?: SeasideSnapshot['fishing'] }): MorningShot | null {
   // Optional shop outings use the same fishing rig and location as the corresponding story stop.
   const id = s.fishing && s.sceneId === 'shop1' ? 'turnout1' : s.fishing && s.sceneId === 'pierStand' ? 'pier' : s.sceneId;
-  const p = s.scene.progress, r = coastRoute(), P = pierGeom();
+  const p = s.scene.progress, P = pierGeom();
   if (!MORNING_WORLD.has(id)) return null;
   // timed scenes run on plan seconds (= scene time, and right after resuming mid-scene too)
   const t = p * (STORY.find((x) => x.id === id)?.planS ?? 0);
@@ -220,7 +216,7 @@ export function morningShot(s: Pick<SeasideSnapshot, 'sceneId' | 'sceneT' | 'spe
     case 'bigOne': {
       const B = BIG_ONE, c = bigOneCam(t);
       const fx: MorningFx = { ...NO_FX, calm: smooth(B.calmAt, B.calmAt + 12, t), gulls: smooth(B.gullsAt, B.gullsAt + 7, t),
-        shadow: t > B.shadowAt ? smooth(B.shadowAt, B.biteAt, t) : null, yank: c.yank, splash: c.splash, under: c.under };
+        shadow: t > B.shadowAt ? smooth(B.shadowAt, B.biteAt, t) : null, splash: c.splash, under: c.under };
       return { s: P.end, speed: 0, eye: c.eye, target: c.target, heading: pierEnd().fwd, bars: false, rod: c.yank < 0.9 ? 'bigOne' : null,
         place: { waterY: SEA_LEVEL, near: 9, reach: 34, spread: 6 }, fx };
     }

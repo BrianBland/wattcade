@@ -5,7 +5,7 @@ import type { VoxelGrid } from '../voxel/grid';
 import { fbm, hash2, noise2 } from '../voxel/noise';
 import type { ScatterRule } from './def';
 import type { Structure } from './coastBuild';
-import { approachLane, HALL, HEAD, headLocal, headWorld, islandRoute, islandSpan, PLATEAU_Y } from './islandLayout';
+import { approachLane, HALL, headLocal, headWorld, islandRoute, islandSpan, PLATEAU_Y } from './islandLayout';
 import { I } from './islandPalette';
 
 /** The head is designed in unit space (~15 units tall); metres per unit. */
@@ -14,7 +14,7 @@ const rnd = (a: number, b: number, c = 0) => hash2(a * 1.31 + c * 7.7, b * 0.73 
 
 /** The monkey head in unit space: x right, y up from the mouth floor (prototype y − 0.9), z out of the face (+ toward
  *  the rider). Palette index, 0 = open air inside it (mouth, eyes), −1 = not the head. */
-export function monkeyUnit(x: number, yy: number, z: number, wx: number, wy: number, wz: number): number {
+function monkeyUnit(x: number, yy: number, z: number, wx: number, wy: number, wz: number): number {
   const y = yy + 0.9;
   const dx = x, dy = y - 7.4, dz = z + 1.5;
   const head = (dx / 7.5) ** 2 + (dy / 7.6) ** 2 + (dz / 5) ** 2 < 1;
@@ -52,7 +52,7 @@ export function monkeyUnit(x: number, yy: number, z: number, wx: number, wy: num
 
 /** Inside the hall (local u across, y up from the floor, w along): hollow where it is open air. */
 const hallRoof = (u: number) => HALL.h - 5 * (u / HALL.half) ** 2;
-export const POOL = { u0: -11, u1: -3.8, w0: 40, w1: HALL.len - 34 };
+const POOL = { u0: -11, u1: -3.8, w0: 40, w1: HALL.len - 34 };
 export const PLINTH = { half: 2.6, w0: HALL.len - 13, w1: HALL.len - 6, h: 1.6 };
 /** Roof wells for the sun shafts: centres along w (at u = 0). */
 export const SHAFTS = [...Array.from({ length: Math.floor((HALL.len - 40) / 22) }, (_, i) => 34 + i * 22), HALL.len - 9.5];
@@ -199,10 +199,8 @@ function cutStone(g: VoxelGrid, x: number, y: number, z: number, tx: number, tz:
 }
 
 export function islandScatter(height: (x: number, z: number) => number): ScatterRule[] {
-  const sp = (id: Parameters<typeof islandSpan>[0]) => islandSpan(id);
-  const [bw0, bw1] = sp('boardwalk'), [cs0, cs1] = sp('cutStones'), [mm0, mm1] = sp('monkeyMouth'), beach = sp('beach')[0];
+  const [bw0, bw1] = islandSpan('boardwalk'), [cs0, cs1] = islandSpan('cutStones'), [mm0, mm1] = islandSpan('monkeyMouth'), beach = islandSpan('beach')[0];
   const off = (s: number, a: number, b: number) => s < a || s > b;
-  const clearOfTemple = (s: number) => s > mm0 + 20;
   // jungle thickens along the ride: 0 on the beach, 1 by the end of the stone road
   const jungle = (s: number) => Math.min(1, Math.max(0, (s - bw0 - 150) / (cs1 - bw0 - 600)));
   const route = islandRoute();
@@ -227,13 +225,12 @@ export function islandScatter(height: (x: number, z: number) => number): Scatter
       place: (g, p) => palm(g, p.x, Math.max(p.y, 0.2), p.z, 4 + (p.seed % 4), p.seed) },
     { // the driftwood fire on the beach: logs leaned into a cone, a ring of stones, ash (the flames are the renderer's)
       id: 'fire', every: 1e9, offset: beach, d: 0, voxel: 0.05,
-      place(g, p) {
+      place(g) {
         const c = FIRE(), y = height(c[0], c[2]);
         for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; g.wellipsoid([c[0] + Math.cos(a) * 0.75, y + 0.08, c[2] + Math.sin(a) * 0.75], [0.16, 0.12, 0.16], i % 2 ? I.emberRock : I.rock2); }
         g.wellipsoid([c[0], y + 0.02, c[2]], [0.55, 0.06, 0.55], I.ash);
         for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3; g.wsegment([c[0] + Math.cos(a) * 0.55, y + 0.05, c[2] + Math.sin(a) * 0.55], [c[0] + Math.cos(a) * 0.08, y + 0.75, c[2] + Math.sin(a) * 0.08], 0.06, i % 2 ? I.drift : I.drift2); }
         g.wsegment([c[0] + 1.6, y + 0.2, c[2] - 0.6], [c[0] + 0.6, y + 0.2, c[2] + 1.4], 0.22, I.drift); // a driftwood log to sit on
-        void p;
       },
     },
     { id: 'giants', every: 27, d: [9, 16], chance: 1, voxel: 0.35, skip: (s) => off(s, bw0 + 250, cs1 - 30),
@@ -243,7 +240,7 @@ export function islandScatter(height: (x: number, z: number) => number): Scatter
         if (approachLane(x, z) < 24 || underTemple(x, z)) return;
         giant(g, x, height(x, z), z, 16 + (p.seed % 10), 5 + (p.seed % 3), p.seed);
       } },
-    { id: 'understory', every: 5, d: [2.8, 7], voxel: 0.12, skip: (s) => off(s, bw0 + 120, mm1) || clearOfTemple(s + 40),
+    { id: 'understory', every: 5, d: [2.8, 7], voxel: 0.12, skip: (s) => off(s, bw0 + 120, mm1) || s > mm0 - 20,
       place(g, p) {
         if (hash2(p.s, 5, 91) > 0.25 + 0.75 * jungle(p.s)) return;
         const side = hash2(p.s, 6, 91) < 0.55 ? -1 : 1, x = p.x - p.tz * (side - 1) * p.d, z = p.z + p.tx * (side - 1) * p.d;
@@ -269,4 +266,3 @@ export const FIRE = (): [number, number, number] => {
   const r = islandRoute(), s = islandSpan('beach')[0], p = r.offset(s, -5.5), q = r.tangent(s);
   return [p.x + q.x * 4, 0, p.z + q.z * 4];
 };
-export { HEAD };

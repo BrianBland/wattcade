@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, testProfile, TimelineInput } from '../../../core';
-import { module } from '../index';
+import { TimelineInput } from '../../../core';
+import { sessionAt } from './fixtures';
 import { alignAt, FLIGHT_DEFAULTS, FLIGHT_START, flapPhase, inRibbon, reentryView, ribbonAt, ribbonFactor, steerFrom, stepFlight, WINGS } from '../sim/flight';
 import { STORY } from '../sim/story';
-import type { FlightView, SeasideSave, SeasideSnapshot } from '../sim/types';
+import type { FlightView } from '../sim/types';
 import { CYPRESS, cypressAt, flightShot, glideAt, glideCam, LAND_S, WINGS_LEN } from '../render/flightShots';
 import { rideCam, rideSpan } from '../render/morningShots';
 
@@ -113,11 +113,7 @@ describe('flight camera (#194)', () => {
 });
 
 describe('flight in the sim (#194)', () => {
-  const at = (sceneId: string, timeline: ConstructorParameters<typeof TimelineInput>[0] = []) => {
-    const save: SeasideSave = { v: 1, rides: 0, chapterSelect: false, checkpoint: { sceneId, progress: 0 } };
-    const s = createGameSession({ game: module, profile: testProfile({ gameData: { seaside: save } }), input: new TimelineInput(timeline), fake: { script: 'z2' }, seed: 1, simOpts: { skipMenu: true } });
-    return { s, snap: () => s.sim.snapshot() as SeasideSnapshot };
-  };
+  const at = (sceneId: string, timeline: ConstructorParameters<typeof TimelineInput>[0] = []) => sessionAt(sceneId, 0, 'z2', new TimelineInput(timeline));
 
   it('banking right carries you across; the wings still land and hand over to the Sunset ride untouched', () => {
     const r = at('wings', [{ t: 0.5, press: 'right' }]);

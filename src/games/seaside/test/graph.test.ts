@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseFtp, chapterPlanS, checkpointsOf, effortAt, makeGraph, planElapsed, resumePoint, routeAt, totalPlanS } from '../sim/graph';
+import { baseFtp, checkpointsOf, effortAt, makeGraph, planElapsed, resumePoint, routeAt } from '../sim/graph';
 import { STORY } from '../sim/story';
 
 const g = makeGraph(STORY);
@@ -13,9 +13,10 @@ describe('story graph', () => {
     expect(new Set(STORY.map((s) => s.kind))).toEqual(new Set(['ride', 'fish', 'shop', 'drill', 'cutscene', 'fan', 'flight']));
   });
   it('plans about 2 h in three 30–50 min chapters', () => {
-    expect(totalPlanS(g) / 60).toBeGreaterThan(108);
-    expect(totalPlanS(g) / 60).toBeLessThan(132);
-    for (const c of [0, 1, 2] as const) { expect(chapterPlanS(g, c) / 60).toBeGreaterThanOrEqual(30); expect(chapterPlanS(g, c) / 60).toBeLessThanOrEqual(50); }
+    const at = [...g.chapterStart, STORY.length].map((i) => g.planT0[i] / 60);
+    expect(at[3]).toBeGreaterThan(108);
+    expect(at[3]).toBeLessThan(132);
+    for (const c of [0, 1, 2] as const) { expect(at[c + 1] - at[c]).toBeGreaterThanOrEqual(30); expect(at[c + 1] - at[c]).toBeLessThanOrEqual(50); }
   });
   it('effort plans sum to the scene duration', () => {
     for (const s of STORY) expect(s.effort.reduce((a, [d]) => a + d, 0), s.id).toBeCloseTo(s.planS, 0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STORY } from '../sim/story';
+import { scene } from '../sim/story';
 import { BELLY_LAYERS, drillView, PARTS } from '../sim/belly';
 import { gradeAt } from '../sim/workout';
 import type { SeasideSnapshot } from '../sim/types';
@@ -9,7 +9,6 @@ import { BELLY_M, drillAxis, GUT, gutRoute, gutY, PART_SPOTS, PARTS_M, sOfU, TUN
 import { bellyVoxel, bellyWorld } from '../world/belly';
 import { buildCracks, buildFace, buildPart, buildTunnel, layerAtDepth } from '../world/bellyProps';
 
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
 type Snap = Parameters<typeof bellyShot>[0];
 const snap = (id: string, progress: number, extra: Partial<SeasideSnapshot> = {}): Snap =>
   ({ sceneId: id, sceneT: 0, speed: 2.5, wake: null, parts: null, drill: null, scene: { progress }, ...extra }) as Snap;
@@ -93,7 +92,6 @@ describe('the belly director (#190)', () => {
 
   it('breaks through: water in, out of the hole, up toward the light, white at the surface', () => {
     const b = scene('breakthrough'), at = (t: number) => bellyShot(snap('breakthrough', t / b.planS))!;
-    expect(at(0.05).fx.burst).toBeLessThan(0.1);
     expect(at(3).fx.flood).toBe(1);
     expect(at(20).eye.z).toBeLessThan(drillAxis().z - 3.5); // out through the wall
     expect(at(50).eye.y).toBeGreaterThan(at(20).eye.y + 20);

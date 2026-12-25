@@ -26,7 +26,6 @@ export interface CorridorDef {
   /** Ground corridors that cross a void for part of their length (bridge decks, piers): true where s spans. */
   span?(s: number): boolean;
   /** Bed thickness under the surface (m). */ thickness: number;
-  /** Terrain is carved this high above the surface (m), so nothing pokes through. */ clearance: number;
   /** Ground corridors: walls this deep (m) at the edges to meet the terrain. */ edgeSkirt?: number;
   /** Voxel size near the rider and past `near` metres (m). */ voxel?: number; farVoxel?: number; near?: number;
   /** Segment length along the route (m) and how far ahead/behind segments are kept. */ seg?: number; range?: number;
@@ -49,7 +48,7 @@ export interface TerrainFill {
   decor?: { grid: VoxelGrid; density: number };
 }
 
-export type TerrainDef =
+type TerrainDef =
   | { kind: 'height'; fill(g: VoxelGrid, reg: Region, o: TerrainFill): void; /** surface height incl. water */ height(x: number, z: number): number }
   | { kind: 'shape'; y0: number; y1: number; /** palette index of the voxel centred at (x, y, z), 0 = empty */ voxel(x: number, y: number, z: number): number };
 
@@ -62,11 +61,10 @@ export interface ScatterRule {
   place(g: VoxelGrid, p: { x: number; y: number; z: number; s: number; d: number; tx: number; tz: number; seed: number }): void;
 }
 
-export interface SkyDef {
+interface SkyDef {
   zenith: number; horizon: number; fog: number; fogDensity: number;
   /** Direction toward the sun. */ sunDir: readonly [number, number, number]; sunColor: number; sunI: number;
   hemiSky: number; hemiGround: number; hemiI: number;
-  /** Point lights (bioluminescence, lava glow). */ lights?: Array<{ p: readonly [number, number, number]; color: number; intensity: number; dist: number }>;
   /** Flat backdrop plane under the world (open sea), at y. */ plane?: { y: number; color: number };
   /** Live sun shadows for props. */ shadows?: boolean;
 }
@@ -99,7 +97,7 @@ export interface WorldDef {
   lod?: Partial<LodDef>;
 }
 
-export const LOD_DEFAULTS: LodDef = {
+const LOD_DEFAULTS: LodDef = {
   res: 32, minTile: 4, splitK: 0.85, skirt: 2, flatAOFrom: 1, routeAlpha: 3, hysteresis: 1.3, fade: 0.5, decor: 0.25, decorMax: 0.25, cluster: 2,
 };
 export const lodOf = (w: WorldDef): LodDef => ({ ...LOD_DEFAULTS, ...w.lod });

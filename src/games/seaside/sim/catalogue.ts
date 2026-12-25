@@ -1,10 +1,11 @@
+import { clamp01 } from '../voxel/noise';
 // The fish catalogue: what bites at each fishing stop, how heavy it runs and what Lou pays for it (#188 banks it).
 // Pure data plus the pick; the sprint itself stays sized by the story plan (`PullPlan.size`).
 
 export type FishId = 'perch' | 'greenling' | 'rockfish' | 'lingcod' | 'parrotfish' | 'tang' | 'magmaEel';
 export type FishingLocation = 'turnout' | 'pier' | 'beach' | 'lava';
 
-export interface FishKind {
+interface FishKind {
   id: FishId; name: string;
   /** Weight range (kg) and body length range (m, for the model). */
   kg: [number, number]; lenM: [number, number];
@@ -62,7 +63,6 @@ export interface FishCatch {
   credit: number;
 }
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * clamp01(k);
 
 /**

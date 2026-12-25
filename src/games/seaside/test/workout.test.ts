@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { effortAt } from '../sim/graph';
-import { STORY } from '../sim/story';
+import { STORY, scene } from '../sim/story';
 import type { Scene, TrainerPlan } from '../sim/types';
 import { cadenceRate, gradeAt, pullLevel, sceneCommand, WORKOUT_DEFAULTS as W, type TrainerState } from '../sim/workout';
 
 const startEffort = (sc: Scene) => effortAt(sc, 0);
-const scene = (id: string) => STORY.find((s) => s.id === id)!;
 const st = (sc: Scene, p: number, extra: Partial<TrainerState> = {}): TrainerState =>
   ({ p, planT: p * sc.planS, sceneT: p * sc.planS, crankRevs: p * sc.planS * 1.5, pull: null, released: false, ...extra });
 const grades = (sc: Scene) => {

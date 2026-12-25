@@ -11,7 +11,7 @@ import { approachLane, islandRoute, islandSpan, radialH, SEA_Y, SHORE_R } from '
 import { hallCap, islandScatter, islandStructures, underTemple } from './islandBuild';
 import { I, ISLE } from './islandPalette';
 
-export const ISLAND_BOUNDS: Region = { x0: -1150, x1: 1150, z0: -1150, z1: 1150 };
+const ISLAND_BOUNDS: Region = { x0: -1150, x1: 1150, z0: -1150, z1: 1150 };
 const WATER = new Set([I.deep, I.sea, I.sea2, I.shallow, I.foam, I.foam2, I.reef, I.reef2, I.reef3, I.reef4, I.reefSand, I.pool, I.pool2]);
 
 /** Ground height: the radial profile plus a little texture (none on the plateau's approach lane). */
@@ -112,7 +112,7 @@ function islandSurface(): SurfaceFn {
   };
 }
 
-export const ISLAND_SKY = {
+const ISLAND_SKY = {
   zenith: 0x4a9fe0, horizon: 0xe6f0ea, fog: 0xd6e6e2, fogDensity: 0.0012,
   sunDir: [-0.3, 0.88, 0.36] as const, sunColor: 0xfff2d6, sunI: 2.7, hemiSky: 0xc6e4f2, hemiGround: 0x6a7a4a, hemiI: 1.0,
   plane: { y: SEA_Y - 0.5, color: ISLE.hex.deep }, shadows: true,
@@ -126,7 +126,7 @@ export function islandWorld(): WorldDef {
     bounds: ISLAND_BOUNDS, route, eye: 1.55, rig: { lane: 0, gaze: { ahead: 30, d: 0, dy: -0.6 } },
     terrain: { kind: 'height', fill: fillIsland, height },
     corridor: {
-      half: 2.4, support: 'ground', span: (s) => s < bwEnd, thickness: 0.3, clearance: 5, edgeSkirt: 0.4, voxel: 0.125, farVoxel: 0.5, near: 160, seg: 32, range: 900,
+      half: 2.4, support: 'ground', span: (s) => s < bwEnd, thickness: 0.3, edgeSkirt: 0.4, voxel: 0.125, farVoxel: 0.5, near: 160, seg: 32, range: 900,
       surface: islandSurface(),
       graded: { end: route.length },
     },

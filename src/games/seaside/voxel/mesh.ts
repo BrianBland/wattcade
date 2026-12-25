@@ -11,8 +11,6 @@ export interface MeshOpts {
   jitter?: number;
   /** Brightness by number of occluders 3..0 (index = 3 − occluders). */
   ao?: readonly [number, number, number, number];
-  /** Optional per-palette-index jitter override (e.g. 0 for water). */
-  jitterFor?: (v: number) => number | undefined;
   /** Mesh only voxels passing this test (others still occlude), e.g. to split water into its own material. */
   include?: (v: number) => boolean;
   /** Merge equal faces into rectangles (voxel/greedy.ts); jitter must then come from voxelMaterial(). */
@@ -21,13 +19,13 @@ export interface MeshOpts {
   remap?: Uint8Array;
   /** Greedy only: skip ambient occlusion (distant LODs, where it is invisible) so everything merges. */
   flatAO?: boolean;
-  /** Greedy only: bake sun visibility (0..1) sampled at each voxel face centre (world metres); quantized to quarters, faces never merge across a change. */
+  /** Greedy only: bake sun visibility (0..1) sampled at each voxel face centre (world metres); quantized to thirds, faces never merge across a change. */
   sunVis?: (x: number, y: number, z: number) => number;
 }
 
 export const DEFAULT_AO = [0.52, 0.7, 0.86, 1] as const;
 
-class Buf {
+export class Buf {
   a: Float32Array; n = 0;
   constructor(cap: number) { this.a = new Float32Array(cap); }
   push3(x: number, y: number, z: number) {
@@ -44,7 +42,7 @@ export function hash3(x: number, y: number, z: number): number {
 }
 
 // For each of 6 faces: axis, sign. u/v are the other two axes in cyclic order so u × v = +axis.
-const FACES: Array<[0 | 1 | 2, 1 | -1]> = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]];
+export const FACES: Array<[0 | 1 | 2, 1 | -1]> = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]];
 
 export function meshChunk(grid: VoxelGrid, chunkKey: number, opts: MeshOpts): MeshData {
   const data = grid.chunks.get(chunkKey);
@@ -60,8 +58,7 @@ export function meshChunk(grid: VoxelGrid, chunkKey: number, opts: MeshOpts): Me
     const v = data[(lx * CHUNK + ly) * CHUNK + lz];
     if (!v || (opts.include && !opts.include(v))) continue;
     const x = cx * CHUNK + lx, y = cy * CHUNK + ly, z = cz * CHUNK + lz;
-    const j = opts.jitterFor?.(v) ?? J;
-    const bright = 1 + (hash3(x, y, z) * 2 - 1) * j;
+    const bright = 1 + (hash3(x, y, z) * 2 - 1) * J;
     const r = pal[v * 3] * bright, g = pal[v * 3 + 1] * bright, b = pal[v * 3 + 2] * bright;
     for (const [a, sg] of FACES) {
       p[0] = x; p[1] = y; p[2] = z; p[a] += sg;

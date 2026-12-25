@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STORY } from '../sim/story';
-import { ANGEL, angelEye, angelU, CLIFF, cliffEye, endingShot, EYE, LIFT_S, louCar, SUNWARD } from '../render/endingShots';
+import { ANGEL, angelEye, angelU, CLIFF, cliffEye, endingShot, LIFT_S, louCar, SUNWARD } from '../render/endingShots';
+import { EYE } from '../render/rideCam';
 import { endCredits, END_TITLE, endTitle } from '../render/layout';
 import { LAND_S } from '../render/flightShots';
 import { rideCam, rideSpan } from '../render/morningShots';

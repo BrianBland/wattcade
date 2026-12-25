@@ -1,6 +1,6 @@
 // Rail pace: virtual speed from power, gently nudged toward the story's planned time.
 
-export interface PaceTuning {
+interface PaceTuning {
   /** Speed ∝ (power / planned power)^exponent; 1/3 matches air drag. */
   exponent: number;
   /** Nudge per second behind (+) or ahead (−) of the plan. */

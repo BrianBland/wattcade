@@ -1,5 +1,5 @@
 // Pure tile builder (no three.js, no DOM): runs on the main thread or inside tileWorker.ts. Three job kinds:
-//   tile  — a quadtree terrain square (heightfield or shape function), corridor carved out
+//   tile  — a quadtree terrain square (heightfield with the corridor carved out, or shape function)
 //   road  — a stretch of the path corridor along route distance [s0, s0 + len) at a fixed voxel size
 //   props — the route scatter for [s0, s0 + len) (live-shadow casters)
 import { VoxelGrid } from '../voxel/grid';
@@ -18,10 +18,8 @@ export type TileJob =
 
 export type PartRole = 'land' | 'water' | 'decor' | 'glow' | 'prop' | 'road';
 /** One mesh of a tile: what it is and its voxel size (sets the material). */
-export interface TilePart { role: PartRole; voxel: number; mesh: MeshData }
+interface TilePart { role: PartRole; voxel: number; mesh: MeshData }
 export interface TileData { parts: TilePart[]; ms: number }
-
-const now = () => globalThis.performance?.now() ?? 0;
 
 export class TileBuilder {
   readonly lod: LodDef;
@@ -35,9 +33,9 @@ export class TileBuilder {
   }
 
   build(job: TileJob): TileData {
-    const t0 = now();
+    const t0 = performance.now();
     const parts = job.kind === 'tile' ? this.tile(job.x0, job.z0, job.S) : job.kind === 'road' ? this.road(job.s0, job.len, job.voxel) : this.props(job.s0, job.len);
-    return { parts, ms: now() - t0 };
+    return { parts, ms: performance.now() - t0 };
   }
 
   private tile(x0: number, z0: number, S: number): TilePart[] {
@@ -53,12 +51,8 @@ export class TileBuilder {
       const n = Math.round(S / s), iy0 = Math.floor(y0 / s), iy1 = Math.ceil(y1 / s);
       for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) {
         const wx = x0 + (i + 0.5) * s, wz = z0 + (k + 0.5) * s;
-        // the path's carved slab in this column (nothing solid between its bed and its clearance)
-        const r = nearPath ? w.route.nearest(wx, wz, c!.half + 0.5) : null;
-        const lo = r && Math.abs(r.d) < c!.half + 0.25 ? r.y - c!.thickness : Infinity, hi = r ? r.y + c!.clearance : -Infinity;
         for (let y = iy0; y < iy1; y++) {
           const wy = (y + 0.5) * s;
-          if (wy > lo && wy < hi) continue;
           const v = voxel(wx, wy, wz);
           if (v) g.set(i, y, k, v);
         }

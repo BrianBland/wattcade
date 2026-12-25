@@ -5,7 +5,7 @@ import { castTarget, fishPose } from '../render/fishingPose';
 const view = (phase: FishPhase, phaseT: number, extra: Partial<FishingView> = {}): FishingView => ({
   location: 'turnout', phase, phaseT, spot: 1,
   spots: [{ id: 'a', name: 'A', x: -0.6, far: 0.3 }, { id: 'b', name: 'B', x: 0.2, far: 0.8 }],
-  cast: 0.6, tension: 0, stamina: 1, twitch: false, nibbleAge: 99, caught: [], slot: 0, slots: 2, tries: 0, autoIn: -1,
+  cast: 0.6, tension: 0, stamina: 1, twitch: false, nibbleAge: 99, caught: [], slot: 0, slots: 2, autoIn: -1,
   ...extra,
 });
 const FISH = { id: 'perch' as const, name: 'Surf perch', kg: 0.5, lenM: 0.25, value: 3, size: 0.4, credit: 1 };

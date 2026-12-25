@@ -11,7 +11,7 @@ slab.box(0, 0, 0, 31, 15, 31, 1);
 const terrain = new VoxelGrid(0.5);
 for (let x = -2; x < 34; x++) for (let z = -2; z < 34; z++) {
   const h = 4 + Math.floor(hash3(x, 0, z) * 8);
-  terrain.column(x, z, 0, h, 1);
+  terrain.box(x, 0, z, x, h, z, 1);
 }
 const sparse = new VoxelGrid(0.5);
 for (let i = 0; i < 32; i += 4) sparse.set(i, i, i, 1);

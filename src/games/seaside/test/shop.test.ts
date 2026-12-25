@@ -45,7 +45,7 @@ describe('shop story integration', () => {
     const f = fixture('pier', { extras: ['bucketHat'] }, script);
     until(f, () => f.snap().sceneId === 'bigOne', 1600);
     expect(f.snap().economy).toMatchObject({ rod: 'deep', extras: [], cash: 0 });
-    expect(f.events.find((e) => e.type === 'bigOneReady')?.data).toEqual({ rod: 'deep', ready: true });
+    expect(f.events.find((e) => e.type === 'bigOneReady')?.data).toEqual({ rod: 'deep' });
   });
   it('an idle bonus turnout ends after exactly three minutes, is offered once, and never blocks credit', () => {
     const f = fixture('shop1', null, 'idle'); f.send('bonus');

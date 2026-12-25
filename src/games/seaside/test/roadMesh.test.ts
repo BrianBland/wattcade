@@ -10,6 +10,15 @@ import { boardwalkSurface, stoneSurface } from '../world/corridor';
 const route = new RouteSpline([[0, 0, 0], [0, 4, -40], [0, 0, -80]], 1);
 const c: CorridorDef = { ...flatCorridor, graded: { end: route.length } };
 const vert = (m: MeshData, i: number) => [...m.positions.slice(i * 3, i * 3 + 3)];
+const winding = (m: MeshData) => {
+  for (let i = 0; i < m.indices.length; i += 3) {
+    const [a, b, cc] = m.indices.slice(i, i + 3).map((v) => v * 3);
+    const u = [0, 1, 2].map((j) => m.positions[b + j] - m.positions[a + j]);
+    const v = [0, 1, 2].map((j) => m.positions[cc + j] - m.positions[a + j]);
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    expect(n.reduce((sum, value, j) => sum + value * m.normals[a + j], 0)).toBeGreaterThan(0);
+  }
+};
 
 describe('graded voxel road', () => {
   it('follows continuous grade through crests with no voxel rounding or isolated bumps', () => {
@@ -43,13 +52,7 @@ describe('graded voxel road', () => {
 
   it('has outward triangle winding consistent with its normals, walls facing away from the road', () => {
     const m = meshRoad(route, c, 10, 12, 0.125, PAL.linear);
-    for (let i = 0; i < m.indices.length; i += 3) {
-      const [a, b, cc] = m.indices.slice(i, i + 3).map((v) => v * 3);
-      const u = [0, 1, 2].map((j) => m.positions[b + j] - m.positions[a + j]);
-      const v = [0, 1, 2].map((j) => m.positions[cc + j] - m.positions[a + j]);
-      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-      expect(n.reduce((sum, value, j) => sum + value * m.normals[a + j], 0)).toBeGreaterThan(0);
-    }
+    winding(m);
     for (let i = 0; i < m.positions.length / 3; i++) {
       const x = m.positions[i * 3], nx = m.normals[i * 3];
       if (Math.abs(x) > c.half - 1e-6 && Math.abs(nx) > 0.5) expect(Math.sign(nx)).toBe(Math.sign(x));
@@ -110,15 +113,6 @@ describe('graded voxel road', () => {
     const stone = stoneSurface({ stone: [P.rock, P.grass], mortar: P.dirt });
     // planks only within 1 m of the centre line: empty cells beyond
     const narrow: CorridorDef = { ...c, surface: (d, s, below, r, v) => (Math.abs(d) > 1 ? { dy: 0, c: 0 } : planks(d, s, below, r, v)) };
-    const winding = (m: MeshData) => {
-      for (let i = 0; i < m.indices.length; i += 3) {
-        const [a, b, cc] = m.indices.slice(i, i + 3).map((v) => v * 3);
-        const u = [0, 1, 2].map((j) => m.positions[b + j] - m.positions[a + j]);
-        const v = [0, 1, 2].map((j) => m.positions[cc + j] - m.positions[a + j]);
-        const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        expect(n.reduce((sum, value, j) => sum + value * m.normals[a + j], 0)).toBeGreaterThan(0);
-      }
-    };
 
     it('keeps tops on the grade and steps plank gaps with risers facing into the gap', () => {
       const m = meshRoad(route, narrow, 20, 22, 0.125, PAL.linear);

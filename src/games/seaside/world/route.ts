@@ -2,7 +2,7 @@
 // Pure (no three.js): used by the streamer, the corridor carver, sun-shadow patches and the camera rail.
 // Signed lateral offset d is + to the right of the direction of travel.
 
-export interface RoutePoint { x: number; y: number; z: number }
+interface RoutePoint { x: number; y: number; z: number }
 export interface Nearest { s: number; d: number; y: number; dist: number }
 
 const GROUP = 32; // segments per bounding-box group (distance queries prune by group)
@@ -63,14 +63,6 @@ export class RouteSpline {
     }
   }
 
-  /** A route sampled from a curve given as x(z), y(z) (the coast road runs along −z). */
-  static alongZ(x: (z: number) => number, y: (z: number) => number, z0: number, z1: number, step = 4): RouteSpline {
-    const pts: Array<[number, number, number]> = [];
-    const n = Math.ceil(Math.abs(z1 - z0) / step), dz = (z1 - z0) / n;
-    for (let i = 0; i <= n; i++) { const z = z0 + dz * i; pts.push([x(z), y(z), z]); }
-    return new RouteSpline(pts, step);
-  }
-
   private seg(s: number): number {
     const ss = this.ss;
     if (s <= 0) return 0;
@@ -81,12 +73,9 @@ export class RouteSpline {
   }
 
   /** Position at arc length s (clamped to the route). */
-  at(s: number, out: RoutePoint = { x: 0, y: 0, z: 0 }): RoutePoint {
+  at(s: number): RoutePoint {
     const i = this.seg(s), L = this.ss[i + 1] - this.ss[i] || 1, t = Math.max(0, Math.min(1, (s - this.ss[i]) / L));
-    out.x = this.xs[i] + (this.xs[i + 1] - this.xs[i]) * t;
-    out.y = this.ys[i] + (this.ys[i + 1] - this.ys[i]) * t;
-    out.z = this.zs[i] + (this.zs[i + 1] - this.zs[i]) * t;
-    return out;
+    return { x: this.xs[i] + (this.xs[i + 1] - this.xs[i]) * t, y: this.ys[i] + (this.ys[i + 1] - this.ys[i]) * t, z: this.zs[i] + (this.zs[i + 1] - this.zs[i]) * t };
   }
 
   /** Horizontal unit tangent (direction of travel) at s. */

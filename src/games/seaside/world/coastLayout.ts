@@ -53,7 +53,7 @@ export const spurW = (z: number, sp: (typeof SPURS)[number]) => Math.exp(-(((z -
 export const spurK = (z: number) => SPURS.reduce((a, sp) => a + spurW(z, sp), 0);
 /** Where the road crosses the creek gorge on the arch bridge. The road swings 120 m inland across it (east of south),
  *  so from the rollers' crest the bridge is seen at an angle, arch and all. */
-export const BRIDGE_Z = -5155;
+const BRIDGE_Z = -5155;
 const bridgeSwing = (z: number) => 60 * Math.tanh((BRIDGE_Z - z) / 70);
 /** Highway centre-line x(z). */
 export const roadX = (z: number) => 90 * (Math.cos(z / 360) - 1) + 6 * (Math.sin(z / 75 + 1) - Math.sin(1)) - SPURS.reduce((a, sp) => a + sp.out * 0.8 * spurW(z, sp), 0) + bridgeSwing(z);
@@ -101,7 +101,7 @@ export const TOWN_Y = SEA_LEVEL + 8 + 0.0625;
 
 /** The rollers' grade profile (the scene's trainer profile in story.ts: [progress, grade %]), laid along the road. */
 export const ROLLERS_PROFILE: ReadonlyArray<readonly [number, number]> = [[0, 0.5], [0.3, 4], [0.55, 4], [0.65, 0], [0.8, -3], [1, -1]];
-export const ROLLERS = { s0: CH1.turnout + 28, s1: CH1.shop - 28 };
+const ROLLERS = { s0: CH1.turnout + 28, s1: CH1.shop - 28 };
 
 /** Grade (%) keyframes along the highway; the descent into the harbour is solved so the town sits at TOWN_Y. */
 function gradeKeys(descent: number): Array<[number, number]> {
@@ -134,7 +134,7 @@ const elevAt = (s: number) => { const f = Math.max(0, Math.min(ELEV.length - 1.0
 export const win = (s: number, a: number, b: number, e: number) => smooth(a - e, a + e, s) * (1 - smooth(b - e, b + e, s));
 
 // ---- pullouts on the sea side: the van's turnout, Turnout 1, Lou's lot ----
-export interface Pullout { s0: number; s1: number; /** extra width toward the sea (m) */ depth: number }
+interface Pullout { s0: number; s1: number; /** extra width toward the sea (m) */ depth: number }
 /** The parked van's turnout near the start (panel 02), by z (the fishing dev page still uses it). */
 export const TURNOUT = { z0: -84, z1: -56 };
 export const PULLOUTS: Pullout[] = [
@@ -149,17 +149,17 @@ export const townAt = (s: number) => win(s, CH1.junction - CH1.townBefore, CH1.j
 
 // ---- the creek gorge under the arch bridge ----
 /** The gorge runs inland to the north-east, square to the bridge: its centre line is z = z0 + (x − x0) · slope. */
-export const GORGE = { z: BRIDGE_Z, x: roadX(BRIDGE_Z), slope: 0.85, floor: 7, wall: 1.25 };
+const GORGE = { z: BRIDGE_Z, x: roadX(BRIDGE_Z), slope: 0.85, floor: 7, wall: 1.25 };
 const GORGE_COS = 1 / Math.hypot(1, GORGE.slope);
 /** Across-gorge distance (m) of (x, z) from its centre line, signed (+ = north). */
 export const gorgeOff = (x: number, z: number) => (z - GORGE.z - (x - GORGE.x) * GORGE.slope) * GORGE_COS;
-/** Height of the gorge surface at (x, z), d metres from the road (+∞ outside it); `bed` is the creek bed's height there. */
-export function gorgeAt(x: number, z: number, d: number): { h: number; bed: number; floor: boolean } {
+/** Height of the gorge surface at (x, z), d metres from the road (+∞ outside it). */
+export function gorgeAt(x: number, z: number, d: number): { h: number; floor: boolean } {
   const g = GORGE, bed = SEA_LEVEL + 0.5 + Math.max(0, d - 12) * 0.05 + Math.max(0, d - 220) * 0.15 - Math.max(0, -d - 18) * 0.08;
   const wobble = (fbm(d / 40, 3.1, 2, 71) - 0.5) * 14 + (fbm(z / 9, d / 9, 2, 72) - 0.5) * 3;
   const half = g.floor + Math.max(0, d) * 0.04, off = Math.abs(gorgeOff(x, z) + wobble * (0.3 + Math.min(1, Math.abs(d) / 200)));
   const h = bed + Math.max(0, off - half) * g.wall + (fbm(z / 7, d / 7, 2, 73) - 0.5) * 2.5 * smooth(half, half + 4, off);
-  return { h, bed, floor: off <= half + 0.5 };
+  return { h, floor: off <= half + 0.5 };
 }
 
 /** Wiggle on top of the planned elevation: full on the open highway, softer on the rollers, none where it's built up. */
@@ -178,8 +178,7 @@ export const edgeD = (z: number) => {
 
 // ---- the ridden route: the highway, then a left turn down the harbour street and out along the pier ----
 const ROUTE_Z0 = 40;
-export interface PierGeom { /** route metres */ junction: number; street: number; start: number; end: number; y: number;
-  /** heading of the street and pier (unit, horizontal) and the point where the turn ends */ dir: { x: number; z: number }; turnEnd: { x: number; z: number } }
+interface PierGeom { /** route metres */ junction: number; street: number; start: number; end: number; y: number }
 let built: { route: RouteSpline; pier: PierGeom } | null = null;
 function build() {
   const zj = zOfS(CH1.junction), pts: Array<[number, number, number]> = [];
@@ -192,7 +191,7 @@ function build() {
   pts.push([edgeX - CH1.pierLen, y, z0]);
   const route = new RouteSpline(pts, 4);
   const jS = route.nearest(xj, zj, 8)!.s, startS = route.nearest(edgeX, z0, 8)!.s;
-  const pier: PierGeom = { junction: jS, street: route.nearest(x0, z0, 8)!.s, start: startS, end: route.length, y, dir: { x: -1, z: 0 }, turnEnd: { x: x0, z: z0 } };
+  const pier: PierGeom = { junction: jS, street: route.nearest(x0, z0, 8)!.s, start: startS, end: route.length, y };
   return { route, pier };
 }
 export const coastRoute = () => (built ??= build()).route;

@@ -39,8 +39,8 @@ export function glyphPath(g: Pick<CanvasPath, 'moveTo' | 'lineTo' | 'arc' | 'qua
 }
 
 /** A glyph placed on the panel: centre (x, y), box w × h, turned `rot` rad, `pig` indexes the paint list. */
-export interface RunePlace { x: number; y: number; w: number; h: number; rot: number; seed: number; pig: number }
-export interface RuneLayout { runes: RunePlace[]; dots: Array<[number, number, number]> }
+interface RunePlace { x: number; y: number; w: number; h: number; rot: number; seed: number; pig: number }
+interface RuneLayout { runes: RunePlace[]; dots: Array<[number, number, number]> }
 
 /** Lay out an inscription on a W × H px panel (`cell` a typical glyph height): ragged lines, each its own height (now
  *  and then a line of great glyphs), glyphs of varied width in words split by dots; then the gaps (line ends, between

@@ -1,4 +1,4 @@
-// First-person props in camera-local metres (camera looks down −z): gloves, drop bars, the fishing rod, and a leaned bike.
+// First-person props in camera-local metres (camera looks down −z): gloves, drop bars, the fishing rod, a bike and a bobber.
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
 
@@ -66,8 +66,8 @@ export function buildBars(): VoxelGrid {
   return g;
 }
 
-/** Spinning rod held in the right hand, left hand on the reel crank. Origin = right hand. Returns the tip in grid-local metres. */
-export function buildRod(dir: readonly [number, number, number], len = 2.1, blank = true): { grid: VoxelGrid; tip: [number, number, number] } {
+/** Handle of the spinning rod held in the right hand, left hand on the reel crank (blank: buildRodPiece). Origin = right hand. */
+export function buildRod(dir: readonly [number, number, number]): VoxelGrid {
   const g = new VoxelGrid(0.007);
   const n = Math.hypot(...dir), d = dir.map((v) => v / n) as [number, number, number];
   const at = (t: number) => [d[0] * t, d[1] * t, d[2] * t] as const;
@@ -75,13 +75,6 @@ export function buildRod(dir: readonly [number, number, number], len = 2.1, blan
   g.wsegment(at(-0.32), at(-0.02), 0.017, K.cork);
   for (let t = -0.3; t < 0; t += 0.06) g.wsegment(at(t), at(t + 0.006), 0.0175, K.cork2);
   g.wsegment(at(-0.02), at(0.07), 0.013, K.reel);
-  // blank, tapering, with white thread wraps
-  const steps = blank ? 40 : 0;
-  for (let i = 0; i < steps; i++) {
-    const t0 = 0.07 + (len - 0.07) * (i / steps), t1 = 0.07 + (len - 0.07) * ((i + 1) / steps);
-    const r = 0.011 - 0.0075 * (i / steps);
-    g.wsegment(at(t0), at(t1), Math.max(r, 0.0036), i % 7 === 3 ? K.wrap : i % 2 ? K.rod : K.rod2);
-  }
   // reel under the rod
   const reelC = [at(0.03)[0], at(0.03)[1] - 0.06, at(0.03)[2]];
   g.wsegment(at(0.03), reelC, 0.006, K.reel);
@@ -97,8 +90,7 @@ export function buildRod(dir: readonly [number, number, number], len = 2.1, blan
   const knob = [reelC[0] - 0.065, reelC[1] - 0.035, reelC[2] + 0.012];
   g.wellipsoid([knob[0] - 0.02, knob[1] - 0.01, knob[2] + 0.02], [0.034, 0.028, 0.044], K.glove);
   g.wsegment([knob[0] - 0.03, knob[1] - 0.02, knob[2] + 0.06], [knob[0] - 0.1, knob[1] - 0.12, knob[2] + 0.36], 0.036, K.warmer2);
-  const tip = at(len) as unknown as [number, number, number];
-  return { grid: g, tip: [tip[0], tip[1], tip[2]] };
+  return g;
 }
 
 /** One straight piece of rod blank along local +y (for an articulated, bendable rod). */
@@ -113,35 +105,33 @@ export function buildRodPiece(len: number, r0: number, r1: number, wrapAt: numbe
   return g;
 }
 
-/** A road bike standing on its wheels, leaned slightly; origin = ground under the bottom bracket, facing −z. */
-export function buildBike(g: VoxelGrid, base: readonly number[], lean = 0.12) {
-  const [bx, by, bz] = base;
-  const L = (p: readonly number[]) => [bx + p[0] + p[1] * lean, by + p[1], bz + p[2]];
+/** A road bike standing on its wheels, upright; origin = ground under the bottom bracket, facing −z. */
+export function buildBike(g: VoxelGrid) {
   const wheel = (cz: number) => {
     const r = 0.34;
     for (let a = 0; a < Math.PI * 2; a += 0.04) {
-      const p = L([0, 0.34 + Math.sin(a) * r, cz + Math.cos(a) * r]);
+      const p = [0, 0.34 + Math.sin(a) * r, cz + Math.cos(a) * r];
       g.wellipsoid(p, [0.03, 0.03, 0.03], K.tyre);
-      const q = L([0, 0.34 + Math.sin(a) * (r - 0.03), cz + Math.cos(a) * (r - 0.03)]);
+      const q = [0, 0.34 + Math.sin(a) * (r - 0.03), cz + Math.cos(a) * (r - 0.03)];
       g.wellipsoid(q, [0.018, 0.018, 0.018], K.rim);
     }
-    for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) g.wsegment(L([0, 0.34, cz]), L([0, 0.34 + Math.sin(a) * 0.29, cz + Math.cos(a) * 0.29]), 0.004, K.spoke);
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) g.wsegment([0, 0.34, cz], [0, 0.34 + Math.sin(a) * 0.29, cz + Math.cos(a) * 0.29], 0.004, K.spoke);
   };
   wheel(-0.5); wheel(0.5);
   const bb = [0, 0.3, 0.0], head = [0, 0.82, -0.42], seat = [0, 0.86, 0.12], rearHub = [0, 0.34, 0.5], frontHub = [0, 0.34, -0.5];
-  g.wsegment(L(bb), L(head), 0.025, K.frame); g.wsegment(L(seat), L([0, 0.8, -0.4]), 0.022, K.frame2);
-  g.wsegment(L(bb), L(seat), 0.024, K.frame); g.wsegment(L(bb), L(rearHub), 0.016, K.frame2); g.wsegment(L(seat), L(rearHub), 0.014, K.frame2);
-  g.wsegment(L(head), L([0, 0.72, -0.44]), 0.026, K.frame); g.wsegment(L([0, 0.72, -0.44]), L(frontHub), 0.016, K.frame2);
-  g.wsegment(L(seat), L([0, 0.98, 0.16]), 0.012, K.stem); g.wbox(L([-0.04, 0.98, 0.04]), L([0.04, 1.02, 0.28]), K.saddle);
-  g.wsegment(L(head), L([0, 0.9, -0.48]), 0.018, K.stem);
-  g.wsegment(L([-0.2, 0.92, -0.52]), L([0.2, 0.92, -0.52]), 0.013, K.tape);
-  for (const s of [1, -1]) g.wsegment(L([0.2 * s, 0.92, -0.52]), L([0.2 * s, 0.8, -0.55]), 0.013, K.tape);
-  g.wsegment(L([0.05, 0.3, 0]), L([0.05, 0.34, 0.5]), 0.006, K.chain);
-  g.wellipsoid(L([0.05, 0.3, 0]), [0.012, 0.1, 0.1], K.chain);
+  g.wsegment(bb, head, 0.025, K.frame); g.wsegment(seat, [0, 0.8, -0.4], 0.022, K.frame2);
+  g.wsegment(bb, seat, 0.024, K.frame); g.wsegment(bb, rearHub, 0.016, K.frame2); g.wsegment(seat, rearHub, 0.014, K.frame2);
+  g.wsegment(head, [0, 0.72, -0.44], 0.026, K.frame); g.wsegment([0, 0.72, -0.44], frontHub, 0.016, K.frame2);
+  g.wsegment(seat, [0, 0.98, 0.16], 0.012, K.stem); g.wbox([-0.04, 0.98, 0.04], [0.04, 1.02, 0.28], K.saddle);
+  g.wsegment(head, [0, 0.9, -0.48], 0.018, K.stem);
+  g.wsegment([-0.2, 0.92, -0.52], [0.2, 0.92, -0.52], 0.013, K.tape);
+  for (const s of [1, -1]) g.wsegment([0.2 * s, 0.92, -0.52], [0.2 * s, 0.8, -0.55], 0.013, K.tape);
+  g.wsegment([0.05, 0.3, 0], [0.05, 0.34, 0.5], 0.006, K.chain);
+  g.wellipsoid([0.05, 0.3, 0], [0.012, 0.1, 0.1], K.chain);
 }
 
 /** A red-and-white bobber. */
-export function buildBobber(g: VoxelGrid, c: readonly number[], r = 0.09) {
+export function buildBobber(g: VoxelGrid, c: readonly number[], r: number) {
   g.wellipsoid(c, [r, r, r], (_x, y) => (y * g.size > c[1] ? K.bobRed : K.bobWhite));
   g.wsegment([c[0], c[1] + r * 0.8, c[2]], [c[0], c[1] + r * 1.6, c[2]], r * 0.18, K.bobRed);
 }

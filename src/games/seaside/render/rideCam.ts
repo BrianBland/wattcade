@@ -4,13 +4,12 @@
 // (route metres, lateral metres) that pull off the road into a turnout or across the pier to the rail, and back out.
 import { CH1, coastRoute, edgeD, pierGeom, SEA_LEVEL, zOfS } from '../world/coastLayout';
 import { PIER_FISH_BACK } from '../world/coastBuild';
+import { clamp01, lerp, smooth } from '../voxel/noise';
 
 export interface V3 { x: number; y: number; z: number }
+export const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
+export const lerpV = (a: V3, b: V3, k: number): V3 => v(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
 
 /** The riding line (m right of the centre line) on the highway, and the eye's height over the road. */
 export const LANE = 4.2, EYE = 1.5;
@@ -25,13 +24,13 @@ export function pointAhead(s: number, d: number): V3 {
 }
 
 /** The route's direction of travel at s (horizontal unit vector). */
-export function roadHeading(s: number): V3 {
+function roadHeading(s: number): V3 {
   const t = coastRoute().tangent(Math.min(s, coastRoute().length));
   return v(t.x, 0, t.z);
 }
 
 /** How far the eyes have drifted out to the sea at route metres s (0..1): a slow look now and then, never on the pier. */
-export function seaGlance(s: number): number {
+function seaGlance(s: number): number {
   const P = pierGeom(), w = Math.sin((2 * Math.PI * (s - 260)) / 610);
   return 0.4 * clamp01((w - 0.55) / 0.45) ** 1.5 * (1 - smooth(P.junction - 160, P.junction - 60, s));
 }
@@ -61,7 +60,7 @@ const bezD = (p: Leg['p'], u: number, i: 0 | 1) => {
 };
 
 /** A cubic curve in (route metres, lateral) with its arc length (the road is locally straight enough to measure there). */
-export function makeLeg(p0: P2, p1: P2, p2: P2, p3: P2): Leg {
+function makeLeg(p0: P2, p1: P2, p2: P2, p3: P2): Leg {
   const p = [p0, p1, p2, p3] as const, cum = new Float64Array(N + 1);
   for (let i = 1; i <= N; i++) {
     const a = (i - 1) / N, b = i / N;

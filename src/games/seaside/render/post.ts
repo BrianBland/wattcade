@@ -48,13 +48,13 @@ export class PostFX {
     this.comp = new THREE.ShaderMaterial({
       toneMapped: false, depthTest: false, depthWrite: false, vertexShader: FS_VERT,
       uniforms: {
-        tScene: { value: null }, tDepth: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2() }, uRes: { value: new THREE.Vector2() },
+        tScene: { value: null }, tDepth: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2() },
         uNear: { value: 0.03 }, uFar: { value: 12000 }, uPixel: { value: 1 }, uTime: { value: 0 },
         uOutline: { value: 0 }, uInk: { value: new THREE.Color() }, uGrade: { value: 0 }, uPastel: { value: 0 }, uSat: { value: 1 },
         uPost: { value: 0 }, uDither: { value: 0 }, uBloom: { value: 0 }, uHal: { value: 0 }, uDream: { value: 0 }, uShim: { value: 0 },
       },
       fragmentShader: `
-        uniform sampler2D tScene, tDepth, tBloom; uniform vec2 uTexel, uRes; uniform float uNear, uFar, uPixel, uTime;
+        uniform sampler2D tScene, tDepth, tBloom; uniform vec2 uTexel; uniform float uNear, uFar, uPixel, uTime;
         uniform float uOutline, uGrade, uPastel, uSat, uPost, uDither, uBloom, uHal, uDream, uShim; uniform vec3 uInk;
         varying vec2 vUv;
         float lin(float d){ return uNear * uFar / (uFar - d * (uFar - uNear)); }
@@ -98,7 +98,7 @@ export class PostFX {
           float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col = mix(col, col + mix(vec3(-0.008, 0.0, 0.022), vec3(0.035, 0.018, -0.02), smoothstep(0.15, 0.75, l)), uGrade);
           col = mix(col, clamp((col - l) * 1.12 + l + 0.015, 0.0, 1.0), uGrade); // saturation-ish contrast without darkening
-          col = mix(col, mix(vec3(l), col, uSat), 1.0);
+          col = mix(vec3(l), col, uSat);
           col = mix(col, col * 0.86 + vec3(0.11, 0.09, 0.12), uPastel);
           col = hueRot(col, sin(uTime * 0.37 + uv.x * 2.0) * 0.5 * dr);
           col = mix(col, mix(vec3(l), col, 1.35), dr);
@@ -157,7 +157,7 @@ export class PostFX {
     }
     const u = this.comp.uniforms;
     u.tScene.value = this.rt.texture; u.tDepth.value = this.rt.depthTexture; u.tBloom.value = this.bA.texture;
-    u.uTexel.value.set(1 / this.size.w, 1 / this.size.h); u.uRes.value.set(this.w, this.h);
+    u.uTexel.value.set(1 / this.size.w, 1 / this.size.h);
     u.uNear.value = camera.near; u.uFar.value = camera.far; u.uPixel.value = this.size.pixel; u.uTime.value = time;
     u.uOutline.value = p.outline; u.uInk.value.copy(p.ink); u.uGrade.value = p.grade; u.uPastel.value = p.pastel; u.uSat.value = p.saturation;
     u.uPost.value = p.posterize; u.uDither.value = p.dither; u.uBloom.value = p.bloom; u.uHal.value = p.halation; u.uDream.value = p.dream; u.uShim.value = p.shimmer;

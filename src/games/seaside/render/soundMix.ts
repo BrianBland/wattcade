@@ -8,6 +8,7 @@ import { FALL } from '../sim/gate';
 import { STORY } from '../sim/story';
 import type { SeasideSnapshot } from '../sim/types';
 import { ANGEL, CLIFF } from './endingShots';
+import { clamp01, smooth } from '../voxel/noise';
 
 export type BedId = 'surf' | 'tyres' | 'gravel' | 'wind' | 'underwater' | 'lava' | 'fire' | 'crackle' | 'static' | 'lap'
   | 'insect1' | 'insect2' | 'insect3' | 'insect4';
@@ -23,7 +24,7 @@ export const BEDS: Record<BedId, { freq: number; q: number; vol: number }> = {
 export const INSECTS: readonly BedId[] = ['insect1', 'insect2', 'insect3', 'insect4'];
 
 export type VoiceId = 'drill' | 'fan' | 'drag' | 'tone' | 'choir' | 'radio';
-export interface VoiceLevel { gain: number; freq: number; filterHz?: number }
+interface VoiceLevel { gain: number; freq: number; filterHz?: number }
 
 export type CueId = 'title' | 'bigOne' | 'island' | 'earth' | 'liftoff';
 
@@ -32,8 +33,6 @@ export type Shot = 'gull' | 'plank' | 'heartbeat' | 'drip' | 'groan' | 'lavaBoom
   | 'cast' | 'lureIn' | 'bite' | 'splash' | 'catch' | 'escape' | 'buy' | 'boltOn' | 'layer' | 'crack' | 'gasp' | 'horn'
   | 'paddle' | 'birdCall' | 'torch';
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const COAST = new Set(['title', 'highway', 'turnout1', 'rollers', 'toPier', 'pier', 'bigOne', 'sunset', 'cliff']);
 const BELLY = new Set(['eyesOpen', 'belly', 'spareParts', 'drill1']);
 const CAVE = new Set(['cavern', 'bridge', 'magma', 'fan', 'toGate', 'drill2']);
@@ -96,7 +95,7 @@ export function voicesFor(s: Snap, bike: Bike, clock: number): Partial<Record<Vo
 
 /** The ballpark organ on Lou's radio: a little vamp, looped. */
 const RADIO = [67, 72, 76, 79, 76, 72, 74, 71, 67, 72, 76, 79, 81, 79, 76, 72];
-export const radioNote = (t: number) => 440 * 2 ** ((RADIO[Math.floor(t / 0.32) % RADIO.length] - 69) / 12);
+const radioNote = (t: number) => 440 * 2 ** ((RADIO[Math.floor(t / 0.32) % RADIO.length] - 69) / 12);
 
 /** Which music cue plays and how loud (0..1). Five places only: the title, the Big One, the island, the Earth, the end. */
 export function musicFor(s: Pick<SeasideSnapshot, 'sceneId' | 'sceneT' | 'scene' | 'menu'>): { cue: CueId; gain: number } | null {
@@ -121,7 +120,6 @@ export class SoundTicker {
   step(s: Snap & Pick<SeasideSnapshot, 'routeS' | 'economy' | 'parts'>, bike: Bike, dt: number, rng: () => number): Shot[] {
     const out: Shot[] = [], prev = this.prev, id = s.sceneId, p = s.scene.progress, cad = Math.max(0, bike.cadence3s);
     const every = (key: string, periodS: number, shot: Shot) => {
-      if (!(periodS > 0) || !Number.isFinite(periodS)) return;
       this.acc[key] = (this.acc[key] ?? 0) + dt;
       if (this.acc[key] >= periodS) { this.acc[key] %= periodS; out.push(shot); }
     };
@@ -147,7 +145,7 @@ export class SoundTicker {
         if ((a < h1 && p >= h1) || (a < h2 && p >= h2)) out.push('horn');
       }
     }
-    if (prev && dt >= 0) {
+    if (prev) {
       const f0 = prev.fishing, f1 = s.fishing;
       if (f1 && f1.phase !== f0?.phase) {
         const map: Partial<Record<string, Shot>> = { cast: 'cast', wait: 'lureIn', bite: 'bite', haul: 'splash', card: 'catch', escape: 'escape' };

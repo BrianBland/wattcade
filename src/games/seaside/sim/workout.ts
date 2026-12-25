@@ -3,6 +3,7 @@
 import type { ResistanceEffect } from '../../../contracts';
 import { effortAt } from './graph';
 import type { PulseKind, Scene, TrainerPlan } from './types';
+import { clamp } from '../voxel/noise';
 
 export interface WorkoutTuning {
   /** Scales every route grade (riding, the cavern descent). */
@@ -58,9 +59,8 @@ export interface TrainerState {
   released: boolean;
 }
 
-export type SceneCommand = Omit<ResistanceEffect, 'id'> | null;
+type SceneCommand = Omit<ResistanceEffect, 'id'> | null;
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * clamp(k, 0, 1);
 
 /** Route grade (%) at scene progress `p`: profile keyframes (or the flat grade) plus eased-in swells. */
@@ -72,18 +72,17 @@ export function gradeAt(tr: Extract<TrainerPlan, { mode: 'sim' }>, p: number): n
     for (let i = 1; i < k.length; i++) {
       if (p <= k[i][0]) { const [p0, g0] = k[i - 1], [p1, g1] = k[i]; g = p1 > p0 ? lerp(g0, g1, (p - p0) / (p1 - p0)) : g1; break; }
     }
-    if (p <= k[0][0]) g = k[0][1];
   }
   if (tr.swell) g += tr.swell.pct * clamp(p / 0.1, 0, 1) * Math.sin(2 * Math.PI * tr.swell.cycles * p);
   return g;
 }
 
 /** Resistance multiplier for a rider's FTP (levels are tuned at `refFtp`). */
-export function ftpScale(ftp: number | undefined, t: Pick<WorkoutTuning, 'refFtp' | 'ftpMinK' | 'ftpMaxK'>): number {
+function ftpScale(ftp: number | undefined, t: Pick<WorkoutTuning, 'refFtp' | 'ftpMinK' | 'ftpMaxK'>): number {
   return ftp === undefined || !(ftp > 0) ? 1 : clamp(ftp / t.refFtp, t.ftpMinK, t.ftpMaxK);
 }
 
-export function pulseOn(kind: PulseKind, st: Pick<TrainerState, 'sceneT' | 'crankRevs'>, t: WorkoutTuning): boolean {
+function pulseOn(kind: PulseKind, st: Pick<TrainerState, 'sceneT' | 'crankRevs'>, t: WorkoutTuning): boolean {
   const phase = kind === 'paddle' ? st.sceneT / t.paddlePeriodS : st.crankRevs / t.flapRevs;
   return phase - Math.floor(phase) < t.pulseOn;
 }

@@ -9,27 +9,22 @@ import type { SeasideSnapshot } from '../sim/types';
 import { addGrid } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
-import { hash2 } from '../voxel/noise';
+import { ease, hash2, clamp01, lerp } from '../voxel/noise';
 import { buildLou, LOU } from '../world/lou';
 import { HALL, HEAD, headWorld, PLATEAU_Y, SEA_Y } from '../world/islandLayout';
 import { FIRE, K, SHAFTS } from '../world/islandBuild';
 import { islandGround } from '../world/island';
 import { FishingRig } from './fishingRig';
 import { islandShot, statuePoint, type IslandShot } from './islandShots';
-import type { V3 } from './morningShots';
+import { lerpV, type V3 } from './rideCam';
 import type { WorldView } from './worldView';
 
 const PAL = definePalette({
   wood: 0x8a6a48, wood2: 0x6e5236, iron: 0x3a3a3e, paddle: 0xd8c8a0, glow: 0xffd27a,
-  flame: 0xffb030, flame2: 0xff6a1a, flame3: 0xfff0a0, smoke: 0x9a948c, smoke2: 0xbab4ac, water: 0xeefbff, leaf: 0x8ccf4a, leaf2: 0x5aa548, dust: 0xfff4d0,
 });
 const P = PAL.idx;
 const NONE = { cast: false, receive: false };
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const mixHex = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), clamp01(t)).getHex();
-const lerpV = (a: V3, b: V3, k: number): V3 => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) });
 interface Pose { eye: V3; target: V3 }
 
 /** A paddle wheel: hub, two rims, eight blades. Axis along x, origin at the hub. */
@@ -95,7 +90,7 @@ export class IslandSet {
       m.position.set(x, PLATEAU_Y() + (HALL.h + 30) / 2 - 0.2, z); m.rotation.y = Math.atan2(HEAD.fwd[0], HEAD.fwd[1]); m.renderOrder = 3;
       this.shafts.add(m);
     }
-    // the statue: Lou in stone, three times life size, facing the way in
+    // the statue: Lou in stone, four times life size, facing the way in
     addGrid(st, 'statue', buildLou({ finish: 'stone', scale: 4, voxel: 0.06 }), { palette: LOU.linear, jitter: 0.04 }, this.statue, NONE);
     const sp = statuePoint();
     this.statue.position.set(sp.x, sp.y - 3.2, sp.z); // Lou is modelled from the waist up (y ≥ 0.8 m × scale)

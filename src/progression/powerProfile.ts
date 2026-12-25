@@ -31,7 +31,6 @@ const KEEP_DAYS = 365, MAX_RECENT = 48;
 const GRACE_DAYS = 42, FADE_PER_DAY = 0.003, FADE_FLOOR = 0.8;
 const DAY_MS = 86_400_000;
 
-// ---------- measuring a ride ----------
 
 /** Clean 1 Hz power: glitch samples (non-finite, negative, above `MAX_W`) and lone spikes become their neighbours' mean. */
 export function cleanPower(samples: readonly SessionSample[]): number[] {
@@ -72,7 +71,6 @@ export function meanMax(samples: readonly SessionSample[]): Record<number, numbe
   return out;
 }
 
-// ---------- updating the profile ----------
 
 interface PowerImprovement { durationS: PowerDuration; w: Watts; prevW: Watts; allTime: boolean }
 
@@ -111,7 +109,6 @@ export function updatePowerProfile(prev: Readonly<PowerProfile> | undefined, rec
   return { power: base, improved };
 }
 
-// ---------- reading the profile ----------
 
 interface PowerBest extends PowerEffort {
   /** What this effort is worth now: `w` faded by its age (see `formFactor`). Targets should use this. */

@@ -1,21 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionRecord, SessionSample } from '../contracts';
+import { testRecord, testSamples as flat } from '../core/testProfile';
 import { ACHIEVEMENTS, ACHIEVEMENT_GAME, achievementProgress, awardSession, defaultProfile } from './index';
 import { addDay, localDay, peakAvg, speedFor, variabilityIndex, virtualRide, weekday, weekOf, weekStreak } from './rideStats';
 import { games } from '../games/registry';
 import { BIOMES } from '../games/warmup/sim/terrain';
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
-const flat = (n: number, power = 150, cadence = 85): SessionSample[] =>
-  Array.from({ length: n }, (_, t) => ({ t, power, cadence, hr: null, grade: null, mode: 'erg' as const }));
-function rec(over: Partial<SessionRecord> = {}, samples = flat(600)): SessionRecord {
-  const kj = samples.reduce((s, x) => s + x.power, 0) / 1000;
-  return {
-    id: 'r', profileId: 'x', gameId: 'dungeon', startedAt: at(2026, 5, 13), durationS: samples.length, samples, events: [],
-    stats: { avgPower: 150, maxPower: Math.max(0, ...samples.map((s) => s.power)), kj, avgHr: null, zoneSeconds: [0, 0, 0, 0, 0], sprints: 0 },
-    gameSummary: {}, ...over,
-  };
-}
+const rec = (over: Partial<SessionRecord> = {}, samples = flat(600)) => testRecord({ startedAt: at(2026, 5, 13), durationS: samples.length, samples, ...over },
+  { maxPower: Math.max(0, ...samples.map((s) => s.power)), kj: samples.reduce((s, x) => s + x.power, 0) / 1000 });
 const ids = (r: { newAchievements: Array<{ id: string }> }) => r.newAchievements.map((a) => a.id);
 const byId = (id: string) => ACHIEVEMENTS.find((a) => a.id === id)!;
 

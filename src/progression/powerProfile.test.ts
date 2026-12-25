@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { SessionRecord, SessionSample } from '../contracts';
+import type { SessionSample } from '../contracts';
+import { testRecord } from '../core/testProfile';
 import { cleanPower, formFactor, meanMax, powerCurve, typicalShape, updatePowerProfile, POWER_DURATIONS, TYPICAL_SHAPE } from './powerProfile';
 
 const DAY = 86_400_000;
 const samples = (watts: number[], t0 = 1): SessionSample[] => watts.map((power, i) => ({ t: t0 + i, power, cadence: 90, hr: null, grade: null, mode: 'erg' }));
-const ride = (watts: number[], startedAt = 1_000 * DAY, gameId = 'g'): SessionRecord => ({
-  id: `r${startedAt}`, profileId: 'p', gameId, startedAt, durationS: watts.length, samples: samples(watts), events: [],
-  stats: { avgPower: 0, maxPower: 0, kj: 0, avgHr: null, zoneSeconds: [0, 0, 0, 0, 0], sprints: 0 }, gameSummary: {},
-});
+const ride = (watts: number[], startedAt = 1_000 * DAY, gameId = 'g') => testRecord({ id: `r${startedAt}`, gameId, startedAt, durationS: watts.length, samples: samples(watts) });
 const steady = (w: number, s: number) => Array(s).fill(w);
 /** 20 min at `base`, then a 30 s effort at `sprint` with 5 s at `kick` in it. */
 const sprintRide = (base: number, sprint: number, kick: number) => [...steady(base, 1200), ...steady(sprint, 25), ...steady(kick, 5), ...steady(base, 60)];

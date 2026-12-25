@@ -2,19 +2,13 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect } from 'vitest';
 import { ProfileStore, SessionStore, awardSession, defaultProfile, levelForXp, xpForLevel, ACHIEVEMENTS } from './index';
 import type { SessionRecord } from '../contracts';
+import { testRecord, testSamples } from '../core/testProfile';
 
 /** A plain Wednesday lunchtime (local): no calendar achievements. */
 const NOON = new Date(2026, 4, 13, 12, 0).getTime();
 
-function rec(over: Partial<SessionRecord> = {}, stats: Partial<SessionRecord['stats']> = {}): SessionRecord {
-  return {
-    id: 's' + Math.random(), profileId: 'x', gameId: 'dungeon', startedAt: NOON, durationS: 600,
-    samples: Array.from({ length: 600 }, (_, t) => ({ t, power: 150, cadence: 85, hr: null, grade: null, mode: 'sim' as const })),
-    events: [],
-    stats: { avgPower: 150, maxPower: 300, kj: 90, avgHr: null, zoneSeconds: [0, 300, 0, 0, 0], sprints: 2, ...stats },
-    gameSummary: {}, ...over,
-  };
-}
+const rec = (over: Partial<SessionRecord> = {}, stats: Partial<SessionRecord['stats']> = {}) =>
+  testRecord({ id: 's' + Math.random(), startedAt: NOON, samples: testSamples(600), ...over }, { maxPower: 300, zoneSeconds: [0, 300, 0, 0, 0], sprints: 2, ...stats });
 
 describe('levels', () => {
   it('curve', () => {

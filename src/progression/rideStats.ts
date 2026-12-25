@@ -63,7 +63,6 @@ export function variabilityIndex(samples: readonly SessionSample[]): number {
   return (acc4 / n) ** 0.25 / avg;
 }
 
-// ---------- calendar (local time) ----------
 /** Days since 1970-01-01 in the rider's local calendar. */
 export function localDay(ms: number): number {
   const d = new Date(ms);

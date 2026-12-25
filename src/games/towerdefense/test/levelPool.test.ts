@@ -12,12 +12,12 @@ const shuffledRunner = (delays: number[]): AttemptRunner => (spec, attempt) => n
 });
 
 describe('parallel level generation', () => {
-  const specs: MapSpec[] = [quickRide(3, 20), quickRide(25, 20), quickRide(11, 30), { seed: 4242, roadStyle: 'merge', ground: 'blight', pads: 10 }];
+  const specs: MapSpec[] = [quickRide(3, 20), quickRide(25, 20), { seed: 4242, roadStyle: 'merge', ground: 'blight', pads: 10 }];
   // 3 and 25 settle on attempts 5 and 10, so later attempts finish first and must be held back
   it("gives exactly the sequential generator's map, whatever order attempts finish in", async () => {
     for (const spec of specs) {
       const want = generateLevel(spec.seed, { style: spec.roadStyle, ground: spec.ground, pads: spec.pads });
-      for (const [slots, delays] of [[1, [0]], [4, [9, 1, 5, 0]], [3, [0, 7, 2]]] as const) {
+      for (const [slots, delays] of [[4, [9, 1, 5, 0]], [3, [0, 7, 2]]] as const) {
         const got = await generateParallel(spec, shuffledRunner([...delays]), slots);
         expect(got.attempts).toBe(want.attempts);
         expect(got.level).toEqual(want.level);

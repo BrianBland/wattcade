@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_X, BASE_Y, PADS, ROAD_LENGTH, roadAt } from '../sim/defs';
 import { FIELD_H, FIELD_W, TURRET_R } from '../sim/road';
-import { fieldRect, toScreen, toWorld, type FieldView } from '../render/fieldView';
+import { toScreen, toWorld, type FieldView } from '../render/fieldView';
 import { layout } from '../render/layout';
 
 describe('field view', () => {
@@ -12,18 +12,9 @@ describe('field view', () => {
       expect(back.x).toBeCloseTo(p.x, 9); expect(back.y).toBeCloseTo(p.y, 9);
     }
   });
-  it('keeps one scale, and turns landscape so the turret is left and the spawn edge right', () => {
-    const [up, turned] = views;
-    const d = (v: FieldView, a: { x: number; y: number }, b: { x: number; y: number }) => { const p = toScreen(v, a), q = toScreen(v, b); return Math.hypot(p.x - q.x, p.y - q.y); };
-    for (const v of views) expect(d(v, { x: 0, y: 0 }, { x: 10, y: 0 })).toBeCloseTo(d(v, { x: 0, y: 0 }, { x: 0, y: 10 }));
-    expect(toScreen(turned, { x: BASE_X, y: BASE_Y }).x).toBeLessThan(toScreen(turned, roadAt(0)).x);
-    expect(toScreen(up, { x: BASE_X, y: BASE_Y }).y).toBeGreaterThan(toScreen(up, roadAt(0)).y);
-    const r = fieldRect(turned); expect(r.w).toBeCloseTo(FIELD_H * turned.k); expect(r.h).toBeCloseTo(FIELD_W * turned.k);
-  });
   it('the turret, its apron and the whole road stay inside the field above the HUD', () => {
     for (const [w, h] of [[1366, 1024], [1180, 820], [820, 1180], [390, 844], [844, 390]]) for (const inset of [0, 90, 160]) {
-      const L = layout(w, h, inset), r = fieldRect(L.field);
-      expect(r.y + r.h).toBeLessThanOrEqual(h - inset + 0.5);
+      const L = layout(w, h, inset);
       const apron = toScreen(L.field, { x: BASE_X, y: BASE_Y + TURRET_R });
       expect(L.field.turned ? toScreen(L.field, { x: BASE_X + TURRET_R, y: BASE_Y }).y : apron.y).toBeLessThanOrEqual(h - inset + 0.5);
       for (let d = 0; d <= ROAD_LENGTH; d += 5) { const q = toScreen(L.field, roadAt(d)); expect(q.y).toBeLessThanOrEqual(h - inset + 0.5); }

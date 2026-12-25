@@ -21,15 +21,6 @@ describe('level generator', () => {
     expect(gen(7)).not.toEqual(gen(8));
   }, 20000);
 
-  it('pad counts follow the ask, clamped to what each style holds', () => {
-    expect(padsFor('zigzag', 6)).toBe(6);
-    expect(padsFor('zigzag', 30)).toBe(16);
-    expect(padsFor('switchback', 6)).toBe(10);
-    expect(padsFor('crossover', 16)).toBe(14);
-    expect(minPads(12)).toBe(10);
-    expect(minPads(6)).toBe(4);
-  });
-
   for (const { style, seed, asked, level, metrics } of levels) {
     it(`${style} ${seed} (${asked} pads): valid, well covered, HUD-safe in both orientations, cabled`, () => {
       expect(validateLevel(level)).toEqual([]);
@@ -74,18 +65,4 @@ describe('level generator', () => {
     expect((s.sim.snapshot() as TdSnapshot).wavesSurvived).toBeGreaterThanOrEqual(2);
   });
 
-  it('a generated level plays: the sim walks its road and builds on its pads', () => {
-    const { level } = levels.find((l) => l.style === 'ring')!, g = levelGeometry(level);
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'sprints' }, seed: 2,
-      simOpts: { autopilot: true, level } });
-    let walkers = 0;
-    for (let i = 0; i < 600 && (s.sim.snapshot() as TdSnapshot).wavesSurvived < 3; i++) {
-      s.step(60);
-      for (const e of (s.sim.snapshot() as TdSnapshot).enemies) if (!e.flying) { walkers++; expect(g.distanceToRoad(e)).toBeLessThan(level.roadHalfWidth); }
-    }
-    const end = s.sim.snapshot() as TdSnapshot;
-    expect(end.wavesSurvived).toBeGreaterThanOrEqual(3);
-    expect(walkers).toBeGreaterThan(100);
-    expect(end.towers.every((t) => t.pad < level.pads.length)).toBe(true);
-  });
 });

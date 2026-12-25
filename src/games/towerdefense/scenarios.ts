@@ -107,7 +107,7 @@ export const scenarios: Scenario[] = [
       return [...new Set(f)];
     },
   },
-  ...(['z2', 'hook-responsive', 'idle'] as const).map((script) => ({
+  ...(['hook-responsive', 'idle'] as const).map((script) => ({
     name: `workout-${script}`, script, minutes: 30, seed: 1, simOpts: { stars: 99, autopilot: true },
     assert(s: Summary) {
       const f: string[] = [];

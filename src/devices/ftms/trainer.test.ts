@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { FtmsTrainer } from './trainer';
+import { fakeKickr } from '../fakeKickr';
 
 afterEach(() => vi.useRealTimers());
 it('does not leave a recovering trainer behind when the factory fails', async () => {
@@ -25,6 +26,16 @@ it('cancels a pending native connection without proceeding to services when it s
   await vi.advanceTimersByTimeAsync(0); scope.abort(); resolve(server);
   await vi.advanceTimersByTimeAsync(1000); await failed;
   expect(server.getPrimaryService).not.toHaveBeenCalled(); expect(connect).toHaveBeenCalledOnce();
+});
+it('sends the newest resistance after a write that never settles, instead of none for the rest of the ride', async () => {
+  vi.useFakeTimers(); const f = fakeKickr(false), trainer = await FtmsTrainer.connectDevice(f.device); f.ftmsWrite.mockClear();
+  f.ftmsWrite.mockImplementationOnce(() => new Promise(() => {}));
+  const hung = trainer.apply({ mode: 'erg', watts: 250 }), old = trainer.apply({ mode: 'erg', watts: 200 }), newest = trainer.apply({ mode: 'erg', watts: 120 });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await hung).toMatchObject({ ok: false, detail: 'timeout' }); expect(await old).toEqual({ ok: true, detail: 'superseded' });
+  expect(await newest).toMatchObject({ ok: true, result: 120 });
+  expect(f.ftmsWrite.mock.calls.map(([b]) => b[1])).toEqual([250, 120]);
+  await trainer.disconnect(); expect(vi.getTimerCount()).toBe(0);
 });
 it('does not publish connected from an in-flight control request after disconnect', async () => {
   vi.useFakeTimers();

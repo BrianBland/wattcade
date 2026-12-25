@@ -1,14 +1,14 @@
 import type { RiderLook } from '../types';
 import { BIKES, paintAt, type BikeCtx, type BikeDef, type WheelOpts } from './bikes';
 import { drawHat, FULL_HEAD } from './hats';
-import { drawCape, drawTorso, legsOf } from './jersey';
-import { circle, joint, line, poly, rect, shade, SKIN, TAU, type G, type P } from './prims';
+import { drawCape, drawTorso } from './jersey';
+import { circle, joint, line, poly, rect, shade, SKIN, solidEdges, surfaceFor, TAU, type G, type P, type Surface } from './prims';
 import { drawPet, FLIERS, FLY_AT, RUN_AT, type PetCtx } from './pets';
 import { drawTrail } from './trails';
-import { bottomColors, bottomLength, drawBack, drawBackFront, drawBottomDetail, drawHipWear, drawEyewear, drawFootwear, drawGloves, resolveWear } from './outfit';
+import { bottomColors, bottomLength, drawBack, drawBackFront, drawBottomDetail, drawHipWear, drawEyewear, drawFootwear, drawGloves } from './outfit';
 import { drawCensor } from './censor';
 
-export interface RiderOpts {
+interface RiderOpts {
   /** Seconds (animations). */
   t?: number;
   /** Road speed in m/s (flames, trails, cape). */
@@ -28,45 +28,29 @@ export interface RiderOpts {
 // world's existing low-res buffer selects its native samples without smoothing.
 // Reuse one surface per destination, rather than allocating during animation.
 const SPRITE = { x: -110, y: -54, w: 154, h: 72, density: 2 };
-const surfaces = new WeakMap<G, { canvas: HTMLCanvasElement; g: G }>();
-const cutouts = new WeakMap<G, { canvas: HTMLCanvasElement; g: G }>();
+const surfaces = new WeakMap<G, Surface>();
+const cutouts = new WeakMap<G, Surface>();
 const CUTOUT = { x: -24, y: -49, w: 48, h: 61, density: 2 };
-const TRANSLUCENT_HATS = new Set(['halo', 'lamp', 'bubble']);
+export const TRANSLUCENT_HATS = new Set(['halo', 'lamp', 'bubble']);
 
 /** Threshold coverage on the solid character only. Glass, trails and glows keep
  * their intentional transparency in separate passes. Nearest-neighbor scaling
  * alone cannot remove Canvas's antialiased polygon edges. */
 function drawCutout(g: G, paint: (ctx: G) => void) {
   if (typeof document === 'undefined') { paint(g); return; }
-  let s = cutouts.get(g);
-  if (!s) {
-    const canvas = document.createElement('canvas');
-    canvas.width = CUTOUT.w * CUTOUT.density; canvas.height = CUTOUT.h * CUTOUT.density;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    s = { canvas, g: ctx }; cutouts.set(g, s);
-  }
+  const s = surfaceFor(cutouts, g, CUTOUT.w * CUTOUT.density, CUTOUT.h * CUTOUT.density, true); if (!s) return;
   const p = CUTOUT, ctx = s.g;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
   ctx.setTransform(p.density, 0, 0, p.density, -p.x * p.density, -p.y * p.density);
   paint(ctx);
-  const pixels = ctx.getImageData(0, 0, s.canvas.width, s.canvas.height);
-  for (let i = 3; i < pixels.data.length; i += 4) pixels.data[i] = pixels.data[i] >= 128 ? 255 : 0;
-  ctx.putImageData(pixels, 0, 0);
+  solidEdges(s);
   g.save(); g.imageSmoothingEnabled = false; g.drawImage(s.canvas, p.x, p.y, p.w, p.h); g.restore();
 }
 
 export function drawRider(g: G, look: RiderLook, crank: number, wheelM: number, o: RiderOpts = {}) {
   // The pure drawing smoke tests also run in Node without a DOM.
   if (typeof document === 'undefined') { paintRider(g, look, crank, wheelM, o); return; }
-  let surface = surfaces.get(g);
-  if (!surface) {
-    const canvas = document.createElement('canvas');
-    canvas.width = SPRITE.w * SPRITE.density; canvas.height = SPRITE.h * SPRITE.density;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    surface = { canvas, g: ctx }; surfaces.set(g, surface);
-  }
+  const surface = surfaceFor(surfaces, g, SPRITE.w * SPRITE.density, SPRITE.h * SPRITE.density); if (!surface) return;
   const s = surface.g, p = SPRITE;
   s.setTransform(1, 0, 0, 1, 0, 0); s.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
   s.setTransform(p.density, 0, 0, p.density, -p.x * p.density, -p.y * p.density);
@@ -74,13 +58,13 @@ export function drawRider(g: G, look: RiderLook, crank: number, wheelM: number, 
   g.save(); g.imageSmoothingEnabled = false;
   g.drawImage(surface.canvas, p.x, p.y, p.w, p.h);
   g.restore();
-  if (resolveWear(look.outfit?.bottoms)?.kind === 'censor') {
+  if (look.outfit?.bottoms?.kind === 'censor') {
     const def = BIKES[look.bike] ?? BIKES.road;
     const c = bikeCtx(g, look, crank, wheelM, o.t ?? 0, o.speed ?? 0);
     g.save();
     g.rotate(def.tilt?.(c) ?? 0); g.translate(0, def.bob?.(c) ?? 0);
     drawCensor(g, def.hip, c.t);
-    if (def.stoker) drawCensor(g, def.stoker.hip ?? def.hip, c.t);
+    if (def.stoker) drawCensor(g, def.stoker.hip, c.t);
     g.restore();
   }
 }
@@ -172,7 +156,7 @@ function body(c: BikeCtx, look: RiderLook, def: BikeDef, who: 'rider' | 'stoker'
   const head = headAt(def);
   c.g.save(); c.g.translate(head[0], head[1]);
   if (who === 'rider' && TRANSLUCENT_HATS.has(look.hat)) drawHat(c.g, look.hat, { t: c.t, color: look.color, speed: c.speed, crank: c.th / TAU });
-  if (resolveWear(look.outfit?.eyewear)?.kind === 'bubble') drawEyewear(c.g, look.outfit?.eyewear);
+  if (look.outfit?.eyewear?.kind === 'bubble') drawEyewear(c.g, look.outfit?.eyewear);
   if (who === 'rider' && o.gear) gear(c.g, o.gear, c.t);
   c.g.restore();
   if (who === 'rider') def.over?.(c);
@@ -188,7 +172,7 @@ function headAt(def: BikeDef): P {
 
 function bodyShapes(c: BikeCtx, look: RiderLook, def: BikeDef, who: 'rider' | 'stoker') {
   const g = c.g, t = c.t, j = look.jersey, outfit = look.outfit;
-  const legs = bottomColors(outfit?.bottoms) ?? legsOf(j);
+  const legs = bottomColors(outfit?.bottoms) ?? { thigh: '#22222b', shin: null };
   const hip = def.hip, lean = def.lean;
   const sh: P = [hip[0] + 8 * Math.sin(lean), hip[1] - 8 * Math.cos(lean)];
   const head = headAt(def);
@@ -203,14 +187,14 @@ function bodyShapes(c: BikeCtx, look: RiderLook, def: BikeDef, who: 'rider' | 's
     const shortsEnd: P = legs.shin ? k : [hip[0] + (k[0] - hip[0]) * fraction, hip[1] + (k[1] - hip[1]) * fraction];
     limb(g, thigh, hip, shortsEnd, 3.5, 3.1);
     drawBottomDetail(g, outfit?.bottoms, hip, k, foot, near, t);
-    if (outfit?.footwear && resolveWear(outfit.footwear)?.kind !== 'none') drawFootwear(g, outfit.footwear, foot, near, t);
+    if (outfit?.footwear && outfit.footwear?.kind !== 'none') drawFootwear(g, outfit.footwear, foot, near, t);
     else {
       rect(g, '#182132', foot[0] - 1, foot[1] - 0.7, 2.8, 1.3);
       if (near) rect(g, '#aab8c7', foot[0] - 0.8, foot[1] + 0.4, 2.4, 0.4);
     }
   };
   if (who === 'rider') {
-    if (outfit?.back && resolveWear(outfit.back)?.kind !== 'none') drawBack(g, outfit.back, hip, sh, t, c.speed);
+    if (outfit?.back && outfit.back?.kind !== 'none') drawBack(g, outfit.back, hip, sh, t, c.speed);
     else drawCape(g, j, sh, t, c.speed);
   }
   leg(feet[1], false);
@@ -224,9 +208,9 @@ function bodyShapes(c: BikeCtx, look: RiderLook, def: BikeDef, who: 'rider' | 's
   limb(g, SKIN, sh, elbow, 2.4, 2.1);
   limb(g, SKIN, elbow, def.hand, 2.1, 1.7);
   const cuff: P = [sh[0] + (elbow[0] - sh[0]) * 0.65, sh[1] + (elbow[1] - sh[1]) * 0.65];
-  const cut = j.cut ?? (j.pattern === 'coat' ? 'coat' : j.pattern === 'royal' ? 'robe' : 'jersey');
+  const cut = j.cut ?? 'jersey';
   if (!['tank', 'bikini', 'mesh', 'vest'].includes(cut)) limb(g, j.base, sh, ['hoodie', 'coat', 'jacket', 'robe'].includes(cut) ? def.hand : cuff, 3.1, 2.7);
-  const gloveKind = resolveWear(outfit?.gloves)?.kind;
+  const gloveKind = outfit?.gloves?.kind;
   rect(g, gloveKind === 'none' || gloveKind === 'bands' ? SKIN : '#182132', def.hand[0] - 0.5, def.hand[1] - 0.5, 1.5, 1.3);
   if (who === 'rider') def.front?.(c);
   drawGloves(g, outfit?.gloves, elbow, def.hand);
@@ -240,7 +224,7 @@ function bodyShapes(c: BikeCtx, look: RiderLook, def: BikeDef, who: 'rider' | 's
   }
   if (who === 'stoker') drawHat(g, 'road', { t, color: look.color, speed: c.speed, crank: c.th / TAU });
   else if (!TRANSLUCENT_HATS.has(look.hat)) drawHat(g, look.hat, { t, color: look.color, speed: c.speed, crank: c.th / TAU });
-  if (resolveWear(outfit?.eyewear)?.kind !== 'bubble' && (who === 'stoker' || !FULL_HEAD.has(look.hat) && look.hat !== 'welder')) drawEyewear(g, outfit?.eyewear);
+  if (outfit?.eyewear?.kind !== 'bubble' && (who === 'stoker' || !FULL_HEAD.has(look.hat) && look.hat !== 'welder')) drawEyewear(g, outfit?.eyewear);
   g.restore();
 }
 

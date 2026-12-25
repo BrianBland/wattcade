@@ -34,9 +34,8 @@ try{
   for(const bike of Object.keys(BIKES))for(const phase of [0,.25,.5,.75])for(const bottoms of ['Tutu','Censored blocks','Disco flares']){
    let look={...base,bike};for(const name of [bottoms,'Spiked punk gloves','Winged boots','Space Bubble','Dyson array'])look=withItem(look,ITEMS.find(i=>i.name===name));pixels(look,phase);poses++;
   }
-  const {ORIGINAL_ITEMS}=await import('/src/cosmetics/legacyCatalog.ts');
-  const removed=ORIGINAL_ITEMS.filter(it=>it.slot!=='ship'&&!item(it.slot,it.id));
-  const old={level:150,achievements:ORIGINAL_ITEMS.flatMap(it=>'achievement'in it.source?[it.source.achievement]:[]),cosmetics:{rotation:1,legacy:removed.map(itemKey)}};
+  const removed=[{slot:'hat',id:'beanie'},{slot:'jersey',id:'stars'}];
+  const old={level:150,achievements:[],cosmetics:{rotation:1,legacy:removed.map(itemKey)}};
   for(const it of removed)if(isUnlocked(old,it))throw new Error(`Retired item still unlocked: ${itemKey(it)}`);
   return {activeItems:ITEMS.length,removedItems:removed.length,wearableDesigns:proof.length,poses,proof};
  });

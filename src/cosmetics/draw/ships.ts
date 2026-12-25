@@ -40,7 +40,7 @@ function hoop(g: G, color: string, x: number, y: number, rx: number, ry: number)
 }
 
 type Drawer = (g: G, color: string, k: number) => void;
-export const SHIPS: Record<string, Drawer> = {
+const SHIPS: Record<string, Drawer> = {
   triad: (g, c, k) => {
     for (const s of [-1, 1]) shape(g, c, () => { g.moveTo(s * 0.55, 0.02); g.lineTo(s * 0.9, 0.12); g.lineTo(s * 0.55, 0.15); }); // fins
     shape(g, c, oval(g, 0, 0.04, 0.56, 0.2));

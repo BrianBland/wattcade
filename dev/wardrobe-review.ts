@@ -1,35 +1,36 @@
 import { ITEMS } from '../src/cosmetics/catalog';
 import { riderLook, withItem } from '../src/cosmetics/unlocks';
 import { drawRider } from '../src/cosmetics/draw/rider';
-import type { Item, OutfitLook, RiderLook, Slot } from '../src/cosmetics/types';
+import type { Item, OutfitLook, RiderLook, Slot, WearLook } from '../src/cosmetics/types';
 
+const wear = (id: string) => (ITEMS.find((it) => it.id === id) as { look: WearLook }).look;
 type Concept = { id: string; name: string; detail: string; outfit: OutfitLook };
 type Group = { id: string; name: string; detail: string; items: Concept[] };
-export const GROUPS: Group[] = [
+const GROUPS: Group[] = [
   { id: 'bottoms', name: 'Bottoms', detail: 'A separate lower half: shorts, technical tights, and a very questionable trouser choice.', items: [
-    { id: 'club', name: 'Club shorts', detail: 'Navy cycling shorts with a clean cream hem.', outfit: { bottoms: 'club' } },
-    { id: 'aurora', name: 'Aurora tights', detail: 'Full-length teal with mint panels and calf chevrons.', outfit: { bottoms: 'aurora' } },
-    { id: 'disco', name: 'Disco flares', detail: 'Hot pink, gold side stripes, enormous bell bottoms.', outfit: { bottoms: 'disco' } },
+    { id: 'club', name: 'Club shorts', detail: 'Navy cycling shorts with a clean cream hem.', outfit: { bottoms: wear('w_club_shorts') } },
+    { id: 'aurora', name: 'Aurora tights', detail: 'Full-length teal with mint panels and calf chevrons.', outfit: { bottoms: wear('w_aurora_tights') } },
+    { id: 'disco', name: 'Disco flares', detail: 'Hot pink, gold side stripes, enormous bell bottoms.', outfit: { bottoms: wear('w_disco_flares') } },
   ] },
   { id: 'footwear', name: 'Footwear', detail: 'Small pieces that follow every pedal stroke. Prioritize a clear sole, color, or silhouette.', items: [
-    { id: 'road', name: 'Road shoes', detail: 'Ivory uppers, blue straps, a dark sole.', outfit: { footwear: 'road' } },
-    { id: 'winged', name: 'Winged boots', detail: 'Teal boots with little golden messenger wings.', outfit: { footwear: 'winged' } },
-    { id: 'ducks', name: 'Duck slippers', detail: 'Two yellow ducks. Entirely unsuitable for clipless pedals.', outfit: { footwear: 'ducks' } },
+    { id: 'road', name: 'Road shoes', detail: 'Ivory uppers, blue straps, a dark sole.', outfit: { footwear: wear('w_road_shoes') } },
+    { id: 'winged', name: 'Winged boots', detail: 'Teal boots with little golden messenger wings.', outfit: { footwear: wear('w_winged_boots') } },
+    { id: 'ducks', name: 'Duck slippers', detail: 'Two yellow ducks. Entirely unsuitable for clipless pedals.', outfit: { footwear: wear('w_duck_slippers') } },
   ] },
   { id: 'eyewear', name: 'Eyewear', detail: 'Independent of headwear. Full-face helmets hide glasses; translucent helmets keep them visible.', items: [
-    { id: 'shades', name: 'Club shades', detail: 'Black frames and one cool blue glint.', outfit: { eyewear: 'shades' } },
-    { id: 'visor', name: 'Prism visor', detail: 'A magenta wraparound shield with a mint reflection.', outfit: { eyewear: 'visor' } },
-    { id: 'stars', name: 'Star specs', detail: 'Oversized gold stars and blue lenses.', outfit: { eyewear: 'stars' } },
+    { id: 'shades', name: 'Club shades', detail: 'Black frames and one cool blue glint.', outfit: { eyewear: wear('w_club_shades') } },
+    { id: 'visor', name: 'Prism visor', detail: 'A magenta wraparound shield with a mint reflection.', outfit: { eyewear: wear('w_prism_visor') } },
+    { id: 'stars', name: 'Star specs', detail: 'Oversized gold stars and blue lenses.', outfit: { eyewear: wear('w_star_specs') } },
   ] },
   { id: 'back', name: 'Back', detail: 'A silhouette slot: a small bag, serious cargo, or propulsion no trainer manufacturer recommends.', items: [
-    { id: 'musette', name: 'Musette', detail: 'A little sage canvas bag and cream shoulder strap.', outfit: { back: 'musette' } },
-    { id: 'courier', name: 'Courier rolltop', detail: 'Burnt orange, rolled canvas, a big brass buckle.', outfit: { back: 'courier' } },
-    { id: 'rocket', name: 'Twin rocket pack', detail: 'Retro silver boosters; the flames flicker as you ride.', outfit: { back: 'rocket' } },
+    { id: 'musette', name: 'Musette', detail: 'A little sage canvas bag and cream shoulder strap.', outfit: { back: wear('w_musette') } },
+    { id: 'courier', name: 'Courier rolltop', detail: 'Burnt orange, rolled canvas, a big brass buckle.', outfit: { back: wear('w_courier_rolltop') } },
+    { id: 'rocket', name: 'Twin rocket pack', detail: 'Retro silver boosters; the flames flicker as you ride.', outfit: { back: wear('w_twin_rocket_pack') } },
   ] },
   { id: 'gloves', name: 'Hands', detail: 'The visibility test: subtle mitts, a longer armored cuff, and claws that take over the handlebars.', items: [
-    { id: 'mitts', name: 'Club mitts', detail: 'Cream fingerless gloves with teal cuffs.', outfit: { gloves: 'mitts' } },
-    { id: 'gauntlets', name: 'Dynamo gauntlets', detail: 'Steel forearm plates and a bright mint power cell.', outfit: { gloves: 'gauntlets' } },
-    { id: 'claws', name: 'Lobster claws', detail: 'Red pincers. Excellent grip, terrible shifting.', outfit: { gloves: 'claws' } },
+    { id: 'mitts', name: 'Club mitts', detail: 'Cream fingerless gloves with teal cuffs.', outfit: { gloves: wear('w_club_mitts') } },
+    { id: 'gauntlets', name: 'Dynamo gauntlets', detail: 'Steel forearm plates and a bright mint power cell.', outfit: { gloves: wear('w_dynamo_gauntlets') } },
+    { id: 'claws', name: 'Lobster claws', detail: 'Red pincers. Excellent grip, terrible shifting.', outfit: { gloves: wear('w_lobster_claws') } },
   ] },
 ];
 

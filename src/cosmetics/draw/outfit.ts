@@ -2,33 +2,14 @@ import type { OutfitLook, WearLook, WearSlot } from '../types';
 import { fillCells, Px, type Cells } from './pixels';
 import { circle, line, oval, poly, rect, ring, shade, SKIN, TAU, type G, type P } from './prims';
 
-type WearValue = OutfitLook[keyof OutfitLook];
-const CONCEPTS: Record<string, WearLook> = {
-  club: { kind: 'shorts', base: '#243857', ink: '#e7eee6', pattern: 'stripe' },
-  aurora: { kind: 'tights', base: '#164d58', ink: '#5cedcf', pattern: 'chevron' },
-  disco: { kind: 'flares', base: '#ac287d', ink: '#ffcf58', accent: '#f778bc' },
-  road: { kind: 'road', base: '#f3f1df', ink: '#5a92a5', accent: '#344a62' },
-  winged: { kind: 'winged', base: '#327e88', ink: '#fff0b4', accent: '#f7cb60' },
-  ducks: { kind: 'ducks', base: '#ffce3d', ink: '#f7852d', accent: '#263241' },
-  shades: { kind: 'shades', base: '#202938', ink: '#6cabb9' },
-  visor: { kind: 'visor', base: '#e44da5', ink: '#80f4e7', accent: '#923867' },
-  stars: { kind: 'stars', base: '#ffcf48', ink: '#2b7f9e' },
-  mitts: { kind: 'mitts', base: '#f0eee0', ink: '#487786' },
-  gauntlets: { kind: 'charged', base: '#7a8b9e', ink: '#4de3bf', accent: '#cedbdc' },
-  claws: { kind: 'claws', base: '#dd493d', ink: '#ff8a63', accent: '#983938' },
-  musette: { kind: 'musette', base: '#435d54', ink: '#91a38a', accent: '#ead7a5' },
-  courier: { kind: 'courier', base: '#b94e2f', ink: '#ed9452', accent: '#f5cb8a' },
-  rocket: { kind: 'rocket', base: '#dee3d9', ink: '#df5942', accent: '#46677a' },
-};
-export const resolveWear = (value: WearValue): WearLook | undefined => typeof value === 'string' ? CONCEPTS[value] : value;
 const inactive = (w?: WearLook) => !w || w.kind === 'none';
 const fullLeg = new Set(['tights', 'trousers', 'waders', 'dungarees', 'chaps', 'fireproof', 'space', 'pajamas', 'flares']);
 export function bottomColors(value: OutfitLook['bottoms']) {
-  const w = resolveWear(value); if (inactive(w)) return undefined;
+  const w = value; if (inactive(w)) return undefined;
   return { thigh: w!.kind === 'censor' ? SKIN : w!.base, shin: fullLeg.has(w!.kind) ? w!.base : null };
 }
 export function bottomLength(value: OutfitLook['bottoms']): number {
-  const kind = resolveWear(value)?.kind;
+  const kind = value?.kind;
   return kind === 'hotpants' || kind === 'fur' ? .3 : kind === 'tutu' || kind === 'censor' ? .2 : kind === 'cargo' || kind === 'steel' ? .75 : .55;
 }
 function segment(g: G, a: P, b: P, draw: (length: number) => void) {
@@ -42,7 +23,7 @@ function star(g: G, color: string, x: number, y: number, radius: number) {
   }));
 }
 export function drawBottomDetail(g: G, value: OutfitLook['bottoms'], hip: P, knee: P, foot: P, near: boolean, t = 0) {
-  const w = resolveWear(value); if (inactive(w)) return;
+  const w = value; if (inactive(w)) return;
   const { kind, base, ink, accent = ink, pattern } = w!;
   const col = (c: string) => near ? c : shade(c, .65);
   segment(g, hip, knee, l => {
@@ -71,7 +52,7 @@ export function drawBottomDetail(g: G, value: OutfitLook['bottoms'], hip: P, kne
 }
 /** Skirts and the featureless bare pelvis span both legs and stay anchored to the hips. */
 export function drawHipWear(g: G, value: OutfitLook['bottoms'], hip: P, t: number) {
-  const w = resolveWear(value); if (inactive(w)) return;
+  const w = value; if (inactive(w)) return;
   const { kind, base, ink, accent = ink } = w!;
   g.save(); g.translate(...hip);
   if (kind === 'tutu') {
@@ -89,7 +70,7 @@ export function drawHipWear(g: G, value: OutfitLook['bottoms'], hip: P, t: numbe
 }
 
 export function drawFootwear(g: G, value: OutfitLook['footwear'], foot: P, near: boolean, t = 0) {
-  const w = resolveWear(value); if (inactive(w)) return;
+  const w = value; if (inactive(w)) return;
   const { kind, base, ink, accent = '#344a42' } = w!;
   g.save(); g.translate(...foot);
   const col = (c: string) => near ? c : shade(c, .68);
@@ -116,7 +97,7 @@ export function drawFootwear(g: G, value: OutfitLook['footwear'], foot: P, near:
   g.restore();
 }
 export function drawEyewear(g: G, value: OutfitLook['eyewear']) {
-  const w = resolveWear(value); if (inactive(w)) return;
+  const w = value; if (inactive(w)) return;
   const { kind, base, ink, accent = ink } = w!;
   if (kind === 'bubble') {
     g.save(); g.fillStyle = '#c9f3ff30'; g.strokeStyle = ink; g.lineWidth = .6; g.beginPath(); g.arc(0,0,5,0,TAU);g.fill();g.stroke();
@@ -152,7 +133,7 @@ export function drawEyewear(g: G, value: OutfitLook['eyewear']) {
 
 // ---- Salmon Katana (Spin-Fu): a greatsalmon worn as a sword, tail-wrapped hilt over the shoulder, head down at the hip.
 // Pixel idiom (Art Lab r3o2): 0.5-unit cells, flat tones, one-cell ink; rasterised once per pose and cached.
-const FISH_INK = '#15151c', FISH_ROPE_DK = '#7a5429', FISH_ICE = '#d6f3ff', FISH_RIM = '#86c9ea';
+const FISH_INK = '#15151c', FISH_ROPE_DK = '#7a5429', FISH_RIM = '#86c9ea';
 const fishHash = (i: number, j: number) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
 interface FishCache { cells: Cells; spots: Array<[number, number]> }
 const fishCache = new Map<string, FishCache>();
@@ -178,7 +159,7 @@ function bakeSalmon(back: string, crust: string, rope: string, hip: P, sh: P): F
     if (u < 0.3) { p.set(i, j, Math.floor(u * L * 2.5) % 2 ? FISH_ROPE_DK : rope); continue; } // tsuka-ito wrap bands
     let col = vn > 0.35 ? back : vn < -0.3 ? belly : mid;
     if (Math.abs(u - 0.76) * L < 0.3 && Math.abs(vn) < 0.85) col = gill;
-    else if (u > 0.2 && u < 0.83) { // frost crust sits ON the body, heaviest on the back and the head end
+    else if (u < 0.83) { // frost crust sits ON the body, heaviest on the back and the head end
       const blob = 0.8 * fishHash(Math.floor(i / 3), Math.floor(j / 3)) + 0.2 * fishHash(i, j);
       if (blob + 0.55 * (vn * 0.5 + 0.5) + 0.35 * u > 1.3) { col = fishHash(i + 3, j) > 0.93 ? speck : crust; frost.add(i * 4096 + j); }
     }
@@ -225,7 +206,7 @@ function drawSalmonKatana(g: G, back: string, crust: string, rope: string, hip: 
 }
 
 export function drawBack(g: G, value: OutfitLook['back'], hip: P, shoulder: P, t: number, speed: number) {
-  const w = resolveWear(value); if (inactive(w)) return;
+  const w = value; if (inactive(w)) return;
   const { kind, base, ink, accent = ink } = w!;
   if (kind === 'cape' || kind === 'scarf') {
     const wave = Math.sin(t*7)*.8, length = kind === 'cape' ? 13 : 15;
@@ -233,7 +214,7 @@ export function drawBack(g: G, value: OutfitLook['back'], hip: P, shoulder: P, t
     line(g,ink,.7,[shoulder[0]-2,shoulder[1]+3],[shoulder[0]-length+2,shoulder[1]+4+wave]);return;
   }
   if (kind === 'katana') { drawSalmonKatana(g, base, ink, accent, hip, shoulder, t); return; }
-  if (kind === 'jetwings') { drawJetWings(g, base, ink, accent, hip, shoulder, t, speed); return; }
+  if (kind === 'jetwings') { jetWing(g, 'far', base, ink, accent, hip, shoulder, t, speed); return; }
   g.save();g.translate(...hip);g.rotate(Math.atan2(shoulder[1]-hip[1],shoulder[0]-hip[0]));
   if (kind === 'dyson') {
     ring(g,accent,.6,5,-6,5.8);
@@ -270,7 +251,7 @@ export function drawBack(g: G, value: OutfitLook['back'], hip: P, shoulder: P, t
   g.restore();
 }
 export function drawGloves(g: G, value: OutfitLook['gloves'], elbow: P, hand: P) {
-  const w = resolveWear(value); if (inactive(w)) return;
+  const w = value; if (inactive(w)) return;
   const { kind, base, ink, accent = ink } = w!;
   segment(g,elbow,hand,l=>{
     if(kind==='wheel'){ // Full Send flip mitts: each fist is a little spoked wheel
@@ -333,7 +314,7 @@ function jetWing(g: G, side: 'far' | 'near', base: string, ink: string, accent: 
   const rx = hip[0] + (shoulder[0] - hip[0]) * 0.72 - 0.4, ry = hip[1] + (shoulder[1] - hip[1]) * 0.72;
   const w = JW[side], near = side === 'near', A = (q: P): P => [rx + q[0], ry + q[1]];
   const k = Math.min(1, speed / 9), fl = Math.sin(t * 31 + (near ? 0 : 2)) * 0.4 + Math.sin(t * 17) * 0.3;
-  const body = near ? base : shadeHex(base, 0.66);
+  const body = near ? base : shade(base, 0.66);
   const jet = (c: P, s: number) => {
     const [cx, cy] = A(c), f = (1.4 + 9 * k + fl) * s;
     if (speed > 0.6) {
@@ -350,23 +331,16 @@ function jetWing(g: G, side: 'far' | 'near', base: string, ink: string, accent: 
   const outline: P[] = [A(w.root[0]), A(w.tip[0]), A(w.wl), A(w.tip[1]), A(w.root[1])];
   g.strokeStyle = ink; g.lineWidth = 0.7; g.beginPath(); outline.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q))); g.closePath(); g.stroke();
   poly(g, body, ...outline);
-  line(g, near ? '#ffffff' : shadeHex(base, 0.9), 0.6, A(w.root[0]), A(w.tip[0])); // leading edge catches the light
+  line(g, near ? '#ffffff' : shade(base, 0.9), 0.6, A(w.root[0]), A(w.tip[0])); // leading edge catches the light
   const lerp = (a: P, b: P, u: number): P => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
   const e0 = lerp(w.root[0], w.tip[0], 0.62), e1 = lerp(w.root[0], w.tip[0], 0.78), t0 = lerp(w.root[1], w.tip[1], 0.62), t1 = lerp(w.root[1], w.tip[1], 0.78);
-  poly(g, near ? accent : shadeHex(accent, 0.66), A(e0), A(e1), A(t1), A(t0)); // a stripe out toward the tip
+  poly(g, near ? accent : shade(accent, 0.66), A(e0), A(e1), A(t1), A(t0)); // a stripe out toward the tip
   line(g, ink, 0.3, A(lerp(w.root[0], w.root[1], 0.5)), A(lerp(w.tip[0], w.tip[1], 0.5))); // spar line
   if (near) jet(w.jet, w.s);
   if (k > 0.5) { g.globalAlpha = (k - 0.5) * 0.8; const [x, y] = A(w.wl); line(g, '#ffffff', 0.35, [x, y], [x - 8 - speed * 1.2, y]); g.globalAlpha = 1; } // contrail
 }
-function drawJetWings(g: G, base: string, ink: string, accent: string, hip: P, shoulder: P, t: number, speed: number) {
-  jetWing(g, 'far', base, ink, accent, hip, shoulder, t, speed);
-}
 /** Back items that wrap round in front of the torso (only the jet wings' near wing so far). */
 export function drawBackFront(g: G, value: OutfitLook['back'], hip: P, shoulder: P, t: number, speed: number) {
-  const w = resolveWear(value); if (inactive(w) || w!.kind !== 'jetwings') return;
+  const w = value; if (inactive(w) || w!.kind !== 'jetwings') return;
   jetWing(g, 'near', w!.base, w!.ink, w!.accent ?? w!.ink, hip, shoulder, t, speed);
 }
-const shadeHex = (hex: string, f: number) => {
-  const n = parseInt(hex.slice(1, 7), 16), c = (v: number) => Math.max(0, Math.min(255, Math.round(v * f)));
-  return `#${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => c(v).toString(16).padStart(2, '0')).join('')}`;
-};

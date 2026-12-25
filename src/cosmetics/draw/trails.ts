@@ -1,7 +1,7 @@
 import { circle, line, oval, poly, rect, ring, type G, type P } from './prims';
 
 /** What a trail animates with: `speed` m/s (intensity), `color` the rider's, `x0` where it starts (behind the rear wheel). */
-export interface TrailCtx { t: number; speed: number; color: string; x0: number }
+interface TrailCtx { t: number; speed: number; color: string; x0: number }
 
 const N = 14;
 const frac = (x: number) => x - Math.floor(x);

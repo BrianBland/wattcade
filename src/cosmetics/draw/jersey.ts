@@ -9,7 +9,7 @@ export function drawTorso(g: G, j: JerseyLook, hip: P, sh: P, t: number) {
   const L = Math.hypot(sh[0] - hip[0], sh[1] - hip[1]) + 0.6, w = 5.4;
   g.save();
   g.translate(hip[0], hip[1]); g.rotate(Math.atan2(sh[1] - hip[1], sh[0] - hip[0]));
-  const cut = j.cut ?? (j.pattern === 'coat' ? 'coat' : j.pattern === 'royal' ? 'robe' : 'jersey');
+  const cut = j.cut ?? 'jersey';
   // The torso exists independently of its garment, so short hems expose skin.
   poly(g, SKIN, [-.5,-1.6], [L-1,-2.1], [L,-1.3], [L,1.4], [-.5,1.5]);
   if (cut === 'hoodie') { circle(g, shade(j.base,.8), L-.4, -1.4, 2.5); }
@@ -39,16 +39,6 @@ export function drawTorso(g: G, j: JerseyLook, hip: P, sh: P, t: number) {
   g.restore();
   if(cut==='knotted')poly(g,j.ink,[hem,0],[hem-2,2.6],[hem+1.4,2]);
   g.restore();
-}
-
-/** Thigh (shorts) and shin colours. */
-export function legsOf(j: JerseyLook): { thigh: string; shin: string | null } {
-  if (j.cut) return { thigh: '#22222b', shin: null };
-  if (j.pattern === 'overalls') return { thigh: j.ink, shin: j.ink };
-  if (j.pattern === 'pajamas') return { thigh: j.base, shin: j.base };
-  if (j.pattern === 'tux') return { thigh: '#15151c', shin: '#15151c' };
-  if (j.pattern === 'suit') return { thigh: j.base, shin: j.base };
-  return { thigh: '#22222b', shin: null };
 }
 
 /** A cape behind the rider, streaming back from the shoulder (superhero jersey). */
@@ -130,7 +120,7 @@ function star(g: G, c: string, x: number, y: number, r: number) {
 
 /** A front-facing jersey thumbnail using the same pattern as the worn kit. */
 export function drawJerseyItem(g: G, j: JerseyLook, t: number) {
-  const cut=j.cut??(j.pattern==='coat'?'coat':j.pattern==='royal'?'robe':'jersey');
+  const cut=j.cut??'jersey';
   if(cut==='bikini'){
     poly(g,j.base,[-4,-8],[-1,-8],[-1,-4],[-4,-5]);poly(g,j.base,[1,-8],[4,-8],[4,-5],[1,-4]);
     line(g,j.ink,.6,[-4,-8],[-3,-11]);line(g,j.ink,.6,[4,-8],[3,-11]);line(g,j.ink,.6,[-4,-4],[4,-4]);if(j.pattern==='hoops')for(const y of [-7,-5.7]){line(g,j.ink,.4,[-3.8,y],[-1.2,y]);line(g,j.ink,.4,[1.2,y],[3.8,y]);}if(j.pattern==='disco')for(const x of [-2.6,2.6]){star(g,j.ink,x,-6,.55);}return;

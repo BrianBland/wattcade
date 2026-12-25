@@ -14,10 +14,7 @@ try {
   const summary = await page.evaluate(async () => {
     const { drawRider } = await import('/src/cosmetics/draw/rider.ts');
     const { riderLook, withItem } = await import('/src/cosmetics/unlocks.ts');
-    const { itemsIn, item: currentItem } = await import('/src/cosmetics/catalog.ts');
-    const { ORIGINAL_ITEMS } = await import('/src/cosmetics/legacyCatalog.ts');
-    // Historical art comparisons are separate from the playable catalog.
-    const item = (slot, id) => currentItem(slot, id) ?? ORIGINAL_ITEMS.find(it => it.slot === slot && it.id === id);
+    const { itemsIn, item } = await import('/src/cosmetics/catalog.ts');
     const base = riderLook({ color: '#27bcb8', level: 50, achievements: [] });
     const c = document.createElement('canvas'); c.width = 360; c.height = 180;
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -61,8 +58,8 @@ try {
     p.fillStyle = '#182132'; p.font = 'bold 28px sans-serif'; p.fillText('R2 / REVISED CLUB RIDER', 36, 46);
     p.font = '17px sans-serif'; p.fillText('Real shared renderer · flat shapes · one pixel grid · existing cosmetics', 36, 75);
     const looks = [base, withItem(base, item('jersey', 'polka')),
-      withItem(withItem(base, item('jersey', 'stars')), item('hat', 'wizard')),
-      withItem(withItem(base, item('jersey', 'cape')), item('bike', 'cruiser'))];
+      withItem(withItem(base, item('jersey', 'fu_showtime')), item('hat', 'wizard')),
+      withItem(withItem(base, item('back', 'w_hero_cape')), item('bike', 'cruiser'))];
     const labels = ['Club', 'Polka Dots', 'Starry Night + Wizard', 'Superhero + Cruiser'];
     for (let i = 0; i < looks.length; i++) {
       const x = 150 + i * 300;

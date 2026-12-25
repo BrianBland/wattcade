@@ -39,10 +39,10 @@ try {
       pixels({ ...base, bike, outfit: full }, crank); poses++;
     }
     for (const hat of ['knight', 'bucket', 'dino', 'welder']) {
-      if (difference(pixels({ ...base, hat }), pixels({ ...base, hat, outfit: { eyewear: 'stars' } })) !== 0) throw new Error('Eyewear leaks through ' + hat);
+      if (difference(pixels({ ...base, hat }), pixels({ ...base, hat, outfit: concepts[8].outfit })) !== 0) throw new Error('Eyewear leaks through ' + hat);
     }
     for (const gear of ['bubble', 'scuba']) pixels({ ...base, outfit: full }, .18, 6, gear);
-    if (difference(pixels({ ...base, outfit: { back: 'rocket' } }, .18, 0), pixels({ ...base, outfit: { back: 'rocket' } })) === 0) throw new Error('Rocket flame does not stop');
+    if (difference(pixels({ ...base, outfit: concepts[11].outfit }, .18, 0), pixels({ ...base, outfit: concepts[11].outfit })) === 0) throw new Error('Rocket flame does not stop');
     return { visible, poses, fullFaceOcclusion: true, biomeGear: true, rocketFlamesStop: true };
   });
   writeFileSync(`${out}/render-checks.json`, JSON.stringify(check, null, 2) + '\n');

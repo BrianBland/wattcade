@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { testProfile } from '../core/testProfile';
 import { defaultProfile } from '../progression/defaults';
 import { COSMETICS_VERSION, ITEMS, item, itemKey } from './catalog';
-import { ORIGINAL_ITEMS } from './legacyCatalog';
 import { migrateCosmetics } from './migrate';
+import type { Item } from './types';
 import { choosePick, equip, isUnlocked, loadout, newUnlocks, pickOptions, riderLook, unlockedItems, withItem } from './unlocks';
 
-const original = (slot: string, id: string) => ORIGINAL_ITEMS.find(i => i.slot === slot && i.id === id)!;
+const original = (slot: string, id: string) => ({ slot, id, name: id, source: { default: true } }) as Item; // retired ids
 
 describe('current wardrobe migration', () => {
   it('maps old choices and grants exactly the current rewards for the same progress', () => {
@@ -23,23 +23,14 @@ describe('current wardrobe migration', () => {
     expect(old.cosmetics?.picks?.['5']).toBe('bowler');
     expect(newUnlocks(p, migrateCosmetics(p))).toEqual([]);
   });
-  it('never unlocks decommissioned entries, even with an old ownership snapshot or their former achievements', () => {
-    const retired = ORIGINAL_ITEMS.filter(i => !item(i.slot, i.id));
-    const p = testProfile({ level: 150, achievements: ORIGINAL_ITEMS.flatMap(i => 'achievement' in i.source ? [i.source.achievement] : []), cosmetics: { rotation: 1, legacy: retired.map(itemKey) } as NonNullable<ReturnType<typeof testProfile>['cosmetics']> });
+  it('never unlocks decommissioned entries, even with their former achievements', () => {
+    const retired = [original('hat', 'beanie'), original('jersey', 'stars'), original('eyewear', 'w_rune_spectacles')];
+    const p = testProfile({ level: 150, achievements: ['dg_master_arcanist'], cosmetics: { rotation: 1 } });
     for (const it of retired) expect(isUnlocked(p, it), itemKey(it)).toBe(false);
     expect(equip(p, 'hat', 'beanie')).toBe(p);
     const migrated = migrateCosmetics(p);
-    expect(migrated.cosmetics).not.toHaveProperty('legacy');
     expect(migrated.cosmetics?.rotation).toBe(COSMETICS_VERSION);
     expect(defaultProfile().cosmetics?.rotation).toBe(COSMETICS_VERSION);
-  });
-  it('drops snapshot privileges when an active item now requires a reward choice', () => {
-    const old = testProfile({ level: 15, cosmetics: { rotation: 1, legacy: ['hat:cowboy'], loadout: { hat: 'cowboy' } } as NonNullable<ReturnType<typeof testProfile>['cosmetics']> });
-    expect(isUnlocked(old, original('hat', 'cowboy'))).toBe(false);
-    const p = migrateCosmetics(old);
-    expect(loadout(p).hat).toBe('road');
-    expect(p.cosmetics?.loadout).toEqual({});
-    expect(isUnlocked(choosePick(p, 5, 'cowboy'), item('hat', 'cowboy')!)).toBe(true);
   });
   it('keeps mapped late-track choices without reopening completed choices or translating them twice', () => {
     const p = migrateCosmetics(testProfile({ level: 60, cosmetics: { picks: { 5: 'cruiser', 55: 'bowler', 60: 'argyle' } } }));

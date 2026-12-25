@@ -1,6 +1,6 @@
-import type { G, P } from './prims';
+import { surfaceFor, type G, type P, type Surface } from './prims';
 
-const surfaces = new WeakMap<G, { canvas: HTMLCanvasElement; g: G }>();
+const surfaces = new WeakMap<G, Surface>();
 const COLS = 6, ROWS = 4;
 
 /** Pixelate the composited scene, including the bike and background, at the hips.
@@ -11,14 +11,7 @@ export function drawCensor(g: G, hip: P, t: number) {
   if (typeof document === 'undefined') return;
   const inverse = g.getTransform().inverse();
   if (![inverse.a, inverse.b, inverse.c, inverse.d, inverse.e, inverse.f].every(Number.isFinite)) return;
-  let surface = surfaces.get(g);
-  if (!surface) {
-    const canvas = document.createElement('canvas');
-    canvas.width = COLS; canvas.height = ROWS;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    surface = { canvas, g: ctx }; surfaces.set(g, surface);
-  }
+  const surface = surfaceFor(surfaces, g, COLS, ROWS); if (!surface) return;
   const x = hip[0] - 3.5, y = hip[1] - 1, w = 8.4, h = 5.6;
   const s = surface.g, sx = COLS / w, sy = ROWS / h;
   s.setTransform(1, 0, 0, 1, 0, 0); s.clearRect(0, 0, COLS, ROWS);

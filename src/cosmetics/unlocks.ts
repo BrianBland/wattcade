@@ -1,10 +1,9 @@
 import type { Profile } from '../contracts';
-import { DEFAULTS, ITEMS, LAST_LEVEL, PICK_EVERY, item } from './catalog';
+import { DEFAULTS, ITEMS, LAST_LEVEL, PICK_EVERY, item, itemKey } from './catalog';
 import { SLOTS, type Item, type OutfitLook, type RiderLook, type Slot } from './types';
 
 /** Pure unlock rules. Reads only profile fields (level, achievements, cosmetics), so renderers can use it too. */
 type P = Pick<Profile, 'level' | 'achievements' | 'cosmetics' | 'color'>;
-const key = (it: Item) => `${it.slot}:${it.id}`;
 const picksOf = (p: P): Record<string, string> => p.cosmetics?.picks ?? {};
 
 export function isUnlocked(p: P, it: Item): boolean {
@@ -83,8 +82,8 @@ export function titleOf(p: P): string | null {
 
 /** Items that `after` has and `before` didn't (levels, achievements, picks). */
 export function newUnlocks(before: P, after: P): Item[] {
-  const had = new Set(unlockedItems(before).map(key));
-  return unlockedItems(after).filter((it) => !had.has(key(it)));
+  const had = new Set(unlockedItems(before).map(itemKey));
+  return unlockedItems(after).filter((it) => !had.has(itemKey(it)));
 }
 
 /** The next level that brings a reward, with its items (a pick level lists its three options). */

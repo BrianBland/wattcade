@@ -5,14 +5,12 @@ Shared cosmetic wardrobe; ships are selected inside Cadenza. Spec: SPEC §5.4b.
 ## Catalog and ownership
 - `types.ts`: shared `SLOTS`, `SLOT_GROUPS`, Item/WearLook, top cuts, resolved RiderLook.
 - `catalog.ts`: current `ITEMS`, current-only slot/id lookup, defaults; retired entries cannot equip.
-- `legacyCatalog.ts`: frozen input catalog and old reward sources for the rotation and pick-ID translation.
-- `rotation.ts`: old slot/id → replacement Item. One shared cosmetic per achievement;
+- One shared cosmetic per achievement;
   levels 2–50 give one reward, except every fifth level offers three different slots.
 - Exactly one active title per game (including Warm-up), three cross-game titles, no level titles.
 - `WIP_ITEMS` (catalog.ts): rewards for games still in `wipGames` (Penrose: 10 items incl. title Impossible and the new `steps` jersey pattern),
   kept out of ITEMS until the game ships; the test fails once a shipped game's list is still there. Spin-Fu's 14 (`fu_*` + title Showstopper) moved into ITEMS when it shipped (Dec 2026); achievement items don't touch the level/pick track.
-- `migrate.ts`: remap old chosen picks without rerolling, remove retired equipment and old ownership
-  snapshots. All profiles use current level/achievement/pick requirements; rotation 2 cleans earlier saves.
+- `migrate.ts`: remap old chosen picks (`RENAMED_PICKS`) without rerolling, remove retired equipment. All profiles use current level/achievement/pick requirements; rotation 2 cleans earlier saves.
   ProfileStore persists migration on read; import/export also uses only current ownership rules.
 - `unlocks.ts`: pure current unlock/equip/pick rules, previews and look resolution.
   Locked or unknown loadout IDs fall back to starters. New wardrobe slots equip independently.

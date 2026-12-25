@@ -1,12 +1,12 @@
 import type { Item, RiderLook } from '../types';
-import { drawBikeItem } from './rider';
+import { drawBikeItem, TRANSLUCENT_HATS } from './rider';
 import { drawHat } from './hats';
 import { drawJerseyItem } from './jersey';
 import { drawPet, FLIERS } from './pets';
 import { drawTrail } from './trails';
 import { drawWearItem } from './outfit';
 import { drawCensor } from './censor';
-import { rect, TAU, type G } from './prims';
+import { rect, solidEdges, surfaceFor, TAU, type G, type Surface } from './prims';
 
 export function itemBox(it: Item) {
   switch(it.slot) {
@@ -22,7 +22,7 @@ export function itemBox(it: Item) {
     default: return {x0:-20,x1:20,y0:-34,y1:3};
   }
 }
-const surfaces = new WeakMap<G,{canvas:HTMLCanvasElement;g:G}>();
+const surfaces = new WeakMap<G,Surface>();
 export function drawCosmeticItem(g:G,it:Item,look:RiderLook,t:number) {
   const paint=(g:G)=>{
     switch(it.slot){
@@ -40,12 +40,9 @@ export function drawCosmeticItem(g:G,it:Item,look:RiderLook,t:number) {
     }
   };
   if(typeof document==='undefined'){paint(g);return;}
-  let s=surfaces.get(g);
-  if(!s){const canvas=document.createElement('canvas');canvas.width=160;canvas.height=110;const ctx=canvas.getContext('2d',{willReadFrequently:true})!;s={canvas,g:ctx};surfaces.set(g,s);}
+  const s=surfaceFor(surfaces,g,160,110,true);if(!s)return;
   s.g.setTransform(1,0,0,1,0,0);s.g.clearRect(0,0,160,110);s.g.setTransform(2,0,0,2,112,86);paint(s.g);
-  if(it.slot!=='eyewear'&&it.slot!=='trail'&&(it.slot==='bottoms'||it.slot==='hands'||it.slot==='feet'||it.slot==='back'||it.slot==='jersey'||it.slot==='hat'&&!['halo','lamp','bubble'].includes(it.id)||it.slot==='pet'&&!['hamsterball','ghost'].includes(it.id))){
-    const pixels=s.g.getImageData(0,0,160,110);for(let i=3;i<pixels.data.length;i+=4)pixels.data[i]=pixels.data[i]>=128?255:0;s.g.putImageData(pixels,0,0);
-  }
+  if((it.slot==='bottoms'||it.slot==='hands'||it.slot==='feet'||it.slot==='back'||it.slot==='jersey'||it.slot==='hat'&&!TRANSLUCENT_HATS.has(it.id)||it.slot==='pet'&&!['hamsterball','ghost'].includes(it.id)))solidEdges(s);
   g.save();g.imageSmoothingEnabled=false;g.drawImage(s.canvas,-56,-43,80,55);g.restore();
   if(it.slot==='bottoms'&&it.look.kind==='censor')drawCensor(g,[0,-10],t);
 }

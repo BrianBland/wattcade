@@ -1,29 +1,256 @@
-import type { Item, Slot } from './types';
-import { ORIGINAL_ITEMS } from './legacyCatalog';
-import { ROTATION } from './rotation';
-export { LAST_LEVEL, PICK_EVERY } from './legacyCatalog';
+import type { Item, JerseyLook, JerseyPattern, PaintLook, Slot, Source } from './types';
+/**
+ * Every cosmetic. Unlocks are derived (never stored): the default items, level rewards up to the rider's level,
+ * one item per achievement earned, and the items picked at pick levels. Ids are permanent (loadouts store them).
+ * Rules (tested): every achievement grants exactly one item; levels 2..LAST_LEVEL grant one item each, except pick
+ * levels (every PICK_EVERY), which offer three.
+ */
+export const PICK_EVERY = 5;
+export const LAST_LEVEL = 50;
 export const COSMETICS_VERSION = 2;
 export const itemKey = (it: Pick<Item, 'slot' | 'id'>) => `${it.slot}:${it.id}`;
 
-/**
- * Rewards whose achievement was retired and that moved to a successor (Dynamo Defense levels and continuous combat, Nov 2026). Owning
- * them follows the new achievement; a rider who only had the retired one loses the item with it.
- */
-const RESOURCED: Record<string, string> = {
-  'pet:robodog': 'td_levels5', 'jersey:hazard': 'td_levels15', 'title:w_unbreakable': 'td_levels30',
-  'bottoms:w_spotless_overalls': 'td_three_stars', 'trail:embers': 'td_hard', 'pet:turret': 'td_double_shift',
-  // Called efforts retired (continuous combat, Nov 2026)
-  'feet:w_insulated_boots': 'td_quick_change', 'back:w_dynamo_coil_pack': 'td_top_gear', 'pet:ember': 'td_redline', 'back:w_twin_air_tanks': 'td_long_haul',
-  // Purgatour stances became Hero Archetypes (Nov 2026, #342): stance rewards follow the archetype that replaced them
-  'back:w_weapon_rack': 'dg_capstone', 'hands:w_iron_gauntlets': 'dg_master_rouleur', 'bottoms:w_ranger_riding_chaps': 'dg_master_puncheur',
-  'back:w_ragged_scarf': 'dg_master_grimpeur',
-};
-/** Rewards whose achievement was retired with no successor; they leave the catalogue. */
-const RETIRED = new Set<string>(['eyewear:w_rune_spectacles']); // Arcanist stance: three archetypes replaced four stances
-const resourced = (it: Item): Item => RESOURCED[itemKey(it)] ? { ...it, source: { achievement: RESOURCED[itemKey(it)] } } : it;
+const D: Source = { default: true };
+const L = (level: number): Source => ({ level });
+const A = (achievement: string): Source => ({ achievement });
+const P = (pick: number): Source => ({ pick });
 
-/** Only the current shared rewards are available; ships belong to Cadenza. */
-export const ITEMS: Item[] = ORIGINAL_ITEMS.map(it => resourced(ROTATION[itemKey(it)] ?? it)).filter(it => it.slot !== 'ship' && !RETIRED.has(itemKey(it))).concat([
+const bike = (id: string, name: string, source: Source, flavor?: string): Item => ({ slot: 'bike', id, name, source, flavor });
+const hat = (id: string, name: string, source: Source, flavor?: string): Item => ({ slot: 'hat', id, name, source, flavor });
+const title = (id: string, name: string, source: Source): Item => ({ slot: 'title', id, name, source });
+const pet = (id: string, name: string, source: Source, flavor?: string): Item => ({ slot: 'pet', id, name, source, flavor });
+const trail = (id: string, name: string, source: Source, flavor?: string): Item => ({ slot: 'trail', id, name, source, flavor });
+const jersey = (id: string, name: string, source: Source, pattern: JerseyPattern, base = 'rider', ink = '#ffffff', flavor?: string): Item =>
+  ({ slot: 'jersey', id, name, source, look: { pattern, base, ink, ...(pattern === 'coat' ? { cut: 'coat' } : pattern === 'royal' ? { cut: 'robe' } : {}) } as JerseyLook, flavor });
+const paint = (id: string, name: string, source: Source, frame: string, kind: PaintLook['kind'] = 'solid', frame2?: string): Item =>
+  ({ slot: 'paint', id, name, source, look: { frame, frame2, kind } });
+
+export const ITEMS: Item[] = [
+  // ---------- bikes ----------
+  bike('road', 'Road Bike', D, 'Light, fast, sensible. For now.'),
+  bike('bmx', 'BMX', L(6), 'Tiny wheels, big attitude.'),
+  bike('pennyfarthing', 'Penny-farthing', L(12), 'The cranks turn the giant front wheel directly. Top hat optional.'),
+  bike('tricycle', 'Tricycle', L(18), 'Unbeatable stability. Knees optional.'),
+  bike('mtb', 'Mountain Bike', L(24), 'Fat tyres and a suspension fork, for the moon’s craters.'),
+  bike('chopper', 'Chopper', L(31), 'Ape-hanger bars, banana seat, endless cool.'),
+  bike('hobbyhorse', 'Hobby Horse', L(37), 'No pedals. You just run. Neigh.'),
+  bike('tandem', 'Tandem', L(43), 'A ghostly stoker in your colors pedals along behind.'),
+  bike('cruiser', 'Beach Cruiser', P(5), 'Swept bars, whitewalls, no hurry.'),
+  bike('clown', 'Clown Bike', P(10), 'Knees meet ears. Honk honk.'),
+  bike('cargo', 'Cargo Bike', P(15), 'A big box up front. Room for a friend.'),
+  bike('velomobile', 'Velomobile', P(20), 'A recumbent in an aero egg. Very fast, very egg.'),
+  bike('sofa', 'Couch Cruiser', P(25), 'A sofa on wheels. Finally, comfort.'),
+  bike('bamboo', 'Bamboo Bike', P(30), 'Hand-built from bamboo. Smells faintly of panda.'),
+  bike('ostrich', 'Ostrich', P(35), 'Not technically a bike. Very fast legs.'),
+  bike('swan', 'Swan Pedalo', P(40), 'The lake pedalo, now on wheels.'),
+  bike('ufo', 'Hover Saucer', P(45), 'Pedal-powered antigravity. Do not ask how.'),
+  bike('carousel', 'Carousel Horse', P(50), 'Bobs up and down on its golden pole, forever.'),
+  bike('tron', 'Light Cycle', A('arcade_rat'), 'Glowing rims, low-slung chassis. Pair with any trail.'),
+  bike('rocket', 'Rocket Bike', A('kj_50k'), 'The booster burns harder the harder you push.'),
+  bike('tallbike', 'Tall Bike', A('hours_100'), 'Two frames welded together. Wave at the second floor.'),
+  bike('recumbent', 'Recumbent', A('ride_90'), 'Lie back. You earned it.'),
+  bike('unicycle', 'Unicycle', A('spin_doctor'), 'Half the wheels, all the wobble.'),
+  bike('broom', 'Broomstick', A('witching_hour'), 'Pedals in mid-air. Very traditional.'),
+  bike('wheel', 'Hamster Wheel', A('hm_era8'), 'Gerald’s ultimate gift: ride inside the wheel.'),
+
+  // ---------- helmets & hats ----------
+  hat('road', 'Road Helmet', D, 'Safety first, with a stripe in your color.'),
+  { slot: 'eyewear', id: 'w_club_shades', name: 'Club shades', source: L(3), look: { kind: 'shades', base: '#202938', ink: '#6cabb9' } },
+  { slot: 'back', id: 'w_musette', name: 'Musette', source: L(8), look: { kind: 'musette', base: '#435d54', ink: '#91a38a', accent: '#ead7a5' } },
+  { slot: 'hands', id: 'w_spiked_punk_gloves', name: 'Spiked punk gloves', source: L(13), look: { kind: 'spikes', base: '#292a36', ink: '#e7ddd2', accent: '#af454f' } },
+  { slot: 'feet', id: 'w_buckled_pirate_boots', name: 'Buckled pirate boots', source: L(17), look: { kind: 'pirate', base: '#513d39', ink: '#d1a753', accent: '#c3b29a' } },
+  hat('chef', 'Chef’s Hat', L(21)), hat('cone', 'Traffic Cone', L(26)),
+  { slot: 'hands', id: 'w_lobster_claws', name: 'Lobster claws', source: L(29), look: { kind: 'claws', base: '#dd493d', ink: '#ff8a63', accent: '#983938' } },
+  { slot: 'jersey', id: 'w_knotted_shirt', name: 'Knotted shirt', source: L(33), look: { cut: 'knotted', pattern: 'plain', base: '#f2d1a1', ink: '#bb765a' } },
+  { slot: 'bottoms', id: 'w_tutu', name: 'Tutu', source: L(36), look: { kind: 'tutu', base: '#e578ad', ink: '#ffd5e4', accent: '#b44881' } },
+  hat('mohawk', 'Mohawk Helmet', L(41)),
+  { slot: 'hands', id: 'w_cat_paw_mittens', name: 'Cat-paw mittens', source: L(44), look: { kind: 'paws', base: '#d1b697', ink: '#e7969e', accent: '#5c4841' } },
+  hat('wizard', 'Wizard Hat', L(48)),
+  { slot: 'hat', id: 'cowboy', name: 'Cowboy Hat', source: P(5) },
+  { slot: 'feet', id: 'w_canvas_high_tops', name: 'Canvas high-tops', source: P(10), look: { kind: 'hightops', base: '#ad4a4e', ink: '#f2e9cf', accent: '#3b4148' } },
+  { slot: 'eyewear', id: 'w_smoked_workshop_goggles', name: 'Smoked workshop goggles', source: P(15), look: { kind: 'goggles', base: '#5e5953', ink: '#b0c1b5', accent: '#d6ba81' } },
+  hat('pumpkin', 'Pumpkin', P(20)),
+  { slot: 'feet', id: 'w_duck_slippers', name: 'Duck slippers', source: P(25), look: { kind: 'ducks', base: '#ffce3d', ink: '#f7852d', accent: '#263241' } },
+  hat('ushanka', 'Ushanka', P(30)),
+  { slot: 'hands', id: 'w_opera_gloves', name: 'Opera gloves', source: P(35), look: { kind: 'opera', base: '#302338', ink: '#d09fc5', accent: '#f2dfc2' } },
+  { slot: 'eyewear', id: 'w_retro_ski_goggles', name: 'Retro ski goggles', source: P(40), look: { kind: 'ski', base: '#dc5f75', ink: '#eacc79', accent: '#793e62' } },
+  hat('bucket', 'Bucket', P(45), 'An actual bucket.'), hat('crown', 'Crown', P(50)),
+  hat('cap', 'Cycling Cap', A('first_ride'), 'Brim up. You’re a cyclist now.'),
+  hat('propeller', 'Propeller Beanie', A('sampler'), 'Spins faster the faster you go.'),
+  { slot: 'back', id: 'w_popcorn_bucket_backpack', name: 'Popcorn bucket backpack', source: A('double_feature'), look: { kind: 'popcorn', base: '#e8e4d2', ink: '#c64e46', accent: '#fff3b8' } },
+  hat('laurel', 'Laurel Wreath', A('week_streak_12')),
+  { slot: 'eyewear', id: 'w_sleep_mask', name: 'Sleep mask', source: A('night_owl'), look: { kind: 'mask', base: '#33436e', ink: '#d1c3e1', accent: '#e5cf72' } },
+  hat('birdnest', 'Bird’s Nest', A('early_bird'), 'The early bird lives up there now.'),
+  hat('party', 'Party Hat', A('new_year')),
+  hat('aero', 'Aero Helmet', A('sprints_500')),
+  { slot: 'feet', id: 'w_mechanic_work_boots', name: 'Mechanic work boots', source: A('diesel'), look: { kind: 'work', base: '#9c713f', ink: '#d5b275', accent: '#343635' } },
+  { slot: 'bottoms', id: 'w_barbarian_fur_briefs', name: 'Barbarian fur briefs', source: A('leg_day'), look: { kind: 'fur', base: '#99714b', ink: '#eee0b3', accent: '#42352c' } },
+  hat('bunny', 'Bunny Ears', A('leap_rider')),
+  hat('mortarboard', 'Mortarboard', A('overachiever')),
+  hat('knight', 'Knight’s Helm', A('dungeon_clear')),
+  hat('halo', 'Halo', A('dg_deathless')),
+  hat('horns', 'Devil Horns', A('dg_curses')),
+  hat('lamp', 'Lantern Hat', A('keeper_20'), 'A tiny lighthouse lamp. It sweeps.'),
+  { slot: 'jersey', id: 'w_storm_oilskin', name: 'Storm oilskin', source: A('storm_chaser'), look: { cut: 'coat', pattern: 'plain', base: '#e4ba3d', ink: '#f7e29b' } },
+  { slot: 'hands', id: 'w_gardener_gloves', name: 'Gardener gloves', source: A('lh_bloom'), look: { kind: 'work', base: '#eee6c9', ink: '#6c926b', accent: '#dcb84e' } },
+  { slot: 'title', id: 'w_harbourmaster', name: 'Harbourmaster', source: A('lh_harbour') },
+  { slot: 'eyewear', id: 'w_welding_goggles', name: 'Welding goggles', source: A('td_boss'), look: { kind: 'welding', base: '#35443d', ink: '#65e887', accent: '#a7b89a' } },
+  { slot: 'hands', id: 'w_red_blue_work_gloves', name: 'Red/blue work gloves', source: A('td_matchmaker'), look: { kind: 'split', base: '#d75344', ink: '#4c8cc8', accent: '#f0d285' } },
+  { slot: 'back', id: 'w_dynamo_coil_pack', name: 'Dynamo coil pack', source: A('td_top_gear'), look: { kind: 'coil', base: '#39535e', ink: '#70dcc9', accent: '#c7d49e' } },
+  { slot: 'back', id: 'w_twin_air_tanks', name: 'Twin air tanks', source: A('td_long_haul'), look: { kind: 'tanks', base: '#b3c9d1', ink: '#d7ebdf', accent: '#4f738a' } },
+  hat('scrapcrown', 'Scrap Crown', A('td_salvage')),
+  { slot: 'bottoms', id: 'w_pressure_suit_trousers', name: 'Pressure-suit trousers', source: A('sf_deep'), look: { kind: 'space', base: '#bbc8c3', ink: '#526f83', accent: '#eb944c' } },
+  { slot: 'eyewear', id: 'w_aviator_goggles', name: 'Aviator goggles', source: A('sf_kills'), look: { kind: 'aviator', base: '#805a3d', ink: '#aacbd8', accent: '#e0c58d' } },
+  hat('hamster', 'Hamster', A('hm_era6'), 'A hamster sits on your head and runs along.'),
+  { slot: 'feet', id: 'w_aerobics_leg_warmers', name: 'Aerobics leg warmers', source: A('hm_spin'), look: { kind: 'warmers', base: '#d36695', ink: '#f4c989', accent: '#413650', pattern: 'stripe' } },
+  { slot: 'feet', id: 'w_explorer_sandals', name: 'Explorer sandals', source: A('wu_tourist'), look: { kind: 'sandals', base: '#977144', ink: '#d7b477', accent: '#4e4b3c' } },
+  { slot: 'eyewear', id: 'w_space_bubble', name: 'Space Bubble', source: A('wu_moon'), look: { kind: 'bubble', base: '#c9f3ff', ink: '#effcff', accent: '#a7bac4' } },
+  hat('headphones', 'Headphones', A('cz_first')),
+  { slot: 'bottoms', id: 'w_fly_fishing_waders', name: 'Fly-fishing waders', source: A('ws_salmon'), look: { kind: 'waders', base: '#5c7564', ink: '#c7c99d', accent: '#374c45' } },
+  { slot: 'feet', id: 'w_yellow_wellies', name: 'Yellow wellies', source: A('ws_dry_feet'), look: { kind: 'wellies', base: '#e5b638', ink: '#fff09b', accent: '#8a6a36' } },
+  { slot: 'hands', id: 'w_beaver_work_mitts', name: 'Beaver work mitts', source: A('ws_dam_buster'), look: { kind: 'mitts', base: '#855e37', ink: '#bd925b', accent: '#413a2b' } },
+  hat('dino', 'Dino Hood', A('ws_meteor')),
+  hat('cloud', 'Rain Cloud', A('ws_cloud'), 'Your own little cloud. It drizzles.'),
+
+  // ---------- jerseys ----------
+  jersey('plain', 'Club Jersey', D, 'plain'),
+  { slot: 'bottoms', id: 'w_club_shorts', name: 'Club shorts', source: L(4), look: { kind: 'shorts', base: '#243857', ink: '#e7eee6', pattern: 'stripe' } },
+  { slot: 'jersey', id: 'w_crop_top', name: 'Crop top', source: L(9), look: { cut: 'crop', pattern: 'plain', base: 'rider', ink: '#fff1d1' } },
+  jersey('checker', 'Chequered', L(14), 'checker', 'rider', '#15151c'),
+  jersey('tux', 'Tuxedo', L(19), 'tux', '#15151c', '#ffffff'),
+  { slot: 'jersey', id: 'w_mesh_tank_top', name: 'Mesh tank top', source: L(23), look: { cut: 'mesh', pattern: 'checker', base: '#2e303d', ink: '#8c718d' } },
+  { slot: 'back', id: 'w_hero_cape', name: 'Hero cape', source: L(28), look: { kind: 'cape', base: '#c84d54', ink: '#f1cd75', accent: '#8c394f' } },
+  jersey('rainbow', 'Rainbow Stripes', L(34), 'rainbow', '#f4f4f4'),
+  { slot: 'eyewear', id: 'w_star_specs', name: 'Star specs', source: L(39), look: { kind: 'stars', base: '#ffcf48', ink: '#2b7f9e' } },
+  jersey('galaxy', 'Galaxy', L(46), 'galaxy', '#160b33', '#c56cf0'),
+  { slot: 'jersey', id: 'w_racerback_tank', name: 'Racerback tank', source: P(5), look: { cut: 'tank', pattern: 'plain', base: '#327a88', ink: '#edddad' } },
+  { slot: 'jersey', id: 'w_tie_dye_hoodie', name: 'Tie-Dye hoodie', source: P(10), look: { cut: 'hoodie', pattern: 'tiedye', base: '#54ad98', ink: '#ffd17d' } },
+  { slot: 'bottoms', id: 'w_leopard_booty_shorts', name: 'Leopard booty shorts', source: P(15), look: { kind: 'hotpants', base: '#e9b04f', ink: '#3a2410', pattern: 'spots' } },
+  jersey('plaid', 'Lumberjack Plaid', P(20), 'plaid', '#c0262d', '#15151c'),
+  { slot: 'jersey', id: 'w_striped_bikini_top', name: 'Striped bikini top', source: P(25), look: { cut: 'bikini', pattern: 'hoops', base: '#d2556e', ink: '#f5d6a1' } },
+  { slot: 'bottoms', id: 'w_pyjama_pants', name: 'Pyjama pants', source: P(30), look: { kind: 'pajamas', base: '#9fc9e9', ink: '#f6eedb', pattern: 'stripe' } },
+  { slot: 'jersey', id: 'w_glitter_bikini_top', name: 'Glitter bikini top', source: P(35), look: { cut: 'bikini', pattern: 'disco', base: '#8f5d9f', ink: '#e9d389' } },
+  { slot: 'bottoms', id: 'w_aurora_tights', name: 'Aurora tights', source: P(40), look: { kind: 'tights', base: '#164d58', ink: '#5cedcf', pattern: 'chevron' } },
+  { slot: 'bottoms', id: 'w_disco_flares', name: 'Disco flares', source: P(45), look: { kind: 'flares', base: '#ac287d', ink: '#ffcf58', accent: '#f778bc' } },
+  jersey('royal', 'Royal Robe', P(50), 'royal', '#5b1d8a', '#f4f4f4'),
+  { slot: 'feet', id: 'w_striped_tube_socks', name: 'Striped tube socks', source: A('week_streak_4'), look: { kind: 'socks', base: '#f1ebd6', ink: '#b94b4d', accent: '#27394c', pattern: 'stripe' } },
+  jersey('lightning', 'Lightning Bolt', A('kj_10k'), 'bolt', 'rider', '#ffd23b'),
+  jersey('retro', 'Retro Wool', A('sessions_50'), 'retro', '#8a5a2b', '#f2e6c8'),
+  jersey('green', 'Sprinter’s Green', A('sprints_100'), 'plain', '#22b14c'),
+  jersey('yellow', 'Yellow Jersey', A('km_3400'), 'plain', '#ffd400'),
+  jersey('polka', 'Polka Dots', A('climb_1000'), 'dots', '#ffffff', '#e8322b'),
+  { slot: 'bottoms', id: 'w_tiger_running_shorts', name: 'Tiger running shorts', source: A('big_day'), look: { kind: 'shorts', base: '#ed9637', ink: '#302638', pattern: 'stripe' } },
+  { slot: 'feet', id: 'w_flame_cycling_shoes', name: 'Flame cycling shoes', source: A('rocket_legs'), look: { kind: 'flames', base: '#322b34', ink: '#f68c39', accent: '#ffe58b' } },
+  jersey('chainmail', 'Chainmail', A('dg_floor10'), 'mail', '#9aa0aa', '#5d636e'),
+  { slot: 'bottoms', id: 'w_skeleton_leggings', name: 'Skeleton leggings', source: A('dg_floor20'), look: { kind: 'tights', base: '#222734', ink: '#f4efdb', pattern: 'bones' } },
+  { slot: 'back', id: 'w_lifebuoy', name: 'Lifebuoy', source: A('lh_lifeboat'), look: { kind: 'lifebuoy', base: '#e8e6d1', ink: '#d05645', accent: '#9a784f' } },
+  jersey('hazard', 'Hazard Stripes', A('td_levels15'), 'hazard', '#ffd23b', '#15151c'),
+  { slot: 'bottoms', id: 'w_fireproof_trousers', name: 'Fireproof trousers', source: A('td_kindling'), look: { kind: 'fireproof', base: '#ae5433', ink: '#ffcb71', accent: '#4b3935', pattern: 'patch' } },
+  { slot: 'feet', id: 'w_launch_boots', name: 'Launch boots', source: A('cz_launch'), look: { kind: 'launch', base: '#3459a4', ink: '#f3cd59', accent: '#d6e5d9', pattern: 'chevron' } },
+  jersey('scrap', 'Scrap Plate', A('td_overbuilt'), 'scrap', '#3a3f48', '#c6ccd6'),
+  jersey('dynamo', 'Dynamo', A('td_hours'), 'dynamo', '#140a2a', '#7df9ff', 'The coil spins while you ride.'),
+  { slot: 'bottoms', id: 'w_salvager_cargo_shorts', name: 'Salvager cargo shorts', source: A('td_kills'), look: { kind: 'cargo', base: '#627052', ink: '#b2bd90', accent: '#d1a15c', pattern: 'patch' } },
+  { slot: 'jersey', id: 'w_flight_jacket', name: 'Flight jacket', source: A('sf_maw'), look: { cut: 'jacket', pattern: 'suit', base: '#5a6b4a', ink: '#ff8a3c' } },
+  { slot: 'bottoms', id: 'w_utility_dungarees', name: 'Utility dungarees', source: A('hm_era4'), look: { kind: 'dungarees', base: '#db8a38', ink: '#ffe4a1', accent: '#754823', pattern: 'patch' } },
+  jersey('labcoat', 'Lab Coat', A('hm_trial'), 'coat', '#f4f4f4', '#9fd3ff'),
+  { slot: 'title', id: 'w_globetrotter', name: 'Globetrotter', source: A('wu_globetrotter') },
+  jersey('equalizer', 'Equalizer', A('cz_overdrive'), 'eq', '#140a2a', 'rider'),
+  { slot: 'jersey', id: 'w_sequin_crop_top', name: 'Sequin crop top', source: A('cz_songs'), look: { cut: 'crop', pattern: 'disco', base: '#c0c4d0', ink: '#ffffff' } },
+  jersey('waves', 'Waves', A('ws_cycle'), 'waves', '#1565c0', '#9fe3ff'),
+  { slot: 'bottoms', id: 'w_millers_trousers', name: 'Miller’s trousers', source: A('ws_miller'), look: { kind: 'trousers', base: '#3b5b8c', ink: '#d4c498', accent: '#f2e6c8', pattern: 'patch' } },
+
+  // ---------- paint ----------
+  paint('silver', 'Silver', D, '#d8dbe6'),
+  { slot: 'feet', id: 'w_road_shoes', name: 'Road shoes', source: L(2), look: { kind: 'road', base: '#f3f1df', ink: '#5a92a5', accent: '#344a62' } },
+  { slot: 'hands', id: 'w_club_mitts', name: 'Club mitts', source: L(11), look: { kind: 'mitts', base: '#f0eee0', ink: '#487786' } },
+  { slot: 'bottoms', id: 'w_booty_shorts', name: 'Booty shorts', source: L(22), look: { kind: 'hotpants', base: '#e64d80', ink: '#ffd1a4' } },
+  { slot: 'feet', id: 'w_combat_boots', name: 'Combat boots', source: L(32), look: { kind: 'combat', base: '#323c3c', ink: '#929e8b', accent: '#242b2e' } },
+  paint('prism', 'Prism', L(42), '#ff0000', 'rainbow'),
+  paint('gold', 'Solid Gold', L(49), '#ffd23b', 'glow'),
+  { slot: 'bottoms', id: 'w_club_training_tights', name: 'Club training tights', source: A('three_day_week'), look: { kind: 'tights', base: '#233c59', ink: '#f4eee0', pattern: 'stripe' } },
+  paint('electric', 'Electric', A('kilojoule_1000'), '#3bf0ff', 'glow'),
+  { slot: 'hands', id: 'w_fingerless_leather_gloves', name: 'Fingerless leather gloves', source: A('sessions_10'), look: { kind: 'fingerless', base: '#644c3c', ink: '#b98a61' } },
+  { slot: 'jersey', id: 'w_reflective_wind_vest', name: 'Reflective wind vest', source: A('km_100'), look: { cut: 'vest', pattern: 'plain', base: '#cfe779', ink: '#dae3c5' } },
+  { slot: 'feet', id: 'w_track_spikes', name: 'Track spikes', source: A('sprinter_10'), look: { kind: 'spikes', base: '#d87039', ink: '#f7d477', accent: '#3d454d' } },
+  { slot: 'back', id: 'w_endurance_hydration_pack', name: 'Endurance hydration pack', source: A('ride_60'), look: { kind: 'hydration', base: '#315a72', ink: '#89c9cf', accent: '#edc776' } },
+  paint('purple', 'Mythic Purple', A('dg_unique'), '#a046ff', 'glow'),
+  { slot: 'hands', id: 'w_dynamo_gauntlets', name: 'Dynamo gauntlets', source: A('triple_rail'), look: { kind: 'charged', base: '#7a8b9e', ink: '#4de3bf', accent: '#cedbdc' } },
+  { slot: 'feet', id: 'w_insulated_boots', name: 'Insulated boots', source: A('td_quick_change'), look: { kind: 'rubber', base: '#3a3c41', ink: '#e6bf43', accent: '#898d7d' } },
+  { slot: 'back', id: 'w_flamethrower_pack', name: 'Flamethrower pack', source: A('td_bonfire'), look: { kind: 'flamer', base: '#9c4e35', ink: '#e8ac57', accent: '#4c504b' } },
+  { slot: 'eyewear', id: 'w_weakpoint_goggles', name: 'Weakpoint goggles', source: A('td_exposed'), look: { kind: 'reticle', base: '#5a3d3f', ink: '#ffbe60', accent: '#f5efe0' } },
+  { slot: 'hands', id: 'w_neon_flight_gloves', name: 'Neon flight gloves', source: A('sf_combo'), look: { kind: 'flight', base: '#26243a', ink: '#ed579a', accent: '#7de6de' } },
+  { slot: 'title', id: 'w_spectrum_ace', name: 'Spectrum Ace', source: A('sf_goldens') },
+  paint('synthwave', 'Synthwave', A('cz_chain'), '#ff2e93', 'fade', '#00e5ff'),
+  paint('lava', 'Lava', A('ws_act_of_nature'), '#ff3b1a', 'fade', '#ffd23b'),
+
+  // ---------- pets (run ahead or fly alongside; they follow your effort) ----------
+  pet('none', 'No pet', D),
+  pet('corgi', 'Corgi', L(7), 'Short legs, maximum effort.'),
+  pet('cat', 'Cat', A('triple_threat'), 'Keeps up when it feels like it.'),
+  pet('pig', 'Piglet', A('welcome_back')),
+  pet('chicken', 'Chicken', A('weekend_warrior'), 'Why did it cross the road? To ride with you.'),
+  pet('bee', 'Bumblebee', A('hummingbird')),
+  { slot: 'bottoms', id: 'w_riveted_steel_shorts', name: 'Riveted steel shorts', source: A('hours_50'), look: { kind: 'steel', base: '#7c8b99', ink: '#dde3d9', accent: '#ffd06b' } },
+  pet('bat', 'Bat', A('dg_floor5')),
+  pet('dragon', 'Baby Dragon', A('dg_elites'), 'Sneezes sparks when you sprint.'),
+  pet('ghost', 'Ghost', A('dg_kills')),
+  pet('gull', 'Seagull', A('lh_districts'), 'Mostly here for your chips.'),
+  pet('robodog', 'Robo-Dog', A('td_levels5')),
+  pet('ember', 'Ember', A('td_redline'), 'A little flame that keeps up.'),
+  pet('turret', 'Pocket Turret', A('td_double_shift'), 'Aims itself. Mostly.'),
+  { slot: 'back', id: 'w_rescue_parachute', name: 'Rescue parachute', source: A('sf_boss'), look: { kind: 'chute', base: '#6c7c56', ink: '#d5c985', accent: '#a9b185' } },
+  pet('miniufo', 'Mini UFO', A('sf_flawless')),
+  pet('hamsterball', 'Gerald (in a ball)', A('hm_era3'), 'Gerald himself. Rolls faster the harder you push.'),
+  pet('trex', 'Tiny T-Rex', A('ws_canyon'), 'Survived the meteor. Tiny arms, huge heart.'),
+  pet('penguin', 'Penguin', A('ws_clean_run')),
+
+  // ---------- trails (behind the rear wheel; stronger the faster you go) ----------
+  trail('none', 'No trail', D),
+  trail('sparks', 'Sparks', L(16)),
+  trail('lightcycle', 'Light Cycle Trail', A('afterglow'), 'A wall of light in your color. Fits every bike.'),
+  trail('rainbow', 'Rainbow', A('balanced_week')),
+  trail('confetti', 'Confetti', A('sessions_200')),
+  { slot: 'title', id: 'w_unbreakable', name: 'Unbreakable', source: A('td_levels30') },
+  { slot: 'bottoms', id: 'w_spotless_overalls', name: 'Spotless overalls', source: A('td_three_stars'), look: { kind: 'dungarees', base: '#eeeee2', ink: '#63a7a6', accent: '#b8c0b3', pattern: 'patch' } },
+  trail('embers', 'Ember Trail', A('td_hard')),
+  trail('cogs', 'Cogs', A('td_brood')),
+  trail('lightning', 'Lightning', A('lh_storm_season')),
+  trail('gold', 'Gold Dust', A('hm_golden')),
+  trail('leaves', 'Falling Leaves', A('wu_scenic')),
+  trail('notes', 'Music Notes', A('cz_full_set')),
+  { slot: 'eyewear', id: 'w_prism_visor', name: 'Prism visor', source: A('cz_clean'), look: { kind: 'visor', base: '#e44da5', ink: '#80f4e7', accent: '#923867' } },
+  trail('bubbles', 'Bubbles', A('ws_delta')),
+
+  // ---------- ships (what you fly in Cadenza) ----------
+  { slot: 'bottoms', id: 'w_equalizer_hotpants', name: 'Equalizer hotpants', source: A('cz_sets'), look: { kind: 'hotpants', base: '#241332', ink: '#69e5cc', accent: '#f64d9b', pattern: 'eq' } },
+  { slot: 'back', id: 'w_speaker_backpack', name: 'Speaker backpack', source: A('cz_launches'), look: { kind: 'speaker', base: '#332e43', ink: '#e36f9e', accent: '#74dacc' } },
+
+  // ---------- titles ----------
+  title('none', 'No title', D),
+  { slot: 'back', id: 'w_courier_rolltop', name: 'Courier rolltop', source: L(27), look: { kind: 'courier', base: '#b94e2f', ink: '#ed9452', accent: '#f5cb8a' } },
+  { slot: 'feet', id: 'w_winged_boots', name: 'Winged boots', source: L(38), look: { kind: 'winged', base: '#327e88', ink: '#fff0b4', accent: '#f7cb60' } },
+  { slot: 'back', id: 'w_twin_rocket_pack', name: 'Twin rocket pack', source: L(47), look: { kind: 'rocket', base: '#dee3d9', ink: '#df5942', accent: '#46677a' } },
+  { slot: 'bottoms', id: 'w_padded_bib_shorts', name: 'Padded bib shorts', source: A('hours_10'), look: { kind: 'bib', base: '#202c3a', ink: '#6593a1', accent: '#d8e2d2' } },
+  title('t_hauler', 'Long Hauler', A('km_1000')),
+  title('t_everest', 'Everester', A('climb_8848')),
+  { slot: 'hands', id: 'w_wrist_sweatbands', name: 'Wrist sweatbands', source: A('ride_30'), look: { kind: 'bands', base: '#eee9d8', ink: '#ce5a53', pattern: 'stripe' } },
+  title('t_steady', 'Steady Eddie', A('steady_eddie')),
+  { slot: 'eyewear', id: 'w_fresnel_monocle', name: 'Fresnel monocle', source: A('lh_lens'), look: { kind: 'monocle', base: '#e6bf60', ink: '#b0ede2', accent: '#826746' } },
+  { slot: 'feet', id: 'w_clockwork_boots', name: 'Clockwork boots', source: A('lh_clockwork'), look: { kind: 'clockwork', base: '#bd8d43', ink: '#ffe0a1', accent: '#52616c' } },
+  { slot: 'back', id: 'w_dyson_array', name: 'Dyson array', source: A('hm_k1'), look: { kind: 'dyson', base: '#6c72ae', ink: '#efd17b', accent: '#a6d2d8' } },
+  { slot: 'hands', id: 'w_union_work_gloves', name: 'Union work gloves', source: A('hm_strike'), look: { kind: 'work', base: '#aa443b', ink: '#f5d49a', accent: '#572f2e' } },
+  title('t_reborn', 'Reincarnated', A('hm_reincarnate')),
+  { slot: 'title', id: 'w_maestro', name: 'Maestro', source: A('cz_sharp') },
+  title('t_maestro', 'Cadence Maestro', A('ws_maestro')),
+  { slot: 'back', id: 'w_bread_basket', name: 'Bread basket', source: A('ws_breadbasket'), look: { kind: 'bread', base: '#a87741', ink: '#e4ba75', accent: '#f2dca3' } },
+  title('t_curse_eater', 'Curse Eater', A('dg_curses_total')),
+  { slot: 'hands', id: 'w_bandage_wraps', name: 'Bandage wraps', source: A('dg_second_wind'), look: { kind: 'wraps', base: '#eee1c2', ink: '#9d9077' } },
+  { slot: 'bottoms', id: 'w_censored_blocks', name: 'Censored blocks', source: A('dg_perfect_exposure'), look: { kind: 'censor', base: '#f1c27d', ink: '#d9a471', accent: '#f7d6a8' } },
+  { slot: 'back', id: 'w_weapon_rack', name: 'Weapon rack', source: A('dg_capstone'), look: { kind: 'arsenal', base: '#5c493b', ink: '#c5d0d1', accent: '#caaa6b' } },
+  { slot: 'feet', id: 'w_windstep_boots', name: 'Windstep boots', source: A('dg_spin_doctor'), look: { kind: 'wind', base: '#658c82', ink: '#e9e1bc', accent: '#9dccb2' } },
+  { slot: 'hands', id: 'w_iron_gauntlets', name: 'Iron gauntlets', source: A('dg_master_rouleur'), look: { kind: 'gauntlets', base: '#8794a6', ink: '#e1dfcf', accent: '#525e74' } },
+  { slot: 'bottoms', id: 'w_ranger_riding_chaps', name: 'Ranger riding chaps', source: A('dg_master_puncheur'), look: { kind: 'chaps', base: '#825b3c', ink: '#658366', accent: '#ddc495' } },
+  { slot: 'back', id: 'w_ragged_scarf', name: 'Ragged scarf', source: A('dg_master_grimpeur'), look: { kind: 'scarf', base: '#918654', ink: '#c9c391', accent: '#655d3c' } },
   { slot: 'jersey', id: 'lh_workshirt', name: 'Island workshirt', source: { achievement: 'lh_foundations' },
     look: { pattern: 'overalls', base: '#526f79', ink: '#d4bf90' } },
   // Dynamo Defense level goals (Nov 2026): recoloured jersey patterns and paints, so they need no new art.
@@ -84,7 +311,7 @@ export const ITEMS: Item[] = ORIGINAL_ITEMS.map(it => resourced(ROTATION[itemKey
     source: { default: true } as const,
     look: { kind: slot === 'bottoms' ? 'shorts' : 'none', base: '#22222b', ink: '#aab8c7' },
   })),
-]);
+];
 
 /**
  * Rewards for games still in `wipGames`, by game id. Progression doesn't award those games' achievements yet, so their
@@ -108,5 +335,5 @@ export const WIP_ITEMS: Record<string, Item[]> = {
 
 const BY_ID = new Map(ITEMS.map(it => [itemKey(it), it]));
 export const item = (slot: Slot, id: string): Item | undefined => BY_ID.get(`${slot}:${id}`);
-export const DEFAULTS: Record<Slot, string> = { bike: 'road', hat: 'road', jersey: 'plain', paint: 'silver', pet: 'none', trail: 'none', ship: 'triad', title: 'none', bottoms: 'none', hands: 'none', feet: 'none', eyewear: 'none', back: 'none' };
+export const DEFAULTS: Record<Slot, string> = { bike: 'road', hat: 'road', jersey: 'plain', paint: 'silver', pet: 'none', trail: 'none', title: 'none', bottoms: 'none', hands: 'none', feet: 'none', eyewear: 'none', back: 'none' };
 export const itemsIn = (slot: Slot): Item[] => ITEMS.filter(it => it.slot === slot);

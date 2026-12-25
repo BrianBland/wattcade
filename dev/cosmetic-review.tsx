@@ -3,10 +3,7 @@ import { useState } from 'preact/hooks';
 import '../src/styles/main.css';
 import { testProfile, createGameSession, NullInput } from '../src/core';
 import { module as warmup } from '../src/games/warmup';
-import { COSMETICS_VERSION, item as currentItem } from '../src/cosmetics/catalog';
-import { ORIGINAL_ITEMS } from '../src/cosmetics/legacyCatalog';
-// Historical art boards can still inspect source art; the actual Locker uses only the current catalog.
-const item = (slot: Slot, id: string) => currentItem(slot, id) ?? ORIGINAL_ITEMS.find(it => it.slot === slot && it.id === id);
+import { COSMETICS_VERSION, item } from '../src/cosmetics/catalog';
 import { riderLook, withItem, choosePick, pickOptions } from '../src/cosmetics/unlocks';
 import { drawCosmeticItem, itemBox } from '../src/cosmetics/draw/items';
 import { drawRider } from '../src/cosmetics/draw/rider';
@@ -38,11 +35,11 @@ function board(t:number){
   label('Actual shared Canvas art · flat pixel shapes · existing item identities',32,79);
   if(mode==='c1'){
     label('HEADWEAR / DISTINCT SILHOUETTES',32,126,24);
-    ['road','cap','beanie','cowboy','wizard','cone','cloud','lamp'].forEach((id,i)=>{const x=96+i*192;showItem(item('hat',id)!,x,304,158,150,t);label(item('hat',id)!.name,x,337,18,true);});
+    ['road','cap','crown','cowboy','wizard','cone','cloud','lamp'].forEach((id,i)=>{const x=96+i*192;showItem(item('hat',id)!,x,304,158,150,t);label(item('hat',id)!.name,x,337,18,true);});
     label('KITS / ONE BOLD IDEA PER JERSEY',32,397,24);
-    ['polka','stars','lighthouse','hawaiian'].forEach((id,i)=>{const x=192+i*384;showRider(withItem(base,item('jersey',id)!),x,664,7.5,t);label(item('jersey',id)!.name,x,700,20,true);});
+    ['polka','galaxy','fs_classic_kit','rainbow'].forEach((id,i)=>{const x=192+i*384;showRider(withItem(base,item('jersey',id)!),x,664,7.5,t);label(item('jersey',id)!.name,x,700,20,true);});
     label('ITEM SHELF / THE COSMETIC ITSELF',32,762,24);
-    ['checker','lightning','bee','cape'].forEach((id,i)=>{const x=192+i*384;showItem(item('jersey',id)!,x,945,200,160,t);label(item('jersey',id)!.name,x,984,20,true);});
+    ['checker','lightning','fs_loop_hoops','fu_showtime'].forEach((id,i)=>{const x=192+i*384;showItem(item('jersey',id)!,x,945,200,160,t);label(item('jersey',id)!.name,x,984,20,true);});
   }else if(mode==='c2'){
     label('BIKES / DIFFERENT SILHOUETTES',32,126,24);
     ['cruiser','cargo','pennyfarthing','sofa'].forEach((id,i)=>{let look=withItem(base,item('bike',id)!);look=withItem(look,item('paint',id==='sofa'?'red':id==='cargo'?'mint':'silver')!);if(id==='cargo')look=withItem(look,item('pet','corgi')!);showRider(look,192+i*384,412,id==='pennyfarthing'?7:8.5,t);label(item('bike',id)!.name,192+i*384,451,20,true);});

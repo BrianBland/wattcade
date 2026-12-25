@@ -1,7 +1,7 @@
 import { circle, line, oval, poly, quad, rect, shade, SKIN, TAU, type G } from './prims';
 
 /** What a hat may animate with. `color` = the rider's colour. */
-export interface HatCtx { t: number; color: string; speed: number; crank: number }
+interface HatCtx { t: number; color: string; speed: number; crank: number }
 
 /** Hats that hide the hair/face (the head isn't drawn under them). */
 export const FULL_HEAD = new Set(['pumpkin', 'knight', 'football', 'bucket', 'dino', 'astronaut']);

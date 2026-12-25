@@ -19,7 +19,7 @@ export function ring(g: G, c: string, w: number, x: number, y: number, r: number
 }
 /** Filled ellipse; `half` = only the top half (a dome). */
 export function oval(g: G, c: string, x: number, y: number, rx: number, ry: number, rot = 0, half = false) {
-  g.fillStyle = c; g.beginPath(); g.ellipse(x, y, rx, ry, rot, half ? Math.PI : 0, half ? TAU : TAU); if (half) g.closePath(); g.fill();
+  g.fillStyle = c; g.beginPath(); g.ellipse(x, y, rx, ry, rot, half ? Math.PI : 0, TAU); if (half) g.closePath(); g.fill();
 }
 export function rect(g: G, c: string, x: number, y: number, w: number, h: number) { g.fillStyle = c; g.fillRect(x, y, w, h); }
 export function quad(g: G, c: string, w: number, a: P, ctrl: P, b: P) {
@@ -46,4 +46,19 @@ export function shade(hex: string, f: number): string {
   if (!m) return hex;
   const n = parseInt(m[1], 16), ch = (s: number) => Math.max(0, Math.min(255, Math.round(f <= 1 ? ((n >> s) & 255) * f : ((n >> s) & 255) + (255 - ((n >> s) & 255)) * (f - 1))));
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`;
+}
+
+export type Surface = { canvas: HTMLCanvasElement; g: G };
+/** The offscreen canvas kept for target `g` in `cache`; null without a 2d context. */
+export function surfaceFor(cache: WeakMap<G, Surface>, g: G, w: number, h: number, willReadFrequently = false): Surface | null {
+  const old = cache.get(g); if (old) return old;
+  const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently }); if (!ctx) return null;
+  const s = { canvas, g: ctx }; cache.set(g, s); return s;
+}
+/** Soft edges become fully opaque or fully clear. */
+export function solidEdges({ canvas, g }: Surface) {
+  const px = g.getImageData(0, 0, canvas.width, canvas.height);
+  for (let i = 3; i < px.data.length; i += 4) px.data[i] = px.data[i] >= 128 ? 255 : 0;
+  g.putImageData(px, 0, 0);
 }

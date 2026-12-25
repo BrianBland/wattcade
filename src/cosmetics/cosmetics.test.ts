@@ -71,7 +71,6 @@ describe('catalogue rules', () => {
     const gameTitles = ITEMS.filter(it => it.slot === 'title' && 'achievement' in it.source && ACHIEVEMENT_GAME[it.source.achievement]);
     for (const game of new Set(Object.values(ACHIEVEMENT_GAME))) expect(gameTitles.filter(it => 'achievement' in it.source && ACHIEVEMENT_GAME[it.source.achievement] === game), game).toHaveLength(1);
     expect(ITEMS.some(it => it.slot === 'title' && ('level' in it.source || 'pick' in it.source))).toBe(false);
-    expect(ITEMS.some(it => it.slot === 'ship')).toBe(false);
     expect(itemsIn('bottoms').find(it => it.name === 'Tutu')?.source).toEqual({ level: 36 });
   });
 });

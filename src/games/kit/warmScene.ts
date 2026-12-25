@@ -46,11 +46,12 @@ export function programKey(o: THREE.Object3D): string {
   ].join(':');
 }
 
-/** Every drawable object under `root` (shown or hidden), grouped by `programKey`: one group per set of programs. */
+/** Every drawable object under `root` (shown or hidden), grouped by `programKey`: one group per set of programs. What
+ *  is off layer 0, the one cameras see, would warm nothing and cost a whole draw each: left out. */
 export function warmGroups(root: THREE.Object3D): THREE.Object3D[][] {
   const groups = new Map<string, THREE.Object3D[]>();
   root.traverse((o) => {
-    if (!isDrawable(o) || !materialsOf(o).length) return;
+    if (!isDrawable(o) || !(o.layers.mask & 1) || !materialsOf(o).length) return;
     const k = programKey(o);
     const g = groups.get(k);
     if (g) g.push(o); else groups.set(k, [o]);

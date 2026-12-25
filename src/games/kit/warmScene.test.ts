@@ -42,6 +42,13 @@ describe('games/kit/warmScene', () => {
     for (const o of [b, fx, child]) expect(groups).toContainEqual([o.name]);
   });
 
+  it('leaves out what no camera sees: a draw of its own would warm nothing', () => {
+    const { s, fx, child } = scene();
+    fx.layers.set(1); child.layers.enable(1); // child stays on layer 0 as well
+    const names = warmGroups(s).flat().map((o) => o.name).sort();
+    expect(names).toEqual(['a', 'a2', 'b', 'child']);
+  });
+
   it('draws nothing first, then each group on its own (hidden ones too), and restores the scene after every draw', async () => {
     const { s, pool, fx } = scene();
     fx.frustumCulled = true;

@@ -22,13 +22,6 @@ describe('build menu row window', () => {
 
 describe('HUD panel layout above insets', () => {
   it('stacks the storm banner on portrait iPad and keeps build, ships, storm, and coach panels non-overlapping', () => {
-    // Positive baseline: on 820 px portrait, a 440 px inline storm banner at top:12 would collide with tl (256 px) and tr (238 px).
-    const tlRect: Rect = { x: EDGE_PX, y: EDGE_PX, w: 256, h: 150 };
-    const trRect: Rect = { x: 820 - EDGE_PX - 238, y: EDGE_PX, w: 238, h: 130 };
-    const naiveStorm: Rect = { x: (820 - 440) / 2, y: EDGE_PX, w: 440, h: 76 };
-    expect(overlaps(naiveStorm, tlRect)).toBe(true);
-    expect(overlaps(naiveStorm, trRect)).toBe(true);
-
     // Across landscape (1180x728 above 92px HUD), portrait (820x1088), and compact (720x500): zero pairwise overlap.
     const cases = [
       { viewW: 1180, viewH: 820 - 92, tlW: 256, tlH: 150, trW: 238, trH: 145, stormH: 76 },

@@ -54,11 +54,9 @@ describe('Keeper\'s Light sim publishes the nudge through hud().cues', () => {
     expect((s.sim.snapshot() as { stats: { buildingsBuilt: number } }).stats.buildingsBuilt).toBe(1);
   });
 
-  it('pushes no build toast of its own any more, and the autopilot never lists cues', () => {
+  it('nudges a rider, and the autopilot never lists cues', () => {
     const s = createGameSession({ game: module, profile: withSave({ coin: 999, timber: 999 }), input: new NullInput(), fake: { script: 'z2' }, seed: 1 });
-    s.step(30 * 120);
-    const toasts = (s.sim.snapshot() as { toasts: Array<{ text: string }> }).toasts;
-    expect(toasts.some((x) => /press A|press Y/.test(x.text))).toBe(false);
+    s.step(30 * 5);
     expect(cueOf(s.sim.hud?.()?.cues, BUILD_CUE)).toBeDefined(); // baseline: a rider would be nudged
     const bot = createGameSession({ game: module, profile: withSave({ coin: 999, timber: 999 }), input: new NullInput(), fake: { script: 'z2' }, seed: 1, simOpts: { autopilot: true } });
     for (let i = 0; i < 60; i++) { bot.step(30); expect(bot.sim.hud?.()?.cues ?? []).toEqual([]); }

@@ -37,14 +37,33 @@ function CautionTape() {
   );
 }
 
+/** A card rolled to loads its clip only after staying selected this long, so rolling past cards downloads none of theirs. */
+export const CLIP_SETTLE_MS = 250;
+
+/** The selected card's looping clip over its still poster. Until the card settles the video has no `src`: nothing of the clip is requested. */
+function CardClip({ id, live, rolledTo, onMissing }: { id: string; live: boolean; rolledTo: boolean; onMissing: () => void }) {
+  const vid = useRef<HTMLVideoElement>(null);
+  const [load, setLoad] = useState(!rolledTo);
+  const slept = useRef(false);
+  useEffect(() => {
+    if (load) return;
+    if (!live) { slept.current = true; return; }
+    if (slept.current) { setLoad(true); return; } // woken on this card: no wait
+    const t = setTimeout(() => setLoad(true), CLIP_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [load, live]);
+  useEffect(() => { const v = vid.current; if (!v || !load) return; v.muted = true; if (live) v.play?.()?.catch?.(() => { /* poster stays */ }); else v.pause(); }, [live, load]); // iOS: muted inline autoplay
+  return <video class="card-media" ref={vid} src={load ? cardClip(id, 'mp4') : undefined} poster={cardClip(id, 'webp')} muted loop playsInline disablePictureInPicture onError={onMissing} />;
+}
+
 /** The game's recorded clip: looping video on the focused card, still poster elsewhere. */
 function CardMedia({ game, live, selected }: { game: GameModule; live: boolean; selected: boolean }) {
   const [missing, setMissing] = useState(false);
-  const vid = useRef<HTMLVideoElement>(null);
-  useEffect(() => { const v = vid.current; if (!v) return; v.muted = true; if (live) v.play?.()?.catch?.(() => { /* poster stays */ }); else v.pause(); }, [live, selected]); // iOS: muted inline autoplay
+  const rolledTo = useRef(false); // false only on the card the picker opened on, until it is rolled away
+  if (!selected) rolledTo.current = true;
   if (missing || isWip(game.id)) return <CardArt game={game} />; // no clip is recorded for a game under construction: don't ask for one
   if (!selected) return <img class="card-media" src={cardClip(game.id, 'webp')} alt="" draggable={false} onError={() => setMissing(true)} />;
-  return <video class="card-media" ref={vid} src={cardClip(game.id, 'mp4')} poster={cardClip(game.id, 'webp')} muted loop playsInline disablePictureInPicture onError={() => setMissing(true)} />;
+  return <CardClip id={game.id} live={live} rolledTo={rolledTo.current} onMissing={() => setMissing(true)} />;
 }
 
 function ActiveInfo({ game, profile, rides }: { game: GameModule; profile: Profile; rides?: GameRides }) {

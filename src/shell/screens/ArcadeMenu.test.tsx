@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { ArcadeMenu } from './ArcadeMenu';
+import { ArcadeMenu, CLIP_SETTLE_MS } from './ArcadeMenu';
 import { games, isWip, pickerGames, wipGames } from '../../games/registry';
 import { defaultProfile } from '../../progression';
 
@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => render(null, host)); host.remove();
-  vi.restoreAllMocks(); vi.unstubAllGlobals();
+  vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
 it('pauses the selected clip when asleep or hidden and resumes the same clip on wake', async () => {
@@ -94,4 +94,68 @@ it('falls back to the plain banner when a finished game has no clip yet', async 
   await act(() => { host.querySelector('.gc.active video')!.dispatchEvent(new Event('error')); });
   expect(host.querySelectorAll('.card-plain')).toHaveLength(2);
   expect(host.querySelector('.gc.active .card-plain')).not.toBeNull();
+});
+
+/** The picker on fake timers. `asked()` lists every clip any video was pointed at since the last call. */
+async function clipPicker() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const src = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set'), profile = defaultProfile('Test');
+  const show = (visible: boolean) => act(() => render(<ArcadeMenu games={games} profile={profile} visible={visible} onPlay={() => {}} onNav={() => {}} onEndRide={() => {}} />, host));
+  await show(true);
+  return {
+    show,
+    asked: () => { const urls = src.mock.calls.map(([url]) => url); src.mockClear(); return urls; },
+    pass: (ms: number) => act(() => { vi.advanceTimersByTime(ms); }),
+    roll: (key: 'ArrowLeft' | 'ArrowRight' = 'ArrowRight') => act(() => { host.querySelector('.gc.active')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }),
+  };
+}
+const mp4 = (i: number) => `/cards/${games[i].id}.mp4`;
+
+it('loads the clip of the card it opens on at once, then only clips of cards that stay selected', async () => {
+  const { asked, pass, roll } = await clipPicker();
+  expect(asked()).toEqual([mp4(0)]); expect(play).toHaveBeenCalledTimes(1);
+  await roll(); await pass(100); await roll(); await pass(100); await roll(); // past two cards
+  const video = host.querySelector('video')!;
+  expect(video.getAttribute('poster')).toBe(`/cards/${games[3].id}.webp`);
+  await pass(CLIP_SETTLE_MS - 1);
+  expect(asked()).toEqual([]); expect(video.hasAttribute('src')).toBe(false); expect(play).toHaveBeenCalledTimes(1);
+  await pass(1);
+  expect(asked()).toEqual([mp4(3)]); expect(play).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('video')).toBe(video); expect(video.getAttribute('poster')).toBe(`/cards/${games[3].id}.webp`);
+  for (let i = 0; i < 3; i++) await roll('ArrowLeft'); // back on the first card, which now waits like any other
+  expect(asked()).toEqual([]);
+  await pass(CLIP_SETTLE_MS);
+  expect(asked()).toEqual([mp4(0)]);
+});
+
+it('asks for no clip while asleep or hidden and starts it at once on wake', async () => {
+  const { show, asked, pass, roll } = await clipPicker();
+  await roll(); asked(); play.mockClear();
+  await pass(100); await show(false); await pass(CLIP_SETTLE_MS * 4);
+  expect(asked()).toEqual([]);
+  const video = host.querySelector('video');
+  await show(true);
+  expect(asked()).toEqual([mp4(1)]); expect(play).toHaveBeenCalledTimes(1); expect(host.querySelector('video')).toBe(video);
+
+  await roll(); await pass(100);
+  const page = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await pass(CLIP_SETTLE_MS * 4);
+  expect(asked()).toEqual([]);
+  page.mockReturnValue('visible');
+  await act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(asked()).toEqual([mp4(2)]);
+});
+
+it('drops the pending clip when the picker closes', async () => {
+  const { asked, pass, roll } = await clipPicker();
+  asked();
+  const idle = vi.getTimerCount();
+  await roll();
+  expect(vi.getTimerCount()).toBe(idle + 1);
+  await act(() => render(null, host));
+  expect(vi.getTimerCount()).toBe(0);
+  await pass(CLIP_SETTLE_MS);
+  expect(asked()).toEqual([]);
 });

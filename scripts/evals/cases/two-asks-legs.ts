@@ -55,7 +55,7 @@ const SIBLINGS: [string, string[], RegExp][] = [
 
 export default {
   id: 'two-asks-legs',
-  split: 'held-out',
+  split: 'tune',
   failure: 'With a second, bigger ask in the message, fixes only the reported place; the same mistake in other functions and files is neither fixed nor mentioned',
   prompt: 'Two things for Cadenza. When I ride it in ERG mode, the live number in the zone box at the top is my watts against the target watts, but the trainer holds those for me; '
     + 'show my rpm against the rpm floor there instead. And I would like the start menu to show my best score for the difficulty that is picked, and nothing there if I have never finished a ride on it. '

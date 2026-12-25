@@ -58,7 +58,9 @@ export function liveBuildPlugin(opts: { root: string; base: string; gameIds: str
       const hash = (ids: Set<string>, tuningAware: boolean) => {
         const h = createHash('sha256');
         for (const id of [...ids].sort()) {
-          const code = (info(id)?.code ?? '').split(opts.base).join('<base>'); // the version URL is baked in; it isn't a change
+          const code = (info(id)?.code ?? '').split(opts.base).join('<base>') // the version URL is baked in; it isn't a change
+            // a file's id is only its place in the read order; its name carries its content hash
+            .replace(/ROLLDOWN_FILE_URL_([\w$]{22})(?:_[0-9a-f]{24})?/g, (_m, ref: string) => this.getFileName(ref));
           h.update(rel(id)).update('\0').update(tuningAware ? normalizeTuningDefaults(code) : code).update('\0');
         }
         return h.digest('hex').slice(0, 16);

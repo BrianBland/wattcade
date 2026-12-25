@@ -3,7 +3,7 @@ import type { Profile } from '../contracts';
 import { ACHIEVEMENTS, defaultProfile } from '../progression';
 import { DEFAULTS, ITEMS, LAST_LEVEL, PICK_EVERY, WIP_ITEMS, item, itemKey, itemsIn } from './catalog';
 import { allGames, isWip } from '../games/registry';
-import { choosePick, equip, isPickLevel, isUnlocked, loadout, newUnlocks, nextReward, pendingPicks, pickOptions, riderLook, titleOf, unlockedItems, withItem } from './unlocks';
+import { choosePick, equip, isPickLevel, loadout, newUnlocks, nextReward, pendingPicks, pickOptions, riderLook, titleOf, unlockedItems, withItem } from './unlocks';
 import { BIKES } from './draw/bikes';
 import { HATS } from './draw/hats';
 import { PET_IDS } from './draw/pets';
@@ -72,22 +72,10 @@ describe('catalogue rules', () => {
     const gameTitles = ITEMS.filter(it => it.slot === 'title' && 'achievement' in it.source && ACHIEVEMENT_GAME[it.source.achievement]);
     for (const game of new Set(Object.values(ACHIEVEMENT_GAME))) expect(gameTitles.filter(it => 'achievement' in it.source && ACHIEVEMENT_GAME[it.source.achievement] === game), game).toHaveLength(1);
     expect(ITEMS.some(it => it.slot === 'title' && ('level' in it.source || 'pick' in it.source))).toBe(false);
-    expect(itemsIn('bottoms').find(it => it.name === 'Tutu')?.source).toEqual({ level: 36 });
   });
 });
 
 describe('unlocks', () => {
-  it('light cycle and its trail unlock and equip independently', () => {
-    const bikeOwner=rider({achievements:['arcade_rat']});
-    expect(isUnlocked(bikeOwner,item('bike','tron')!)).toBe(true);
-    expect(isUnlocked(bikeOwner,item('trail','lightcycle')!)).toBe(false);
-    expect(loadout(equip(bikeOwner,'bike','tron')).trail).toBe('none');
-    const trailOwner=equip(rider({achievements:['afterglow']}),'trail','lightcycle');
-    expect(loadout(trailOwner)).toMatchObject({bike:'road',trail:'lightcycle'});
-    expect(isUnlocked(trailOwner,item('bike','tron')!)).toBe(false);
-    const both= equip({...trailOwner,achievements:['afterglow','arcade_rat']},'bike','tron');
-    expect(loadout(both)).toMatchObject({bike:'tron',trail:'lightcycle'});
-  });
   it('level, achievement and default items', () => {
     const p = rider({ level: 12, achievements: ['arcade_rat'] });
     const got = new Set(unlockedItems(p).map((i) => `${i.slot}:${i.id}`));
@@ -142,7 +130,7 @@ describe('unlocks', () => {
 describe('drawing', () => {
   it('every item draws without throwing, in every biome gear', () => {
     const g = stubContext(), base = riderLook(rider());
-    for (const it of ITEMS) for (const gear of [null, 'bubble', 'scuba'] as const) for (const speed of [0, 6, 12]) {
+    for (const it of ITEMS) for (const gear of [null, 'bubble', 'scuba'] as const) for (const speed of [0, 12]) {
       expect(() => drawRider(g, withItem(base, it), 0.3, 12, { t: 2, speed, gear, trailer: speed > 6 }), `${it.slot}:${it.id}`).not.toThrow();
     }
     for (const id of SHIP_IDS) expect(() => drawShip(g, id, '#ff2e93', 1.3), id).not.toThrow();

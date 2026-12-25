@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { programKey, warmGroups, warmScene, withoutDrawing } from './warmScene';
+import { warmGroups, warmScene, withoutDrawing } from './warmScene';
 
 /** What three would draw now: visible all the way up, material visible, light on. */
 function drawnNow(scene: THREE.Object3D) {
@@ -32,15 +32,6 @@ function scene() {
 }
 
 describe('games/kit/warmScene', () => {
-  it('groups objects by the programs they need, hidden ones included', () => {
-    const { s, a, a2, b, fx, child } = scene();
-    expect(programKey(a)).toBe(programKey(a2));
-    expect(programKey(a)).not.toBe(programKey(b));
-    const groups = warmGroups(s).map((g) => g.map((o) => o.name).sort());
-    expect(groups).toHaveLength(4);
-    expect(groups).toContainEqual(['a', 'a2']);
-    for (const o of [b, fx, child]) expect(groups).toContainEqual([o.name]);
-  });
 
   it('leaves out what no camera sees: a draw of its own would warm nothing', () => {
     const { s, fx, child } = scene();

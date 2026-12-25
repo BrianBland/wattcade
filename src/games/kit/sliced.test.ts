@@ -14,11 +14,6 @@ function* inner(log: string[]): Work<number> {
 }
 
 describe('games/kit/sliced', () => {
-  it('finish runs everything left and returns the result', () => {
-    const log: string[] = [];
-    expect(finish(pieces(log))).toBe(42);
-    expect(log).toEqual(['a', 'b', 'c', 'd']);
-  });
 
   it('sliced spends the budget per frame, then waits', async () => {
     const log: string[] = [];

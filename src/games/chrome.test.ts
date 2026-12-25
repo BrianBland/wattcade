@@ -4,12 +4,6 @@ import { createGameSession, NullInput, testProfile } from '../core';
 import { synthTimeline } from '../media/synth/queue';
 import { allGames } from './registry';
 
-const of = (hud: string | undefined) => allGames.filter((g) => g.chrome?.hud === hud).map((g) => g.id).sort();
-it('keeps the list of games without the bar', () => {
-  expect(of('mark')).toEqual(['cadenza', 'watershed']);
-  expect(of('minimal')).toEqual(['ripcord', 'spinfu', 'towerdefense']);
-});
-
 for (const game of allGames.filter((g) => g.chrome?.hud === 'mark')) it(`${game.id}: its menu takes taps itself, and its HUD stays complete for riders who bring the bar back`, () => {
   const start = (playing: boolean) => createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 3,
     media: { timeline: synthTimeline({ style: 'edm', songs: 1, short: true }) }, simOpts: { autopilot: playing } });

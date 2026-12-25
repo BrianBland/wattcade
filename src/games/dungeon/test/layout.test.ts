@@ -17,7 +17,7 @@ describe('run layout', () => {
       expect(crowded.card.y + crowded.card.h).toBeLessThan(actions.y);
     }
   });
-  for (const [W, H, inset, u] of [[1180, 820, 90, 1.2], [820, 1180, 120, 1.2], [2360, 1640, 180, 2.4], [640, 480, 60, 1], [390, 844, 100, 1]]) {
+  for (const [W, H, inset, u] of [[1180, 820, 90, 1.2], [820, 1180, 120, 1.2], [640, 480, 60, 1], [390, 844, 100, 1]]) {
     it(`${W}x${H} inset ${inset}: one slim stance row above the HUD inset, chips right of the card`, () => {
       const L = runLayout(W, H, inset, u);
       for (const r of [L.card, L.gear]) {

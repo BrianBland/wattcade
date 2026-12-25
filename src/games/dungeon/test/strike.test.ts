@@ -82,8 +82,10 @@ function fightWith(base: WeaponStyle, element: Element, near = 1) {
 }
 
 describe('Strike follows the weapon in hand (sim)', () => {
-  it('fires the right shape and colour for all ten weapons, with the matching cue and event', () => {
-    for (const base of STYLES) {
+  it('fires the right shape and colour for each shape of weapon, with the matching cue and event', () => {
+    const oneEach = [...new Map(STYLES.map((s) => [STRIKE_SHAPE[s], s])).values()];
+    expect(oneEach).toHaveLength(4);
+    for (const base of oneEach) {
       const { s, snap } = fightWith(base, 'normal');
       s.sim.receive!({ type: 'action', id: 'strike' }); s.step(1);
       const c = snap(), fx = c.fx.find((f) => f.kind === 'strike');

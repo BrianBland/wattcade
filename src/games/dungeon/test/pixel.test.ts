@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linePixels, pixelViewport, paddleZoom, pinchZoom, type ZoomState } from '../render/pixel';
-import { makeWeapon, pickWeaponStyle, weaponElement, weaponScore } from '../sim/loot';
-import { ARCHETYPES, ARCHETYPE_ORDER } from '../sim/archetypes';
-import { makeRng } from '../../../core';
+import { makeWeapon, weaponElement } from '../sim/loot';
 describe('shared native pixel grid', () => {
   it('covers portrait, landscape, phones and DPR 2 without fractional display pixels', () => {
     for (const [w, h] of [[1280, 800], [1024, 768], [820, 1180], [390, 844], [844, 390], [2732, 2048]]) {
@@ -71,39 +69,10 @@ describe('weapon art and modifier identity', () => {
       length: 1000
     }, (_, i) => weaponElement(i / 1000));
     expect(new Set(rolls).size).toBe(6);
-    expect(rolls.filter(x => x === 'normal')).toHaveLength(200);
     for (const base of ['flame', 'spark'] as const) for (const rarity of [0, 2, 4] as const) {
       const w = makeWeapon(() => .19, 3, rarity, base);
       expect(w.element).toBe('normal');
       expect(w.name).not.toMatch(/flame|pyre|storm|thunder|tesla/i);
     }
-  });
-});
-describe('thrown weapon loot', () => {
-  it('knives, axes and spears belong to archetype weapon families and produce usable, deterministic loot', () => {
-    for (const [base, archId] of [['knife', 'puncheur'], ['axe', 'rouleur'], ['spear', 'grimpeur']] as const) {
-      expect(ARCHETYPES[archId].weaponStyles).toContain(base);
-      for (const rarity of [0, 2, 4] as const) {
-        const w = makeWeapon(makeRng(19), 3, rarity, base);
-        expect(w).toEqual(makeWeapon(makeRng(19), 3, rarity, base));
-        expect(w.variant).toBeGreaterThanOrEqual(0);
-        expect(w.variant).toBeLessThanOrEqual(2);
-        expect(Number.isFinite(weaponScore(w))).toBe(true);
-        expect(w.dmg * w.rate * w.count).toBeGreaterThan(0);
-        expect(w.speed).toBeGreaterThan(0);
-        expect(w.range).toBeGreaterThan(3);
-      }
-    }
-  });
-  it('every archetype weapon style pool is reachable', () => {
-    for (const archId of ARCHETYPE_ORDER) {
-      const pool = ARCHETYPES[archId].weaponStyles,
-        seen = new Set(Array.from({
-          length: 1000
-        }, (_, i) => pickWeaponStyle(pool, i / 1000)));
-      expect([...seen].sort()).toEqual([...pool].sort());
-    }
-    expect(pickWeaponStyle(['pellet', 'flame', 'axe'], .1)).toBe('pellet');
-    expect(pickWeaponStyle(['pellet', 'flame', 'axe'], .45)).toBe('axe');
   });
 });

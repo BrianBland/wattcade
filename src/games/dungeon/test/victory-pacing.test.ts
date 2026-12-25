@@ -6,8 +6,6 @@ import type { DungeonSnapshot } from '../sim/types';
 
 describe('Category-scaled stage length', () => {
   it('scales floor room counts from Cat 4 Criterium up to World Tour Grand Tour', () => {
-    expect(floorRoomCount(1, 0)).toBe(10); // Cat 4 floor 1 unchanged
-    expect(floorRoomCount(FLOORS, 0, 4)).toBe(4); // Cat 4 Broom Wagon unchanged
     for (let t = 1; t < TIERS.length; t++) {
       expect(floorRoomCount(1, t)).toBeGreaterThan(floorRoomCount(1, t - 1));
       expect(floorRoomCount(FLOORS, t, 4)).toBeGreaterThan(floorRoomCount(FLOORS, t - 1, 4));

@@ -3,7 +3,8 @@ Stance outfits: Vanguard (red tabard, steel pauldrons), Ranger (green hood and s
 Arcanist (violet hood and robe, gold sash). Slots: helm, armour (mail / plate), boots, buckler."""
 from PIL import Image
 import chars as CH
-from chars import grid, outline, hx, KEY, LEG, F_BODY, F_HEAD, F_ARM_L, F_ARM_R, R_HEAD, R_BODY, R_ARM, R_LEGS, U_HEAD, U_BODY
+from pal import grid
+from chars import outline, hx, KEY, LEG, F_BODY, F_HEAD, F_ARM_L, F_ARM_R, R_HEAD, R_BODY, R_ARM, R_LEGS, U_HEAD, U_BODY
 from pal import C
 
 G = dict(KEY)

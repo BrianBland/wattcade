@@ -17,6 +17,7 @@ import type { FaceKey, PenroseAction, PenroseSnapshot, SimEvent } from '../sim/t
 import { layout } from './layout';
 import { buildLevelScene, type BuiltScene, eventSparkColor, SD, Y_AXIS } from './sceneBuilder';
 import { PenroseAudio } from './sound';
+import { releaseRenderer } from '../../kit/dispose';
 import { warmScene } from '../../kit/warmScene';
 import {
   createHazeUniforms,
@@ -518,11 +519,8 @@ export class PenroseRenderer implements GameRenderer {
     this.built = null;
     this.textures?.dispose();
     this.textures = null;
-    if (this.R3) {
-      this.R3.dispose();
-      this.R3.forceContextLoss();
-      this.R3 = null;
-    }
+    releaseRenderer(this.R3);
+    this.R3 = null;
     this.root?.remove();
     this.root = null;
     this.skyEl = null;

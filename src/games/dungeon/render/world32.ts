@@ -3,6 +3,7 @@
 import { TILE, type World } from '../sim/world';
 import { ATLAS, sheetImage, zoneOf, type ZoneId, type Rect } from './art32';
 import { BAY, hash } from './fx32';
+import { release } from '../../kit/canvas';
 
 const T32 = 32;
 const RISE = 16, FH = 48, TEX = 512, CHUNK = 8;
@@ -153,6 +154,8 @@ function dress(w: World, zone: ZoneId, at: (x: number, y: number) => number): { 
 }
 
 const chunkPool: HTMLCanvasElement[] = [];
+/** Frees the spare chunks, 256 KB each. */
+export function clearFloorCache() { for (const c of chunkPool.splice(0)) release(c); }
 export interface FloorBg32 { draw(g: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number): void; prefill(budgetMs: number, fx?: number, fy?: number): void; release(): void }
 const masks = new Map<number, HTMLCanvasElement>();
 /** damp-band masks for a floor tile: bit 1 wall above, 2 wall left, 4 wall right */
@@ -176,7 +179,8 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
   const Z = ATLAS.zones[info.zone], R = Z.rects, ramp = Z.ramp;
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w.w || y >= w.h ? TILE.WALL : w.tiles[y * w.w + x]);
   const isW = (x: number, y: number) => at(x, y) === TILE.WALL, face = (x: number, y: number) => isW(x, y) && !isW(x, y + 1);
-  const blit = (g: CanvasRenderingContext2D, r: Rect, ox: number, oy: number, sw: number, sh: number, dx: number, dy: number) => g.drawImage(sheet, r[0] + ox, r[1] + oy, sw, sh, dx, dy, sw, sh);
+  let bare = true; // no art drawn since `make` last set this, so nothing but solid rock
+  const blit = (g: CanvasRenderingContext2D, r: Rect, ox: number, oy: number, sw: number, sh: number, dx: number, dy: number) => { bare = false; g.drawImage(sheet, r[0] + ox, r[1] + oy, sw, sh, dx, dy, sw, sh); };
   const floorTile = (g: CanvasRenderingContext2D, x: number, y: number) => {
     const px = x * T32, py = y * T32, tx = (x * T32) % TEX, ty = (y * T32) % TEX;
     blit(g, R.floor, tx, ty, T32, T32, px, py);
@@ -236,13 +240,14 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
   };
   const props = [...info.decor].sort((a, b) => a.foot - b.foot);
   const cw = Math.ceil(w.w / CHUNK), ch = Math.ceil(w.h / CHUNK), S = CHUNK * T32;
-  const chunks: (HTMLCanvasElement | null)[] = new Array(cw * ch).fill(null);
+  // 'rock': solid rock all over, as a third to a half of a floor is. The view is filled with that colour first, so it needs no canvas.
+  const chunks: (HTMLCanvasElement | 'rock' | null)[] = new Array(cw * ch).fill(null);
   let built = 0;
   const make = (i: number) => {
     const cx = i % cw, cy = (i / cw) | 0, c = chunkPool.pop() ?? document.createElement('canvas');
     if (c.width !== S) c.width = c.height = S;
     const g = c.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = false; g.translate(-cx * S, -cy * S);
-    const yEnd = Math.min(w.h, (cy + 1) * CHUNK);
+    const yEnd = Math.min(w.h, (cy + 1) * CHUNK); bare = true;
     for (let y = cy * CHUNK; y < yEnd; y++) for (let x = cx * CHUNK; x < Math.min(w.w, (cx + 1) * CHUNK); x++) tile(g, x, y, false);
     // floor details, then standing props (back to front) with contact shadows; both may straddle chunk edges
     const X0 = cx * S, Y0 = cy * S, hit = (x: number, y: number, ww: number, hh: number) => x < X0 + S && x + ww > X0 && y < Y0 + S && y + hh > Y0;
@@ -256,15 +261,17 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
       blit(g, r, 0, 0, r[2], r[3], x, y);
     }
     if (yEnd < w.h) for (let x = cx * CHUNK; x < Math.min(w.w, (cx + 1) * CHUNK); x++) tile(g, x, yEnd, true);   // faces rising in from the row below
-    chunks[i] = c; built++; return c;
+    built++;
+    if (bare) { chunkPool.push(c); return (chunks[i] = 'rock'); }
+    return (chunks[i] = c);
   };
   return {
     draw(g, sx, sy, sw, sh) {
       for (let cy = Math.max(0, Math.floor(sy / S)); cy <= Math.min(ch - 1, Math.floor((sy + sh) / S)); cy++)
         for (let cx = Math.max(0, Math.floor(sx / S)); cx <= Math.min(cw - 1, Math.floor((sx + sw) / S)); cx++)
-          g.drawImage(chunks[cy * cw + cx] ?? make(cy * cw + cx), cx * S, cy * S);
+          { const c = chunks[cy * cw + cx] ?? make(cy * cw + cx); if (c !== 'rock') g.drawImage(c, cx * S, cy * S); }
     },
-    release() { for (let i = 0; i < chunks.length; i++) { const c = chunks[i]; if (c) { if (chunkPool.length < 200) chunkPool.push(c); chunks[i] = null; } } built = 0; },
+    release() { for (let i = 0; i < chunks.length; i++) { const c = chunks[i]; if (c && c !== 'rock') chunkPool.push(c); chunks[i] = null; } built = 0; },
     prefill(budgetMs, fx = 0, fy = 0) {
       const t0 = performance.now();
       while (built < chunks.length && performance.now() - t0 < budgetMs) {

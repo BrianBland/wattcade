@@ -15,10 +15,10 @@ import { colorRamp, type WeaponLook } from './weapons';
 import { drawPixelFx } from './effects';
 import { drawStrikeFx } from './strikeFx';
 import { pixelPanel, pixelMeter, pixelSocket, pixelGem, mixHex } from './chrome';
-import { fillText, fillTextShadow, displayText, displayWidth, strokeText, pixelFont, textWidth as textW, fitPixelText, fontScale } from './font';
-import { loadArt, clearDerivedArtCache, ATLAS, hexRgb, sheetImage, cut, charFrame, anim as anim32 } from './art32';
-import { drawPoolLights, drawFog, drawGrit, drawEmbers, drawRefracting, drawCrystalFloor, drawNumber32, isNumberText } from './fx32';
-import { buildBackground32, floorInfo, drawLava, drawPoolGlints, PROP_LIGHT, type FloorBg32, type FloorInfo } from './world32';
+import { fillText, fillTextShadow, displayText, displayWidth, strokeText, pixelFont, textWidth as textW, fitPixelText, fontScale, clearTextCache } from './font';
+import { loadArt, clearArtCache, ATLAS, hexRgb, sheetImage, cut, charFrame, anim as anim32 } from './art32';
+import { drawPoolLights, drawFog, drawGrit, drawEmbers, drawRefracting, drawCrystalFloor, drawNumber32, isNumberText, clearFxCache } from './fx32';
+import { buildBackground32, floorInfo, drawLava, drawPoolGlints, PROP_LIGHT, clearFloorCache, type FloorBg32, type FloorInfo } from './world32';
 import { muzzleTip, drawMuzzle32, wicks, drawItem32, drawHero32, type HeroLook, drawEnemy32, drawFlail32, weaponArt, FLAIL_HAND, drawShot32, drawWeaponIcon32, drawCoin32, drawPuff, drawShrine32, drawSigil, drawZoneProp, zonePropSize } from './actors32';
 import { drawSkillOverlay, type SkillUiHit } from './skillTreeUi';
 import { clearSkillArtCache } from './skillArt';
@@ -28,6 +28,7 @@ import { TILE_PX, pixelViewport, paddleZoom, pinchZoom, pixelDisc, pixelRing, pi
 import { drawWyrm32 } from './wyrm32';
 import { drawFinishBike, drawFinishLine } from './finish32';
 import { sliced } from '../../kit/sliced';
+import { release } from '../../kit/canvas';
 
 /** Device px per HUD unit: grows with the canvas's short side. */
 const uiScale = (w: number, h: number, dpr: number) => (Math.max(1, Math.min(w, h) / dpr / 600) * 0.75 + 0.25) * dpr;
@@ -40,6 +41,10 @@ const ELITE_COLORS: Record<EliteMod, string> = { undying: '#7dff5a', splitting: 
 const ELITE_LABEL: Record<EliteMod, string> = { undying: 'Undying', splitting: 'Splitting', shielded: 'Warded', swift: 'Swift', volatile: 'Volatile' };
 const KIND_LABEL: Record<string, string> = { chaser: 'Coneling', bat: 'Saddle Sore', spitter: 'Gel Slime', archer: 'Lost Rider', brute: 'Wrench Troll', bomber: 'CO2 Gremlin', summoner: 'Directeur Sportif' };
 const SHRINE_COLORS = { fury: '#ff8c2a', endurance: '#5aa9ff', sprint: '#ffd84a', whirl: '#8fd8ff' } as const;
+
+/** Mounted renderers share this module's sprite caches; the last one to leave frees them. A live art update brings a module of
+ *  its own, so what the old one kept would stay until the page is reloaded. */
+let mounted = 0;
 
 export function createRenderer(): GameRenderer {
   let canvas: HTMLCanvasElement | null = null;
@@ -249,7 +254,7 @@ export function createRenderer(): GameRenderer {
     mount(container: HTMLElement, c: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
       color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; motionProfile = c.profile; reducedMotion = isReducedMotion(c.profile); juice.reduced = reducedMotion; void loadArt();
       hudOcclusions = c.insets?.occlusions;
-      canvas = document.createElement('canvas');
+      mounted++; canvas = document.createElement('canvas');
       canvas.style.cssText = 'width:100%;height:100%;display:block;background:#07060b;touch-action:none';
       container.appendChild(canvas);
       canvas.addEventListener('pointerdown', onPointer);
@@ -281,8 +286,8 @@ export function createRenderer(): GameRenderer {
         dnf = { t0: s.t, img, hero: lastHero };
       }
       prevPhase = s.phase; if (s.phase === 'run') lastRun = { s, bike, input }; else if (!dnf) lastRun = null;
-      if (s.phase !== 'camp') dnf = null;
-      if (dnf && s.phase === 'camp' && s.t - dnf.t0 < DNF_S) { drawDnf(s.t - dnf.t0); return; }
+      if (dnf && (s.phase !== 'camp' || s.t - dnf.t0 >= DNF_S)) { release(dnf.img); dnf = null; }
+      if (dnf) { drawDnf(s.t - dnf.t0); return; }
       if (s.phase === 'camp' && s.camp) {
         clearPinch(); skillHits = []; hudHits = [];
         drawCamp(s.camp, canvas.width, canvas.height, s.t, s.archetype.chassis, s.archetype.kit, s.weapon);
@@ -302,7 +307,7 @@ export function createRenderer(): GameRenderer {
       gg.imageSmoothingEnabled = false;
       gg.fillStyle = '#07060b'; gg.fillRect(0, 0, W, H);
       if (bgFor !== w) {
-        miniCache.canvas = null; bgFor = w; goo.length = 0; gooLast.clear(); bg32?.release(); info = floorInfo(w); bg32 = buildBackground32(w, info); losCache.clear();
+        release(miniCache.canvas); miniCache.canvas = null; bgFor = w; goo.length = 0; gooLast.clear(); bg32?.release(); info = floorInfo(w); bg32 = buildBackground32(w, info); losCache.clear();
       }
       const uiU=uiScale(OW,OH,dpr);
       const VH=runLayout(OW,OH,insetCss*dpr,uiU).playH/pixelScale;
@@ -722,12 +727,13 @@ export function createRenderer(): GameRenderer {
       canvas?.removeEventListener('pointercancel', endTouch);
       canvas?.removeEventListener('lostpointercapture', endTouch);
       window.removeEventListener('blur', clearPinch);
+      const last = canvas && --mounted === 0;
+      for (const c of [canvas, worldCanvas, lightC, litC, campSnap, miniCache.canvas, dnf?.img]) release(c);
       canvas?.remove(); canvas = null; g = null;
       bg32?.release(); bg32 = null; bgFor = null; info = null;
       losCache.clear(); flashAt.clear(); hpSeen.clear(); moved.clear();
       coinSeen.clear(); readyPrev.clear(); gooLast.clear(); goo.length = 0; flyers.length = 0; pulses.length = 0;
-      clearDerivedArtCache();
-      clearSkillArtCache();
+      if (last) { clearArtCache(); clearFloorCache(); clearTextCache(); clearFxCache(); clearSkillArtCache(); }
       miniCache.canvas = null; biomeBanner = null; worldCanvas = null; lightC = null; lightImg = null; litC = null; litAt = null; campSnap = null;
       lastRun = null; dnf = null; zoom.held = 0;
     },

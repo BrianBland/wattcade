@@ -4,6 +4,14 @@ import { DISTRICTS, LOOKS, districtOf } from './palette';
 import { sceneOf } from './scenery';
 import { MANIFEST } from './art';
 import { HI } from './hires';
+import { hsv, rgb } from './kit';
+import { AIR } from './values';
+
+const hsvOf = (c: string) => hsv(rgb(c));
+const heroRed = (c: string) => {
+  const [h, s, v] = hsvOf(c);
+  return (h >= 345 || h <= 9) && s >= 0.6 && v >= 0.74;
+};
 
 describe('pixel stage', () => {
   it('sizes the buffer in art pixels and clamps px', () => {
@@ -93,21 +101,8 @@ describe('districts', () => {
   // (lanterns, molten metal, signs, embers), a step warmer or darker than the hero's. Bright saturated pure red, the
   // hero's lining and eyes (#c81c32 #f2404e #ff2a1a), stays his, blood's and danger's: hue 345..9,
   // saturation >= 0.6, value >= 0.74 (hires.py HERO_RED measures the plates with the same rule).
-  const hsv = (c: string) => {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
-    const mx = Math.max(r, g, b),
-      mn = Math.min(r, g, b),
-      d = mx - mn;
-    let h = 0;
-    if (d > 0) h = mx === r ? (((g - b) / d) % 6) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60;
-    return [(h + 360) % 360, mx ? d / mx : 0, mx] as const;
-  };
-  const heroRed = (c: string) => {
-    const [h, s, v] = hsv(c);
-    return (h >= 345 || h <= 9) && s >= 0.6 && v >= 0.74;
-  };
   const warmRed = (c: string) => {
-    const [h, s, v] = hsv(c);
+    const [h, s, v] = hsvOf(c);
     return (h >= 342 || h <= 22) && s >= 0.45 && v >= 0.3;
   };
 
@@ -173,37 +168,27 @@ describe('mid plate walk', () => {
 });
 
 describe('colour pops (the concept art: neutral steel, small bright lights in several colours)', () => {
-  const hsv = (c: string) => {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
-    const mx = Math.max(r, g, b),
-      d = mx - Math.min(r, g, b);
-    const h = d === 0 ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    return { h: h * 60, s: mx ? d / mx : 0, v: mx };
-  };
   it('lights every district in at least three hue families, its lead first, and never in the hero\'s red', () => {
     for (const d of DISTRICTS) {
       const L = LOOKS[d];
-      const hues = L.signs.map(hsv).filter((c) => c.s > 0.3 && c.v > 0.5);
+      const hues = L.signs.map(hsvOf).filter(([, s, v]) => s > 0.3 && v > 0.5);
       // families: hues at least 40 degrees apart
       const fam: number[] = [];
-      for (const { h } of hues) if (fam.every((f) => Math.min(Math.abs(f - h), 360 - Math.abs(f - h)) >= 40)) fam.push(h);
+      for (const [h] of hues) if (fam.every((f) => Math.min(Math.abs(f - h), 360 - Math.abs(f - h)) >= 40)) fam.push(h);
       expect(fam.length, `${d} ${fam.map(Math.round)}`).toBeGreaterThanOrEqual(3);
-      expect(hsv(L.signs[0]).s, d).toBeGreaterThan(0.45);
-      for (const c of [...L.signs, ...L.rooms, ...(L.under ? [L.under] : [])]) {
-        const { h, s, v } = hsv(c);
-        expect((h >= 345 || h <= 9) && s >= 0.6 && v >= 0.74, `${d} ${c}`).toBe(false);
-      }
+      expect(hsvOf(L.signs[0])[1], d).toBeGreaterThan(0.45);
+      for (const c of [...L.signs, ...L.rooms, ...(L.under ? [L.under] : [])]) expect(heroRed(c), `${d} ${c}`).toBe(false);
     }
   });
   it('builds in near-neutral stone and steel, so the lights are the colour', () => {
     for (const d of DISTRICTS)
       for (const c of [...LOOKS[d].stone.slice(2), ...LOOKS[d].trim]) {
-        const { s, v } = hsv(c);
+        const [, s, v] = hsvOf(c);
         // chroma, not HSV saturation: a near-black's saturation means nothing
         expect(s * v, `${d} ${c}`).toBeLessThan(0.2);
       }
     // (and the lead lights are not: the check can fail)
-    for (const d of DISTRICTS) expect(hsv(LOOKS[d].signs[0]).s * hsv(LOOKS[d].signs[0]).v, d).toBeGreaterThan(0.4);
+    for (const d of DISTRICTS) expect(hsvOf(LOOKS[d].signs[0])[1] * hsvOf(LOOKS[d].signs[0])[2], d).toBeGreaterThan(0.4);
   });
 });
 
@@ -219,13 +204,11 @@ describe('colour identity', () => {
       s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
     return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
   };
-  it('gives every district its own key: sky, far city and lamp light far apart in OKLab', async () => {
-    const { gradeOf, gradeRGB } = await import('./values');
+  it('gives every district its own key: sky, far air and lamp light far apart in OKLab', () => {
     const hx = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-    // the look's own key colours plus a neutral plate grey through its far grade (v4 plates are painted in key)
     const key = (d: (typeof DISTRICTS)[number]) => {
       const L = LOOKS[d];
-      return [hx(L.sky[3]), hx(L.far[1]), hx(L.glow), gradeRGB(140, 140, 140, gradeOf(d, 'far'))].flatMap((c) => ok(c));
+      return [L.sky[3], L.glow, AIR[d].far].flatMap((c) => ok(hx(c)));
     };
     const keys = DISTRICTS.map((d) => [d, key(d)] as const);
     for (let i = 0; i < keys.length; i++)
@@ -234,34 +217,6 @@ describe('colour identity', () => {
           [b, kb] = keys[j];
         expect(Math.hypot(...ka.map((v, k) => v - kb[k])), `${a} vs ${b}`).toBeGreaterThan(0.12);
       }
-  });
-
-  it('keeps off-hue accents (gold bells, lamp glass) closer to their own colour than the lilac wash', async () => {
-    const { gradeOf, gradeRGB } = await import('./values');
-    const g = gradeOf('ossuary', 'mid');
-    const gold = gradeRGB(230, 170, 60, g);
-    // the gold stays warm (red over blue) in the teal underground
-    expect(gold[0]).toBeGreaterThan(gold[2]);
-  });
-});
-
-describe('value grade', () => {
-  it('pushes the far plate brighter than the mid plate and keeps lit accents', async () => {
-    const { gradeOf, gradeRGB } = await import('./values');
-    for (const d of DISTRICTS) {
-      const far = gradeOf(d, 'far'),
-        mid = gradeOf(d, 'mid');
-      const L = ([r, g, b]: number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      // the same painted grey lands darker in the mid layer than in the far one
-      const grey = [150, 140, 160];
-      expect(L(gradeRGB(grey[0], grey[1], grey[2], mid))).toBeLessThan(L(gradeRGB(grey[0], grey[1], grey[2], far)));
-      // mid-plate tones stay under the actors' value range
-      expect(L(gradeRGB(200, 190, 210, mid))).toBeLessThan(255 * 0.45);
-      // a lamp-orange window in the mid plate keeps more of its value than a grey of the same luma
-      const lamp = gradeRGB(255, 170, 60, mid),
-        dull = gradeRGB(180, 180, 180, mid);
-      expect(L(lamp)).toBeGreaterThan(L(dull));
-    }
   });
 });
 

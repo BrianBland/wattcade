@@ -77,7 +77,9 @@ type Body = {
   /** bloodless (porcelain, bone, wax, wood): no spurt, no smear where it lands */
   dry?: boolean;
 };
-type Piece = { bit: PieceName; r: number; rolls: boolean; heavy: boolean; v: number; x: number; y: number; vx: number; vy: number; a: number; va: number; age: number; rest: boolean; drift?: boolean };
+/** What a body starts with (each literal spreads it and sets the rest). */
+const STILL = { angle: 0, side: 1, a: 0, va: 0, vx: 0, vy: 0, age: 0, spurt: 0, rest: false, bump: 0, px: 0, py: 0 } as const;
+type Piece = { bit: PieceName; r: number; rolls: boolean; heavy: boolean; v: number; x: number; y: number; vx: number; vy: number; a: number; va: number; age: number; rest: boolean };
 type Drop = { x: number; y: number; vx: number; vy: number; c: string; fluid: number; age: number; big: boolean };
 type Decal = { solid: number; x: number; y: number; w: number; c: string; drip: number; vert?: boolean };
 type Puff = { name: FxName; x: number; y: number; age: number; life: number; scale: number; angle: number; pivot: FxPivot; flip: boolean };
@@ -111,17 +113,14 @@ const FLUID: readonly (readonly string[])[] = [
   ['#5ff8ff', '#ff4fd8', '#ffffff', '#141018'],
   ['#887d98', '#5c5272', '#b8aec6', '#3c344e'],
   ['#fff1a6', '#ebb853', '#ffffff', '#ffd27a'],
-  // 5 wax (a candle imp): splashes and sets on the floor
-  ['#f4e6c4', '#e0c890', '#fff6dc', '#c9a86a'],
-  // 6 relic motes (a reliquary bursting): drift down slowly and go out
+  // 5 relic motes (a reliquary bursting): drift down slowly and go out
   ['#ffe9a6', '#d6bbff', '#ffffff', '#a68cff'],
-  // 7 coolant (machines bleed it with their oil): mint, never the Volt soul's cyan
+  // 6 coolant (machines bleed it with their oil): mint, never the Volt soul's cyan
   ['#c6ffe0', '#7af2b4', '#34b884', '#eafff4'],
 ];
 /** Fluid indices beyond blood/oil (FLUID rows). */
-export const WAX = 5,
-  MOTES = 6,
-  COOLANT = 7,
+export const MOTES = 5,
+  COOLANT = 6,
   GLITCH = 2;
 /** Machines (they bleed oil and coolant and spark where they are cut) and cyborgs (blood, plus sparks and cables). */
 const MACHINE = new Set<Look>(['hound', 'brute', 'cage', 'masonry']);
@@ -137,7 +136,7 @@ const DOOR_IDS = [-101, -102] as const;
 const WALL_IDS = [-103, -104] as const;
 const ROOM_KEEP = 2.4,
   ROOM_FADE = 0.5;
-export type GoreRoom = { x0: number; x1: number; y: number; walls?: boolean };
+type GoreRoom = { x0: number; x1: number; y: number; walls?: boolean };
 const withDoors = (level: Level, r: GoreRoom): Level => {
   const door = (id: number, x0: number): Solid => ({ id, x0, x1: x0 + 3, top: r.y + 40, bottom: r.y - 1 }) as Solid;
   const ids = r.walls ? WALL_IDS : DOOR_IDS;
@@ -321,10 +320,6 @@ export class Gore {
   spawnPiece(bit: PieceName, x: number, y: number, vx: number, vy: number, va: number, v = 0) {
     this.addPiece({ ...pieceClass(bit), v, x, y, vx, vy, a: rnd() * 6.28, va, age: 0, rest: false });
   }
-  /** A drop of a FLUID row (0 blood, 1 oil, 2 glass, 3 dust, 4 gold, WAX, MOTES). */
-  spawnDrop(x: number, y: number, vx: number, vy: number, fluid: number, big = false) {
-    this.addDrop(x, y, vx, vy, fluid, big);
-  }
   spawnPuff(name: FxName, at: readonly [number, number], life: number, scale: number, angle = 0, pivot: FxPivot = 'c', flip = false) {
     if (this.motion > 0) this.puff(name, at, life, scale, angle, pivot, flip);
   }
@@ -333,27 +328,20 @@ export class Gore {
     this.bodies.push({
       look: 'hound',
       pose: { anim: 'dead', f: 0, armor: false, id: 0 },
-      angle: 0,
-      side: 1,
+      ...STILL,
       midY: 0,
       face: o.oil ? M.oil : M.blood,
       x,
       y,
       vx,
       vy,
-      a: 0,
       va,
       facing,
       r: o.r ?? 0.08,
-      age: 0,
       spurt: o.dry ? 0 : (o.spurt ?? 0.3),
-      rest: false,
-      bump: 0,
       dir: vx >= 0 ? 1 : -1,
       weight: 1,
       armor: false,
-      px: 0,
-      py: 0,
       art,
       part,
       ...(o.dry ? { dry: true } : {}),
@@ -403,41 +391,34 @@ export class Gore {
       this.bodies.push({
         look,
         pose: d.pose,
-        angle: 0,
-        side: 1,
+        ...STILL,
         midY: mid,
         face: fluid,
         x,
         y: y + mid,
         vx: mom.x + dir * sp * Math.max(0.55, Math.cos(sd)),
         vy: Math.max(3 + w * 1.2, Math.sin(sd) * sp + 4),
-        a: 0,
         va: -dir * (3 + w * 1.6),
         facing,
         r: mid * 0.75,
-        age: 0,
         spurt: 0.35 + 0.1 * w,
-        rest: false,
-        px: 0,
         py: mid,
         whole: true,
         chop: CHOPS.has(d.kind),
-        bump: 0,
         dir,
         weight: w,
         armor: d.armor,
       });
     } else if (d.mode === 'split') this.split(look, d.pose, x, y, 0, facing, dir, mom, w, cut, fluid, d.armor);
     else if (d.mode === 'dismember') this.dismember(look, d.pose, x, y, 0, facing, dir, { x: mom.x + dir * cut.launch * 0.5, y: mom.y + cut.lift * 0.4 }, w, fluid, d.armor);
-    else if (GLITCHES.has(look)) {
+    else if (GLITCHES.has(look) || motion > 0) {
       // glitch-out: the body tears into sliding bands that drop out over GLITCH_S (still on reduced motion: no flash)
-      this.bodies.push({ look, pose: d.pose, angle: 0, side: 1, midY: mid, face: M.blood, x, y, vx: 0, vy: 0, a: 0, va: 0, facing, r: 0.3, age: 0, spurt: 0, rest: true, glitch: true, px: 0, py: 0, bump: 0, dir, weight: w, armor: d.armor });
-    } else if (motion > 0) {
-      this.bodies.push({ look, pose: d.pose, angle: 0, side: 1, midY: mid, face: M.blood, x, y, vx: 0, vy: 0, a: 0, va: 0, facing, r: 0.3, age: 0, spurt: 0, rest: true, pop: true, px: 0, py: 0, bump: 0, dir, weight: w, armor: d.armor });
+      const end = GLITCHES.has(look) ? { glitch: true } : { pop: true };
+      this.bodies.push({ look, pose: d.pose, ...STILL, midY: mid, face: M.blood, x, y, facing, r: 0.3, rest: true, dir, weight: w, armor: d.armor, ...end });
     }
     this.trimBodies();
     // pieces (a launched heavy keeps its plates on until it hits something)
-    if (d.mode !== 'launch') this.burst(look, x, y, dir, mom, w, d.armor);
+    if (d.mode !== 'launch') this.burst(look, x, y, dir, mom, w);
   }
 
   /** Cleave a body into two halves. (x, y) = the feet; `a` = the body's current rotation (a launched heavy). */
@@ -461,6 +442,7 @@ export class Gore {
       const ox = px * facing,
         oy = py - mid;
       this.bodies.push({
+        ...STILL,
         px,
         py,
         look,
@@ -477,10 +459,7 @@ export class Gore {
         va: -dir * cut.spin * (up ? 1 : 0.35) * (0.8 + rnd() * 0.4),
         facing,
         r: up ? (spec.h - mid) * 0.4 : mid * 0.45,
-        age: 0,
         spurt: up ? 0.45 : 0.75,
-        rest: false,
-        bump: 0,
         dir,
         weight: w,
         armor,
@@ -527,8 +506,7 @@ export class Gore {
       this.bodies.push({
         look,
         pose,
-        angle: 0,
-        side: 1,
+        ...STILL,
         midY: mid,
         face: fluid,
         x: x + ox * c - oy * s,
@@ -539,15 +517,10 @@ export class Gore {
         va: -dir * (head ? 12 : 5 + rnd() * 9) * (rnd() < 0.3 ? -1 : 1),
         facing,
         r: Math.max(0.06, R),
-        age: 0,
         spurt: p === root ? 0.6 : 0.35,
-        rest: false,
-        bump: 0,
         dir,
         weight: w,
         armor,
-        px: 0,
-        py: 0,
         art,
         part: i,
       });
@@ -560,23 +533,23 @@ export class Gore {
   }
 
   /** The recipe's pieces and the main confetti burst, fanned along the swing. */
-  private burst(look: Look, x: number, y: number, dir: 1 | -1, mom: { x: number; y: number }, w: number, armor: boolean) {
+  private burst(look: Look, x: number, y: number, dir: 1 | -1, mom: { x: number; y: number }, w: number) {
     const spec = SPECS[look];
     const rec = RECIPES[look];
     const mid = spec.mid;
     const scale = 1 + (w - 1) * 0.35;
-    for (const [bit, n] of armor && rec.armorBits ? [...rec.bits, ...rec.armorBits] : rec.bits) {
+    for (const [bit, n] of rec.bits) {
       const count = Math.max(1, Math.round(n * (bit === 'glass' ? scale : 1)));
       for (let i = 0; i < count; i++) {
-        const hy = bit.startsWith('mask') || bit.startsWith('visor') || bit.startsWith('skull') || bit.startsWith('lens') || bit === 'helm' || bit === 'halo' || bit === 'cyanHalo' || bit === 'skull' || bit === 'jaw' ? spec.h * 0.8 : mid + (rnd() - 0.3) * spec.h * 0.5;
+        const hy = bit.startsWith('visor') || bit.startsWith('skull') || bit.startsWith('lens') ? spec.h * 0.8 : mid + (rnd() - 0.3) * spec.h * 0.5;
         const sp = (2 + rnd() * 4.5) * scale;
-        const ang = (rnd() - 0.5) * 2.1 + (bit === 'halo' || bit === 'cyanHalo' ? 0.9 : 0.25);
+        const ang = (rnd() - 0.5) * 2.1 + 0.25;
         this.addPiece({
           ...pieceClass(bit),
           v: i + look.length,
           x: x + (rnd() - 0.5) * 0.3,
           y: y + hy,
-          vx: mom.x + dir * Math.cos(ang) * sp + (bit === 'maskL' ? -1.2 : bit === 'maskR' ? 1.2 : 0),
+          vx: mom.x + dir * Math.cos(ang) * sp,
           vy: mom.y + Math.abs(Math.sin(ang)) * sp + 2.5,
           a: rnd() * 6.28,
           va: (rnd() - 0.5) * 30,
@@ -643,7 +616,8 @@ export class Gore {
     }
     this.pieces.push(p);
   }
-  private addDrop(x: number, y: number, vx: number, vy: number, fluid: number, big: boolean) {
+  /** A drop of a FLUID row (0 blood, 1 oil, 2 glass, 3 dust, 4 gold, MOTES). */
+  addDrop(x: number, y: number, vx: number, vy: number, fluid: number, big = false) {
     if (this.drops.length >= MAX_DROPS) this.drops.shift();
     const pal = FLUID[fluid];
     this.drops.push({ x, y, vx, vy, c: pal[Math.floor(rnd() * pal.length)], fluid, age: 0, big });
@@ -698,7 +672,7 @@ export class Gore {
     // (an open door takes the blood on it up with it)
     else if (this.decals.some((d) => d.solid === DOOR_IDS[0] || d.solid === DOOR_IDS[1])) this.decals = this.decals.filter((d) => !DOOR_IDS.includes(d.solid as -101));
     this.pieces = this.pieces.filter((p) => p.y > floorY && p.x > left);
-    this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.fluid !== WAX && d.age > (d.fluid === MOTES ? 1.4 : 0.9)));
+    this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.age > (d.fluid === MOTES ? 1.4 : 0.9)));
     this.decals = this.decals.filter((d) => d.x > left);
     this.puffs = this.puffs.filter((p) => p.age < p.life);
   }
@@ -787,14 +761,7 @@ export class Gore {
     for (const p of this.pieces) {
       if (p.rest) continue;
       p.age += h;
-      if (p.drift) {
-        // a feather: air drag, a slow sway down, rocking like a leaf
-        p.vy = Math.max(-1.1, p.vy - GRAV * 0.14 * h);
-        p.vx *= Math.exp(-2.6 * h);
-        if (p.vy > 0) p.vy *= Math.exp(-3 * h);
-        p.x += Math.sin(p.age * 6 + p.v) * 0.55 * h;
-        p.va = Math.cos(p.age * 5 + p.v) * 3;
-      } else p.vy -= GRAV * h;
+      p.vy -= GRAV * h;
       const px = p.x,
         py = p.y;
       const r = p.r * 0.6;
@@ -834,24 +801,22 @@ export class Gore {
         d.vx *= 0.96;
         d.vy *= 0.96;
       }
-      const px = d.x,
-        py = d.y;
+      const py = d.y;
       d.x += d.vx * h;
       d.y += d.vy * h;
       if (Math.abs(d.vx) > 1) {
         const wall = wallAt(level, d.x, d.y, d.y);
         if (wall && wall.top > d.y + 0.03) {
           // only a drop flying into the face smears it; one falling past it (into a gap) is gone without a mark
-          if ((d.fluid <= 1 || d.fluid === WAX) && Math.abs(d.vx) >= 0.5 * Math.abs(d.vy)) this.splat(wall.id, d.vx > 0 ? wall.x0 : wall.x1, d.y, d.c, d.big, true);
+          if (d.fluid <= 1 && Math.abs(d.vx) >= 0.5 * Math.abs(d.vy)) this.splat(wall.id, d.vx > 0 ? wall.x0 : wall.x1, d.y, d.c, d.big, true);
           d.age = 99;
           continue;
         }
       }
-      void px;
       if (d.vy < 0) {
         const fl = floorUnder(level, d.x, py + 0.01);
         if (fl && d.y <= fl.top) {
-          if (d.fluid <= 1 || d.fluid === WAX) this.splat(fl.id, d.x, fl.top, d.c, d.big);
+          if (d.fluid <= 1) this.splat(fl.id, d.x, fl.top, d.c, d.big);
           d.age = 99; // consumed
         }
       }
@@ -873,15 +838,15 @@ export class Gore {
       for (let i = 0; i < (big ? 4 : 2); i++) this.splat(solid, x, y + (rnd() - 0.5) * 0.4, c, i === 0);
       for (let i = 0; i < 4; i++) this.splat(solid, x, y + (rnd() - 0.3) * 0.5, FLUID[fluid][1], false, true);
     } else for (let i = 0; i < (big ? 4 : 2); i++) this.splat(solid, x + (rnd() - 0.5) * 0.5, y, c, i === 0);
-    for (let i = 0; i < (big ? 6 : 3); i++) this.addDrop(x, y + 0.05, (rnd() - 0.5) * 4 + (wall ? -Math.sign(b.vx || 1) * 0 : 0), 1 + rnd() * 3, fluid, false);
+    for (let i = 0; i < (big ? 6 : 3); i++) this.addDrop(x, y + 0.05, (rnd() - 0.5) * 4, 1 + rnd() * 3, fluid, false);
     if (this.motion > 0 && big) {
       this.puff(wall ? 'dust2' : 'dust1', [x, wall ? y - 0.3 : y], 0.34, b.whole ? 0.42 + 0.06 * b.weight : 0.3, wall ? (b.vx < 0 ? -Math.PI / 2 : Math.PI / 2) : 0, 'b', b.dir < 0);
       if (b.armor || b.look === 'knight') this.puff('sparks2', [x, y + (wall ? 0 : 0.2)], 0.14, 0.3, 0, 'c', b.dir < 0);
     }
-    // a heavy loses its plates and teeth on the first big hit
+    // a heavy sheds pieces on the first big hit
     if (b.whole && !b.chop && !b.shed) {
       b.shed = true;
-      this.burst(b.look, b.x, b.y - b.midY, b.vx >= 0 ? 1 : -1, { x: b.vx * 0.3, y: 0 }, b.weight, b.armor);
+      this.burst(b.look, b.x, b.y - b.midY, b.vx >= 0 ? 1 : -1, { x: b.vx * 0.3, y: 0 }, b.weight);
     }
   }
 
@@ -893,7 +858,7 @@ export class Gore {
     // the slam takes it apart at the joints (or, without parts, splits it about the body's mid, rotated with it)
     if (artParts(bodyArt(b.look, b.armor))) this.dismember(b.look, b.pose, b.x, b.y - b.midY, b.a, b.facing, dir, { x: b.vx * 0.4, y: Math.max(1.5, b.vy * 0.4) }, b.weight, b.face, b.armor);
     else this.split(b.look, b.pose, b.x, b.y - b.midY, b.a, b.facing, dir, { x: b.vx * 0.4, y: Math.max(1, b.vy * 0.4) }, b.weight, { ...cut, launch: cut.launch * 0.5, lift: cut.lift * 0.6 }, b.face, b.armor);
-    this.burst(b.look, b.x, b.y - b.midY, dir, { x: b.vx * 0.3, y: 0 }, b.weight, b.armor);
+    this.burst(b.look, b.x, b.y - b.midY, dir, { x: b.vx * 0.3, y: 0 }, b.weight);
     this.trimBodies();
   }
 
@@ -929,7 +894,7 @@ export class Gore {
   }
 
   /** Decals and corpses at rest (behind the actors). */
-  drawBack(g: G, frame: RunFrame, u: number, toStage: ToStage) {
+  drawBack(g: G, u: number, toStage: ToStage) {
     const q = gorePx(u);
     for (const d of this.decals) {
       const [sx, sy] = toStage(d.x, d.y);
@@ -950,7 +915,6 @@ export class Gore {
     }
     g.imageSmoothingEnabled = false;
     for (const b of this.bodies) if (b.rest && !b.pop) this.drawBody(g, b, u, toStage);
-    void frame;
   }
 
   private drawBody(g: G, b: Body, u: number, toStage: ToStage) {
@@ -1118,11 +1082,11 @@ export class Gore {
 }
 
 /** Physics class of a piece: radius from the cutout size (or the procedural box), rolling, heavy. */
-function pieceClass(bit: PieceName): { bit: PieceName; r: number; rolls: boolean; heavy: boolean; drift: boolean } {
+function pieceClass(bit: PieceName): { bit: PieceName; r: number; rolls: boolean; heavy: boolean } {
   const e = artEntry(bit);
   const pb = procOf(bit);
   const r = e ? (Math.max(e.w, e.h) / e.ref) * 0.5 : BIT_R[pb];
-  return { bit, r, rolls: ROLLS.has(pb) && !bit.startsWith('bit'), heavy: HEAVY.has(pb) || bit.startsWith('shield') || bit === 'houndHead', drift: pb === 'feather' };
+  return { bit, r, rolls: ROLLS.has(pb), heavy: HEAVY.has(pb) };
 }
 /** The textured half when the cutout is loaded, else the procedural one. */
 export function halfSprite(b: { look: Look; pose: Pose; angle: number; midY: number; side: 1 | -1; face: number }, u: number) {
@@ -1131,15 +1095,14 @@ export function halfSprite(b: { look: Look; pose: Pose; angle: number; midY: num
 }
 /** Screen px per gore pixel: 2 on the fine sprite layer (u ≥ 56), so blood bands, smears and streaks keep their world
  *  size; the stage draws them 1 px. */
-export const gorePx = (u: number) => (u >= 56 ? 2 : 1);
+const gorePx = (u: number) => (u >= 56 ? 2 : 1);
 
 /** A whole launched body (the cutout, else the procedural tumble frame). */
 function wholeSprite(look: Look, pose: Pose, u: number): Sprite {
   return artSprite(bodyArt(look, pose.armor), u, 'plain') ?? foeSprite(look, { ...pose, anim: 'launched', f: 1 }, u);
 }
 
-/** A half's spin pivot (its pixel centroid) from the feet, in units (x unflipped, y up). Cut at the stage scale: the
- *  sprite cache holds one scale at a time. */
+/** A half's spin pivot (its pixel centroid) from the feet, in units (x unflipped, y up). Cut at the stage scale. */
 function pivotOf(look: Look, pose: Pose, u: number, angle: number, mid: number, side: 1 | -1, face: number): [number, number] {
   if (typeof document === 'undefined') return [Math.sin(angle) * 0.2 * side, mid + Math.cos(angle) * 0.25 * side];
   const s = halfSprite({ look, pose, angle, midY: mid, side, face }, u);

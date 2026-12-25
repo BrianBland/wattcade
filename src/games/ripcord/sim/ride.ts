@@ -27,7 +27,7 @@ export type RideCue = Cue & {
   plan?: { loadFtp: number; watts: number; strain: number };
 };
 /** v8 Strain on top of the plan (sim/v8.ts): a fraction of the plan's load and the notches it carries (SIM felt grade). */
-export type StrainIn = { strain: number; notches: number };
+type StrainIn = { strain: number; notches: number };
 
 export function ride(ctx: GameContext) {
   const num = ctx.tuning.num.bind(ctx.tuning);

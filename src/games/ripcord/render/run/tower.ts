@@ -8,14 +8,14 @@
 // runs left the renderer mirrors the actors about the tower's middle, exactly as in a boss room, run/arena.ts).
 // On his own floor run and local x differ by a constant, so his moves need no second set. Pure: no DOM, no clock.
 import { CHUNK, TIER } from './tune';
-import type { Feature, Level, LevelChunk, Solid, SolidKind, Tower, TowerClimb } from './types';
+import type { Level, LevelChunk, Solid, SolidKind, Tower, TowerClimb } from './types';
 
 /** A floor's width, the height from floor to floor, and the road before and after the tower inside its rooms (u). */
 export const FLOOR_W = 14,
   FLOOR_H = 2 * TIER;
 const LEAD = (CHUNK - FLOOR_W) / 2;
 /** A floor's slab, and the air under it (u). */
-export const SLAB = 0.35;
+const SLAB = 0.35;
 /** The stairs' run and their landing at the wall (u), and the stairwell he leaps back over. */
 export const STAIR = 4.9,
   LANDING = 0.8,
@@ -59,7 +59,7 @@ export type Fold = {
   doors: ReadonlyArray<readonly number[]>;
 };
 /** One floor of a tower as those on it see it: where it starts and ends (run x), its ground and its doors. */
-export type Storey = { x0: number; x1: number; y: number; k: number; doors: readonly number[] };
+export type Storey = { x0: number; x1: number; y: number; doors: readonly number[] };
 
 /** Where a stretch of the run is drawn: view x = s - off, mirrored about `cx` when it runs left (`odd`). */
 export type Section = { off: number; odd: boolean; cx: number; fold: Fold | null; k: number };
@@ -101,7 +101,7 @@ export function storeyAt(folds: readonly Fold[], x: number): Storey | null {
   const { fold: f, k } = sectionAt(folds, x);
   if (!f) return null;
   const a = f.s0 + k * FLOOR_W;
-  return { x0: a, x1: a + FLOOR_W, y: f.y[k], k, doors: f.doors[k] };
+  return { x0: a, x1: a + FLOOR_W, y: f.y[k], doors: f.doors[k] };
 }
 /** The door of a floor nearest `x`, among those past `min`. */
 export function doorNear(q: Storey, x: number, min = -Infinity): number | null {
@@ -121,7 +121,7 @@ export function doorBays(k: number, n: number, up: TowerClimb | undefined): read
   return k % 2 ? (up === 'stairs' ? [3, 2] : [3, 1]) : up === 'stairs' ? [1, 2] : [1, 3];
 }
 
-export type FoldKit = { main: SolidKind; thick: number; obstacle: SolidKind; district: string; ground: number };
+type FoldKit = { main: SolidKind; thick: number; obstacle: SolidKind; district: string; ground: number };
 export type FoldRooms = { fold: Fold; rooms: LevelChunk[]; ceilings: Solid[]; view(rooms: readonly LevelChunk[]): LevelChunk };
 
 /** Build a tower of `n` floors (odd) from room `i`: the rooms of the run it takes, and how to draw them. */
@@ -238,10 +238,8 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
     climb: ways,
     // (the end he runs to on his way through it)
     side: ways.map((_, j) => (up(down ? j + 1 : j) % 2 ? -1 : 1)),
-    h: FLOOR_H,
     slab: SLAB,
     yL,
-    yR,
     bays,
     doors: doorsAt.map((l) => l.map((d) => X0 + d)),
     hooks,
@@ -275,7 +273,6 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
         solids.push({ ...s, x0: a, x1: b });
       }
       solids.sort((p, q) => p.x0 - q.x0);
-      const features: Feature[] = [];
       const flights = climb.flatMap((c, k): Solid[] => {
         if (c !== 'stairs') return [];
         const e = s0 + (k + 1) * FLOOR_W;
@@ -283,7 +280,7 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
         const up = [y[k], y[k + 1]] as const;
         return [{ id: id++, kind: 'stair', x0: a, x1: b, top: k % 2 ? up[1] : up[0], topR: k % 2 ? up[0] : up[1], bottom: y[k] - 0.1, variant: k }];
       });
-      return { x0: x0 - shift, x1: x0 - shift + CHUNK, solids, features, district: kit.district, seed: i, rev: now.reduce((m, c) => m + (c.rev ?? 0), 0), tower: spec, ...(flights.length ? { flights } : {}) };
+      return { x0: x0 - shift, x1: x0 - shift + CHUNK, solids, features: [], district: kit.district, seed: i, rev: now.reduce((m, c) => m + (c.rev ?? 0), 0), tower: spec, ...(flights.length ? { flights } : {}) };
     },
   };
 }
@@ -311,7 +308,7 @@ export function shiftRoom(c: LevelChunk, off: number): LevelChunk {
 /** The run as the bodies on one section see it (their local space): the level moved by its offset. */
 export function localLevel(level: Level, off: number): Level {
   if (!off) return level;
-  return { span: (a, b) => level.span(a + off, b + off).map((c) => shiftRoom(c, off)), groundAt: (x) => level.groundAt(x + off) };
+  return { span: (a, b) => level.span(a + off, b + off).map((c) => shiftRoom(c, off)) };
 }
 
 /** The level as painted, seen from a floor that runs left (reflected about `cx`) or not (null), with the towers' stairs
@@ -329,8 +326,8 @@ export function stageLevel(view: Level, cx: number | null): Level {
     }
     return out;
   };
-  if (cx === null) return { span: (a, b) => view.span(a, b).map(see), groundAt: (x) => view.groundAt(x) };
-  return { span: (a, b) => view.span(2 * cx - b, 2 * cx - a).map(see).reverse(), groundAt: (x) => view.groundAt(2 * cx - x) };
+  if (cx === null) return { span: (a, b) => view.span(a, b).map(see) };
+  return { span: (a, b) => view.span(2 * cx - b, 2 * cx - a).map(see).reverse() };
 }
 const turned = new Map<number | null, WeakMap<LevelChunk, LevelChunk>>();
 

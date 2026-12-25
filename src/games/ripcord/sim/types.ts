@@ -1,5 +1,4 @@
-// Shared RIPCORD types (audit §7). Wave 0 created this file so parallel packages compile against
-// one set of shapes. Changes go through the orchestrator. Some types are not used yet.
+// Shared RIPCORD types.
 
 export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
 /** Two adjacent souls of a learned pair fused into one socket (v4, sim/souls.ts). */
@@ -50,13 +49,12 @@ export type Stage = {
   index: number;
   start: number; // seconds from ride start
   len: number; // 60 or 120
-  /** Display name. Not in the §7 draft: the snapshot's stage.name needs a source. */
   name: string;
   district: number;
   districtName: string;
   piece: SetPieceId;
   faction: Soul;
-  theme: SetPieceId; // lets W2-C reskin (e.g. elite in foundry). Renderers key their look on this.
+  theme: SetPieceId; // Renderers key their look on this.
   segments: readonly Segment[]; // contiguous, cover [0, len)
   trialAt?: number;
   draftAt?: number;
@@ -77,9 +75,9 @@ export interface Course {
   at(t: number): CourseAt;
   window(t: number, aheadS: number): CourseWindow;
 }
-export type CourseOptions = { minutes: 12 | 20 | 32 | 45; rng: () => number; unlocks: readonly string[] };
+export type CourseOptions = { minutes: 12 | 20 | 32 | 45; rng: () => number };
 
-// ---------- ride cue (target shape; sim/ride.ts still returns RideCue until W1-A migrates kind) ----------
+// ---------- ride cue (sim/ride.ts RideCue extends it) ----------
 export type Cue = {
   kind: Pace;
   on: boolean;
@@ -99,7 +97,7 @@ export type Cue = {
 
 // ---------- build (sim/build.ts, sim/cards.ts, sim/offers.ts) ----------
 export type CardId = string;
-export type IconId = string; // drawn by render/icons in W1-E (fallback: rune + letter)
+export type IconId = string; // drawn by render/icons (fallback: rune + letter)
 export type Card = {
   id: CardId;
   kind: 'aspect' | 'mutation' | 'relic' | 'legendary' | 'duo' | 'curse' | 'tome';
@@ -149,7 +147,6 @@ export type Offer = {
   until: number;
   /** Sim time the offer opened (the HUD deals the cards from it). */
   at?: number;
-  price?: readonly number[];
 };
 export type BuildView = {
   cards: ReadonlyArray<Pick<Card, 'id' | 'name' | 'short' | 'icon' | 'rarity' | 'family' | 'kind'>>;
@@ -158,23 +155,19 @@ export type BuildView = {
   odds: readonly number[] /* per socket, 0..1 chance to improve hand */;
 };
 export interface BuildEngine {
-  hand(slots: readonly Rune[]): HandResult;
   draw(rng: () => number, discard?: Soul): Soul;
   pulse(slots: readonly Rune[], active: number): Strike[]; // ≤ maxStrikes; overflow merged
-  rolled(incoming: Rune, slots: readonly Rune[]): Strike[];
   sacrifice(slots: readonly Rune[]): { strikes: Strike[]; keep: readonly boolean[] };
   killed(e: KillEvent): Strike[]; // bounded, never recursive
-  offer(kind: OfferKind, stage: Stage, rng: () => number): Offer | null;
+  offer(kind: OfferKind, rng: () => number): Offer | null;
   take(id: CardId): void;
-  earn(tithes: number): void;
-  spend(tithes: number): boolean;
   enterStage(stage: Stage): void; // district-scoped counters
   view(slots: readonly Rune[]): BuildView;
-  save(): unknown; // plain data for checkpoint (W2-D)
+  save(): unknown; // plain data for checkpoint
 }
+export type Num = import('../../../contracts').Tuning['num'];
 export type BuildOptions = {
-  rng: () => number;
-  tuning: { num(k: string, d: number, lo: number, hi: number, step: number): () => number };
+  tuning: { num: Num };
   unlocks: readonly string[];
 };
 
@@ -247,14 +240,13 @@ export type Effect = {
   soul?: Soul;
   power: number;
   foe?: Kind;
-  weight: 0 | 1 | 2 | 3; // juice: 0 none · 1 tick · 2 hitstop 45 ms · 3 hitstop 90 ms + flash (W1-D sets it; 0 for now)
+  weight: 0 | 1 | 2 | 3; // juice: 0 none · 1 tick · 2 hitstop 45 ms · 3 hitstop 90 ms
   order?: number; // detonation index for chain release
   /** v4: the rune involved (a compound for `fuse`, the strike's form for `spell`). */
   rune?: Rune;
 };
 
-// ---------- snapshot additions (snapshotFormat 3) ----------
-// Existing fields stay unless noted. `room` is kept as stage.index for one wave, `draft` is replaced by `offer`.
+// ---------- snapshot additions ----------
 export type StageView = {
   index: number;
   count: number;
@@ -278,7 +270,6 @@ export type SnapshotV3Extra = {
   offer: Offer | null;
   capture: Soul | null; // wild chip; never blocks rerolls
   mixHole: number; // sim time a mix hole starts (rip/sacrifice), -1 none
-  coach: string | null; // set by sim from state, ≤ 24 chars
 };
 /** v8 pilots: `demand` rolls toward the Demand and takes no aspects; `boost` drafts one suit and holds Strain;
  *  `boost-slip` drafts the same but rides only the plan (it auto-slips). */

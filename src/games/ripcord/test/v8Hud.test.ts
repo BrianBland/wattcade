@@ -10,9 +10,10 @@ import { overlay } from '../render/hud';
 import { leanOverlay } from '../render/leanHud';
 import { heavyNotes, strainNotes } from '../render/audio';
 import { COACH_MAX, COACH_TEXT, createCoach } from '../render/coach';
+import { LONG, ride as v8Ride, type Ride } from './v8Ride';
 import { askParts, createHeavyWatch, createStrainWatch, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, v8Of, wattsOf } from '../render/v8View';
+import { recorder } from './recorder';
 
-const LONG = 120_000;
 const INSETS = { top: 0, left: 0, right: 0, bottom: 92 };
 const NO_BAR = { top: 0, right: 0, bottom: 0, left: 0 };
 const SIZES = [
@@ -23,55 +24,13 @@ const SIZES = [
 ] as const;
 
 type Snap = State & { v8: V8View };
-/** Snapshots every `every` seconds of a v8 ride, and L squeezes at the given times. */
-function ride(o: { autopilot?: string; every?: number; minutes?: number; seed?: number; taps?: [number, string][]; v8?: boolean }, each?: (s: Snap) => void) {
-  const minutes = o.minutes ?? 32;
-  const s = createGameSession({
-    game,
-    profile: testProfile(),
-    input: new InputHub(),
-    fake: { script: 'follow-cue' },
-    seed: o.seed ?? 3,
-    simOpts: { minutes, v8: o.v8 ?? true, ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
-  });
-  const every = Math.round((o.every ?? 3) * 30);
-  for (let i = 0; i < minutes * 60 * 30 && !s.sim.isOver(); i += every) {
-    s.step(every);
-    each?.(s.sim.snapshot() as Snap);
-  }
-  s.finish();
-}
+/** A 32-minute v8 ride, looked at every `every` seconds. */
+const ride = ({ every = 3, ...o }: Ride, each: (s: Snap) => void) => v8Ride({ minutes: 32, every: Math.round(every * 30), ...o }, (s) => each(s as Snap));
 const seen: Snap[] = [];
 ride({ autopilot: 'boost' }, (s) => seen.push(structuredClone(s)));
 ride({ autopilot: 'boost-slip', every: 7 }, (s) => seen.push(structuredClone(s)));
 ride({ autopilot: 'demand', every: 7 }, (s) => seen.push(structuredClone(s)));
 
-type Text = { text: string; px: number; x: number; y: number; w: number; align: string };
-function recorder(base: number) {
-  const texts: Text[] = [];
-  const fills: Rect[] = [];
-  let m = { a: base, d: base, e: 0, f: 0 };
-  const stack: (typeof m)[] = [];
-  const state: Record<string, unknown> = { font: '10px sans-serif', globalAlpha: 1, textAlign: 'left' };
-  const size = () => Number(/([\d.]+)px/.exec(String(state.font))?.[1] ?? 0);
-  const api: Record<string, unknown> = {
-    save: () => stack.push({ ...m }),
-    restore: () => (m = stack.pop() ?? m),
-    translate: (x: number, y: number) => (m = { ...m, e: m.e + m.a * x, f: m.f + m.d * y }),
-    scale: (x: number, y: number) => (m = { ...m, a: m.a * x, d: m.d * y }),
-    fillText: (text: string, x: number, y: number, max = Infinity) =>
-      texts.push({ text, px: size() * Math.min(m.a, m.d), x: m.e + m.a * x, y: m.f + m.d * y, w: m.a * Math.min(max, text.length * size() * 0.6), align: String(state.textAlign) }),
-    fillRect: (x: number, y: number, w: number, h: number) => fills.push({ x: m.e + m.a * x, y: m.f + m.d * y, w: m.a * w, h: m.d * h }),
-    measureText: (text: string) => ({ width: text.length * size() * 0.6 }),
-    createLinearGradient: () => ({ addColorStop() {} }),
-    createRadialGradient: () => ({ addColorStop() {} }),
-  };
-  const g = new Proxy(state, {
-    get: (t, k: string) => (k in api ? api[k] : k in t ? t[k] : () => {}),
-    set: (t, k: string, v) => ((t[k] = v), true),
-  }) as unknown as CanvasRenderingContext2D;
-  return { g, texts, fills };
-}
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6;
 
 const area = (r: Rect) => r.w * r.h;

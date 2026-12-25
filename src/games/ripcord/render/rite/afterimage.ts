@@ -27,7 +27,7 @@ import { drawFx, ditherLevel } from '../rig/fxAtlas';
 import { heroSkeleton } from '../rig/heroPose';
 import { heroFace, type HeroPose, type Strike, type StrikeKind } from '../run/types';
 import { FOLLOW, HERO_HITSTOP, heroPhase } from '../run/strikes';
-import { dith, hex, line, px } from './pix';
+import { dith, hex, line, px, ring } from './pix';
 import { drawInk, inkAtlas } from './inkAtlas';
 import { heroBlade, heroLast, heroStamp, type HeroStamp } from '../rig/heroDraw';
 import { HERO_DRAW } from '../run/tune';
@@ -37,7 +37,6 @@ import { isRune, soulsOf } from '../rig/heroBlade';
 import { lightField, lightPool } from './pool';
 import { skyAtlas } from './skyAtlas';
 import { boltPath, makeSpells, type Scorch, type Spell } from './spells';
-import { ring } from './pix';
 import { SPECS, lookOf } from '../rig/foeKinds';
 import type { Kind } from '../../sim/types';
 import { S, clamp01, easeOut, floorAt, foeById, hash, mix, rise, soulOf, step3, type Ctx, type G, type RiteFrame } from './ctx';
@@ -49,8 +48,6 @@ export const DRAW = 0.05,
 /** Flash-steps in every sacrifice (more foes than this share a cut; fewer take several), and the time each one takes. */
 export const HOPS = 7;
 export const HOP_S = (SPLIT - DRAW - KNEEL) / HOPS;
-/** Foes in view merge into at most this many cut targets. */
-export const MAX_HOPS = HOPS;
 /** The share of a hop he spends crossing from his last spot (the rest he holds the cut). */
 const GLIDE = 0.35;
 /** The director holds the world until the hero rises out of the kneel. */
@@ -69,8 +66,6 @@ const RISE_S = 0.5;
 const ROLL_S = 0.25;
 /** How long a sacrifice plays (the rite keeps it until then). */
 export const FINISHER_S = 1.6;
-/** Juice and audio: the sacrifice's impact lands on the split. */
-export const CUT = SPLIT;
 /** Death time of the rank-th victim: all at once on the split (a frame's stagger at most, left to right). */
 export const cutDeath = (at: number, rank: number) => at + SPLIT + Math.min(0.04, rank * 0.008);
 
@@ -106,7 +101,7 @@ type Run = {
   setCut: (id: number, kind: StrikeKind, dir: number) => void;
   planned: boolean;
   /** Where the hero stood when the world froze (x, y), and the kneel: on the floor under him (kx, floor). */
-  home: { x: number; y: number; kx: number; floor: number; grounded: boolean };
+  home: { x: number; y: number; kx: number; floor: number };
   hops: Hop[];
   /** Render time the hero is home in the kneel, and the way he faces there (away from his victims). */
   K: number;
@@ -126,7 +121,7 @@ type Run = {
 };
 
 /** What `heroOverride` returns: where the hero is, how he stands, and the swing the rig poses him in. */
-export type HeroOverride = { hero: HeroPose; strikes: Strike[] };
+type HeroOverride = { hero: HeroPose; strikes: Strike[] };
 /** Ids of the swings the Afterimage poses the hero with (frozen mid-cut: not hits, so no juice beats). */
 const POSE_ID = 1_000_000;
 export const isRitePose = (st: Pick<Strike, 'id'>) => st.id <= -POSE_ID;
@@ -162,7 +157,7 @@ export function drainAlpha(a: number, T: number): number {
 }
 
 /** How long each afterimage stays after he leaves it (a fade in three steps), so three or four show at a time. */
-export const AFTER_S = 0.3;
+const AFTER_S = 0.3;
 /** The afterimage's flat soul colour and its rim (mid tones: under the hero's bone mask, never a white blot). */
 function stampTone(soul: string | undefined): { fill: [number, number, number]; edge: [number, number, number] } {
   const s = soulOf(soul);
@@ -178,9 +173,8 @@ function blitStamp(g: G, v: Ctx['v'], st: HeroStamp, x: number, y: number, k: nu
   g.translate(fx, fy);
   if (st.face < 0) g.scale(-1, 1);
   // (the painted hero's stamp is at the screen's density: `scale` canvas px per rig px)
-  const sc = st.scale ?? 1;
-  if (sc !== 1) g.drawImage(st.c, 0, 0, st.c.width, st.c.height, st.X0, st.Y0, st.c.width / sc, st.c.height / sc);
-  else g.drawImage(st.c, st.X0, st.Y0);
+  const sc = st.scale;
+  g.drawImage(st.c, 0, 0, st.c.width, st.c.height, st.X0, st.Y0, st.c.width / sc, st.c.height / sc);
   g.restore();
   g.globalAlpha = prev;
 }
@@ -203,7 +197,7 @@ export class Afterimage {
       victims,
       setCut,
       planned: false,
-      home: { x: 0, y: 0, kx: 0, floor: 0, grounded: true },
+      home: { x: 0, y: 0, kx: 0, floor: 0 },
       hops: [],
       K: at + SPLIT - KNEEL,
       kneelFace: -1,
@@ -245,8 +239,8 @@ export class Afterimage {
     // The kneel plants the sword in the floor under him (caught mid-jump, he comes down to it), if that floor is in view.
     const fl = floorAt(f.level, h.x, h.y, 0.1);
     const onFloor = !!fl && fl.top >= sp.y0 - 0.3;
-    r.home = { x: h.x, y: h.y, kx: h.x, floor: onFloor ? fl!.top : h.y, grounded: onFloor };
-    // Victims where they stand, left to right, merged into at most MAX_HOPS cuts (neighbours share one).
+    r.home = { x: h.x, y: h.y, kx: h.x, floor: onFloor ? fl!.top : h.y };
+    // Victims where they stand, left to right, merged into at most HOPS cuts (neighbours share one).
     // Only foes in view take a step (he never leaves the frame); the rest die on the split all the same.
     type Pt = { ids: number[]; x: number; y: number; w: number; h: number };
     let pts: Pt[] = [];
@@ -258,7 +252,7 @@ export class Afterimage {
       pts.push({ ids: [v.id], x: p.x, y: p.y, w: spec?.w ?? 1.6, h: spec?.h ?? 1.6 });
     }
     pts.sort((a, b) => a.x - b.x);
-    while (pts.length > MAX_HOPS) {
+    while (pts.length > HOPS) {
       let k = 0;
       for (let i = 1; i < pts.length - 1; i++) if (pts[i + 1].x - pts[i].x < pts[k + 1].x - pts[k].x) k = i;
       const a = pts[k],
@@ -266,7 +260,7 @@ export class Afterimage {
       pts = [...pts.slice(0, k), { ids: [...a.ids, ...b.ids], x: (a.x + b.x) / 2, y: Math.min(a.y, b.y), w: Math.max(a.w, b.w), h: Math.max(a.h, b.h) }, ...pts.slice(k + 2)];
     }
     // The Archbishop takes a cut too (it doesn't die of it).
-    if (f.boss && f.boss.x - 1.6 > sp.x0 + 0.9 && f.boss.x - 1.6 < sp.x1 - 0.9 && pts.length < MAX_HOPS) pts.push({ ids: [], x: f.boss.x - 1.6, y: f.boss.y, w: 1.6, h: 3 });
+    if (f.boss && f.boss.x - 1.6 > sp.x0 + 0.9 && f.boss.x - 1.6 < sp.x1 - 0.9 && pts.length < HOPS) pts.push({ ids: [], x: f.boss.x - 1.6, y: f.boss.y, w: 1.6, h: 3 });
     // Nobody in reach: he still cuts the air a few strides ahead (afterimages for the soul to strike).
     if (!pts.length) {
       const fwd = heroFace(h);
@@ -332,7 +326,7 @@ export class Afterimage {
     if (!onFloor && g) {
       const kx = g.x - g.face * 0.9;
       const top = floorAt(f.level, kx, g.y + 0.3, 0.1)?.top;
-      r.home = { ...r.home, ...(top !== undefined && Math.abs(top - g.y) < 0.35 ? { kx, floor: top } : { kx: g.x, floor: g.y }), grounded: true };
+      r.home = { ...r.home, ...(top !== undefined && Math.abs(top - g.y) < 0.35 ? { kx, floor: top } : { kx: g.x, floor: g.y }) };
     }
     // the kneel turns its back on them (iaido): face the way he came home
     r.kneelFace = r.home.kx >= last.x ? 1 : -1;
@@ -405,9 +399,9 @@ export class Afterimage {
       }
     }
     if (inkAtlas.ready) {
-      jobs.push(['splat1', () => inkAtlas.fx('splat1', u * 0.75, 0, 'c', false)], ['splat2', () => inkAtlas.fx('splat2', u * 0.75, 0, 'c', false)]);
-      jobs.push(['ash', () => inkAtlas.fx('ash', u * 0.7, 0, 'c', false)], ['feathers', () => inkAtlas.fx('feathers', u * 0.6, 0, 'c', false)]);
-      if (soul === 'Volt') jobs.push(['pillar', () => inkAtlas.fx('pillar', u * (quad ? 1.7 : 1.4), 0, 'b', false)]);
+      jobs.push(['splat1', () => inkAtlas.get('splat1', u * 0.75, 0, 'c', false)], ['splat2', () => inkAtlas.get('splat2', u * 0.75, 0, 'c', false)]);
+      jobs.push(['ash', () => inkAtlas.get('ash', u * 0.7, 0, 'c', false)], ['feathers', () => inkAtlas.get('feathers', u * 0.6, 0, 'c', false)]);
+      if (soul === 'Volt') jobs.push(['pillar', () => inkAtlas.get('pillar', u * (quad ? 1.7 : 1.4), 0, 'b', false)]);
     }
     for (const [k, fn] of jobs) {
       const key = `${soul}|${quad}|${u}|${c.W}|${c.ph}|${k}`;
@@ -473,8 +467,8 @@ export class Afterimage {
    *  wash, so the soul's sky keeps its colour like the moons do); their veins light only when a bolt strikes (a faint
    *  flicker per afterimage, full on the split's barrage). */
   private clouds(c: Ctx, r: Run, a: number) {
-    const fl0 = a - SPLIT;
-    const vis = Math.min(clamp01((a + 0.02) / 0.16), fl0 < 0 ? 1 : 1 - clamp01(fl0 / 0.5));
+    const fl = a - SPLIT;
+    const vis = Math.min(clamp01((a + 0.02) / 0.16), fl < 0 ? 1 : 1 - clamp01(fl / 0.5));
     if (vis <= 0.08) return;
     const level = ditherLevel(vis);
     const { g, W, ph } = c;
@@ -494,7 +488,6 @@ export class Afterimage {
       if (veins) blit(g, veins, x, yy, flip);
     });
     // the barrage lights the bank's underside: a stepped band of storm light, brightest at the foot
-    const fl = a - SPLIT;
     // (each part of the split's light starts on its own beat: veins 0.025 s, first strike 0.05 s, this band 0.075 s)
     if (c.m && fl >= 0.075 && fl < 0.175) {
       const band = lightField('#9ff8ff', W, 4, 0.05, 0.25);
@@ -508,7 +501,7 @@ export class Afterimage {
   }
 
   /** Behind the actors: the drained world (an ink wash with holes for the moon and the returning colour), the flood's
-   *  front, the afterimages and their shards. */
+   *  front, the afterimages fading in steps. */
   drawBack(c: Ctx) {
     const { g, t, v } = c;
     for (const r of this.active(t)) {
@@ -697,7 +690,6 @@ export class Afterimage {
     g.globalAlpha = 1;
   }
 
-  /** An afterimage breaking up: tiles of its sprite fly apart, an ink splat, ash and feathers drift off. */
   /** A Rite's sigil: rings on the floor round the kneel in its souls' colours (a compound alternates its parents),
    *  ticks between them, drawing in from the kneel and gone by the flood's end. */
   private sigil(c: Ctx, r: Run, q: number, fl: number) {
@@ -766,7 +758,7 @@ export class Afterimage {
       if (!r.split && a >= SPLIT - 0.3 && (r.rite || r.soul === 'Maw')) {
         const targets = r.victims.flatMap((vic) => {
           const p = r.seen.get(vic.id);
-          return p ? [{ id: vic.id, at: vic.at, x: p.x, y: p.y, dead: true, seen: true }] : [];
+          return p ? [{ id: vic.id, at: vic.at, x: p.x, y: p.y, seen: true }] : [];
         });
         const lead = (r.soul ?? 'Siren') as 'Maw' | 'Blood' | 'Volt' | 'Siren';
         // (a Volt sacrifice already has its barrage: its Rite adds only the other parent)
@@ -807,7 +799,7 @@ export class Afterimage {
         }
       // The split's strikes: a Rite casts its form on every victim (both parents for a compound); Maw's jaws close on
       // them all; they gape in before the split and land on it.
-      for (const sp of r.split ?? []) sp.draw(c, 'front');
+      for (const sp of r.split ?? []) sp.draw(c);
       // Blood rain onto the platforms.
       if (r.soul === 'Blood') this.rain(c, r, fl);
     }
@@ -987,9 +979,6 @@ export class Afterimage {
   dispose() {
     this.warmed.clear();
     this.runs = [];
-  }
-  get cached() {
-    return skyAtlas.size;
   }
 }
 

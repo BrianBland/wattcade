@@ -1,19 +1,19 @@
-// The painter's light and air. Behind the actors (called from back()): volumetric shafts from stained glass, the
+// The painter's light and air. Called from back(): volumetric shafts from stained glass, the
 // light pass (pixel pools at windows, torches, candles and lamps), the hero's foot pool, prop flames and sword
-// contacts. In front of them: ground fog, weather particles, fast foreground silhouettes, and the grade.
+// contacts. Over the level: ground fog, weather particles, fast foreground silhouettes, and the grade.
 // Every light and haze is a few flat dithered bands baked at its final pixel size (light.ts), never a smooth
-// gradient scaled up, and nothing additive is drawn over the actors. Per frame is blits and a few dozen rects.
+// gradient scaled up, and nothing here is drawn over the actors. Per frame is blits and a few dozen rects.
 import type { PropKind, RunFrame, Stage } from '../run/types';
 import type { ChunkArt, Light } from './solids';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
-import { CanvasCache, ctx2d, hash3, line, makeCanvas, mix, mod, rect, rng, type Canvas, type G } from './kit';
+import { CanvasCache, ctx2d, hash3, line, loop, makeCanvas, mix, mod, rect, rng, type Canvas, type G } from './kit';
 import { poolCanvas, steppedCanvas, stops } from './light';
-import { gradeOf } from './values';
+import { AIR } from './values';
 
 const SOUL_LIGHT: Record<string, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
 const FORE_W = 2048;
-/** The district's colour, laid soft-light over the stage. A light hand (it was 0.14): more, and every sign on the street
+/** The district's colour, laid soft-light over the stage. A light hand: more, and every sign on the street
  *  bends to the one hue. */
 export const GRADE_K = 0.06;
 /** Light of the flame-carrying breakables, like the static candles and lamps (a hot core at the flame, behind the
@@ -68,7 +68,7 @@ export class Atmosphere {
     const W = 512;
     const r = rng(h * 31 + scene.district.length);
     // ground mist is the city's cool air, not the pink sky (it sits over the stage, which must stay dark)
-    const air = mix(gradeOf(scene.district, 'mid').air, scene.look.fog, 0.35);
+    const air = mix(AIR[scene.district].mid, scene.look.fog, 0.35);
     const blobs: Array<[number, number, number]> = [];
     for (let i = 0; i < 22; i++) blobs.push([r() * W, h * (0.35 + r() * 0.5), 20 + r() * 50]);
     // banks of mist (wrapping at the strip's ends) over a base that thickens to the floor, in two dithered bands
@@ -163,7 +163,7 @@ export class Atmosphere {
     since: (at: number) => number,
     t: number,
     m: number,
-    dim: (x: number, y: number) => number = () => 1,
+    dim: (x: number, y: number) => number,
   ) {
     const { look } = scene;
     const u = v.u;
@@ -189,7 +189,7 @@ export class Atmosphere {
       const L = f.prop ? PROP_LIGHT[f.prop] : undefined;
       if (!L) continue;
       let k = L.k;
-      if (f.reaction === 'dead' || f.reaction === 'launched') {
+      if (f.reaction === 'dead') {
         const s = f.reactionS;
         k = s < 0.08 ? L.k * (1 + 1.4 * (s / 0.08)) : L.k * 2.4 * Math.max(0, 1 - (s - 0.08) / 0.4);
         if (k <= 0) continue;
@@ -218,34 +218,23 @@ export class Atmosphere {
     g.globalCompositeOperation = 'source-over';
   }
 
-  /** `grade`: false when the painter grades the presented world at full resolution instead (painter over()). */
-  draw(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, arts: readonly ChunkArt[], t: number, m: number, grade = true) {
+  /** `grade`: false when the painter grades the presented world at full resolution instead. */
+  draw(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, t: number, m: number, grade: boolean) {
     const ph = playH(s);
     const camX = v.cx - v.ox,
       camY = v.oy - v.cy;
     const { look } = scene;
-    const u = v.u;
-
-    void arts;
     // --- ground fog rolling past the actors' feet ---
     const fh = Math.round(ph * 0.45);
     const fog = this.fogStrip(scene, fh);
     const fy = Math.round(ph - fh + 10 + camY * 0.9);
-    const fx = -camX * 1.15 - t * 6 * (m || 0.3);
-    {
-      const P = fog.width;
-      for (let x = Math.round(mod(fx, P)) - P; x < s.w; x += P) g.drawImage(fog, x, fy);
-    }
+    loop(g, fog, -camX * 1.15 - t * 6 * (m || 0.3), fy, s.w);
 
     this.weather(g, s, scene, camX, camY, t, m, frame.speed);
 
     // --- foreground silhouettes, fast: pinned to the bottom of the play area (above the HUD, never under it) ---
     const fc = this.fore(scene, s);
-    {
-      const P = fc.width;
-      const y = Math.round(ph - fc.height + 3);
-      for (let x = Math.round(mod(-camX * scene.par.fore, P)) - P; x < s.w; x += P) g.drawImage(fc, x, y);
-    }
+    loop(g, fc, -camX * scene.par.fore, ph - fc.height + 3, s.w);
 
     // --- grade (no vignette: its stepped rings read as circles over the sky; MJ 01 has none) ---
     if (!grade) return;
@@ -278,7 +267,7 @@ export class Atmosphere {
 
   /** The light pass, behind the actors and over the level: a pixel pool at every window, torch, candle and lamp.
    *  Flames flicker in alpha; windows are a faint two-band spill (their panes are already lit). */
-  lights(g: G, s: Stage, v: View, arts: readonly ChunkArt[], t: number, m: number, dim: (x: number, y: number) => number = () => 1) {
+  lights(g: G, s: Stage, v: View, arts: readonly ChunkArt[], t: number, m: number, dim: (x: number, y: number) => number) {
     g.globalCompositeOperation = 'lighter';
     for (const a of arts) for (const L of a.lights) this.light(g, L, v, s, t, m, dim);
     g.globalAlpha = 1;
@@ -336,13 +325,6 @@ export class Atmosphere {
           y = mod(b * H + Math.cos(t * 0.3 + i * 1.3) * 8 * sp - camY * depth, H) - 20;
           g.globalAlpha = 0.25 + 0.35 * c;
           rect(g, mix(look.lit[2], look.fog, 0.3), x, y, 1, 1);
-          break;
-        }
-        case 'petals': {
-          x = mod(a * W - camX * depth - t * 14 * sp, W) - 20;
-          y = mod(b * H + t * (10 + 12 * c) * sp - camY * depth, H) - 20;
-          g.globalAlpha = 0.6;
-          rect(g, c > 0.5 ? look.cloth[1] : look.lit[2], x, y, 2, 1);
           break;
         }
         default: {

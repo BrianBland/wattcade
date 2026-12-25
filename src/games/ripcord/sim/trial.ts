@@ -1,11 +1,11 @@
 import type { GameContext } from '../../../contracts';
 import type { RideCue as Cue } from './ride';
-import type { Hand, Soul } from './build';
-import type { Rune, Stage } from './types';
+import type { Hand } from './build';
+import type { Rune, Stage, Soul } from './types';
 import { parentsOf } from './souls';
 
 /** One leg of a trial: the band a soul asks for (rpm, and watts for Blood off ERG). */
-export type TrialPhase = { soul: Soul; low: number; high: number | null };
+type TrialPhase = { soul: Soul; low: number; high: number | null };
 
 export type Trial = {
   /** The soul of the leg being ridden (a compound's first parent, then its second). */

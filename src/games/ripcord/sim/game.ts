@@ -4,25 +4,23 @@ import { trials } from './trial';
 import { ELITE_NAMES, archbishop, buildCourse, districtLabel, surgeOf } from './course';
 import { createStakes, planBlinds } from './stakes';
 import { readTiming } from './archetypes';
-import { createCombat } from './combat';
+import { createCombat, HERO_X } from './combat';
 import { createBoss, type BossEvent } from './boss';
 import { createAutopilot, isAutopilot, trialHooks } from './autopilot';
 import { makeRng } from '../../../core/rng';
-import { createBuild, finishers, sockets, souls, type Mod } from './build';
+import { createBuild, finishers, sockets, type Hand } from './build';
 import { draftKind } from './offers';
 import { cardDef } from './cards';
-import { anticipation, decayFor, runesFor, stripFor, type Reel, type Stake } from './reel';
-import { compoundOf, isCompound, NEIGHBOURS, opposes, OPPOSITE, parentsOf, RING, soulOfRune } from './souls';
-import type { Effect, FxKind, KillEvent, Kind, Offer, OfferKind, Rune, Soul, StageView, Strike, Tome } from './types';
-import type { Hand } from './build';
+import { anticipation, runesFor, stripFor, type Reel, type Stake } from './reel';
+import { compoundOf, isCompound, NEIGHBOURS, opposes, OPPOSITE, parentsOf, RING, SOUL_LIST as souls, soulOfRune } from './souls';
+import type { Effect, FxKind, KillEvent, Kind, Offer, Rune, Soul, StageView, Strike, Tome } from './types';
 import type { OathId } from './meta';
 import { affinity, createV8, isWork, workSeconds, type V8, type V8View } from './v8';
 import { arenaOf, type ArenaEvent, type ArenaPlan } from './arena';
 import { powerCurve, typicalShape } from '../../../progression/powerProfile';
 
-// Integration-owned orchestrator: the clock, input, hand and prizes. Content lives in course.ts,
-// enemies in combat.ts, souls and mutations in build.ts. Wave packages change their modules and
-// send call-site patches through NOTES.
+// The orchestrator: the clock, input, hand and prizes. Content lives in course.ts, enemies in combat.ts,
+// souls and mutations in build.ts.
 export type State = ReturnType<ReturnType<typeof createSim>['snapshot']>;
 /** Ride options from the lobby (sim/lobby.ts) or simOpts. 12 minutes, no oath and no onboarding by default. */
 export type RideOpts = {
@@ -31,7 +29,6 @@ export type RideOpts = {
   oath?: OathId;
   firstRide?: boolean;
   unlocks?: readonly string[];
-  scars?: readonly string[];
   resume?: Checkpoint;
 };
 /** Plain data at a district boundary (live updates). The resumed ride rebuilds the course from `courseSeed`;
@@ -43,44 +40,30 @@ export type Checkpoint = {
   rev: number;
   serial: number;
   slots: Rune[];
-  /** Legacy mutation names (a checkpoint without `build` restores these as cards). */
-  mods: Mod[];
-  history: Soul[];
   /** The build engine's save (cards, deck edits, tithes, a waiting seal). */
-  build?: unknown;
+  build: unknown;
   captures: Soul[];
   seal: Soul;
   prey: Soul;
   nums: Record<(typeof counters)[number], number> & { objectives?: number; setPieces?: number; knocks?: number };
-  flags: { rare: boolean; tripled: boolean; dead: boolean };
+  flags: { tripled: boolean; dead: boolean };
   /** Health, runs, deaths and the blinds (sim/stakes.ts). */
   stakes?: unknown;
   /** v8: Slack and the Rite's charge (sim/v8.ts). */
   v8?: unknown;
 };
 /** Juice weight per effect (render/juice.ts): 1 tick, 2 heavy (brute/armored kills, big spells, knock), 3 huge (big rips, the sacrifice, a boss kill). */
-export const weightFor = (kind: FxKind, power: number, foe?: Kind): Effect['weight'] =>
-  kind === 'kill'
-    ? power >= 2 || foe === 'brute' ? 2 : 1
-    : kind === 'rip'
-      ? power >= 10 ? 3 : 2
-      : kind === 'spell'
-        ? power >= 5 ? 2 : 0
-        : kind === 'shadow' || kind === 'boss' || kind === 'elite' || kind === 'death' || kind === 'blind-cleared' || kind === 'blind-failed'
-          ? 3
-          : kind === 'respawn'
-            ? 2
-            : kind === 'hurt'
-              ? 1
-          : kind === 'knock'
-            ? 2
-            : kind === 'break' || kind === 'detonate'
-              ? 1
-              : 0;
+const WEIGHTS: Partial<Record<FxKind, Effect['weight']>> = {
+  shadow: 3, boss: 3, elite: 3, death: 3, 'blind-cleared': 3, 'blind-failed': 3, respawn: 2, knock: 2, hurt: 1, break: 1, detonate: 1,
+};
+export const weightFor = (kind: FxKind, power: number, foe?: Kind): Effect['weight'] => {
+  if (kind === 'kill') return power >= 2 || foe === 'brute' ? 2 : 1;
+  if (kind === 'rip') return power >= 10 ? 3 : 2;
+  if (kind === 'spell') return power >= 5 ? 2 : 0;
+  return WEIGHTS[kind] ?? 0;
+};
 /** The War Temple's fate as the summary reads it (`none`: the ride ended before its district did). */
 const ENDING_NAMES = { fallen: 'Fallen', crippled: 'Crippled', whole: 'Whole', none: 'Unfinished' } as const;
-/** The hero's x on screen (combat's HERO_X), for his own fx. */
-const HERO_X = 0.09;
 const counters = [
   'reserves', 'fill', 'shadow', 'drafts', 'score', 'rolls', 'surges', 'casts', 'rips', 'onS',
   'powers', 'quads', 'stolen', 'earned', 'kills',
@@ -96,7 +79,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const course = buildCourse({
     minutes,
     rng: minutes === 12 ? ctx.rng : makeRng(courseSeed),
-    unlocks: opts?.unlocks ?? [],
     timing: readTiming(ctx.tuning.num.bind(ctx.tuning)),
   });
   // The autopilot draws from its own fork, so a ride without it keeps the exact same stream.
@@ -197,7 +179,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const burnPower = num('burnPower', 1.5, 0, 4, 0.25),
     freeSpinS = num('freeSpinS', 0.75, 0.4, 1.4, 0.05),
     // The free respin can wait for the burn (Deck's BURN_S 0.45) or the fusing soul's arrival (FUSE_MERGE_S 0.26)
-    // on the still window. Off (0) until Run's boss-slam dodges stop leaning on seed-7 timing (see NOTES).
+    // on the still window.
     respinBurnS = num('respinBurnS', 0.45, 0, 1, 0.05),
     respinFuseS = num('respinFuseS', 0.26, 0, 1, 0.02),
     burnChain = num('burnChain', 0, 0, 1, 1);
@@ -219,7 +201,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const extra = opts as { build?: unknown; drafts?: unknown } | undefined; // simOpts: preset card ids, `drafts: false`
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   const build = createBuild({
-    rng: ctx.rng,
     tuning: ctx.tuning,
     unlocks: opts?.unlocks ?? [],
     ban: oath === 'wolves' ? ['Blood'] : [],
@@ -378,7 +359,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const handNow = (): Hand =>
     landed.some(Boolean)
       ? build.hand(slots, landed.every(Boolean) ? undefined : live())
-      : { name: 'Rainbow', strength: 1, lead: hand.lead, count: 0, mult: 1, notes: [], passive: 'The reels are spinning', form: null, glow: [] };
+      : { name: 'Rainbow', strength: 1, lead: hand.lead, count: 0, mult: 1, notes: [], form: null, glow: [] };
   const liveSlots = () => (landed.every(Boolean) ? slots : slots.filter((_, i) => landed[i]));
   /** What socket j will show when a reel stopping at `stop` lands. */
   const shownAt = (j: number, stop: number) => (landed[j] || !reels[j] || reels[j]!.stop >= stop ? (landed[j] ? slots[j] : null) : reels[j]!.strip[reels[j]!.land]);
@@ -399,10 +380,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       });
     const base = Math.max(earliest, minStop);
     // A reroll never repeats its discard; a jackpot draw (or a kept soul) can land anything.
-    const { stake, match } = anticipation(others(base), kind !== 'jackpot' ? slots[index] : (null as unknown as Soul), pool());
-    const stop = base + tease(stake as Stake);
+    const { stake, match } = anticipation(others(base), kind !== 'jackpot' ? slots[index] : null, pool());
+    const stop = base + tease(stake);
     const id = ++reelSerial;
-    const land = runesFor(stop - from, stake as Stake);
+    const land = runesFor(stop - from, stake);
     const reel: Reel = {
       id,
       index,
@@ -411,20 +392,14 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       stop,
       strip: stripFor({ id, from: slots[index], target, land, pool: pool(), match: stake ? match : undefined }),
       land,
-      stake: stake as Stake,
-      decay: decayFor(stake as Stake),
+      stake: stake,
     };
     if (stake && match) reel.match = match;
-    // The reel tease can carry dread: say now whether this landing will burn out or fuse.
-    if (kind !== 'jackpot') {
-      const at = (j: number) => (j === index ? target : shownAt(j, stop));
-      Object.assign(reel, forecast(index, target, at, kind));
-    }
     reels[index] = reel;
     landed[index] = false;
   }
   /** What landing `incoming` at `index` would do, given what socket j shows (`at(j)`, null while spinning). */
-  function forecast(index: number, incoming: Rune, at: (j: number) => Rune | null, kind: Reel['kind']): Pick<Reel, 'burn' | 'fuse'> {
+  function forecast(index: number, incoming: Rune, at: (j: number) => Rune | null, kind: Reel['kind']): { burn?: { with: number }; fuse?: Reel['fuse'] } {
     if (isCompound(incoming)) return {};
     if (!v8 && (kind === 'roll' || burnChain() >= 1)) {
       // Clockwise from this socket: the first held opposite burns with it.
@@ -443,8 +418,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
     return {};
   }
-  /** A free respin (after a burn or a fusion): no reserve, drawn now, it lands after the others. */
-  /** A free respin, starting `delay` s from now (the burn or the merge plays on the still window first). */
+  /** A free respin (after a burn or a fusion): no reserve, drawn now, it starts `delay` s from now (the burn or the
+   *  merge plays on the still window first) and lands after the others. */
   function freeSpin(index: number, delay = 0) {
     const incoming = build.reroll(ctx.rng, slots, index);
     spin(index, incoming, 'free', t + delay, t + delay + freeSpinS(), lastStop() + staggerS());
@@ -553,12 +528,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   function settleRunes(index: number, kind: Reel['kind']) {
     const reel = reels[index]!;
     const now = forecast(index, slots[index], (j) => (landed[j] ? slots[j] : null), kind);
-    delete reel.burn;
-    delete reel.fuse;
     if (now.burn) {
       const j = now.burn.with;
       const soul = slots[index] as Soul;
-      reel.burn = { with: j };
       burns++;
       effect('burn', 0.19, index + 1, soul, undefined, { rune: OPPOSITE[soul] });
       emit('burn', { index, with: j, soul, opposite: OPPOSITE[soul] });
@@ -674,7 +646,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     });
     // A legendary slot without a cracked seal, or a full relic row, falls back to another kind.
     const next =
-      build.offer(kind, where.stage, ctx.rng) ?? build.offer('aspect', where.stage, ctx.rng) ?? build.offer('mutation', where.stage, ctx.rng);
+      build.offer(kind, ctx.rng) ?? build.offer('aspect', ctx.rng) ?? build.offer('mutation', ctx.rng);
     offer = next && { ...next, until: t + span(), at: t };
     armed = false;
   }
@@ -913,12 +885,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       loadFtp: trainer.planLoad(where),
     };
   }
-  /** v8 after the trainer tick: the held share, auto-slip, the Rite, the heavy and the metres. Returns the flow. */
+  /** v8 after the trainer tick: the held share, auto-slip, the Rite, the heavy and the metres. */
   function roadV8(dt: number, turns: number) {
     const core = v8!;
     const bike = ctx.bike();
     const plan = cue.plan!;
-    const { metres, flow } = core.after({
+    const { metres } = core.after({
       t,
       dt,
       at: where,
@@ -959,7 +931,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       } else if (e.type === 'plate-broken' || e.type === 'plate-missed' || e.type === 'pin') arenaEvent(e);
     }
     shadow = core.charge;
-    return flow;
   }
   /** v8: snapshot.v8 (the renderer's seam; HUD art is step 2). */
   function viewV8(): V8View {
@@ -1009,7 +980,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // A paid blind offers a tome (Souls' build.offer) once nothing else is open.
     if (tomeDue && !offer && !jackpot && !stakes.dying) {
       tomeDue = false;
-      heldTome = build.offer('tome', where.stage, ctx.rng);
+      heldTome = build.offer('tome', ctx.rng);
     }
     if (heldTome && !offer && !jackpot && !stakes.dying && t >= quietUntil) {
       offer = { ...heldTome, until: t + span(), at: t };
@@ -1076,11 +1047,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // Hanged, the hero swings nothing; the world keeps moving.
     const cuts = stakes.dying ? 0 : Math.floor(rev * blades()) - Math.floor((rev - turns) * blades());
     killed.push(...combat.step(dt, turns, cuts, { hand, slots: liveSlots(), mods: build.mods(), burning: t < immolation, qualified }));
-    const flow = v8 ? roadV8(dt, turns) : undefined;
+    if (v8) roadV8(dt, turns);
     if (!noBoss) {
       const { seg, segSec } = where;
       const { on, settling } = cue;
-      const input = { t, dt, stage, seg, segSec, on, settling, armor: combat.armor, dead: combat.dead, qualified, ...(flow !== undefined ? { flow } : {}) };
+      const input = { t, dt, stage, seg, segSec, on, settling, armor: combat.armor, dead: combat.dead, qualified };
       for (const e of bossFight.tick(input)) bossEvent(e);
       // v8 arena: an elite falls the moment its finisher surge is earned.
       const fin = v8?.arena.active?.finisher;
@@ -1148,14 +1119,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       rev,
       serial,
       slots: [...slots],
-      mods: build.mods(),
-      history: [],
       build: build.save(),
       captures: [...captures],
       seal,
       prey,
       nums: { ...n, kills: killsBase + combat.kills, ...combat.totals() },
-      flags: { rare: false, tripled, dead: slainBefore || combat.dead },
+      flags: { tripled, dead: slainBefore || combat.dead },
       stakes: stakes.save(),
       ...(v8 ? { v8: v8.save() } : {}),
     };
@@ -1165,12 +1134,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     rev = c.rev;
     serial = c.serial;
     slots = [...c.slots];
-    // An older checkpoint carries mutation names and a cracked-seal flag instead of the build.
-    if (c.build) build.load(c.build);
-    else {
-      for (const m of c.mods) if (m !== 'Kennel' || oath !== 'wolves') build.take(m.toLowerCase().replace(/ /g, '-'));
-      if (c.flags.rare) build.crackSeal(c.seal);
-    }
+    build.load(c.build);
     captures.splice(0, captures.length, ...c.captures);
     seal = c.seal;
     prey = c.prey;
@@ -1237,13 +1201,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       enemies: combat.enemies,
       objective: combat.objective,
       knocked: combat.knocked,
-      combo: combat.combo,
       fx,
       mixHole,
       /** Health, the run, the hanged beat and the district's blind (sim/stakes.ts). */
       stakes: stakes.view(),
       slots,
-      wheel: build.teeth(),
       /** Every card's name, for the ending's build card (meta.buildName finds the mutations). */
       mods: build.view(slots).cards.map((c) => c.name),
       build: build.view(slots),
@@ -1254,7 +1216,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       pending,
       shadow,
       placing,
-      canSwitch: canSwitch(),
       ready: ready(),
       reserves,
       fill,
@@ -1266,8 +1227,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       /** v4 souls: tomes held this run, the Rite R would cast (its recipe sits in the sockets), tomes in the codex. */
       tomes: build.tomes(),
       rite: ((r) => (r ? { id: r.id, name: r.name, recipe: r.recipe ?? [] } : null))(riteNow()),
-      /** Maw's gorge: stacks (0 none) and the sim time of the last devour. */
-      gorge: { stacks: gorge, at: Number.isFinite(gorgeAt) ? gorgeAt : -1 },
       codex: codexBase + [...codexed].filter((id) => !(opts?.unlocks ?? []).includes('seen:' + id)).length,
       /** Per socket: its latest reel (spinning while t < stop; the HUD settles and links after). */
       reels: reels.map((r) => r),
@@ -1278,7 +1237,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       dead: slainBefore || combat.dead || stakes.ending === 'fallen',
       kills: killsBase + combat.kills,
       oath,
-      scars: opts?.scars ?? [],
       minutes,
       bossHp: combat.bossHp(),
       boss: noBoss ? null : bossFight.view(),

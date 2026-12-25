@@ -9,7 +9,7 @@ import { draftKind } from '../sim/offers';
 import type { KillEvent, OfferKind, Soul, Strike } from '../sim/types';
 
 const tuning = { num: (_k: string, d: number) => () => d };
-const make = (rng: () => number = () => 0.5, unlocks: string[] = []) => createBuild({ rng, tuning, unlocks });
+const make = (unlocks: string[] = []) => createBuild({ tuning, unlocks });
 const stages = cathedralCourse.stages;
 const kill = (by: KillEvent['by'], armored = false): KillEvent => ({ id: 1, kind: 'monk', x: 0.5, armored, by, threaded: false });
 const MAX = 8;
@@ -123,11 +123,7 @@ describe('RIPCORD build engine', () => {
     expect(b.reward('elite')).toBe(2);
     b.take('debt-collector');
     expect(b.reward('objective')).toBe(4);
-    expect(b.spend(100)).toBe(false);
-    expect(b.spend(3)).toBe(true);
-    expect(b.view([]).tithes).toBe(6);
-    b.earn(2);
-    expect(b.view([]).tithes).toBe(8);
+    expect(b.view([]).tithes).toBe(9);
   });
   it('feeds kill hooks: Jaws bites, Leech charges (capped), the Ninth Wound bursts', () => {
     const b = make();
@@ -147,12 +143,12 @@ describe('RIPCORD build engine', () => {
     expect(bursts).toHaveLength(3);
   });
   it('reveals a legendary only from a cracked seal, take or leave', () => {
-    const b = make(makeRng(4));
-    expect(b.offer('legendary', stages[8], makeRng(1))).toBeNull();
+    const b = make();
+    expect(b.offer('legendary', makeRng(1))).toBeNull();
     for (let i = 0; i < 40; i++) {
       const fresh = make();
       fresh.crackSeal('Volt');
-      const o = fresh.offer('legendary', stages[8], makeRng(i))!;
+      const o = fresh.offer('legendary', makeRng(i))!;
       expect(o.options.map((c) => c.id)).toContain('leave');
       expect(o.options).toHaveLength(2);
       expect(o.preselect).toBe(0);
@@ -161,9 +157,9 @@ describe('RIPCORD build engine', () => {
     }
     const ids = new Set(
       Array.from({ length: 80 }, (_, i) => {
-        const fresh = make(undefined, ['archbishop-slain']);
+        const fresh = make(['archbishop-slain']);
         fresh.crackSeal('Siren');
-        return fresh.offer('legendary', stages[8], makeRng(i))!.options[0].id;
+        return fresh.offer('legendary', makeRng(i))!.options[0].id;
       }),
     );
     expect(ids.has('hubcap-halo')).toBe(true);
@@ -171,7 +167,7 @@ describe('RIPCORD build engine', () => {
     leave.crackSeal('Maw');
     leave.take('leave');
     expect(leave.view([]).tithes).toBe(3);
-    expect(leave.offer('legendary', stages[8], makeRng(1))).toBeNull();
+    expect(leave.offer('legendary', makeRng(1))).toBeNull();
   });
   it('names the build with its first aspect, then a relic', () => {
     expect(draftKind(stages[3], { aspects: 0, relics: 0, drafts: 0 })).toBe('aspect');
@@ -187,7 +183,7 @@ describe('RIPCORD build engine', () => {
     for (let n = 0; n < 500; n++) {
       const rng = makeRng(1000 + n);
       const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
-      const b: Build = make(rng, rng() < 0.3 ? ['archbishop-slain'] : []);
+      const b: Build = make(rng() < 0.3 ? ['archbishop-slain'] : []);
       let stage = pick(stages);
       b.enterStage(stage);
       for (let i = Math.floor(rng() * 12); i >= 0; i--) b.take(pick(ids));
@@ -208,7 +204,7 @@ describe('RIPCORD build engine', () => {
         } else if (op < 0.92) {
           const state = b.state();
           const owned = new Set(b.owned().map((c) => c.id));
-          const o = b.offer(pick(kinds), stage, rng);
+          const o = b.offer(pick(kinds), rng);
           if (!o) continue;
           offers++;
           expect(o.options.length).toBeGreaterThanOrEqual(2);
@@ -251,7 +247,7 @@ describe('RIPCORD build engine', () => {
   });
 
   it('keeps the best build within the kill budget', { timeout: 60_000 }, () => {
-    const ceiling = make().killCeiling();
+    const ceiling = 1.5; // the best build's kills stay within this × a plain build's;
     const plain = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, drafts: false } }).summary.kills);
     const strong = [
       ['maw-brood', 'maw-brood', 'maw-brood', 'broodmother', 'fangs', 'glass-reliquary', 'thunderhead', 'patron-of-strays'],

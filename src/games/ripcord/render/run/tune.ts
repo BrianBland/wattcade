@@ -1,5 +1,5 @@
 // RIPCORD v3 run presentation constants (owner: Run). Pure numbers in one place so the feel can be tuned
-// without hunting through the planner. World units: 1 u = hero height, +y up.
+// without hunting through the planner. World units: 1 u = the hero's collision height (drawn HERO_DRAW u tall), +y up.
 
 /** A room's width (u), and the height between tiers: one jump climbs a tier, walls and double jumps climb two. */
 export const CHUNK = 28;
@@ -8,9 +8,9 @@ export const TIER = 1.8;
 export const U = 19;
 /** Screen fraction the drawn hero stands for (the 2D overlays' HERO): 1.9 u ahead of the sim hero, so kills land
  *  in front of the blade and the old fraction-space effects line up with the world. */
-export const HERO_Q = 0.19;
+const HERO_Q = 0.19;
 /** World x of a sim screen fraction `q` at `travel`. Foes stand still in the world; only the camera scrolls. */
-export const worldX = (travel: number, q: number) => (travel + q) * U;
+const worldX = (travel: number, q: number) => (travel + q) * U;
 /** Where the sim says the drawn hero is (u). */
 export const nominalX = (travel: number) => worldX(travel, HERO_Q);
 
@@ -18,7 +18,7 @@ export const nominalX = (travel: number) => worldX(travel, HERO_Q);
  *  in the same air time (the wider camera has the room; no more float). */
 export const LIFT = 1.3;
 /** Gravity (u/s²). Every air move uses it; dives and double jumps are impulses, never a second gravity. Heavy, so
- *  arcs rise fast and drop fast (34 read as drifting, iter3 #8); the impulses keep the same apex heights. */
+ *  arcs rise fast and drop fast (34 read as drifting); the impulses keep the same apex heights. */
 export const GRAV = 46 * LIFT;
 /** Strongest single jump take-off (u/s): apex ≈ 2.1 × LIFT u in 0.3 s. */
 export const JUMP_V = 13.9 * LIFT;
@@ -31,9 +31,8 @@ export const JUMP_VX_MAX = 13.5;
 export const WALL_V = 10.5 * LIFT;
 export const WALL_G = 17 * LIFT;
 
-/** The drawn hero is this many world units tall (v4: 1.25× the old 1 u, and the camera 1.2× closer, so he reads
- *  1.5× bigger than v3-iter4 at 2–3 m). Foes, props and the level keep their sizes: he out-scales the rank and file.
- *  His body box, the blade's reach and every rig coordinate scale with it (`bladeReach`). */
+/** The drawn hero is this many world units tall, so he reads at 2–3 m. Foes, props and the level keep their
+ *  sizes: he out-scales the rank and file. The blade's reach (`bladeReach`) and every rig coordinate scale with it. */
 export const HERO_DRAW = 1.25;
 /** Art px per hero height for a stage at `u` art px per world unit (whole, so his baked sprites blit 1:1). */
 export const heroU = (u: number) => Math.round(u * HERO_DRAW);
@@ -68,15 +67,13 @@ export const HORIZON = 1.4;
 export const MAX_RUN_EASY = 3.2;
 export const MAX_RUN_WORK = 0.85;
 
-/** Camera (v5b, zoomed out): world units of play-area height at rest, at least VIEW_W units of width (portrait),
- *  and a zoom-out of up to WIDE_STEPS art pixels per unit when a leap cannot be framed otherwise. VIEW_H 7.5 puts the
- *  1.25 u hero at 1/6 of the band and shows ~14 u across a 1180×820 landscape (v4: 4.5 → 8.4 u, the hero a third of
- *  the screen, mostly sky and haze). At px 2 that is u ≈ 41 art px per unit, the hero ≈ 52 art px. WIDE_STEPS 0: a
- *  step buys ~2 % more view but rebakes every chunk and sprite at the new u (90–160 ms hitches headless); the framing
- *  aims instead. */
+/** Camera (v5b, zoomed out): world units of play-area height at rest, at least VIEW_W units of width (portrait).
+ *  VIEW_H 7.5 puts the 1.25 u hero at 1/6 of the band and shows ~14 u across a 1180×820 landscape (v4: 4.5 → 8.4 u,
+ *  the hero a third of the screen, mostly sky and haze). At px 2 that is u ≈ 41 art px per unit, the hero ≈ 52. It never
+ *  zooms out for a leap: a step buys ~2 % more view but rebakes every chunk and sprite at the new u (90–160 ms hitches
+ *  headless); the framing aims instead. */
 export const VIEW_H = 7.5;
 export const VIEW_W = 11.5;
-export const WIDE_STEPS = 0;
 /** v8's lean HUD (layout.leanLayout): the world has the whole screen, so the shot leans in a little and still shows
  *  more: about 10 u of height on a landscape iPad (7.5 before), with the road low and the skyline over it. */
 export const LEAN = { viewH: 8, viewW: 10.8, focus: 0.7 } as const;
@@ -88,8 +85,8 @@ export const LOOK_S = 0.5;
 /** A boss stands this far (u) past the hero's sim position, beyond its half width: close enough that the hero
  *  fights at its feet and both fit the frame (the sim's 0.81 screen fraction would be 12 u off, past the edge). */
 export const BOSS_GAP = 2.4;
-/** Screen pixels per art pixel of the low-resolution pixel stage. v5b: 3 → 2, so the stage holds 1.5× the art pixels:
- *  sprites keep their pixel counts and draw 2/3 the size, pixels are finer (closer to the MJ plates' 1–2 px look). */
+/** Screen pixels per art pixel of the low-resolution pixel stage. Fine pixels, close to the painted plates'
+ *  1–2 px look. */
 export const PX = 2;
 
 /** Blade reach (u) in front of the hero's feet at contact. */
@@ -97,9 +94,6 @@ export const REACH = 1.15 * HERO_DRAW;
 /** A planned swing's reach in world units: Blade's `Strike.reach` is in hero heights (the rig draws it × HERO_DRAW). */
 export const bladeReach = (st: { reach?: number }, fallback = 1.4) => (st.reach ?? fallback) * HERO_DRAW;
 
-/** Presentation-only fodder and breakables (run/fodder.ts) on the run (Impact's foeFodder.ts draws the `fodder`/`prop`
- *  looks and deaths, planStrikes gives them light swings); tests can still set it per director. */
-export const FODDER = true;
 /** The reel tease (Deck's deciding reel crawling): the world's speed and the camera's push on the hero, at full
  *  motion (both × motionScale). */
 export const TEASE_SLOW = 0.6;

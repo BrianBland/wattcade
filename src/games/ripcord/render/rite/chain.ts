@@ -8,11 +8,12 @@
 // the foes on screen in the sim's detonation order; each bursts as the chain's front reaches it (RIP_LEAD + order ×
 // RIP_STEP after the rip), then the chain cracks back home.
 import { drawFx } from '../rig/fxAtlas';
-import { blit, bitmap, line, px, type Bitmap } from './pix';
+import { relaxRope } from '../rig/heroSecondary';
+import { blit, bitmap, px, type Bitmap } from './pix';
 import { S, clamp01, floorAt, hash, type Ctx, type RiteFrame } from './ctx';
 
 /** Trophies drawn on the chain: the newest ones, spaced so each one reads (the sim caps the chain at 24). */
-export const CHAIN_SHOWN = 6;
+const CHAIN_SHOWN = 6;
 /** The Rip: seconds to the first burst, and between bursts in the sim's order. */
 export const RIP_LEAD = 0.12;
 export const RIP_STEP = 0.06;
@@ -133,22 +134,7 @@ export class KillChain {
         this.x[i] += vx;
         this.y[i] += vy - GRAV * STEP * STEP;
       }
-      for (let it = 0; it < 4; it++)
-        for (let i = 1; i < N; i++) {
-          const dx = this.x[i] - this.x[i - 1],
-            dy = this.y[i] - this.y[i - 1];
-          const d = Math.hypot(dx, dy) || 1e-6;
-          const e = (d - seg) / d;
-          if (i === 1) {
-            this.x[i] -= dx * e;
-            this.y[i] -= dy * e;
-          } else {
-            this.x[i] -= dx * e * 0.5;
-            this.y[i] -= dy * e * 0.5;
-            this.x[i - 1] += dx * e * 0.5;
-            this.y[i - 1] += dy * e * 0.5;
-          }
-        }
+      relaxRope(this.x, this.y, N, seg);
       // Drag on the platform: links rest on the top and scrape (friction) when the hero runs.
       for (let i = 1; i < N; i++) {
         const top = floors[i] + 0.035;
@@ -194,7 +180,7 @@ export class KillChain {
   draw(c: Ctx, trophies: readonly Trophy[], charged: boolean) {
     if (this.len < 0.08) return;
     const pts = this.path(c);
-    chainPixels(c, pts, Infinity, charged);
+    chainPixels(c, pts, charged);
     const shown = trophies.slice(-CHAIN_SHOWN);
     const n = shown.length;
     for (let i = 0; i < n; i++) {
@@ -248,7 +234,7 @@ export class KillChain {
       const sub = sliceTo(pts, upto);
       // Whip tension: a small travelling wave on a fresh crack.
       if (c.m && a < 0.2) for (let i = 2; i < sub.length - 2; i += 2) sub[i + 1] += Math.round(Math.sin(i * 1.3 + a * 60) * 2 * (1 - a / 0.2));
-      chainPixels(c, sub, Infinity, true);
+      chainPixels(c, sub, true);
       // the hook at the front
       if (sub.length >= 2) px(g, sub[sub.length - 2] - 1, sub[sub.length - 1] - 1, '#fff6dc', 3, 3);
     }
@@ -295,10 +281,9 @@ function sliceTo(pts: readonly number[], upto: number): number[] {
  * links (one bright pixel) alternating every 3 px, an ink line under the face links so it reads on a bright sky.
  * `charged` runs a hot pulse down the chain.
  */
-export function chainPixels(c: Ctx, pts: readonly number[], maxLen: number, charged: boolean) {
+function chainPixels(c: Ctx, pts: readonly number[], charged: boolean) {
   const g = c.g;
-  let k = 0,
-    walked = 0;
+  let k = 0;
   for (let i = 2; i < pts.length; i += 2) {
     const ax = pts[i - 2],
       ay = pts[i - 1],
@@ -316,7 +301,6 @@ export function chainPixels(c: Ctx, pts: readonly number[], maxLen: number, char
     const ox = Math.round(nx),
       oy = Math.round(ny) || -1;
     for (let j = 0; j < n; j++, k++) {
-      if (walked++ > maxLen) return;
       const x = Math.round(ax + ((bx - ax) * j) / n),
         y = Math.round(ay + ((by - ay) * j) / n);
       const ph = k % 6;
@@ -334,5 +318,4 @@ export function chainPixels(c: Ctx, pts: readonly number[], maxLen: number, char
       }
     }
   }
-  void line;
 }

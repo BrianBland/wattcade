@@ -4,7 +4,7 @@ import type { Rune } from '../sim/types';
 import { colorOf, drawSigil } from './sigils';
 import { HAZARD, STEEL } from './reelsArt';
 
-export type BuildCard = {
+type BuildCard = {
   name: string;
   slots: readonly string[];
   hand: string;
@@ -14,10 +14,10 @@ export type BuildCard = {
   slain: boolean;
   oath: string;
   minutes: number;
-  /** v4 stakes: the run the ride ended on, deaths and blinds whose toll was paid (absent: not shown). */
-  runs?: number;
-  deaths?: number;
-  blinds?: number;
+  /** v4 stakes: the run the ride ended on, deaths and blinds whose toll was paid. */
+  runs: number;
+  deaths: number;
+  blinds: number;
 };
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -32,19 +32,14 @@ export function buildCardRect(w: number, h: number, bottomInset: number) {
   return { x: (w - cw) / 2, y: Math.max(8, (ah - ch) / 2), w: cw, h: ch };
 }
 
-/** The stakes line: "Run 3 · 2 deaths · 1 blind cleared" (empty without stakes). */
+/** The stakes line: "Run 3 · 2 deaths · 1 blind cleared". */
 export function stakesLine(c: Pick<BuildCard, 'runs' | 'deaths' | 'blinds'>): string {
-  if (c.runs == null && c.deaths == null && c.blinds == null) return '';
-  const bits: string[] = [];
-  if (c.runs != null) bits.push('Run ' + c.runs);
-  if (c.deaths != null) bits.push(c.deaths === 0 ? 'never hanged' : c.deaths + (c.deaths === 1 ? ' death' : ' deaths'));
-  if (c.blinds != null) bits.push(c.blinds + (c.blinds === 1 ? ' blind' : ' blinds') + ' cleared');
-  return bits.join('  ·  ');
+  return ['Run ' + c.runs, c.deaths === 0 ? 'never hanged' : c.deaths + (c.deaths === 1 ? ' death' : ' deaths'), c.blinds + (c.blinds === 1 ? ' blind' : ' blinds') + ' cleared'].join('  ·  ');
 }
 
-const font = (weight: number, px: number) => `${weight} ${Math.max(18, Math.round(px))}px ${FONT}`;
+export const font = (weight: number, px: number) => `${weight} ${Math.max(18, Math.round(px))}px ${FONT}`;
 
-function hazardBand(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+export function hazardBand(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   g.save();
   g.beginPath();
   g.rect(x, y, w, h);
@@ -148,12 +143,9 @@ export function drawBuildCard(g: CanvasRenderingContext2D, w: number, h: number,
   g.fillText(c.kills + ' slain', r.x + r.w * 0.3, r.y + 282 * u);
   g.fillText(Math.round(c.score).toLocaleString('en-US') + ' pts', r.x + r.w * 0.7, r.y + 282 * u);
   // The stakes: runs, deaths, blinds cleared.
-  const stakes = stakesLine(c);
-  if (stakes) {
-    g.fillStyle = (c.deaths ?? 0) > 0 ? '#ff6b7d' : STEEL[4];
-    g.font = font(700, 19 * u);
-    g.fillText(stakes, cx, r.y + 322 * u, r.w - 50);
-  }
+  g.fillStyle = c.deaths > 0 ? '#ff6b7d' : STEEL[4];
+  g.font = font(700, 19 * u);
+  g.fillText(stakesLine(c), cx, r.y + 322 * u, r.w - 50);
   // The War Temple's fate.
   const ty = r.y + 368 * u;
   g.fillStyle = c.slain ? HAZARD : CRIMSON;

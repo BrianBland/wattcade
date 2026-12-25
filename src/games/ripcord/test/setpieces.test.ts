@@ -55,14 +55,6 @@ const shapes: Record<string, Stage> = {
   ]),
   nave: stage('nave', [[60, 'ramp']]),
   choir: stage('choir', [[60, 'tempo']]),
-  elite: stage('elite', [
-    [45, 'threshold'],
-    [15, 'float'],
-  ]),
-  archbishop: stage('archbishop', [
-    [30, 'over'],
-    [30, 'under'],
-  ]),
 };
 
 type Rider = (sec: number, seg: Segment) => Partial<CueView>;
@@ -89,7 +81,7 @@ function run(s: Stage, rider: Rider) {
 const onCue: Rider = (sec, seg) => ({ on: sec - seg.at >= GRACE });
 
 describe('RIPCORD set-piece objectives', () => {
-  it('covers the thirteen asking pieces and nothing else', () => {
+  it('covers the eleven asking pieces and nothing else', () => {
     expect(Object.keys(objectiveSpecs).sort()).toEqual(Object.keys(shapes).sort());
     for (const piece of ['ferry', 'market', 'escape'] as const) expect(objectiveSpecs[piece]).toBeUndefined();
   });

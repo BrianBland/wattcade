@@ -4,7 +4,7 @@
 // rooms, shopfronts, stacked-glyph signs, screens, bay doors, furnace grates and work lamps in the district's `signs`
 // (its lead first, then the colours that set it off), over neutral stone. Baked once per chunk with the rest of the
 // level (solids.ts); only the lights it returns cost anything per frame. No readable words: the glyphs are invented.
-import { disc, irange, line, mix, oval, poly, rect, rng, type G, type Rng } from './kit';
+import { disc, irange, line, mix, oval, poly, rect, rng, type G } from './kit';
 import type { Look } from './palette';
 import type { Ctx } from './solids';
 
@@ -30,7 +30,7 @@ function glyph(g: G, col: string, x: number, y: number, k: number, n: number) {
   for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) if (rows[j][i] === '1') rect(g, col, x + i * k, y + j * k, k, k);
 }
 
-export type SignStyle = 'panel' | 'tube' | 'duo';
+type SignStyle = 'panel' | 'tube' | 'duo';
 /** A sign, `w` x `h` art px: glyphs stacked down a tall one, along a wide one. 'panel': a backlit colour with dark
  *  glyphs; 'tube': neon strokes in a dark box; 'duo': a panel that ends in its second colour. */
 export function sign(g: G, look: Look, x: number, y: number, w: number, h: number, col: string, col2: string, style: SignStyle, seed: number) {
@@ -223,13 +223,12 @@ export function bay(g: G, look: Look, x: number, y: number, w: number, h: number
 }
 
 /** A furnace grate: bars over a hot throat. */
-export function grate(g: G, look: Look, x: number, y: number, w: number, h: number, seed: number) {
+export function grate(g: G, look: Look, x: number, y: number, w: number, h: number) {
   const hot = look.hot ?? [look.glow, look.glow, look.rooms[0]];
   rect(g, look.trim[0], x - 2, y - 2, w + 4, h + 4);
   for (let i = 0; i < h; i++) rect(g, i > h * 0.55 ? hot[Math.min(hot.length - 1, 2)] : mix(hot[1], hot[0], 1 - i / (h * 0.55)), x, y + i, w, 1);
   for (let i = 0; i < w; i += 4) rect(g, mix(look.abyss, hot[0], 0.15), x + i, y, 2, h);
   rect(g, look.trim[1], x - 2, y - 2, w + 4, 1);
-  void seed;
 }
 
 /** Dead broadcast sets, stacked: each still showing its own static. */
@@ -253,7 +252,7 @@ export function sets(g: G, look: Look, x: number, y: number, w: number, h: numbe
   return first || look.signs[0];
 }
 
-export type FacadeKind = 'shop' | 'rooms' | 'sign' | 'screen' | 'bay' | 'grate' | 'sets' | 'blade' | 'bare';
+type FacadeKind = 'shop' | 'rooms' | 'sign' | 'screen' | 'bay' | 'grate' | 'sets' | 'blade' | 'bare';
 /** What each district hangs on its walls (weights), and how much of it. */
 const STREET: Record<Look['key'], Partial<Record<FacadeKind, number>>> = {
   bellyard: { rooms: 5, sign: 2, blade: 3, screen: 2, shop: 2, bare: 2 },
@@ -354,7 +353,7 @@ export function dressFace(c: Ctx, bays: ReadonlyArray<readonly [number, number]>
         const h = Math.min(room - 6, Math.round(uc * (0.4 + 0.3 * r()))),
           w = Math.min(W - pad * 2, Math.round(uc * (0.7 + 0.5 * r())));
         const x = a + Math.round((W - w) * r());
-        grate(g, look, x, y1 + 3, w, h, seed);
+        grate(g, look, x, y1 + 3, w, h);
         light(x + w / 2, y1 + h * 0.7, 1.7, look.hot?.[1] ?? lead, 0.6, 'window');
         used = h + 6;
         break;

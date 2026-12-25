@@ -4,6 +4,7 @@
 // 5-tone material ramp (outline · shadow · base · light · highlight) lit from the upper front, ordered dither between
 // tones, 1-px darker seams where a later part overlaps an earlier one, a 1-px material-dark outline and a rim light
 // on the back edge. Authored facing +x; the draw call flips for facing -1.
+import { rgb as hexRgb } from '../paint/kit';
 
 /** 0 outline · 1 shadow · 2 base · 3 light · 4 highlight. */
 export type Ramp = readonly [string, string, string, string, string];
@@ -88,11 +89,6 @@ export const RIM = '#ff9ccf';
 export type Shade = 'round' | 'flat' | 'glow';
 export type PartOpts = { shade?: Shade; rim?: boolean; grain?: number; outline?: boolean; lift?: number };
 
-const hexRgb = (h: string): [number, number, number] => [
-  parseInt(h.slice(1, 3), 16),
-  parseInt(h.slice(3, 5), 16),
-  parseInt(h.slice(5, 7), 16),
-];
 /** RGBA per (material, tone 0..4) plus a rim colour per material at index 5. */
 const LUT: Uint8Array = (() => {
   const out = new Uint8Array(RAMPS.length * 6 * 3);

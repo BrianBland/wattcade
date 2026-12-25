@@ -1,11 +1,13 @@
 import type { GameContext } from '../../../contracts';
-import type { Hand, Mod } from './build';
+import { RECOVERY } from './archetypes';
+import type { Hand } from './build';
+import type { Mod } from './cards';
 import { climbs } from './course';
 import { formHits, readForms } from './forms';
 import { createObjective, objectiveSpecs, type CueView, type Machine, type ObjectiveEvent } from './setpieces';
 import type { Effect, Enemy, FxKind, KillEvent, Kind, Objective, Pace, Rune, SetPieceId, Soul, Stage, Strike } from './types';
 
-// Enemies, spawning, damage, threat, the kill chain and set-piece objectives (audit W1-C).
+// Enemies, spawning, damage, threat, the kill chain and set-piece objectives.
 // One frame runs tick (move, spawn, threat, objective) → blade (cuts) → apply (strikes).
 // Nothing here touches the trainer: kills, knockbacks and objectives never change the load.
 
@@ -21,8 +23,8 @@ type Roster = {
   /** The twin in the mirror hall cuts a second lane. */
   twin?: boolean;
 };
-/** Rosters per set piece. Pieces without a row borrow the bell yard. */
-const rosters: Partial<Record<SetPieceId, Roster>> = {
+/** Rosters per set piece. */
+const rosters: Record<SetPieceId, Roster> = {
   bellyard: { mix: ['monk', 'monk', 'hound'], every: 1.3 },
   rooftops: { mix: ['monk', 'wraith', 'knight'], fragile: true },
   kennel: { mix: ['hound', 'hound', 'knight'], prop: { kind: 'cage', everyS: 8 } },
@@ -44,18 +46,15 @@ const rosters: Partial<Record<SetPieceId, Roster>> = {
 const weakness: Partial<Record<Kind, Soul>> = { knight: 'Siren', brute: 'Blood', monk: 'Volt' };
 /** Objective props and hazards: no blade or soul hurts them. */
 const props: readonly Kind[] = ['cage', 'mirror', 'masonry'];
-/** Recovery paces never field armor: easy stages ask nothing of the legs. */
-const restful: readonly Pace[] = ['easy', 'float', 'vo2off'];
 /** Paces that scroll faster or slower (visual travel only). */
 const rushing: readonly string[] = ['push', 'spin', 'sprint', 'vo2on'];
-const resting: readonly string[] = ['easy', 'float', 'vo2off'];
-const HERO_X = 0.09;
+export const HERO_X = 0.09;
 /** The ride's own forgiveness: on cue, or inside its settle grace after a segment change. */
 const graced = (cue: CueView) => cue.on || (cue.settling && cue.moving);
 
 /** The cue fields combat reads: the ride's own judgment, plus its kind for scroll speed. */
 export type CombatCue = CueView & { kind: string; push?: boolean };
-export type CombatHost = {
+type CombatHost = {
   now(): number;
   stage(): Stage;
   cue(): CombatCue;
@@ -64,7 +63,7 @@ export type CombatHost = {
   score(n: number): void;
   say(message: string, s?: number): void;
   emit(type: string, data?: Record<string, string | number | boolean>): void;
-  /** A won objective pays tithes. game.ts wires this to the build engine (W1-B owns tithes). */
+  /** A won objective pays tithes. game.ts wires this to the build engine. */
   tithe?(n: number, piece: SetPieceId): void;
   /** Extra chain links from the build (Censer Chain). */
   chainBonus?(): number;
@@ -153,8 +152,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   function enterStage(stage: Stage) {
     if (machine) resolve(machine.close());
     current = stage;
-    // Boss stages keep the boss's own meters (armor, wounds, the final push) as their objective
-    // until W2-A turns them into phases; the `archbishop`/`elite` specs are ready for that.
+    // A boss stage's fight (sim/boss.ts) is its objective.
     const spec = stage.boss ? undefined : objectiveSpecs[stage.piece];
     machine = spec ? createObjective(stage.piece, stage, spec, unitS[stage.piece]!(), fill(), settle()) : null;
     if (machine) set++;
@@ -216,9 +214,9 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   }
 
   function spawn(stage: Stage, pace: Pace) {
-    const roster = rosters[stage.piece] ?? rosters.bellyard!;
+    const roster = rosters[stage.piece];
     const kind = roster.mix[Math.floor(rand() * roster.mix.length)];
-    const shield = !restful.includes(pace) && (kind === 'knight' || kind === 'brute' || (kind === 'monk' && !!roster.shields));
+    const shield = !RECOVERY.has(pace) && (kind === 'knight' || kind === 'brute' || (kind === 'monk' && !!roster.shields));
     const hp = shield ? 5 : roster.fragile ? 1 : 2;
     enemies.push({ id: host.id(), x: boss() ? 0.7 : 1.045, hp, armor: shield, hit: -1, bleed: 0, kind });
   }
@@ -290,12 +288,12 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     const out: KillEvent[] = [];
     const t = host.now();
     const seg = stage.segments.find((s) => sec + 1e-6 >= s.at && sec < s.at + s.len - 1e-6) ?? stage.segments[0];
-    const advance = turns * speed() * (rushing.includes(cue.kind) || cue.push ? 1.28 : resting.includes(cue.kind) ? 0.83 : 1);
+    const advance = turns * speed() * (rushing.includes(cue.kind) || cue.push ? 1.28 : RECOVERY.has(cue.kind as Pace) ? 0.83 : 1);
     travel += advance;
     velocity = dt > 0 ? advance / dt : 0;
     // Foes arrive by stage time while the rider moves: spinning faster doesn't farm.
     if (cue.moving) {
-      const roster = rosters[stage.piece] ?? rosters.bellyard!;
+      const roster = rosters[stage.piece];
       spawnClock -= dt;
       if (spawnClock <= 0) {
         if (enemies.filter(hostile).length < maxFoes()) spawn(stage, seg.pace);
@@ -377,7 +375,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     const out: KillEvent[] = [];
     if (cuts <= 0) return out;
     const stage = host.stage();
-    const roster = rosters[stage.piece] ?? rosters.bellyard!;
+    const roster = rosters[stage.piece];
     const sharp = graced(cue);
     const pierce = sharp || f.burning;
     const power = pierce ? 1 : offCue();

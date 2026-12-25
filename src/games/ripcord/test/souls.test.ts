@@ -74,7 +74,7 @@ describe('RIPCORD souls: forms', () => {
 
 describe('RIPCORD souls: tomes, Rites and the codex', () => {
   it('a tome teaches its fusion and a Rite reads its recipe from the sockets', () => {
-    const b = createBuild({ rng: () => 0.5, tuning, unlocks: [] });
+    const b = createBuild({ tuning, unlocks: [] });
     expect(b.learned().size).toBe(0);
     b.take('tome:frenzy');
     b.take('rite:gorge');
@@ -87,11 +87,11 @@ describe('RIPCORD souls: tomes, Rites and the codex', () => {
     expect(strikes.filter((s) => s.tags.includes('ally') && s.thrall).length).toBe(3);
   });
   it('wipe() drops the run and returns the read tomes for the codex', () => {
-    const b = createBuild({ rng: () => 0.5, tuning, unlocks: [] });
+    const b = createBuild({ tuning, unlocks: [] });
     b.take('maw-brood');
     b.take('rusted-rosary');
     b.take('tome:feedback');
-    b.earn(9);
+    b.reward('objective', 9);
     expect(b.wipe()).toEqual(['tome:feedback']);
     expect(b.owned()).toEqual([]);
     expect(b.tomes()).toEqual([]);
@@ -99,15 +99,14 @@ describe('RIPCORD souls: tomes, Rites and the codex', () => {
     expect(b.view(['Maw', 'Maw', 'Maw', 'Maw']).tithes).toBe(0);
   });
   it('offers tomes the run has not read; deep Rites lean in once the codex holds them', () => {
-    const b = createBuild({ rng: () => 0.5, tuning, unlocks: [] });
+    const b = createBuild({ tuning, unlocks: [] });
     const ctx = (unlocks: string[]) => ({ ...b.state(), unlocks, slots: ['Maw', 'Maw', 'Blood', 'Volt'] as Rune[], seal: null, size: 3, lean: 0.6 });
-    const stage = { index: 0 } as never;
     const seen = (unlocks: string[]) => {
       let n = 0;
       for (let i = 0; i < 400; i++) {
         let x = i * 7919;
         const rng = () => ((x = (x * 48271) % 2147483647) / 2147483647);
-        const o = makeOffer('tome', stage, rng, ctx(unlocks))!;
+        const o = makeOffer('tome', rng, ctx(unlocks))!;
         expect(o.options.every((c) => c.kind === 'tome')).toBe(true);
         if (o.options.some((c) => c.id === 'rite:teeth')) n++;
       }
@@ -138,7 +137,6 @@ describe('RIPCORD souls: in a ride', () => {
     // The free respins never cost a reroll: rerolls count presses only.
     const frees = events.filter((e) => e.type === 'ripcord-reroll' && e.data?.free).length;
     expect(frees).toBeGreaterThanOrEqual(2);
-    expect(states.some((st) => st.reels.some((r) => r?.burn && r.stop > st.t))).toBe(true);
     expect(states.some((st) => st.fx.some((f) => f.kind === 'burn'))).toBe(true);
   });
   it('respinBurnS holds a burn\'s free respins still on the window first (0.45 s by default)', () => {
@@ -158,8 +156,7 @@ describe('RIPCORD souls: in a ride', () => {
     };
     // Baseline: at 0 the respin starts at the landing.
     expect(firstFree(0).lag).toBeCloseTo(0, 6);
-    expect(firstFree().lag).toBeCloseTo(0.45, 6);
-    const held = firstFree(0.45);
+    const held = firstFree();
     expect(held.lag).toBeCloseTo(0.45, 6);
     expect(held.t).toBeLessThan(held.start);
     expect(held.pos).toBe(0);

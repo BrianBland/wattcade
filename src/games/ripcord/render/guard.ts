@@ -29,7 +29,7 @@ export const GUARD = {
 
 /** The guard's memory: the luma it presented last, the running extreme since the last swing and that swing's
  *  direction, and when recent swings completed (seconds). */
-export type GuardModel = { last: number; ext: number; dir: -1 | 0 | 1; swings: number[]; held: number };
+type GuardModel = { last: number; ext: number; dir: -1 | 0 | 1; swings: number[]; held: number };
 export const guardModel = (): GuardModel => ({ last: NaN, ext: NaN, dir: 0, swings: [], held: 0 });
 
 /** The smallest move that is a swing between luma `a` and `b`. */
@@ -100,12 +100,10 @@ export function meanLuma(d: ArrayLike<number>): number {
   return n ? s / n / 255 : 0;
 }
 
-export interface FlashGuard {
+interface FlashGuard {
   /** Hold the finished canvas to the limits: call last in the frame, after the HUD. `band` = the world band's rows
    *  in canvas px [top, bottom); `now` = wall-clock seconds. */
   apply(canvas: HTMLCanvasElement, g: CanvasRenderingContext2D, band: [number, number], now: number): void;
-  /** Debug: frames judged, frames the guard blended, the last raw and presented luma (whole canvas). */
-  stats(): { frames: number; held: number; raw: number; shown: number };
   dispose(): void;
 }
 
@@ -127,9 +125,7 @@ export function createFlashGuard(): FlashGuard {
   let levels: HTMLCanvasElement[] = [];
   let prev: HTMLCanvasElement | null = null;
   let size = '';
-  let frames = 0,
-    raw = 0,
-    lastNow = -Infinity;
+  let lastNow = -Infinity;
   const ctx = (c: HTMLCanvasElement) => c.getContext('2d', { alpha: false }) as C2 | null;
   const make = (w: number, h: number) => {
     const c = document.createElement('canvas');
@@ -173,9 +169,8 @@ export function createFlashGuard(): FlashGuard {
       // (only probe rows wholly inside the band: a HUD row in it would water a world flash down)
       const r0 = Math.max(0, Math.min(SH - 1, Math.ceil((top / H) * SH))),
         r1 = Math.max(r0 + 1, Math.min(SH, Math.floor((bottom / H) * SH)));
-      raw = meanLuma(d);
+      const raw = meanLuma(d);
       const rb = meanLuma(d.subarray(r0 * SW * 4, r1 * SW * 4));
-      frames++;
       const a = Math.min(guardLimit(all, raw, now), guardLimit(band, rb, now));
       guardCommit(all, raw, a, now);
       guardCommit(band, rb, a, now);
@@ -202,7 +197,6 @@ export function createFlashGuard(): FlashGuard {
       levels[KEEP] = prev;
       prev = keep;
     },
-    stats: () => ({ frames, held: all.held, raw, shown: all.last }),
     dispose() {
       for (const c of [...levels, prev]) if (c) c.width = c.height = 0;
       levels = [];

@@ -3,6 +3,7 @@
 // edge and a 1-px ink outline (pixel discipline at any stage scale), then cached by foeSprites.ts. Until
 // `loadFoeArt()` resolves (or if it fails) the procedural rig draws instead.
 import manifest from './art/foes/manifest.json';
+import { hsv } from '../paint/kit';
 
 type Entry = { w: number; h: number; ax: number; ay: number; ref: number };
 export type Raw = { data: Uint8ClampedArray; w: number; h: number; ax: number; ay: number; ref: number; cx: number };
@@ -14,14 +15,13 @@ let loading: Promise<void> | null = null;
 
 export const hasArt = (name: string) => raws.has(name);
 /** The cutout to draw for a look: the enforcer's body once his holo shield is shattered (`-bare`). Every common is one
- *  cutout now; its attack is a puppet swing of its weapon part (foe.ts), so `img` only survives for fodder frames. */
-export const bodyArt = (look: string, armor: boolean, img: 'idle' | 'attack' = 'idle') =>
-  look === 'knight' && !armor && raws.has(`${look}-idle-bare`) ? `${look}-idle-bare` : raws.has(`${look}-${img}`) ? `${look}-${img}` : `${look}-idle`;
+ *  cutout: its attack is a puppet swing of its weapon part (foe.ts). */
+export const bodyArt = (look: string, armor: boolean) => (look === 'knight' && !armor && raws.has('knight-idle-bare') ? 'knight-idle-bare' : `${look}-idle`);
 /**
  * Drawn size per kind (× its manifest scale): fodder was a speck under a 3-u blade (review iter 3, #7), so the small
  * fry stand 0.45–0.65 u tall and props a little larger, so every cut lands on a body worth the swing.
  */
-export const SIZE: Record<string, number> = {
+const SIZE: Record<string, number> = {
   rat: 1.4,
   beetle: 1.4,
   crow: 1.25,
@@ -37,7 +37,7 @@ export const SIZE: Record<string, number> = {
   gargoyle: 1.15,
   candelabra: 1.0,
 };
-export const sizeOf = (name: string) => SIZE[name.split('-')[0]] ?? 1;
+const sizeOf = (name: string) => SIZE[name.split('-')[0]] ?? 1;
 export const artEntry = (name: string): Entry | undefined => {
   const e = ENTRIES[name];
   return e && { ...e, ref: e.ref / sizeOf(name) };
@@ -85,29 +85,10 @@ const OUTLINE = [14, 8, 24];
 const RIM_TOP = [236, 218, 190];
 const RIM_BACK = [210, 160, 120];
 
-/**
- * One palette family per faction (review iter 3, #1/#6). The hero is charcoal with a crimson lining, gunmetal limbs,
- * gold trim and an ivory hood (the brightest value on stage), and the districts own teal, ember red, bell blue and
- * cathedral violet; so no foe wears lilac, violet, crimson, charcoal or ivory: monks ochre sackcloth under umber
- * hoods, acolytes ash grey with sickly green censer smoke, templars verdigris plate over cobalt, hounds cold iron with
- * red eyes, glass saints in teal and amber panes, brutes rust copper over olive rags. Each look gets its own rim.
- * Every plain colour is then capped below the hero's hood (`capValue`) and quantised to a few ramps (`quantise`).
- */
-/** `f` recolours one pixel in place; fx/fy are its place in the sprite (0..1, facing +x, y down). */
-type Tone = { top: readonly number[]; back: readonly number[]; f?: (c: number[], fx: number, fy: number) => void };
+/** A look's rim light. Every plain colour also loses its violet (`noViolet`), is capped below the hero's hood, the
+ *  brightest value on stage (`capValue`), and quantised to a few ramps (`quantise`). */
+type Tone = { top: readonly number[]; back: readonly number[] };
 const luma = (c: readonly number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
-/** RGB 0..255 → [hue 0..360, sat 0..1, value 0..1]. */
-export function hsv(c: readonly number[]): [number, number, number] {
-  const r = c[0] / 255,
-    g = c[1] / 255,
-    b = c[2] / 255;
-  const mx = Math.max(r, g, b),
-    mn = Math.min(r, g, b),
-    d = mx - mn;
-  let h = 0;
-  if (d > 1e-6) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [(h * 60 + 360) % 360, mx > 0 ? d / mx : 0, mx];
-}
 /** Repaint c with hue h, saturation s, value v (0..1, clamped). */
 function paint(c: number[], h: number, s: number, v: number) {
   s = Math.max(0, Math.min(1, s));
@@ -122,7 +103,7 @@ const inHue = (h: number, a: number, b: number) => (a <= b ? h >= a && h < b : h
 /** Siren's violet (the soul colour, #b45cff) stays off foes; magenta (cultist cables, phantom glitch) is a faction's. */
 const isViolet = (h: number, s: number) => inHue(h, 250, 298) && s > 0.14;
 
-export const TONES: Record<string, Tone> = {
+const TONES: Record<string, Tone> = {
   // v4 commons: their colours are baked by bestiary.py; the runtime only gives each faction its rim light
   monk: { top: [236, 210, 226], back: [232, 92, 196] }, // cultist: bone, magenta cables
   knight: { top: [255, 232, 150], back: [96, 236, 214] }, // enforcer: hazard yellow, teal shield
@@ -137,21 +118,18 @@ export const TONES: Record<string, Tone> = {
   ossuary: { top: [240, 220, 236], back: [230, 90, 200] }, // the Scrap Queen: bone and magenta
   temple: { top: [226, 214, 200], back: [255, 120, 90] }, // the War Temple: grey plate, its furnace behind
 };
-/** Fodder and props keep their own colours, minus any violet (it belongs to the cathedral and the old hero). */
-const PLAIN: Tone = {
-  top: RIM_TOP,
-  back: RIM_BACK,
-  f: (c) => {
-    const [h, s, v] = hsv(c);
-    if (isViolet(h, s)) paint(c, 204, s * 0.6, v);
-  },
-};
-export const toneOf = (name: string): Tone | undefined => (name ? TONES[name.split('-')[0]] ?? PLAIN : undefined);
+const PLAIN: Tone = { top: RIM_TOP, back: RIM_BACK };
+/** Violet belongs to the cathedral and Siren: on a foe it turns blue-grey. */
+function noViolet(c: number[]) {
+  const [h, s, v] = hsv(c);
+  if (isViolet(h, s)) paint(c, 204, s * 0.6, v);
+}
+const toneOf = (name: string): Tone | undefined => (name ? TONES[name.split('-')[0]] ?? PLAIN : undefined);
 
 /** Highest plain luma a foe pixel may keep (the hero's ivory hood sits above it, ~225). */
 export const VALUE_CAP = 196;
 /** Compress highlights above a knee so no foe is brighter than the hero's hood (hue kept). */
-export function capValue(c: number[]) {
+function capValue(c: number[]) {
   const L = luma(c);
   if (L <= 165) return;
   const k = (165 + (L - 165) * 0.35) / L;
@@ -273,7 +251,7 @@ export function quantise(o: Uint8ClampedArray, K: number) {
 }
 /** Colours per sprite by its pixel count: few ramps on small bodies, more on the big ones. On the fine sprite layer
  *  (v6, ~4x the pixels) a common carries 14–18 colours and the War Temple 22, so the MJ detail survives. */
-export const rampsFor = (n: number, name: string) =>
+const rampsFor = (n: number, name: string) =>
   name.startsWith('temple') ? (n < 6000 ? 12 : 22) : n < 260 ? 5 : n < 800 ? 7 : n < 2400 ? 9 : n < 4500 ? 12 : n < 9000 ? 15 : 18;
 
 /** Thralls (devoured foes risen to fight for the hero, Maw's family): a charred near-black body whose brightest
@@ -411,8 +389,7 @@ export function resample(
         px[0] = Math.max(0, R);
         px[1] = Math.max(0, G);
         px[2] = Math.max(0, B);
-        tone?.f?.(px, ox / ow, oy / oh);
-        if (tone && tone !== PLAIN) PLAIN.f!(px, 0, 0); // whatever a faction leaves, no violet survives
+        if (tone) noViolet(px);
         capValue(px);
         [R, G, B] = px;
       } else if (mode === 'ally') {

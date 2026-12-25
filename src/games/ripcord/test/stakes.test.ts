@@ -4,17 +4,17 @@ import { TimelineInput } from '../../../core/inputs';
 import { makeRng } from '../../../core/rng';
 import { SCRIPTS } from '../../../core/scripts';
 import { module as game } from '../index';
-import { souls } from '../sim/build';
+import { SOUL_LIST as souls } from '../sim/souls';
 import { buildCourse } from '../sim/course';
 import type { State } from '../sim/game';
-import { arenaEndingOf, createStakes, endingOf, finaleMult, planBlinds, templeLayers, type BlindPlan, type StakesFrame, type StakesNum } from '../sim/stakes';
-import type { Pace } from '../sim/types';
+import { arenaEndingOf, createStakes, endingOf, finaleMult, planBlinds, templeLayers, type BlindPlan, type StakesFrame } from '../sim/stakes';
+import type { Num, Pace } from '../sim/types';
 
 // Stakes (v5b): health from landed hits, the hanged death, the district blinds and the War Temple's condition. None of
 // it may touch the trainer.
-const num: StakesNum = (_k, d) => () => d;
+const num: Num = (_k, d) => () => d;
 const tuned =
-  (over: Record<string, number>): StakesNum =>
+  (over: Record<string, number>): Num =>
   (k, d) =>
   () =>
     over[k] ?? d;
@@ -102,7 +102,7 @@ describe('RIPCORD stakes: health', () => {
     ride(s, 0, 30);
     s.hurt(2, 'slam');
     expect(s.drain().map((e) => e.type)).toEqual(['hurt', 'death']);
-    expect(s.dying).toMatchObject({ cause: 'health', at: 30 - 1 / 30 });
+    expect(s.dying).toMatchObject({ at: 30 - 1 / 30 });
     expect(s.deaths).toBe(1);
     // The hanged beat: nothing hurts or heals while he swings.
     s.hurt(0.5, 'slam');
@@ -124,7 +124,7 @@ describe('RIPCORD stakes: health', () => {
 describe('RIPCORD stakes: blinds', () => {
   it('plans one blind per district from its own fork, and none on the one-district cathedral', () => {
     const rng = makeRng(99);
-    const course = buildCourse({ minutes: 32, rng, unlocks: [] });
+    const course = buildCourse({ minutes: 32, rng });
     const opts = { wardChance: 0.5, wardFrom: 2, souls, name: (d: number) => 'D' + d, skip: (d: number) => d === 6 };
     const a = planBlinds(course, 1234, opts);
     expect(planBlinds(course, 1234, opts)).toEqual(a);
@@ -136,7 +136,7 @@ describe('RIPCORD stakes: blinds', () => {
     const wards = Array.from({ length: 40 }, (_, i) => planBlinds(course, i, opts).filter((b) => b.ward).length);
     expect(Math.max(...wards)).toBeGreaterThan(0);
     expect(Math.min(...wards)).toBeLessThan(a.length - 2);
-    expect(planBlinds(buildCourse({ minutes: 12, rng: () => 0, unlocks: [] }), 0, opts)).toEqual([]);
+    expect(planBlinds(buildCourse({ minutes: 12, rng: () => 0 }), 0, opts)).toEqual([]);
   });
 
   it('clears when the toll is paid, counting a ward', () => {

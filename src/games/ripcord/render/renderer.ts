@@ -17,7 +17,7 @@ import { drawBuildCard } from './buildCard';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
 import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, heroRimFor, loadFoeArt, mirrorFoes, mirrorHero, releaseFoes, resetHero, roomFoes, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
 import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } from './run/director';
-import { actorClip, baseU, type CamView } from './run/camera';
+import { actorClip, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawGrapple } from './run/grapple';
 import { bladeInput } from './rig/heroBlade';
@@ -33,7 +33,7 @@ import type { HeroPose, SpriteLayer, Strike } from './run/types';
 import { createRite, type Rite } from './rite';
 import { isRitePose } from './rite/afterimage';
 import { decidingOf } from './reels';
-import { drawFarTemple, FAR_ENDING_DELAY, farFoot, farShows, releaseFarTemple, type Ending, type FarTemple } from './rig/templeFar';
+import { drawFarTemple, farFoot, releaseFarTemple, type FarTemple } from './rig/templeFar';
 import { horizonOf } from './paint/hires';
 import { drawFinaleSky, drawFinaleWorld, finaleHolds, finaleLight, finaleOf, finalePose, templeLook } from './run/finale';
 import { districtOf, giantHaze, LOOKS } from './paint/palette';
@@ -129,11 +129,6 @@ export class Renderer implements GameRenderer {
     resetHero();
   }
   async ready() {
-    // The hero's sprites are warmed at the zoom the run camera will use, so the first frame already shows him.
-    const w = this.canvas.clientWidth || 1180,
-      h = this.canvas.clientHeight || 820;
-    // (at the sprite layer's density: PX fine px per stage px)
-    const u = baseU(this.camView(layout(w, h, this.insets), w, h)) * PX;
     await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(), this.rite.ready()]);
   }
   /** The first frame's district plates (the painter loads them per district; a ride usually starts on the roofs). */
@@ -194,25 +189,20 @@ export class Renderer implements GameRenderer {
     this.endAt = performance.now();
     return 9;
   }
-  /** Pixel stage: painter back (Rite's Afterimage between the far plate and the mid skyline) → gore decals → Rite back
-   *  (scorch, the kill chain) → boss, foes, hero (clipped above the deck) → gore → Rite front (strikes, the Rip, the
-   *  cut) → Rite light → painter front. Nothing the viewer watches is drawn at screen resolution. */
-  /** The War Temple on the horizon (rig/templeFar.ts): its stripped layers, and its ending beat at daybreak. */
-  private farTemple(g: CanvasRenderingContext2D, depth: 'sky' | 'wall', openSky: boolean, state: State, frame: DirFrame, u: number) {
+  /** The War Temple on the horizon (rig/templeFar.ts): its stripped layers. Hidden while it fights and plays its
+   *  fate in person (run/finale.ts). */
+  private farTemple(g: CanvasRenderingContext2D, depth: 'sky' | 'wall', openSky: boolean, state: State, frame: DirFrame) {
     const st = this.stage;
-    const k = state.stakes as { temple?: FarTemple; ending?: Ending | null; endedAt?: number | null; last?: { state: string; at: number } | null } | undefined;
-    if (!st || !k?.temple || k.temple.max <= 0) return;
-    const ending = k.ending ?? null;
-    // behind the city on the skyline; once its fate is decided (daybreak), in front of the dawn city
-    const near = !!ending;
-    if (near ? depth !== 'wall' : depth !== 'sky' || !openSky) return;
-    const e = ending ? state.t - (k.endedAt ?? state.t) - FAR_ENDING_DELAY : -1;
-    if (!farShows(state.boss?.id === 'archbishop', ending, e)) return;
+    const k = state.stakes as { temple?: FarTemple; ending?: string | null; last?: { state: string; at: number } | null } | undefined;
+    if (!st || !k?.temple || k.temple.max <= 0 || k.ending || depth !== 'sky' || !openSky || state.boss?.id === 'archbishop') return;
     const s = st.stage,
       ph = playH(s),
       hz = horizonOf(ph, frame.framing);
-    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph, near), (frame.framing?.bandTop ?? 0) + 2, u, k.temple, ending, e, frame.t, this.motion, near, k.last?.state === 'cleared' ? state.t - k.last.at : -1, giantHaze(state.stage?.districtName));
+    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph), (frame.framing?.bandTop ?? 0) + 2, k.temple, frame.t, this.motion, k.last?.state === 'cleared' ? state.t - k.last.at : -1, giantHaze(state.stage?.districtName));
   }
+  /** The level draws into the pixel stage: painter back (Rite's Afterimage between the far plate and the mid skyline),
+   *  gore decals, Rite back (scorch, the kill chain), painter front. The actors, gore and Rite front go over it at full
+   *  resolution (`over`). */
   private drawWorld(target: CanvasRenderingContext2D, state: State, painted: DirFrame, view: CamView, dpr: number) {
     const st = this.stage,
       painter = this.painter;
@@ -247,7 +237,7 @@ export class Renderer implements GameRenderer {
     const rite = this.rite;
     rite.begin(g, v, st.stage, frame, frame.t);
     painter.back(g, world, state, wv.toScreen, (pg, depth, openSky) => {
-      this.farTemple(pg, depth, openSky, state, frame, v.u);
+      this.farTemple(pg, depth, openSky, state, frame);
       facing(pg, () => rite.plate(pg, depth, openSky));
     });
     // Bestiary splits the rite's victims along the cut that killed them.
@@ -299,7 +289,7 @@ export class Renderer implements GameRenderer {
         const b = frame.boss;
         // the idle/telegraph/toll loop runs on the show clock and its blows age on it from the presented contact (the
         // director's `hit`), so a hitstop holds the whole giant; the legs step with its world x
-        const pose = bossPoseOf(boss, frame.t, -1, -1, frame.show);
+        const pose = bossPoseOf(boss, frame.t, -1, frame.show);
         pose.hitS = b.hit;
         if (boss.id === 'archbishop') Object.assign(pose, templeLook(state.stakes, pose), fin && boss.fate ? finalePose(fin.ending, fin.e) : {});
         if (b.scale !== undefined) {
@@ -408,7 +398,7 @@ export class Renderer implements GameRenderer {
         }
         painter.under?.(g);
         // the War Temple's fate takes the sky: a bright dawn, a dim one, or a city that stays dark (run/finale.ts)
-        const k = fin ? finaleLight(fin.ending, fin.e, this.motion) : 0;
+        const k = fin ? finaleLight(fin.ending, fin.e) : 0;
         if (fin && k > 0) {
           const ph = playH(st.stage);
           const sunX = world.boss ? wv.toScreen(world.boss.x, world.boss.y)[0] : st.stage.w * 0.72;
@@ -427,9 +417,9 @@ export class Renderer implements GameRenderer {
       target.translate(cx, cy);
       target.scale(k, k);
       target.translate(-cx, -cy);
-      st.present(target, 0, 0, view.w, view.h, frame.camera, layers);
+      st.present(target, 0, 0, frame.camera, layers);
       target.restore();
-    } else st.present(target, 0, 0, view.w, view.h, frame.camera, layers);
+    } else st.present(target, 0, 0, frame.camera, layers);
   }
   render(
     raw: unknown,
@@ -499,14 +489,13 @@ export class Renderer implements GameRenderer {
     this.drawWorld(g, state, frame, view, dpr);
     // (the fate's light reaches the road too, lighter than the sky)
     const fin = finaleOf(state, t);
-    if (fin) drawFinaleWorld(g, fin.ending, finaleLight(fin.ending, fin.e, this.motion), 0, 0, view.w, view.h);
+    if (fin) drawFinaleWorld(g, fin.ending, finaleLight(fin.ending, fin.e), 0, 0, view.w, view.h);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.translate(l.x, l.y);
     g.scale(l.scale, l.scale);
     const hs = state as HudState;
     const chip = this.tutor.next({
       ...state,
-      coach: hs.coach,
       // Warnings, pushes, trials and offers have the rider's attention: chips wait.
       busy: !!offer || !!bannerOf(hs),
     });
@@ -540,7 +529,9 @@ export class Renderer implements GameRenderer {
           slain: state.dead,
           oath: state.oath,
           minutes: state.minutes,
-          ...(hs.stakes ? { runs: hs.stakes.run, deaths: hs.stakes.deaths, blinds: (hs.stakes as { cleared?: number }).cleared } : {}),
+          runs: hs.stakes.run,
+          deaths: hs.stakes.deaths,
+          blinds: hs.stakes.cleared,
         },
         k,
       );

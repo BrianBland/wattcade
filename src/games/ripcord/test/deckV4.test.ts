@@ -19,7 +19,6 @@ const reel = (over: Partial<Reel> = {}): Reel => ({
   strip: Array.from({ length: land + 2 }, (_, k): Rune => (k % 2 ? 'Siren' : 'Blood')),
   land,
   stake: 0,
-  decay: 3.2,
   ...over,
 });
 
@@ -56,14 +55,6 @@ describe('RIPCORD v4 reels: dread, burn, fusion', () => {
     // The halo shows the danger.
     const at = slow.at(-1)!;
     expect(haloDrive({ t: at, reels: [r, null, null, null], slots }, 1).tint?.c[0]).toBeGreaterThan(200);
-  });
-
-  it('plays a burn on both sockets for BURN_S after the landing', () => {
-    const r = reel({ burn: { with: 2 } });
-    expect(burnsOf({ t: r.stop - 0.01, reels: [r] })).toEqual([]);
-    const b = burnsOf({ t: r.stop + 0.1, reels: [r] });
-    expect(b).toEqual([{ index: 0, with: 2, age: expect.closeTo(0.1, 6), rune: r.strip[r.land] }]);
-    expect(burnsOf({ t: r.stop + BURN_S + 0.01, reels: [r] })).toEqual([]);
   });
 
   it('flies the freed soul into the compound socket, then shows the compound', () => {
@@ -145,10 +136,9 @@ describe('RIPCORD v4 Rite hint (render/hud.ts)', () => {
 });
 
 describe('RIPCORD v4 ride card stakes line (render/buildCard.ts)', () => {
-  it('counts runs, deaths and blinds cleared, and hides without stakes', () => {
+  it('counts runs, deaths and blinds cleared', () => {
     expect(stakesLine({ runs: 3, deaths: 2, blinds: 1 })).toBe('Run 3  ·  2 deaths  ·  1 blind cleared');
     expect(stakesLine({ runs: 1, deaths: 0, blinds: 4 })).toBe('Run 1  ·  never hanged  ·  4 blinds cleared');
-    expect(stakesLine({})).toBe('');
   });
 });
 

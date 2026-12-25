@@ -7,7 +7,7 @@ import { floorUnder } from '../rig/foeGore';
 export type G = CanvasRenderingContext2D;
 /** The run frame fields the rite reads (`DirFrame` satisfies it). */
 export type RiteFrame = Pick<RunFrame, 't' | 'hero' | 'level' | 'strikes' | 'freeze'> & {
-  foes: readonly (FoePlace & { ally?: boolean })[];
+  foes: readonly (FoePlace & { ally?: boolean; armor?: boolean })[];
   camera: RunFrame['camera'];
   boss?: { x: number; y: number };
 };
@@ -24,14 +24,9 @@ export type Ctx = {
   m: number;
 };
 
-export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+export { clamp01, hash } from '../art';
 export const easeOut = (k: number) => 1 - (1 - k) * (1 - k);
 export const mix = (a: number, b: number, k: number) => a + (b - a) * k;
-/** Stable hash in [0, 1). */
-export const hash = (n: number) => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
 /** World point → whole stage pixels. */
 export const S = (v: View, x: number, y: number): [number, number] => {
   const [a, b] = v.toScreen(x, y);
@@ -53,10 +48,10 @@ export const rise = (q: number) => (q < 0 ? 0 : Math.min(1, (Math.pow(3, (q + 1 
 /** Stepped alpha (full, two thirds, one third): fades stay crisp. */
 export const step3 = (a: number) => (a > 0.7 ? 1 : a > 0.38 ? 0.66 : a > 0.05 ? 0.33 : 0);
 
-export const SOUL: Record<string, { c: string; hi: string; lo: string; deep: string }> = {
-  Maw: { c: '#ffd576', hi: '#fff1ce', lo: '#c98a2c', deep: '#6a3e10' },
-  Blood: { c: '#ff4869', hi: '#ffc2cc', lo: '#b3122f', deep: '#5c0618' },
-  Volt: { c: '#75f5fa', hi: '#ffffff', lo: '#2f8fc4', deep: '#12305a' },
-  Siren: { c: '#dca4ff', hi: '#fff1ce', lo: '#8a5ac0', deep: '#3a2058' },
+export const SOUL: Record<string, { c: string; hi: string; lo: string }> = {
+  Maw: { c: '#ffd576', hi: '#fff1ce', lo: '#c98a2c' },
+  Blood: { c: '#ff4869', hi: '#ffc2cc', lo: '#b3122f' },
+  Volt: { c: '#75f5fa', hi: '#ffffff', lo: '#2f8fc4' },
+  Siren: { c: '#dca4ff', hi: '#fff1ce', lo: '#8a5ac0' },
 };
 export const soulOf = (s: string | undefined) => SOUL[s ?? ''] ?? SOUL.Siren;

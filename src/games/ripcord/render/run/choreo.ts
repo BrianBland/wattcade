@@ -7,7 +7,7 @@
 import type { HeroPose, Move, SlopKind, Solid } from './types';
 import type { RunLevel } from './level';
 import { TIER } from './level';
-import { arcAt, inside, launchVy, slopeOf, sweep, topAt, type Hit } from './physics';
+import { arcAt, clamp, ease, fr, hash, inside, launchVy, slopeOf, sweep, topAt, type Hit } from './physics';
 import {
   BODY,
   DOUBLE_V,
@@ -61,13 +61,6 @@ const STUMBLE_S = 0.3,
   STUMBLE_EVERY = 3;
 /** A jump that falls short of a lip, at most this often (s between): the blunders punctuate, they don't take over. */
 const SHORT_EVERY = 2.8;
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-const fr = (n: number) => n - Math.floor(n);
-const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
-const ease = (u: number) => {
-  const q = clamp(u, 0, 1);
-  return q * q * (3 - 2 * q);
-};
 
 /** Which surface of a touching chain holds x. */
 const surfIn = (chain: readonly Solid[], x: number) =>
@@ -90,6 +83,8 @@ export type Seg = {
   /** Elastic ground run: ends at this x (Infinity until decided). */
   xEnd?: number;
   elastic?: boolean;
+  /** Waiting at an edge: decided again once he is there. */
+  stop?: boolean;
   /** Ledge mantle / hand-plant vault target, and the height a vault's hip clears. */
   x1?: number;
   y1?: number;
@@ -113,8 +108,6 @@ export type Seg = {
   /** Spin window inside the segment, as fractions. */
   sa?: number;
   sb?: number;
-  /** Strike this move was bent for (intercepts). */
-  strike?: number;
   /** Option C: an off-cue blunder this move shows (the pose carries it as `HeroPose.slop`). */
   slop?: SlopKind;
   /** A landed blow's direction (`HeroPose.slop.dir`). */
@@ -151,9 +144,9 @@ export interface Choreo {
   /** Predicted feet position at time t ≥ now (follows the plan; elastic runs at their current speed). */
   predict(t: number): { x: number; y: number; grounded: boolean };
   /** The next ground contact after now, if planned. */
-  landing(): { x: number; y: number; t: number } | null;
-  /** Bend the plan so the blade meets a victim at (x, y) at time `at`. Returns the move used, or null. */
-  attack(id: number, at: number, x: number, y: number, weight: number): Move | null;
+  landing(): { x: number; y: number } | null;
+  /** Bend the plan so the blade meets a victim at (x, y) at time `at`. */
+  attack(at: number, x: number, y: number, weight: number): void;
   /** Thrown back: by a prop or a gate (a backflip), or `hurt` by a foe's landed blow (a short knock-back hop of about
    *  a tile and a stagger, no flip, so he reads as struck, never as vaulting the attacker). */
   knock(kind?: 'clipped' | 'hurt', dir?: number): void;
@@ -169,7 +162,6 @@ export interface Choreo {
   reset(t: number, x: number, speed: number): void;
   /** For tests: the planned segments from now. */
   readonly plan: readonly Seg[];
-  readonly t: number;
 }
 
 type Cand = { score: number; build: () => Seg[]; tag: string };
@@ -410,7 +402,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const h = drive.halt;
     if (h && x <= h.x + 1e-6) {
       // (a street that runs on under its deck ends before the deck: he climbs onto it there)
-      const to = Math.abs(topAt(surfAt(chain, h.x), h.x) - h.y) < 0.1 ? h.x : x < h.x0 - UNDER ? h.x0 - UNDER : Infinity;
+      const to = Math.abs(topAt(surfIn(chain, h.x), h.x) - h.y) < 0.1 ? h.x : x < h.x0 - UNDER ? h.x0 - UNDER : Infinity;
       if (edge > to) {
         edge = to;
         if (blocker && blocker.solid.x0 > to) blocker = null;
@@ -419,8 +411,6 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     return { chain, edge, last: cur, blocker };
   }
 
-  /** Which surface of a ground chain contains x. */
-  const surfAt = (chain: readonly Solid[], x: number) => chain.find((c) => x >= c.x0 - 1e-6 && x <= c.x1 + 1e-6) ?? chain[chain.length - 1];
 
   /** Landing follow-up: squash, roll or straight into the run. */
   function landing(hit: Hit, vxIn: number, vyIn: number): Seg[] {
@@ -446,7 +436,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   function openRun(surf: Solid, x: number, vx: number, chain?: readonly Solid[]): Seg {
     // (a slide or a roll may have carried him over a flush seam: he runs on from the surface he is on, never back at
     // the seam)
-    const on = chain ? surfAt(chain, x) : surf;
+    const on = chain ? surfIn(chain, x) : surf;
     return groundSeg('run', on, clamp(x, on.x0, on.x1), vx, 0, 0, true, Infinity, chain && chain.slice(chain.indexOf(on)));
   }
   function finishOn(segsOut: Seg[], hit: Hit, vx: number, vy: number) {
@@ -476,7 +466,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const out: Cand[] = [];
     const ga = groundAhead(S, xa);
     const edge = ga.edge;
-    const yAt = (x: number) => topAt(surfAt(ga.chain, x), x);
+    const yAt = (x: number) => topAt(surfIn(ga.chain, x), x);
     const ref = Math.min(...ga.chain.map((c) => c.top));
     const near = solidsNear(xa - 1, xa + 20);
     const foes = drive.foes ?? [];
@@ -546,8 +536,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       for (const xt of same ? [Math.min(edge, xa + 0.3 + 0.6 * hash(T.id, decisions)), Math.min(edge, xa + 2.2)] : takeoffs) {
         const y0 = yAt(xt);
         const rel = T.x0 < xt + 2 ? [xt + 2.4, xt + 3.4, xt + 4.6] : [];
-        for (const lx0 of same ? [xt + 2.6, xt + 3.6, xt + 4.6] : lxs.concat(rel)) {
-          const lx = lx0;
+        for (const lx of same ? [xt + 2.6, xt + 3.6, xt + 4.6] : lxs.concat(rel)) {
           if (lx < xt + 0.9 || lx > T.x1 - 0.3 || lx < T.x0 + 0.3) continue;
           if (same && lx > edge) continue;
           const ly = topAt(T, lx);
@@ -877,15 +866,15 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     // 5) Obstacles on this ground: slide under a beam, vault a low block.
     if (ga.blocker && ga.blocker.kind !== 'wall') {
       const o = ga.blocker.solid;
-      const base = topAt(surfAt(ga.chain, o.x0), o.x0);
-      const under = surfAt(ga.chain, o.x1 + 0.6);
+      const base = topAt(surfIn(ga.chain, o.x0), o.x0);
+      const under = surfIn(ga.chain, o.x1 + 0.6);
       if (ga.blocker.kind === 'slide' && o.x1 + 0.6 < (ga.chain[ga.chain.length - 1].x1 - 0.3)) {
         const x0 = Math.max(xa, o.x0 - 0.9),
           len = o.x1 + 0.5 - x0;
         if (x0 < o.x0 - 0.25) {
           const vx = Math.max(6.5, va);
           const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, x0, ga.chain)];
-          const sSurf = surfAt(ga.chain, x0);
+          const sSurf = surfIn(ga.chain, x0);
           built.push(groundSeg('slide', sSurf, x0, vx, len / vx, 0, false, undefined, ga.chain.slice(ga.chain.indexOf(sSurf))));
           built.push(openRun(under, x0 + len, vx, ga.chain));
           out.push({ score: 0.7 + 0.4 * w - recent('slide') - runPenalty(x0) + engage(x0 + len, x0 + len, base), tag: 'slide', build: () => built });
@@ -896,7 +885,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         for (const back of [1.0, 1.6, 2.4]) {
           const xt = Math.max(xa, o.x0 - HALF - back);
           if (xt > o.x0 - HALF - 0.45) continue;
-          const y0 = topAt(surfAt(ga.chain, xt), xt);
+          const y0 = topAt(surfIn(ga.chain, xt), xt);
           const vx = Math.max(6.5, va);
           const ta = (o.x0 - HALF - xt) / vx,
             tb = (o.x1 + HALF - xt) / vx;
@@ -908,12 +897,12 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
           built.push({ move: 'vault', kind: 'air', dur: hit.t, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0 });
           built.push(...finishOn([], hit, vx, vy - GRAV * hit.t));
-          out.push({ score: 0.6 + 0.3 * w - recent('vault') - runPenalty(xt) + base * 0, tag: 'vault', build: () => built });
+          out.push({ score: 0.6 + 0.3 * w - recent('vault') - runPenalty(xt), tag: 'vault', build: () => built });
           break;
         }
         // Too close for a running vault: plant a hand on it and spring over.
         const xt = Math.max(xa, Math.min(edge, o.x0 - HALF - 0.05));
-        const y0 = topAt(surfAt(ga.chain, xt), xt);
+        const y0 = topAt(surfIn(ga.chain, xt), xt);
         for (const past of [1.0, 1.5, 2.2]) {
           const x1 = o.x1 + past;
           const landS = ga.chain.find((c) => x1 >= c.x0 + 0.1 && x1 <= c.x1 - 0.1);
@@ -939,7 +928,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const len = v * dur;
         if (xt + len > edge - 0.6 || (ga.blocker && xt + len > ga.blocker.solid.x0 - HALF - 1.2)) continue;
         // Along the ground chain, across flush seams (the clearance check keeps the low body out of steps).
-        const surf = surfAt(ga.chain, xt);
+        const surf = surfIn(ga.chain, xt);
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
         built.push(groundSeg(move, surf, xt, v, dur, spin, false, undefined, ga.chain.slice(ga.chain.indexOf(surf))));
         built.push(openRun(surf, xt + len, v, ga.chain.slice(ga.chain.indexOf(surf))));
@@ -979,7 +968,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       const xt = Math.min(edge, xa + 0.3 + 0.7 * hash(xa, decisions + 5));
       const v = Math.max(3, va * 0.55);
       if (xt + v * STUMBLE_S < edge - 1 && !(ga.blocker && xt + v * STUMBLE_S > ga.blocker.solid.x0 - HALF - 1.2)) {
-        const surf = surfAt(ga.chain, xt);
+        const surf = surfIn(ga.chain, xt);
         const trip = groundSeg('land', surf, xt, v, STUMBLE_S, 0, false, undefined, ga.chain.slice(ga.chain.indexOf(surf)));
         trip.slop = 'stumble';
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain), trip];
@@ -996,9 +985,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       // always an option: when the budget is spent the next decision has to move (a slide, a roll, a vault or a leap).
       const target = Math.min(ga.chain.length > 1 ? ga.chain[0].x1 : edge - 3.2, xa + Math.max(0.9, runV * Math.max(0.35, maxRun() - before) * 0.9));
       if (target > xa + 0.8) {
-        const s2 = surfAt(ga.chain, target);
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, Math.min(target, edge), ga.chain)];
-        built.push(openRun(surfAt(ga.chain, built[0].xEnd!), built[0].xEnd!, va, ga.chain));
+        built.push(openRun(surfIn(ga.chain, built[0].xEnd!), built[0].xEnd!, va, ga.chain));
         const xe = Math.min(target, edge);
         out.push({ score: 0.1 - runPenalty(target) * 1.2 + (1 - w) * 0.9 - recent('run') * 0.3 + engage(xe, xe, yAt(xe)), tag: 'run', build: () => built });
       }
@@ -1012,7 +1000,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const ga = groundAhead(S, run.x0);
     const near = solidsNear(run.x0 - 2, run.x0 + 24);
     for (const xt of [Math.max(run.x0, ga.edge), run.x0]) {
-      const y0 = topAt(surfAt(ga.chain, xt), xt);
+      const y0 = topAt(surfIn(ga.chain, xt), xt);
       for (const vy1 of [JUMP_V, 9 * LIFT, 6 * LIFT])
         for (const vx of [7, 9, 5, 11, 3.5, 13, 2])
           for (const vy2 of [0, DOUBLE_V, 7 * LIFT]) {
@@ -1040,7 +1028,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const faces = near.filter((q) => q.x0 > xa - 0.01 && q.x0 - HALF <= Math.max(xa, ga.edge) + 0.6 && q.x1 - q.x0 > 0.8).sort((a, b) => a.x0 - b.x0);
     for (const Wl of faces) {
       const xt = clamp(Wl.x0 - HALF, xa, Math.max(xa, ga.edge));
-      const y0 = topAt(surfAt(ga.chain, xt), xt);
+      const y0 = topAt(surfIn(ga.chain, xt), xt);
       const top = topAt(Wl, Wl.x0);
       if (top < y0 + 0.5 || top > y0 + 8) continue;
       const x1 = Math.min(Wl.x1 - HALF, Wl.x0 + 0.45);
@@ -1064,7 +1052,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const ga = groundAhead(surf, x);
     const near = solidsNear(x - 1, ga.edge + 10);
     for (let xs = x; ; xs = Math.min(ga.edge, xs + 0.5)) {
-      if (!inside(near, xs, topAt(surfAt(ga.chain, xs), xs) + 0.002, BODY + 1.2, 0.04)) return true;
+      if (!inside(near, xs, topAt(surfIn(ga.chain, xs), xs) + 0.002, BODY + 1.2, 0.04)) return true;
       if (xs >= ga.edge) break;
     }
     if (ga.blocker) return false;
@@ -1165,7 +1153,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     let pass = 0;
     for (const c of cands.slice(0, 30).concat(cands.slice(0, 30))) {
       // Second pass: accept a landing short of a low block (the next decision can still hop it).
-      const strict = !best && built === null && cands.indexOf(c) >= 0 && pass++ < Math.min(30, cands.length);
+      const strict = pass++ < Math.min(30, cands.length);
       const b = c.build();
       // (never back to a take-off he has already run past)
       const ok = !(b[0].xEnd! < run.x0 - 0.05) && shortOf(b) && clear(b, strict);
@@ -1182,9 +1170,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const open = groundAhead(run.surf!, run.x0);
         run.chain = open.chain;
         run.xEnd = Math.max(run.x0, open.edge);
-        run.xEnd = Number.isFinite(run.xEnd) ? run.xEnd : run.x0;
         // Mark as a temporary stop: re-decided next frame.
-        (run as Seg & { stop?: boolean }).stop = true;
+        run.stop = true;
         return false;
       }
       built = rescue(run);
@@ -1235,7 +1222,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
 
   function extend() {
     for (let guard = 0; guard < 6; guard++) {
-      const L = segs[segs.length - 1] as (Seg & { stop?: boolean }) | undefined;
+      const L = segs[segs.length - 1] as Seg | undefined;
       if (!L || L.kind !== 'ground' || !L.elastic) return;
       if (L.stop) {
         // Waiting at an edge: retry once the hero has arrived there.
@@ -1249,7 +1236,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     }
   }
 
-  function enter(i: number, at: number) {
+  function enter(at: number) {
     // segs[0] finished at time `at`; begin the next one.
     const prev = segs.shift()!;
     t0 = at;
@@ -1267,7 +1254,6 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     }
     if (prev.kind !== 'ground') groundS = 0;
     else if (prev.move !== 'slide' && prev.move !== 'roll') groundS += prev.elastic ? 0 : prev.dur;
-    void i;
   }
   /** Fall from a point until something catches the hero (used when a plan runs out mid-air). */
   function fallFrom(x: number, y: number, vx: number, vy: number): Seg[] {
@@ -1321,12 +1307,12 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           }
           if (gv < 0.02 && target < 0.02) gv = 0;
           const nx = Math.min(gx + gv * dt, cap);
-          if (nx >= end - 1e-9 && Number.isFinite(s.xEnd!) && !(s as Seg & { stop?: boolean }).stop) {
+          if (nx >= end - 1e-9 && Number.isFinite(s.xEnd!) && !s.stop) {
             const used = gv > 1e-6 ? (end - gx) / gv : 0;
             gx = end;
             tc += used;
             now = tc;
-            enter(0, tc);
+            enter(tc);
             break;
           }
           gx = Math.min(nx, end);
@@ -1346,7 +1332,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         return;
       }
       now = end;
-      enter(0, end);
+      enter(end);
     }
   }
 
@@ -1401,7 +1387,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   }
 
   /** The nearest spot to x (forward first) where the hero stands on an open top, clear of every solid. */
-  function standAt(x: number, reach = 8): { surf: Solid; x: number } | null {
+  function standAt(x: number, reach: number): { surf: Solid; x: number } | null {
     for (let k = 0; k <= reach * 4; k++) {
       const dx = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.25;
       const sx = x + (dx < 0 ? dx * 0.6 : dx);
@@ -1515,20 +1501,20 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     }
   }
 
-  function attack(id: number, at: number, fx: number, fy: number, weight: number): Move | null {
+  function attack(at: number, fx: number, fy: number, weight: number): void {
     const tau = at - now;
-    if (tau < 0.06 || tau > 0.6) return null;
-    if (segs[0] && (roped(segs[0]) || segs[0].sure || (roped(segs[1]) && startOf(1) - now < CORD_S))) return null; // (the cord has him)
+    if (tau < 0.06 || tau > 0.6) return;
+    if (segs[0] && (roped(segs[0]) || segs[0].sure || (roped(segs[1]) && startOf(1) - now < CORD_S))) return; // (the cord has him)
     const p = predict(at);
     const dxp = fx - p.x,
       dyp = fy - p.y;
-    if (dxp > -0.4 && dxp < REACH + 0.5 && Math.abs(dyp) < 1.0) return null; // the plan already meets it
+    if (dxp > -0.4 && dxp < REACH + 0.5 && Math.abs(dyp) < 1.0) return; // the plan already meets it
     const cur = poseAt();
     const target = { x: fx - REACH * 0.75, y: fy };
     // A victim he has already run past comes to the blade (the placer's yank): turning back to hop at it left the
     // hero trailing a running boss off screen.
-    if (target.x < cur.x - BACK_INTERCEPT) return null;
-    if (drive.halt && target.x > drive.halt.x) return null; // (what stands in the road stops him; the victim comes to the blade)
+    if (target.x < cur.x - BACK_INTERCEPT) return;
+    if (drive.halt && target.x > drive.halt.x) return; // (what stands in the road stops him; the victim comes to the blade)
     const near = solidsNear(cur.x - 2, target.x + 6);
     const s0 = segs[0];
     // Same ground, victim ahead: a dash along it.
@@ -1537,38 +1523,36 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       if (target.x <= ga.edge) {
         const v = (target.x - cur.x) / tau;
         if (v <= 24) {
-          const surf = surfAt(ga.chain, cur.x);
+          const surf = surfIn(ga.chain, cur.x);
           // (along the whole chain: held to one surface he stuck at its seam, then jumped to the end)
           const dash = groundSeg('dash', surf, cur.x, v, tau, 0, false, undefined, ga.chain.slice(ga.chain.indexOf(surf)));
-          dash.strike = id;
           splice([dash, openRun(surf, target.x, Math.max(drive.speed, 6), ga.chain)]);
-          return 'dash';
+          return;
         }
       }
     }
     // Air intercept: one impulse onto a ballistic arc that reaches the victim on time.
     const ix = (target.x - cur.x) / tau;
     const iy = (target.y + 0.15 - cur.y + (GRAV * tau * tau) / 2) / tau;
-    if (Math.abs(ix) > 20 || iy > JUMP_V + 1 || iy < -26 * LIFT) return null;
+    if (Math.abs(ix) > 20 || iy > JUMP_V + 1 || iy < -26 * LIFT) return;
     const hit = sweep(near, cur.x, cur.y + 0.001, ix, iy, GRAV, tau + 1.2);
-    if (hit && hit.t < tau - 0.04 && !(hit.type === 'top' && hit.t > tau * 0.7)) return null;
+    if (hit && hit.t < tau - 0.04 && !(hit.type === 'top' && hit.t > tau * 0.7)) return;
     let move: Move = iy < -3 ? (Math.abs(ix) < 4 && cur.y - fy > 1.5 ? 'plunge' : 'dive') : cur.grounded ? 'jump' : iy > 2 ? 'double' : 'dash';
     if (weight >= 3 && move === 'dive' && cur.y - fy > 2) move = 'plunge';
     const out: Seg[] = [];
     if (hit && hit.type === 'top') {
-      out.push({ move, kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx: ix, vy: iy, g: GRAV, spin0: 0, spin1: 0, strike: id });
+      out.push({ move, kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx: ix, vy: iy, g: GRAV, spin0: 0, spin1: 0 });
       out.push(...finishOn([], hit, Math.max(ix, 3), iy - GRAV * hit.t));
     } else {
       // Contact in the air; follow through on the same arc until it lands.
       const land = sweep(near, cur.x, cur.y + 0.001, ix, iy, GRAV, 3);
-      if (!land || land.type !== 'top') return null;
-      out.push({ move, kind: 'air', dur: land.t, x0: cur.x, y0: cur.y + 0.001, vx: ix, vy: iy, g: GRAV, spin0: 0, spin1: 0, strike: id });
+      if (!land || land.type !== 'top') return;
+      out.push({ move, kind: 'air', dur: land.t, x0: cur.x, y0: cur.y + 0.001, vx: ix, vy: iy, g: GRAV, spin0: 0, spin1: 0 });
       out.push(...finishOn([], land, Math.max(ix, 3), iy - GRAV * land.t));
     }
-    if (!shortOf(out)) return null;
+    if (!shortOf(out)) return;
     splice(out);
     history.push(move);
-    return move;
   }
 
   function knock(kind: 'clipped' | 'hurt' = 'clipped', dir = -1) {
@@ -1660,15 +1644,12 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     },
     predict,
     landing() {
-      let ts = t0;
       for (let i = 0; i < segs.length; i++) {
         const s = segs[i];
-        const d = durOf(s, i === 0);
         if (s.kind === 'ground' && (i > 0 || segs[0].kind !== 'ground')) {
           const x = i === 0 ? gx : s.x0;
-          return { x, y: topAt(surfIn(s.chain ?? [s.surf!], x), x), t: ts };
+          return { x, y: topAt(surfIn(s.chain ?? [s.surf!], x), x) };
         }
-        ts += d;
       }
       return null;
     },
@@ -1678,9 +1659,6 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     reset,
     get plan() {
       return segs;
-    },
-    get t() {
-      return now;
     },
   };
 }

@@ -4,19 +4,18 @@
 // mid city (its foot's air bank, the drop into the dark, the foundry's glow) as smooth translucent fills (no dither),
 // and the look's flat sky while a district's plates are still decoding.
 import type { Stage } from '../run/types';
-import { plateOf, sizeOf } from './art';
-import { gradeOf } from './values';
+import { nearStrip } from './art';
+import { AIR } from './values';
 import { buildNear, nearInk } from './near';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
-import { CanvasCache, ctx2d, dither, makeCanvas, mod, type Canvas, type G } from './kit';
+import { CanvasCache, ctx2d, dither, loop, makeCanvas, mod, type Canvas, type G } from './kit';
 import { fadeFill } from './light';
-import { HI, hashKey, horizonOf, midPlace, ray, strip, type Horizon } from './hires';
+import { HI, hashKey, midPlace, ray, strip, type Horizon } from './hires';
 
 /** A draw hook inside the parallax (see `Backdrop.draw`). `openSky`: the mid plate is a skyline with sky above it,
- *  not a solid wall (indoor sets, the foundry, the ossuary ferry). */
+ *  not a solid wall (indoor sets). */
 export type PlateHook = (g: G, depth: 'sky' | 'wall', openSky: boolean) => void;
-const WALL_MIDS = new Set(['heart']);
 /** The foundry floor's slow breath (still with motion off). */
 const t0Pulse = (t: number, m: number) => (m ? 0.8 + 0.2 * Math.sin(t * 1.7) : 0.9);
 
@@ -58,13 +57,6 @@ function hazed(c: Canvas, air: string): Canvas {
   return c;
 }
 
-/** Blit a horizontally looping canvas at scroll offset x (art px), top y. */
-function loop(g: G, c: Canvas, x: number, y: number, W: number) {
-  const P = c.width;
-  let sx = Math.round(mod(x, P)) - P;
-  for (; sx < W; sx += P) if (sx + P > 0) g.drawImage(c, sx, Math.round(y));
-}
-
 export class Backdrop {
   private near = new CanvasCache(3);
   private sky = new CanvasCache(3);
@@ -74,12 +66,12 @@ export class Backdrop {
    *  district whose plates are still decoding) the stage paints the look's sky as a fallback. `plate` draws at two
    *  depths: 'sky' between the far plate and the mid skyline (only here in the fallback; the painter gives Rite a
    *  layer for it in the hi-res pass), 'wall' just in front of the mid plate. */
-  draw(g: G, s: Stage, v: View, scene: Scene, _progress: number, t: number, m: number, plate?: PlateHook, hi = false, hz: Horizon = horizonOf(playH(s))) {
+  draw(g: G, s: Stage, v: View, scene: Scene, t: number, m: number, plate: PlateHook | undefined, hi: boolean, hz: Horizon) {
     const ph = playH(s);
     const camX = v.cx - v.ox; // camera in art px
     const camY = v.oy - v.cy;
     const { look, par } = scene;
-    const openSky = look.outdoor && !WALL_MIDS.has(scene.set);
+    const openSky = look.outdoor;
     if (!hi) {
       this.skyFill(g, s, scene);
       plate?.(g, 'sky', openSky);
@@ -102,13 +94,12 @@ export class Backdrop {
     plate?.(g, 'wall', openSky);
 
     // --- near silhouettes: the district's shipped strip (the roofs' poles and wires) or procedural ---
-    const nsz = sizeOf('near', scene.set, s.h, ph);
-    const nimg = nsz ? plateOf('near', scene.set, scene.district, nsz.w, nsz.h) : undefined;
-    if (nsz && nimg) {
-      const key = scene.set + scene.district + '|n' + nsz.h;
-      const nc = this.near.get(key) ?? this.near.set(key, mirrored(nimg, nsz.w, nsz.h, false));
+    const nimg = nearStrip(scene.set, ph);
+    if (nimg) {
+      const key = 'strip' + nimg.height;
+      const nc = this.near.get(key) ?? this.near.set(key, mirrored(nimg, nimg.width, nimg.height, false));
       const nb = Math.round(ph + 18 + camY * 0.52);
-      loop(g, nc, -camX * par.near, nb - nsz.h, s.w);
+      loop(g, nc, -camX * par.near, nb - nimg.height, s.w);
       if (nb < s.h) {
         g.fillStyle = nearInk(look);
         g.fillRect(0, nb, s.w, s.h - nb);
@@ -116,7 +107,7 @@ export class Backdrop {
     } else {
       const nh = Math.round(ph * 0.92) + 40;
       const nkey = scene.district + scene.near + nh;
-      const nc = this.near.get(nkey) ?? this.near.set(nkey, hazed(buildNear(look, scene.near, nh, hashKey(nkey)), gradeOf(scene.district, 'mid').air));
+      const nc = this.near.get(nkey) ?? this.near.set(nkey, hazed(buildNear(look, scene.near, nh, hashKey(nkey)), AIR[scene.district].mid));
       const nb = Math.round(ph + 24 + camY * 0.52);
       loop(g, nc, -camX * par.near, nb - nh, s.w);
       if (nb < s.h) {
@@ -136,10 +127,10 @@ export class Backdrop {
     const mm = HI.plates['mid-' + scene.set + '-' + scene.district];
     if (mm) {
       // a thin bank of the city's air at the mid plate's foot separates it from the near architecture (drawn under
-      // the near layer: destination-over keeps the silhouettes in front of it). v5b: 0.12 (was 0.35)
+      // the near layer: destination-over keeps the silhouettes in front of it)
       const mp = midPlace(mm, ph, camY, hz);
       g.globalCompositeOperation = 'destination-over';
-      g.drawImage(strip(gradeOf(scene.district, 'mid').air, 0, 0.12), 0, mp.bottom - ph * 0.3, s.w, ph * 0.32);
+      g.drawImage(strip(AIR[scene.district].mid, 0, 0.12), 0, mp.bottom - ph * 0.3, s.w, ph * 0.32);
       g.globalCompositeOperation = 'source-over';
     }
     // the drop into the dark under the level: from the floor line down, so the city above it stays clear

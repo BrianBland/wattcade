@@ -9,11 +9,11 @@ const IRON = '#3a2c22',
   HOT = '#fff1c2';
 
 /** The stage rectangle a chain may live in (art px): the actors' clip, above the deck. */
-export type YankClip = { x: number; y: number; w: number; h: number };
+type YankClip = { x: number; y: number; w: number; h: number };
 
 /** True when a yank from (ax, ay) to (bx, by) is drawn: both ends (and the sag between) inside the world's clip. A
  *  victim below the band or off screen is not chained: a line running down into the HUD deck reads as a glitch. */
-export function yankShows(ax: number, ay: number, bx: number, by: number, sag: number, clip: YankClip) {
+function yankShows(ax: number, ay: number, bx: number, by: number, sag: number, clip: YankClip) {
   const inX = (x: number) => x >= clip.x + 1 && x <= clip.x + clip.w - 1;
   const bottom = clip.y + clip.h - 2;
   return inX(ax) && inX(bx) && ay >= clip.y && by >= clip.y && Math.max(ay, by) + sag <= bottom;

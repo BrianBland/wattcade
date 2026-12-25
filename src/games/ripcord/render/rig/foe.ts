@@ -1,15 +1,15 @@
 // RIPCORD v3 Bestiary: one foe per call, in the pixel stage (owner: Bestiary). Picks the pose frame for the foe's
-// reaction, presents hit weight (white flash frame, recoil away from the blade with squash, ballistic tumble when
-// launched) and hands deaths to the gore world, which draws the cleaved halves, pieces and decals in world space
+// reaction, presents hit weight (white flash frame, recoil away from the blade with squash)
+// and hands deaths to the gore world, which draws the cleaved halves, pieces and decals in world space
 // through `drawFoeFx` (back = decals, front = halves/pieces/confetti). Run calls both layers once per frame.
 import type { FoePlace, RunFrame } from '../run/types';
 import { foeHold } from '../run/strikes';
 import { bodyArt, flashMode, hasArt, holdMode, isBig, rawArt } from './foeArt';
 import type { Part } from './foeParts';
-import { Gore, halfSprite, strikeFor, type ToStage } from './foeGore';
+import { Gore, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
 import { artParts, artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
-import { drawPuppet, flailPose, hurtPose } from './foePuppet';
+import { drawPuppet, hurtPose } from './foePuppet';
 import { drawFodderRig, isFodder, Litter } from './foeFodder';
 
 type G = CanvasRenderingContext2D;
@@ -30,13 +30,13 @@ type Track = {
 };
 /** The sim's effects the bestiary stages (structural: Run passes `state.fx` to `drawFoeFx`). Their `x` is sim space,
  *  so they are matched to placed foes by kind and armour, not position. */
-export type FoeFx = { readonly id: number; readonly kind: string; readonly at: number; readonly foe?: string };
+type FoeFx = { readonly id: number; readonly kind: string; readonly at: number; readonly foe?: string };
 /** Effects already staged (id → sim time), and fresh thrall risings (kind, time) for the foes to pick up. */
 const staged = new Map<number, number>();
 let thralls: { kind?: string; at: number }[] = [];
 let fxFed = false;
 /** Seconds a thrall takes to climb out of the ground. */
-export const RISE_S = 0.45;
+const RISE_S = 0.45;
 const tracks = new Map<number, Track>();
 let motion = 1;
 
@@ -61,8 +61,6 @@ function frameOf(foe: FoePlace, look: string): { anim: Anim; f: number } {
       return { anim: 'attack', f: s < 0.36 ? Math.floor(s / 0.12) : s < 0.42 ? 3 : s < 0.56 ? 4 : 5 };
     case 'flinch':
       return { anim: 'flinch', f: s < 0.12 ? 0 : 1 };
-    case 'launched':
-      return { anim: 'launched', f: Math.floor(s * 12) % FRAMES.launched };
     default:
       return { anim: 'dead', f: 0 };
   }
@@ -72,6 +70,15 @@ function frameOf(foe: FoePlace, look: string): { anim: Anim; f: number } {
 function snap(g: G) {
   const m = g.getTransform();
   if (m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1) g.setTransform(1, 0, 0, 1, Math.round(m.e), Math.round(m.f));
+}
+
+/** Contact shadow, `sw` art px to each side. */
+function shadow(g: G, sw: number) {
+  g.globalAlpha = 0.35;
+  g.fillStyle = '#07040c';
+  g.fillRect(-sw, -1, sw * 2, 2);
+  g.fillRect(-sw + 2, -2, sw * 2 - 4, 1);
+  g.globalAlpha = 1;
 }
 
 /** Draw one foe at the origin (feet), `u` art px per world unit, y down. */
@@ -84,7 +91,7 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
       tracks.set(foe.id, { reaction: foe.reaction, seen: frame.t });
     } else tr.seen = frame.t;
     if (foe.reaction === 'dead') return;
-    if (drawFodderRig(g, foe, frame, u, motion)) return;
+    if (drawFodderRig(g, foe, u, motion)) return;
   }
   const look = lookOf(foe.kind, foe.id);
   const spec = SPECS[look];
@@ -94,7 +101,7 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   const tr = tracks.get(foe.id);
   if (!tr || tr.reaction !== foe.reaction) {
     if (foe.reaction === 'dead') gore.kill(foe, frame, armor, u);
-    else if (foe.reaction === 'flinch' || foe.reaction === 'launched') gore.hit(foe, frame, armor);
+    else if (foe.reaction === 'flinch') gore.hit(foe, frame, armor);
     // the templar's shield breaking (armor true → false while alive) knocks the kite off in two halves
     if (tr && tr.armor && !armor && look === 'knight' && foe.reaction !== 'dead') gore.shieldOff(foe, frame);
     tracks.set(foe.id, { reaction: foe.reaction, seen: frame.t, armor, at: frame.t });
@@ -113,9 +120,7 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
     if (i !== -1) gore.rise(foe);
   }
   if (tracks.size > 256) for (const [id, t] of tracks) if (t.seen < frame.t - 3 || t.seen > frame.t + 1) tracks.delete(id);
-  if (foe.reaction === 'dead') {
-    return;
-  }
+  if (foe.reaction === 'dead') return; // (the fx layer owns the halves)
   // The struck body holds a white flash through the victim's whole hitstop (at least one frame), then recoils.
   const st = foe.reaction === 'flinch' ? strikeFor(foe.id, frame.strikes, frame.t) : undefined;
   const hold = st ? foeHold(st, motion) : 0;
@@ -145,15 +150,7 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   g.save();
   snap(g);
   g.imageSmoothingEnabled = false;
-  // contact shadow
-  {
-    g.globalAlpha = 0.35;
-    g.fillStyle = '#07040c';
-    const sw = Math.round(spec.w * u * 0.32);
-    g.fillRect(-sw, -1, sw * 2, 2);
-    g.fillRect(-sw + 2, -2, sw * 2 - 4, 1);
-    g.globalAlpha = 1;
-  }
+  shadow(g, Math.round(spec.w * u * 0.32));
   if (foe.reaction === 'flinch') {
     // recoil away from the blade, squash on impact, spring back (the recoil starts when the hold lets go)
     const k = flash ? 1 : Math.max(0, 1 - Math.max(0, foe.reactionS - hold) / 0.28);
@@ -161,12 +158,6 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
     g.translate(Math.round(dir * kick), 0);
     const sq = k * k * (0.1 + 0.04 * w) * motion;
     if (sq > 0.01) g.scale(1 + sq, 1 - sq);
-  } else if (foe.reaction === 'launched') {
-    const spin = foe.spin ?? foe.reactionS * 9 * dir;
-    const my = spec.mid * u;
-    g.translate(0, -my);
-    g.rotate(-spin);
-    g.translate(0, my);
   }
   g.scale(foe.facing, 1);
   g.drawImage(s.c, -s.ax, -s.ay);
@@ -263,9 +254,6 @@ function cutPose(c: Cut, foe: FoePlace, t: number): CutPose {
       P.legs = 0.12 * k;
       return P;
     }
-    case 'launched':
-      P.legs = Math.sin(s * 30) * 0.3;
-      return P;
     default:
       return P;
   }
@@ -330,13 +318,8 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   snap(g);
   g.imageSmoothingEnabled = false;
   // contact shadow (stays on the ground while floaters bob)
-  g.globalAlpha = 0.35;
-  g.fillStyle = '#07040c';
-  const sw = Math.round(spr.w * 0.3);
-  g.fillRect(-sw, -1, sw * 2, 2);
-  g.fillRect(-sw + 2, -2, sw * 2 - 4, 1);
-  g.globalAlpha = 1;
-  // world-space reactions: recoil away from the blade with squash, ballistic tumble
+  shadow(g, Math.round(spr.w * 0.3));
+  // world-space reactions: recoil away from the blade with squash
   if (foe.reaction === 'flinch') {
     // squashed and shaking through the hold, then knocked back away from the blade
     const rs = Math.max(0, foe.reactionS - hold);
@@ -348,29 +331,11 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
     const sq = white ? 0 : k * k * (0.1 + 0.04 * w) * motion;
     if (sq > 0.01) g.scale(1 + sq * 0.6, 1 - sq);
     if (hurt) g.transform(1, 0, dir * 0.16 * motion, 1, 0, 0);
-  } else if (foe.reaction === 'launched') {
-    const spin = foe.spin ?? foe.reactionS * 9 * dir;
-    const my = spec.mid * u;
-    g.translate(0, -my);
-    g.rotate(-spin);
-    g.translate(0, my);
   }
   g.scale(foe.facing, 1);
-  // puppet poses: the hurt pose bends it back at the joints; a launched body flails its limbs
-  const puppet = hurt && motion ? hurtPose(dir * foe.facing, 1) : foe.reaction === 'launched' ? flailPose(foe.reactionS, foe.id) : null;
+  // the hurt pose bends it back at the joints
+  const puppet = hurt && motion ? hurtPose(dir * foe.facing, 1) : null;
   if (puppet && drawPuppet(g, name0, u, ally ? 'ally' : hurt ? holdMode(look) : 'plain', puppet)) {
-    g.restore();
-    telegraph(g, foe, spec.head, u);
-    return;
-  }
-  // the attack: the weapon part swings on its joint (a puppet), feet planted, lunging and squashing as a whole
-  if (P.swing && artParts(name0)) {
-    const shake = P.shake && motion ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
-    g.translate(Math.round(P.dx * u) + shake, Math.round(P.dy * u));
-    g.scale(P.sx, P.sy);
-    if (P.lean) g.transform(1, 0, -P.lean, 1, 0, 0);
-    drawPuppet(g, name0, u, mode, attackPose(look, P.swing, armor));
-    if (P.smear && motion) smearArc(g, c, spr, ax, P.smear);
     g.restore();
     telegraph(g, foe, spec.head, u);
     return;
@@ -380,6 +345,14 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   g.translate(Math.round(P.dx * u) + shake, Math.round(P.dy * u));
   g.scale(P.sx, P.sy);
   if (P.lean) g.transform(1, 0, -P.lean, 1, 0, 0);
+  // the attack: the weapon part swings on its joint (a puppet), feet planted
+  if (P.swing && artParts(name0)) {
+    drawPuppet(g, name0, u, mode, attackPose(look, P.swing, armor));
+    if (P.smear && motion) smearArc(g, c, spr, ax, P.smear);
+    g.restore();
+    telegraph(g, foe, spec.head, u);
+    return;
+  }
   const hipPx = Math.round(spr.h * c.legs);
   const split = spr.ay - hipPx;
   if (P.legs && hipPx > 2) {
@@ -446,7 +419,7 @@ export function drawFoeFx(g: G, frame: RunFrame, u: number, toStage: ToStage, la
     if (fx) stageFx(frame, fx);
     gore.advance(frame);
     litter.advance(frame);
-    gore.drawBack(g, frame, u, toStage);
+    gore.drawBack(g, u, toStage);
   } else {
     gore.drawFront(g, frame, u, toStage);
     litter.drawFront(g, frame, u, toStage);

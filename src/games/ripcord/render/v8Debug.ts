@@ -1,4 +1,4 @@
-// v8 plain-text debug overlay (ripcord.v8 on; the art pass replaces it): Demand, sockets, Edge, Strain, gate, heavy,
+// v8 plain-text debug overlay (ripcord.v8 with debugStats on): Demand, sockets, Edge, Strain, gate, heavy,
 // and inside a boss fight the arena as an ASCII room.
 import type { ArenaView } from '../sim/arena';
 import type { V8View } from '../sim/v8';

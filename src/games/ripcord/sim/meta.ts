@@ -1,10 +1,10 @@
-import type { Mod } from './build';
+import type { Mod } from './cards';
 import type { Soul } from './types';
 
 // Persistent RIPCORD save (profile.gameData.ripcord). Pure: no DOM, no clock. Every unlock adds
 // OPTIONS (cards in a pool, an oath on the plate, a scarred boss), never watts or stats.
 
-export type OathId = 'none' | 'wolves' | 'gallows' | 'penitent' | 'glass';
+export type OathId = 'none' | 'wolves' | 'gallows';
 export type Oath = { id: OathId; name: string; rule: string; ready: boolean };
 
 export type MetaSave = {
@@ -15,7 +15,7 @@ export type MetaSave = {
   finished: number;
   bestDistrict: number;
   bossesSlain: number;
-  /** Cards, relics and mutations the rider has seen offered: they stay in the pool from then on. */
+  /** Cards the rider has seen offered (nothing reads these yet) and tomes read. */
   codex: string[];
   /** Unlock flags passed to the course and build (`archbishop-slain`, …). */
   unlocks: string[];
@@ -54,24 +54,20 @@ export function readMeta(raw: unknown): MetaSave {
   return m;
 }
 
-const oathIds: OathId[] = ['none', 'wolves', 'gallows', 'penitent', 'glass'];
+const oathIds: OathId[] = ['none', 'wolves', 'gallows'];
 const oathText: Record<OathId, [string, string]> = {
   none: ['No oath', 'The plain road'],
   wolves: ['Oath of the Maw', 'Start with Kennel • no Blood teeth'],
   gallows: ['Oath of Gallows', 'No reroll regen • captures ×2'],
-  penitent: ['Oath of the Penitent', 'Seals hide their family'],
-  glass: ['Oath of Glass', 'All relics cursed • +1 relic slot'],
 };
 
 /** Oaths are rules, never watts. Wolves after the first finished ride, Gallows after a slain Archbishop
- *  or three finished rides. Penitent and Glass are listed but not built yet. */
+ *  or three finished rides. */
 export function oaths(m: MetaSave): Oath[] {
   const ready: Record<OathId, boolean> = {
     none: true,
     wolves: m.finished >= 1,
     gallows: m.bossesSlain >= 1 || m.finished >= 3,
-    penitent: false,
-    glass: false,
   };
   return oathIds.map((id) => ({ id, name: oathText[id][0], rule: oathText[id][1], ready: ready[id] }));
 }
@@ -100,7 +96,7 @@ export const awards = {
     ...m,
     bossesSlain: m.bossesSlain + 1,
     scars: m.scars.filter((s) => s !== boss),
-    // First Archbishop kill unlocks Hubcap Halo (W1-B gates the card on this flag).
+    // First Archbishop kill unlocks Hubcap Halo (cards.ts gates the card on this flag).
     unlocks: add(m.unlocks, boss + '-slain'),
   }),
   escaped: (boss: string) => (m: MetaSave) => ({ ...m, scars: add(m.scars, boss) }),
@@ -108,7 +104,7 @@ export const awards = {
   finished: () => (m: MetaSave) => ({ ...m, finished: m.finished + 1 }),
 };
 
-/** New relics and mutations enter the pool on first sighting (idempotent, no ledger needed). */
+/** Remember cards seen and tomes read (idempotent, no ledger needed). */
 export function sight(m: MetaSave, ids: readonly string[]): MetaSave {
   const fresh = ids.filter((id) => !m.codex.includes(id));
   return fresh.length ? { ...m, codex: [...m.codex, ...fresh] } : m;
@@ -119,9 +115,9 @@ export const isTomeId = (id: string) => id.startsWith('tome:') || id.startsWith(
 /** Tomes in the codex: read in an earlier ride (at death or the ride's end); they can turn up again. */
 export const codexTomes = (m: MetaSave) => m.codex.filter(isTomeId);
 
-/** Unlock strings for buildCourse / createBuild: flags, oath and every card seen. */
-export function unlockList(m: MetaSave, oath: OathId): string[] {
-  return [...m.unlocks, ...(oath === 'none' ? [] : ['oath:' + oath]), ...m.codex.map((id) => 'seen:' + id)];
+/** Unlock strings for createBuild: flags and every codex entry. */
+export function unlockList(m: MetaSave): string[] {
+  return [...m.unlocks, ...m.codex.map((id) => 'seen:' + id)];
 }
 
 /** Arcade card line, e.g. "4 rides • War Temple slain ×1". */

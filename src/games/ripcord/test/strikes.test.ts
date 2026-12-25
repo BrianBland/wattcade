@@ -24,15 +24,19 @@ const hero = (over: Partial<HeroPose> = {}): HeroPose => ({
 });
 
 /** Feed a synthetic fx stream frame by frame at 60 Hz, the way the renderer would. */
-function replay(fx: StrikeFx[], until: number, pose = hero(), enemies: (t: number) => StrikeFoe[] = () => []) {
+function replay(fx: StrikeFx[], until: number, pose = hero(), enemies: (t: number) => StrikeFoe[] = () => [], fodder: FodderHit[] = [], foes: FoePlace[] = []) {
   const p = createStrikePlanner();
   const all = new Map<number, PlannedStrike>();
+  const born = new Map<number, number>(); // when each swing was first planned
   for (let i = 0; i <= Math.round(until * 60); i++) {
     const t = i / 60;
     const live = fx.filter((f) => f.at <= t + 1e-9 && t - f.at < 2.6);
-    for (const s of p.plan({ t, fx: live, enemies: enemies(t) }, t, pose, [])) all.set(s.id, s);
+    for (const s of p.plan({ t, fx: live, enemies: enemies(t) }, t, pose, foes, fodder.filter((c) => c.at > t))) {
+      if (!all.has(s.id)) born.set(s.id, t);
+      all.set(s.id, s);
+    }
   }
-  return { p, out: [...all.values()].sort((a, b) => a.id - b.id) };
+  return { p, born, out: [...all.values()].sort((a, b) => a.id - b.id) };
 }
 
 function checkInvariants(strikes: readonly PlannedStrike[]) {
@@ -141,18 +145,8 @@ describe('ripcord strike planner', () => {
       { id: -2, at: 1.3 }, // too soon after -1: trampled
       { id: -3, at: 2.0, prop: true },
     ];
-    const p = createStrikePlanner();
-    const all = new Map<number, PlannedStrike>();
-    let seenAt = Infinity;
-    for (let i = 0; i <= 180; i++) {
-      const t = i / 60;
-      const live = contacts.filter((c) => c.at > t);
-      for (const st of p.plan({ t, fx: [], enemies: [] }, t, hero(), [], live)) {
-        if (!all.has(st.id) && st.victims.includes(-1)) seenAt = t;
-        all.set(st.id, st);
-      }
-    }
-    const out = [...all.values()];
+    const { p, born, out } = replay([], 3, hero(), undefined, contacts);
+    const seenAt = born.get(out[0].id)!;
     expect(out.map((s) => s.victims)).toEqual([[-1], [-3]]);
     for (const s of out) {
       expect(s.weight).toBe(1);
@@ -178,13 +172,7 @@ describe('ripcord strike planner', () => {
       { id: -2, at: 2.0 },
       { id: -3, at: 3.0, prop: true },
     ];
-    const p = createStrikePlanner();
-    const all = new Map<number, PlannedStrike>();
-    for (let i = 0; i <= 240; i++) {
-      const t = i / 60;
-      for (const st of p.plan({ t, fx: [], enemies: [] }, t, hero(), foes, contacts.filter((c) => c.at > t))) all.set(st.id, st);
-    }
-    const out = [...all.values()];
+    const { out } = replay([], 4, hero(), undefined, contacts, foes);
     expect(out.map((s) => [s.victims[0], s.form])).toEqual([
       [-1, 'kick'],
       [-2, 'flick'],
@@ -212,15 +200,7 @@ describe('ripcord strike planner', () => {
       ...(t < 0.95 ? [{ id: 7, x: 0.3, kind: 'monk', hit: -1 }] : []),
       ...(t < 1.04 ? [{ id: 9, x: 0.32, kind: 'brute', hit: -1 }] : []),
     ];
-    const p = createStrikePlanner();
-    const all = new Map<number, PlannedStrike>();
-    for (let i = 0; i <= 150; i++) {
-      const t = i / 60;
-      const live = fx.filter((f) => f.at <= t + 1e-9);
-      const fodder = [{ id: -1, at: 1.0 }].filter((c) => c.at > t);
-      for (const st of p.plan({ t, fx: live, enemies: enemies(t) }, t, hero(), [], fodder)) all.set(st.id, st);
-    }
-    const out = [...all.values()];
+    const { p, out } = replay(fx, 2.5, hero(), enemies, [{ id: -1, at: 1.0 }]);
     // The monk joins the fodder swing (one contact kills both) ...
     expect(out[0].victims).toEqual([-1, 7]);
     expect(p.deathAt(7)).toBe(1.0);

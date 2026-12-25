@@ -13,13 +13,13 @@
 // Fodder that has not committed scatters when sim foes arrive. Pure: no DOM, no clock but the frame's.
 import type { Kind } from '../../sim/types';
 import { CHUNK, grammarOf, type Grammar, type RunLevel } from './level';
-import { inside, topAt } from './physics';
+import { clamp, fr, inside, topAt } from './physics';
 import type { FodderKind, FoePlace, FoeReaction, PropKind, Solid, Strike } from './types';
 import { doorNear, type Storey } from './tower';
 import { bladeReach, HERO_DRAW, REACH } from './tune';
 
 /** One upcoming moment the blade reaches a fodder body or a breakable (render seconds; feet in world units). */
-export type FodderContact = {
+type FodderContact = {
   id: number;
   at: number;
   x: number;
@@ -27,16 +27,16 @@ export type FodderContact = {
   prop: boolean;
 };
 /** A presentation-only placement (negative id, `fodder` or `prop` set). */
-export type FodderPlace = FoePlace & ({ fodder: FodderKind } | { prop: PropKind });
+type FodderPlace = FoePlace & ({ fodder: FodderKind } | { prop: PropKind });
 
 /** Seconds between blade contacts the run aims for in work, and in recovery (easy pacing). Tunables live here: the
  *  renderer has no tuning access. */
-export const CONTACT_EVERY = 1.5;
-export const CONTACT_EASY = 1.2;
+const CONTACT_EVERY = 1.5;
+const CONTACT_EASY = 1.2;
 /** Seconds of the hero's plan this looks ahead (contacts are published this far out). */
 export const FODDER_HORIZON = 1.4;
 /** No fodder contact closer than this to a sim swing's contact (seconds): fodder never crowds a real kill. */
-export const SIM_CLEAR = 0.45;
+const SIM_CLEAR = 0.45;
 /** A fodder body must enter from off screen: the soonest contact it can be scheduled for (s). */
 const LEAD = 0.55;
 /** Fastest a ground fodder scurries (u/s) and the slowest it is worth sending. */
@@ -58,13 +58,11 @@ const DRESS_P = 0.55;
 /** First id of the fixed props (rooms × 64 + k); dynamic bodies count down from -1. */
 const PROP_BASE = 1_000_000;
 
-const fr = (n: number) => n - Math.floor(n);
 const hash = (a: number, b = 0, c = 0) => fr(Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453);
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const pick = <T>(list: readonly T[], r: number): T => list[Math.min(list.length - 1, Math.floor(r * list.length))];
 
 /** Who lives where: ground fodder, flyers, and the breakables a district stands about. */
-export const CAST: Record<
+const CAST: Record<
   Grammar,
   {
     ground: readonly FodderKind[];
@@ -130,7 +128,7 @@ const halfOf = (b: { prop?: PropKind }) => (b.prop ? (BIG_PROPS.has(b.prop) ? 0.
 
 /** One sample of the hero's planned feet (render seconds). */
 export type PathPt = { t: number; x: number; y: number; grounded: boolean };
-export type FodderInput = {
+type FodderInput = {
   t: number;
   /** Seconds since the last frame (0 while frozen). */
   dt: number;
@@ -217,7 +215,7 @@ export function fodderContacts(): readonly FodderContact[] {
 }
 
 /** The fixed breakables of one room: sparse, on wide open tops, never on spikes or in a doorway. Pure. */
-export function propsOf(level: RunLevel, i: number, seed: number): Body[] {
+function propsOf(level: RunLevel, i: number, seed: number): Body[] {
   const [chunk] = level.span(i * CHUNK + 0.5, i * CHUNK + 0.5);
   const cast = CAST[chunk.district as Grammar] ?? CAST.yard;
   const out: Body[] = [];
@@ -271,7 +269,7 @@ function propBody(id: number, prop: PropKind, x: number, y: number, solidId: num
 }
 
 /** Hero feet on the plan at render time `at` (interpolated between samples). */
-export function pathAt(path: readonly PathPt[], at: number): PathPt | null {
+function pathAt(path: readonly PathPt[], at: number): PathPt | null {
   if (!path.length) return null;
   if (at <= path[0].t) return path[0];
   for (let k = 1; k < path.length; k++) {
@@ -309,6 +307,7 @@ export function createFodder(seed: number): Fodder {
   /** Render times of every contact so far (sim swings that connected, fodder deaths): the rhythm's memory. */
   let beats: number[] = [];
   let contacts: FodderContact[] = [];
+
   function kill(b: Body, at: number, vx: number, vy: number) {
     if (b.dead !== undefined) return;
     b.dead = at;

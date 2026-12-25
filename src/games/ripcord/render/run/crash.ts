@@ -6,9 +6,10 @@
 // Reduced motion keeps the broken frame, drops the flying debris, the hold and the kick.
 import type { SetPieceId } from '../../sim/types';
 import { CHUNK, floorY, seamY, type RunLevel } from './level';
+import { fr } from './physics';
 import { drawGateDress, type GateDress } from '../paint/gate';
 
-export type CrashKind = 'wall' | 'glass' | 'doors' | 'gate';
+type CrashKind = 'wall' | 'glass' | 'doors' | 'gate';
 /** What the director hands the renderer: the barrier (world u), and when it broke (show clock, -1 = intact). */
 export type CrashView = {
   kind: CrashKind;
@@ -30,32 +31,31 @@ export type CrashView = {
 };
 
 /** World hold (s) and camera kick (CSS px) at the smash, at full motion. */
-export const CRASH_HOLD = 0.09;
-export const CRASH_KICK = 7;
+const CRASH_HOLD = 0.09;
+const CRASH_KICK = 7;
 /** Seconds the debris flies. */
-export const CRASH_S = 1.3;
+const CRASH_S = 1.3;
 const THICK = 1.0;
-/** A blind gate's width (u), and how far its gallows arm reaches back over the route (u) for the noose. */
+/** A blind gate's width (u), and how far its gallows arm reaches back over the route (u). */
 const GATE_W = 1.5;
-export const GATE_ARM = 1.1;
+const GATE_ARM = 1.1;
 const DEBRIS_G = 26;
 /** Seconds a failed gate's shutter takes to roll up into its lintel (in 4 steps). */
-export const GATE_LIFT_S = 0.5;
+const GATE_LIFT_S = 0.5;
 /** How far a failed gate's shutter has rolled up (0 down … 1 open) at show time `show`. */
-export const liftOf = (v: Pick<CrashView, 'liftAt'> | null | undefined, show: number) =>
+const liftOf = (v: Pick<CrashView, 'liftAt'> | null | undefined, show: number) =>
   v?.liftAt === undefined ? 0 : Math.min(1, Math.max(0, Math.ceil(((show - v.liftAt) / GATE_LIFT_S) * 4) / 4));
 /** The gate still bars the way: open (the toll is still being paid) or failed and not yet rolled up past his head. */
 export const gateShut = (v: CrashView | null | undefined, show: number) =>
   !!v && v.kind === 'gate' && v.at < 0 && (v.blind === 'open' || (v.blind === 'failed' && liftOf(v, show) < 0.75));
 
-export function crashKind(theme: SetPieceId): CrashKind {
+function crashKind(theme: SetPieceId): CrashKind {
   if (theme === 'counterweight' || theme === 'elite' || theme === 'kennel') return 'doors';
   if (theme === 'mirror' || theme === 'choir' || theme === 'organ' || theme === 'nave' || theme === 'archbishop' || theme === 'procession')
     return 'glass';
   return 'wall';
 }
 
-const fr = (n: number) => n - Math.floor(n);
 const hash = (i: number, k = 0) => fr(Math.sin(i * 127.1 + k * 311.7 + 0.37) * 43758.5453);
 
 /** The barrier at the first room of stage `index` ahead of x (null if that room is not in reach yet). */
@@ -75,7 +75,7 @@ export function barrierFor(level: RunLevel, seed: number, index: number, theme: 
 }
 
 /** A blind gate at x, standing on `on` (the top of the hero's tier there; default the level's ground at x). */
-export function gateAt(level: RunLevel, x: number, toll: number, seed: number, on?: number): CrashView {
+export function gateAt(level: RunLevel, x: number, toll: number, on?: number): CrashView {
   const ground = on ?? level.groundAt(x);
   const base = Number.isFinite(ground) ? ground : 0;
   let high = base;
@@ -223,8 +223,7 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
     R = Math.round(xr),
     T = Math.round(yt),
     B = Math.round(yb);
-  const W = R - L,
-    H = B - T;
+  const W = R - L;
   if (R < -u * 4 || L > g.canvas.width + u * 4) return;
   const k = v.at < 0 ? -1 : show - v.at;
   const [, hy] = toScreen(v.x, v.hitY);
@@ -281,7 +280,7 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
       g.fillRect(mid - Math.floor(px / 2), y0, px, y1 - y0);
     } else if (v.kind === 'gate') {
       // a gunmetal blast shutter: dark slat seams, a centre seam with bolts, hazard pylons (diagonal stripes) and
-      // the toll's cracks glowing sodium orange in the steel
+      // the toll's dark cracks in the steel
       const pyl = Math.max(2 * px, Math.round(u * 0.14));
       const slat = Math.max(3, Math.round(u * 0.34));
       g.fillStyle = p.dark;
@@ -318,10 +317,10 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
       }
     }
   };
+  const lt = Math.max(2 * px, Math.round(u * 0.28));
   if (v.kind === 'gate') {
     // the lintel beam over it and a warning lamp: amber while the toll is
     // open, red when it failed (a slow 1.5 Hz blink), dark once it is cleared
-    const lt = Math.max(2 * px, Math.round(u * 0.28));
     const arm = Math.round(GATE_ARM * u);
     g.fillStyle = p.dark;
     g.fillRect(L - arm - px, T - lt, W + arm + 4 * px, lt);
@@ -342,8 +341,7 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
     panel(T, B - Math.round(up * (B - T)));
     if (up > 0) return;
     if (v.kind === 'gate' && v.dress) {
-      const lt = Math.max(2 * px, Math.round(u * 0.28));
-      drawGateDress(g, { L, R, T, B, lintel: lt, pylon: Math.max(2 * px, Math.round(u * 0.14)) }, v.dress, show, m);
+        drawGateDress(g, { L, R, T, B, lintel: lt, pylon: Math.max(2 * px, Math.round(u * 0.14)) }, v.dress, show, m);
     }
     return;
   }

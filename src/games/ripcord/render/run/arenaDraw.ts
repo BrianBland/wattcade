@@ -5,6 +5,7 @@
 import { mix } from '../reelsArt';
 import { colorOf, drawSigil } from '../sigils';
 import { drawFx } from '../rig/fxAtlas';
+import { fr, hash } from './physics';
 import type { ArenaStage } from './arena';
 
 type G = CanvasRenderingContext2D;
@@ -14,8 +15,6 @@ const INK = '#07060b',
   SEAM = '#0e0f17',
   HAZARD = '#c8962a',
   LIT = '#fff6e6';
-const fr = (n: number) => n - Math.floor(n);
-const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
 
 /** Units: the slab, and the housing it hangs from. */
 export const DOOR = { w: 1.15, h: 5.4, house: 1.5, houseW: 1.7 } as const;
@@ -23,7 +22,7 @@ export const DOOR = { w: 1.15, h: 5.4, house: 1.5, houseW: 1.7 } as const;
 const RATTLE_S = 0.45,
   BURST_S = 0.7;
 
-export type RoomPaint = {
+type RoomPaint = {
   /** Fine px per unit, and world → fine px. */
   u: number;
   toScreen(x: number, y: number): [number, number];

@@ -1,35 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { weightFor } from '../sim/game';
 import type { FxKind } from '../sim/types';
-import { HOLD, JuiceCamera, juiceFrame, weightOf, type JuiceFx } from '../render/juice';
-import { CUT } from '../render/rite/afterimage';
+import { HOLD, JuiceCamera, juiceFrame, type JuiceFx } from '../render/juice';
+import { SPLIT } from '../render/rite/afterimage';
 import { ripBurstAt } from '../render/rite/chain';
 
-const fx = (kind: string, at: number, power = 1, extra: Partial<JuiceFx> = {}): JuiceFx => ({ id: at * 1000, at, kind, power, ...extra });
+const fx = (kind: FxKind, at: number, power = 1): JuiceFx => ({ id: at * 1000, at, kind, power, weight: weightFor(kind, power) });
 
 describe('ripcord juice', () => {
-  it('the sim weighs effects the way the renderer used to derive them', () => {
-    const kinds: FxKind[] = ['kill', 'slash', 'spell', 'rip', 'shadow', 'boss', 'break', 'knock', 'detonate', 'tithe'];
-    let heavy = 0;
-    for (const kind of kinds)
-      for (const power of [1, 2, 5, 12])
-        for (const foe of [undefined, 'brute'] as const) {
-          const w = weightFor(kind, power, foe);
-          if (w >= 2) heavy++;
-          expect(w).toBe(weightOf(fx(kind, 0, power, { foe })));
-        }
-    expect(heavy).toBeGreaterThan(0);
-  });
-  it('derives weights from today’s effects and prefers the sim’s weight', () => {
-    expect(weightOf(fx('kill', 0, 1))).toBe(1);
-    expect(weightOf(fx('kill', 0, 2))).toBe(2);
-    expect(weightOf(fx('kill', 0, 1, { foe: 'brute' }))).toBe(2);
-    expect(weightOf(fx('shadow', 0, 3))).toBe(3);
-    expect(weightOf(fx('rip', 0, 4))).toBe(2);
-    expect(weightOf(fx('rip', 0, 24))).toBe(3);
-    expect(weightOf(fx('slash', 0, 2))).toBe(0);
-    expect(weightOf(fx('slash', 0, 2, { weight: 3 }))).toBe(3);
-    expect(weightOf(fx('kill', 0, 2, { weight: 0 }))).toBe(2); // today's sim sends 0: derive
+  it('weighs effects by kind, power and foe', () => {
+    const w = (k: FxKind, p: number, foe?: 'brute') => weightFor(k, p, foe);
+    expect([w('kill', 1), w('kill', 2), w('kill', 1, 'brute'), w('rip', 4), w('rip', 24), w('shadow', 3), w('slash', 2)]).toEqual([1, 2, 2, 2, 3, 3, 0]);
   });
 
   it('holds and shakes on a heavy hit at full motion', () => {
@@ -53,7 +34,7 @@ describe('ripcord juice', () => {
 
   it("the sacrifice holds and shakes on the Afterimage's split", () => {
     const cast = fx('shadow', 5, 3);
-    const hit = juiceFrame({ t: 5 + CUT + 0.01, fx: [cast] }, 1);
+    const hit = juiceFrame({ t: 5 + SPLIT + 0.01, fx: [cast] }, 1);
     expect(hit.hold).toBeGreaterThan(0);
     expect(Math.hypot(hit.dx, hit.dy)).toBeGreaterThan(0);
   });

@@ -1,14 +1,13 @@
-// Tile textures: the Grok tile atlas gradient-mapped onto each district's ramps (stone, moss, trim, wood) with an
+// Tile textures: the Grok tile atlas gradient-mapped onto each district's ramps (stone, moss, trim) with an
 // ordered dither, so one shipped atlas serves every district. Procedural brick when the atlas has not loaded.
 import { MANIFEST, art, type TileName } from './art';
 import type { Look } from './palette';
-import { CanvasCache, bayer, ctx2d, makeCanvas, ramp, release, rgb, rng, type Canvas, type G } from './kit';
+import { CanvasCache, bayer, ctx2d, hsv, makeCanvas, ramp, release, rgb, rng, type Canvas, type G } from './kit';
 
-export type Family = 'stone' | 'moss' | 'trim' | 'wood';
+type Family = 'stone' | 'moss' | 'trim';
 const FAMILY: Record<TileName, Family> = {
   plate: 'stone',
   diamond: 'trim',
-  hazard: 'stone',
   pipes: 'trim',
   concrete: 'stone',
   corrugated: 'stone',
@@ -19,16 +18,11 @@ const FAMILY: Record<TileName, Family> = {
   neontile: 'stone',
   mesh: 'trim',
 };
-/** Tiles whose bright saturated pixels keep a light of their own (neon grout, glowing veins, hazard paint):
+/** Tiles whose bright saturated pixels keep a light of their own (neon grout, glowing veins):
  *  those pixels take the district's hot ramp instead of its stone. */
-const GLOW: Partial<Record<TileName, true>> = { neontile: true, veins: true, hazard: true };
+const GLOW: Partial<Record<TileName, true>> = { neontile: true, veins: true };
 
 const cache = new CanvasCache(96);
-const HAZARD: Array<[number, number, number]> = [
-  [74, 52, 14],
-  [138, 98, 22],
-  [196, 148, 34],
-];
 
 // The atlas read back once on a CPU-backed scratch canvas: per-tile getImageData on a GPU canvas stalls (badly on
 // iPad), so every recolour slices this array instead.
@@ -62,23 +56,7 @@ function ramps(look: Look, dim = 0): Record<Family, Array<[number, number, numbe
     stone: ext(look.stone, 8),
     moss: ext(look.moss, 6),
     trim: ext(look.trim, 7),
-    wood: ext([look.wood[0], look.wood[1], look.wood[2], look.trim[1]], 7),
   };
-}
-
-function hsv(r: number, g: number, b: number): [number, number, number] {
-  const mx = Math.max(r, g, b),
-    mn = Math.min(r, g, b),
-    d = mx - mn;
-  let h = 0;
-  if (d > 0) {
-    if (mx === r) h = ((g - b) / d) % 6;
-    else if (mx === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h *= 60;
-    if (h < 0) h += 360;
-  }
-  return [h, mx ? d / mx : 0, mx / 255];
 }
 
 /** The tile recoloured for a district (TILE x TILE art px). `lift` shifts it lighter (+) or darker (-) by ramp steps;
@@ -118,25 +96,22 @@ export function tile(look: Look, name: TileName, lift = 0, dim = 0): Canvas {
     const r = d[i * 4],
       gg = d[i * 4 + 1],
       b = d[i * 4 + 2];
-    const [h, s] = hsv(r, gg, b);
+    const [h, s] = hsv([r, gg, b]);
     let f: Family = fam;
     // only real moss keeps its own ramp; warm specks in the stone stay stone
     if (fam === 'stone' && s > 0.3 && h >= 60 && h < 170) f = 'moss';
     const x0 = i % S,
       y0 = (i / S) | 0;
-    if (GLOW[name] && s > 0.45 && Math.max(r, gg, b) > 120 && hot) {
-      // a lit pixel: the district's neon (hazard paint stays a dull warning yellow-orange under the grime)
-      const hv = name === 'hazard' ? HAZARD : hot;
-      const k = Math.max(0, Math.min(hv.length - 1, Math.round(((lum[i] - lo) / span) * (hv.length - 1) + (bayer(x0, y0) - 0.5) * 0.5 - (dim > 0 ? 1 : 0))));
-      [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]] = hv[k];
+    if (GLOW[name] && s > 0.45 && Math.max(r, gg, b) > 120) {
+      // a lit pixel: the district's neon
+      const k = Math.max(0, Math.min(hot.length - 1, Math.round(((lum[i] - lo) / span) * (hot.length - 1) + (bayer(x0, y0) - 0.5) * 0.5 - (dim > 0 ? 1 : 0))));
+      [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]] = hot[k];
       d[i * 4 + 3] = 255;
       continue;
     }
     const ramp = R[f];
-    const x = i % S,
-      y = (i / S) | 0;
     const t = (lum[i] - lo) / span;
-    const v = t * (ramp.length - 1) + (bayer(x, y) - 0.5) * 0.55 + lift;
+    const v = t * (ramp.length - 1) + (bayer(x0, y0) - 0.5) * 0.55 + lift;
     const k = Math.max(0, Math.min(ramp.length - 1, Math.round(v)));
     const [cr, cg, cb] = ramp[k];
     d[i * 4] = cr;

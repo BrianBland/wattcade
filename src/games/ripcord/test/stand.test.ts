@@ -3,20 +3,13 @@ import { createGameSession, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
-import { layout } from '../render/layout';
-import type { CamView } from '../render/run/camera';
+import { bandOf } from './band';
 import { createDirector, type DirFrame } from '../render/run/director';
 import { CLEAR_HEAD, createLevel } from '../render/run/level';
 import { inside, topAt } from '../render/run/physics';
 import { HEAVY_ID, STAND_GAP } from '../render/run/stand';
 import { crackOf, shieldPose } from '../render/run/standDraw';
-import { PX, U } from '../render/run/tune';
 
-const view = (w = 1180, h = 820): CamView => {
-  const l = layout(w, h, { top: 0, left: 0, right: 0, bottom: 92 });
-  return { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - 92, l.y + l.world.bottom * l.scale), px: PX };
-};
-type V8 = { heavy: { id: number; at: number; landed: number; suit: string } | null; marked: number; felled: { at: number; by: string } | null };
 type Meet = { at: number; suit: string | null; seenBy: number; arrive: number; over: number; swings: Set<number>; end: string; phases: string[]; blows: number };
 
 /** Ride `minutes` from `from` with the director drawing every tick, and note how each heavy was met. */
@@ -30,21 +23,19 @@ function ride(o: { seed: number; minutes: number; from?: number; to?: number; v8
     simOpts: { minutes: o.minutes, v8: o.v8 ?? true, ...(o.autopilot ? { autopilot: o.autopilot } : {}) },
   });
   const d = createDirector();
-  const v = view();
+  const v = bandOf();
   s.step((o.from ?? 0) * 30);
   const meets: Meet[] = [];
   let cur: Meet | null = null,
     last = -1,
-    held = 0,
-    frames = 0;
+    held = 0;
   let prev: DirFrame | null = null;
   let still = 0;
   for (let i = 0; i < ((o.to ?? o.minutes * 60) - (o.from ?? 0)) * 30; i++) {
     s.step(1);
     const st = s.sim.snapshot() as State;
-    const f = d.frame(st as never, st.t, { dt: 1 / 30, motion: 1, view: v });
-    frames++;
-    const sim = (st as unknown as { v8: V8 | null }).v8;
+    const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view: v });
+    const sim = st.v8;
     if (sim?.heavy) held++;
     const b = f.stand;
     if (b) {
@@ -70,7 +61,7 @@ function ride(o: { seed: number; minutes: number; from?: number; to?: number; v8
     }
     prev = f;
   }
-  return { meets, held, frames, still, d };
+  return { meets, held, still };
 }
 
 describe('RIPCORD v8 heavies in the road', () => {

@@ -14,7 +14,7 @@ let floorU = 0;
 /** The smallest font this frame, in design units (layout.minFont). */
 export const setFloor = (u: number) => (floorU = u);
 /** A font size in design units, never under the floor (rounded up, so the floor never rounds below MIN_TEXT_PX). */
-export const fontU = (size: number) => (Math.ceil(Math.max(size, floorU) * 10) / 10).toFixed(1);
+const fontU = (size: number) => (Math.ceil(Math.max(size, floorU) * 10) / 10).toFixed(1);
 export function label(
   g: G,
   text: string,

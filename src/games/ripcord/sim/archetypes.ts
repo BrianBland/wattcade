@@ -57,7 +57,7 @@ export type Timing = {
   overOnS: number;
   surgeS: number;
 };
-export const TIMING: Readonly<Record<keyof Timing, readonly [def: number, lo: number, hi: number]>> = {
+const TIMING: Readonly<Record<keyof Timing, readonly [def: number, lo: number, hi: number]>> = {
   thresholdOnS: [45, 30, 52],
   vo2OnS: [30, 20, 40],
   sprintOnS: [8, 8, 12],
@@ -122,5 +122,5 @@ export const askFtp = (pace: Pace, u = 0.5, surge = false) =>
   surge ? PUSH.ftp : pace === 'ramp' ? PACES.ramp.ftp + (RAMP_TO - PACES.ramp.ftp) * u : PACES[pace].ftp;
 export const RAMP_TO = 1;
 /** Hard work for spacing: two hard stages need recovery between them. */
-export const HARD_FTP = 0.92;
+const HARD_FTP = 0.92;
 export const isHard = (pace: Pace) => (pace === 'ramp' ? RAMP_TO : PACES[pace].ftp) >= HARD_FTP;

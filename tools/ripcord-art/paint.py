@@ -12,9 +12,8 @@ render/paint/hires.ts); this script keeps the pixel-stage art only.
 Inputs (the gitignored Art Lab study `dev/art-lab/studies/ripcord/v4/paint/`, never committed): `astra/roofs-near.png`
 (split out of the rider's Midjourney mj/01) and the Grok tile sheets (`grok/tiles-*.png`).
 
-The near strip ships at the size the 2-px art grid needs, as lossy WebP plus an offline palette; at runtime the
-painter area-resamples it to the stage's own size, cuts a hard alpha and snaps it to that palette with a 4x4 ordered
-dither (plates.ts), so it lands on the art-pixel grid. Tiles stay hard-edged and lossless (36 px; recoloured per
+The near strip ships at the size the 2-px art grid needs, as lossy WebP; at runtime the painter scales it to the
+stage's own size as one flat ink with a hard alpha edge (art.ts), so it lands on the art-pixel grid. Tiles stay hard-edged and lossless (36 px; recoloured per
 district at runtime).
 """
 import argparse

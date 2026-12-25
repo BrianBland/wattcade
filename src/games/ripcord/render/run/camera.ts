@@ -1,11 +1,11 @@
 // The run camera (owner: Run): a wide follow (v5b: ~14 u across a landscape iPad, the hero 1/6 of the band), leads
 // along his travel (the faster he goes, the further left he sits), frames vertically toward where he is going (his
-// landing, his next victim, the foes ahead), zooms out WIDE_STEPS whole art pixels when a move cannot be framed, holds
+// landing, his next victim, the foes ahead), holds
 // still through hitstop and keeps a boss's whole body under the HUD panels. Every offset is × motionScale by the
 // caller. Pure: the caller passes the play band.
 import { damp } from '../../../../core/feel';
 import type { Camera, FoePlace, Framing, HeroPose } from './types';
-import { BOSS_GAP, HERO_DRAW, HORIZON_RISE, VIEW_H, VIEW_W, WIDE_STEPS } from './tune';
+import { BOSS_GAP, HERO_DRAW, HORIZON_RISE, VIEW_H, VIEW_W } from './tune';
 
 /** The render surface in CSS px: the play band runs from `top` (under the timeline strip) to `bottom` (above the
  *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`.
@@ -28,7 +28,7 @@ export type CamView = {
 /** The band the actors play in: from under the HUD's top to where the hero's ground must stop. */
 const footOf = (v: CamView) => v.foot ?? v.bottom;
 const focusOf = (v: CamView) => v.top + (footOf(v) - v.top) * (v.focus ?? FOCUS_AT);
-export type CamInput = {
+type CamInput = {
   dt: number;
   hero: HeroPose;
   /** Where the current air move comes down, if airborne. */
@@ -40,10 +40,9 @@ export type CamInput = {
   /** Hero speed (u/s). */
   speed: number;
   foes: readonly FoePlace[];
-  /** Juice shake in CSS px (already × motion), and a zoom punch to add (fraction, already × motion). */
+  /** Juice shake in CSS px (already × motion). */
   shakeX: number;
   shakeY: number;
-  punch: number;
   /** A boss to keep framed (boss stages): its feet, height and width (u). */
   boss?: { x: number; y: number; h: number; w: number };
   /** Hitstop: the whole presentation holds (the camera and its shake offset stay where the hit froze them). */
@@ -61,14 +60,14 @@ export type CamInput = {
 const FOOT_M = 0.32,
   HEAD_M = 0.3;
 /** Screen fraction the hero sits at, at rest and at full speed: the left-centre third, with the road ahead open. The
- *  follow leads by his smoothed speed (the spring's lag), so he really sits there (he drifted to 0.39-0.49 before). */
+ *  follow leads by his smoothed speed (the spring's lag), so he really sits there. */
 const HERO_AT = 0.36,
   HERO_AT_FAST = 0.3;
 /** The follow spring's rate (1/s); its steady lag at speed v is v / FOLLOW_K. */
 const FOLLOW_K = 6;
 /** Where the middle of the shot sits in the band (0 top, 1 bottom): a little low, so the hero plays in the darker
  *  stage band under the far plate's bright sky (Paint's play band, NOTES.md). */
-export const FOCUS_AT = 0.6;
+const FOCUS_AT = 0.6;
 /** The least screen fraction the hero keeps on his left when a boss pulls the frame forward. */
 const HERO_MIN = 0.14;
 /** v8 boss rooms: how fast the shot settles on the room (1/s), and how long its change of zoom takes (s). */
@@ -103,13 +102,11 @@ export const deckOf = (v: CamView, zoom: number, viewH: number) => footOf(v) - 0
 /** The Paint seam (`RunFrame.framing`): band edges, the settled floor line and the horizon in stage art px, and the
  *  world the stage shows, for art px per unit `u` (the camera's, or `baseU(v)` at rest). */
 export function framingOf(v: CamView, u = baseU(v)): Framing {
-  const band = v.bottom - v.top,
-    zoom = u * v.px;
+  const zoom = u * v.px;
   const ground = groundOf(v, zoom);
   return {
     u,
     worldW: v.w / zoom,
-    worldH: band / zoom,
     bandTop: v.top / v.px,
     bandBottom: v.bottom / v.px,
     groundY: ground / v.px,
@@ -142,9 +139,7 @@ export class RunCamera {
   y = 0;
   /** Art px per unit now (whole), and the zoom it settles to. */
   u = 0;
-  private uTarget = 0;
   private stepS = 0;
-  private wideS = 0;
   private cold = true;
   private last: Camera | null = null;
   /** The shake offset the hitstop froze on (the whole frame holds, the jolt included). */
@@ -178,12 +173,12 @@ export class RunCamera {
     this.held = null;
   }
 
-  update(p: CamInput, v: CamView): Camera & { punch: number; pull: number } {
+  update(p: CamInput, v: CamView): Camera & { pull: number } {
     let base = p.room ? baseU({ ...v, viewH: p.room.viewH, viewW: p.room.viewW }) : p.boss ? bossU(v, p.boss.h, p.boss.w) : baseU(v);
     if (this.cold || !this.u) this.u = base;
     if (p.frozen && this.last && !this.cold) {
       this.held ??= { x: p.shakeX, y: p.shakeY };
-      return { ...this.last, shakeX: this.held.x, shakeY: this.held.y, punch: p.punch, pull: this.pull };
+      return { ...this.last, shakeX: this.held.x, shakeY: this.held.y, pull: this.pull };
     }
     this.held = null;
     base = this.roomPull(!!p.room, base, p.dt, p.motion ?? 1);
@@ -213,17 +208,12 @@ export class RunCamera {
         hi = h2;
       }
     }
-    // Zoom out a step or two only when that span cannot fit; hold the wide shot a little after.
-    const need = (hi - lo + FOOT_M + HEAD_M) * base * v.px;
-    this.wideS = need > band ? 0.6 : Math.max(0, this.wideS - p.dt);
-    const extra = this.wideS > 0 ? Math.min(WIDE_STEPS, Math.ceil((need / band - 1) * base)) : 0;
-    this.uTarget = base - Math.max(0, extra);
     this.stepS -= p.dt;
-    if (this.u !== this.uTarget && this.stepS <= 0) {
-      this.u += this.u < this.uTarget ? 1 : -1;
+    if (this.u !== base && this.stepS <= 0) {
+      this.u += this.u < base ? 1 : -1;
       this.stepS = 0.08;
     }
-    if (this.u > base + 1 || this.u < base - WIDE_STEPS - 1) this.u = base;
+    if (Math.abs(this.u - base) > 1) this.u = base;
     const zoom = this.u * v.px;
     const viewW = v.w / zoom;
     // Horizontal: the hero left of centre, further left (more of the road ahead) the faster he goes.
@@ -268,8 +258,8 @@ export class RunCamera {
         deck = r.y + (deckOf(v, zoom, r.viewH) - v.bottom / 2) / zoom;
       this.x = first ? at : damp(this.x, at, ROOM_K, p.dt);
       this.y = first ? deck : damp(this.y, deck, ROOM_K, p.dt);
-      this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY, roll: 0 };
-      return { ...this.last, punch: p.punch, pull: this.pull };
+      this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY };
+      return { ...this.last, pull: this.pull };
     }
     this.outS += p.dt;
     this.x = Math.max(damp(this.x, tx, FOLLOW_K * Math.min(1, (this.outS + 0.1) / PULL_S), p.dt), bossFloor);
@@ -280,8 +270,8 @@ export class RunCamera {
       // (at a tower's wall he has no road ahead to show: the shot does not jump as he turns)
       maxX = h.x + viewW * 0.5 - 2.2 + 1.2 * (p.hall?.k ?? 0);
     this.x = Math.max(minX, Math.min(maxX, this.x));
-    this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY, roll: 0 };
-    return { ...this.last, punch: p.punch, pull: this.pull };
+    this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY };
+    return { ...this.last, pull: this.pull };
   }
 
   /** The zoom between the road and a room, eased by the final blit. Returns the art scale to draw at: widening takes it

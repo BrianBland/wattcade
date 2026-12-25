@@ -1,6 +1,6 @@
-import { CATALOG, LEAVE, MOD_TEETH, SOULS, cardAt, cardDef, type BuildState, type Mod } from './cards';
+import { LEAVE, MOD_TEETH, cardAt, cardDef, type BuildState, type Mod } from './cards';
 import { makeOffer } from './offers';
-import { isCompound, parentsOf, PARENTS, recipeAt, soulCounts } from './souls';
+import { isCompound, parentsOf, PARENTS, recipeAt, SOUL_LIST as souls, soulCounts } from './souls';
 import type {
   BuildEngine,
   BuildOptions,
@@ -14,35 +14,28 @@ import type {
   OfferKind,
   Rune,
   Soul,
-  Stage,
   Strike,
   StrikeTag,
   Tome,
 } from './types';
 
-// The build engine (audit §5, W1-B): souls, teeth, hands, strikes and the cards that bend them.
+// The build engine (audit §5): souls, teeth, hands, strikes and the cards that bend them.
 // Pure and deterministic: randomness comes only from the rng passed in. Nothing here can reach
 // the trainer, so two builds on the same ride produce the same trainer commands.
 
-export type { Soul, Mod };
-export const souls = SOULS;
 export const sockets = [
   { face: 'y', arrow: 'up' },
   { face: 'z', arrow: 'left' },
   { face: 'a', arrow: 'right' },
   { face: 'b', arrow: 'down' },
 ] as const;
-/** Legacy mutation lines, for the HUD. */
-export const mutations: Record<Mod, string> = Object.fromEntries(
-  CATALOG.filter((c) => c.kind === 'mutation' && !c.repeatable).map((c) => [c.name, c.short]),
-) as Record<Mod, string>;
 export const finishers: Record<Soul, string> = { Maw: 'Devour', Blood: 'Blood moon', Volt: 'Overload', Siren: 'Shatter' };
 
 /** One rerolled socket's draw edits: `add` grows the rider's own teeth, `remove` thins them. */
 type Edit = { add?: Soul; remove?: Soul };
 
 /** The rider's own teeth: the six base teeth, mutation teeth in the legacy order, then edits. */
-export function ownTeeth(mods: readonly Mod[], edits: readonly Edit[] = []): Soul[] {
+function ownTeeth(mods: readonly Mod[], edits: readonly Edit[] = []): Soul[] {
   const own: Soul[] = [...souls, 'Maw', mods.includes('Kennel') ? 'Maw' : 'Blood'];
   for (const mod of ['Speaker stack', 'Dynamo', 'Red tide', 'Copper', 'Spawn', 'Amplifier', 'Fangs', 'Conductor'] as const)
     if (mods.includes(mod)) own.push(...MOD_TEETH[mod]!);
@@ -67,19 +60,12 @@ export function draw(wheel: readonly Soul[], rng: () => number, discard?: Rune):
 }
 
 /** `form` drives the blade's shape and the strikes' (sim/forms.ts), `glow` its colours (0–2 souls). */
-export type Hand = HandResult & { passive: string; form: Rune | null; glow: Soul[] };
-const passives: Record<HandResult['name'], (lead: Soul) => string> = {
-  Quartet: () => 'Every pulse unleashes a swarm',
-  Triple: () => 'Faster pulses • cleave',
-  Rainbow: () => 'All four fire together',
-  'Two pair': () => 'Both pairs fire together',
-  Pair: (lead) => lead + ' hits twice as hard',
-};
+export type Hand = HandResult & { form: Rune | null; glow: Soul[] };
 /**
  * The blade's form: a compound carrying the lead (its other parent strongest first), else the lead.
  * A compound wears both parents' colours.
  */
-export function formFor(slots: readonly Rune[], lead: Soul): Rune {
+function formFor(slots: readonly Rune[], lead: Soul): Rune {
   const n = soulCounts(slots);
   let best: Rune = lead,
     score = -1;
@@ -94,7 +80,7 @@ export function formFor(slots: readonly Rune[], lead: Soul): Rune {
   return best;
 }
 /** The soul a rune strikes with: the lead when it carries it, else its first parent. */
-export const primaryOf = (r: Rune, lead?: Soul): Soul => {
+const primaryOf = (r: Rune, lead?: Soul): Soul => {
   const ps = parentsOf(r);
   return lead && ps.includes(lead) ? lead : ps[0];
 };
@@ -114,7 +100,7 @@ export function resolve(slots: readonly Rune[], recency: readonly number[] = [])
   const n = Math.min(4, count(lead));
   const make = (name: HandResult['name'], strength: number, partner?: Soul): Hand => {
     const form = formFor(slots, lead);
-    const hand: Hand = { name, strength, lead, count: n, mult: 1, notes: [], passive: passives[name](lead), form, glow: [...parentsOf(form)] };
+    const hand: Hand = { name, strength, lead, count: n, mult: 1, notes: [], form, glow: [...parentsOf(form)] };
     if (partner) hand.partner = partner;
     return hand;
   };
@@ -126,15 +112,15 @@ export function resolve(slots: readonly Rune[], recency: readonly number[] = [])
 }
 
 type Original = { soul: Soul; power: number; form?: Rune };
-export type BuildRules = {
+type BuildRules = {
   /** Banked rerolls one reroll spends. */
   rerollCost: number;
   /** Scale of each Rip detonation (length = number of detonations). */
   rip: readonly number[];
-  /** Extra Rip chain capacity for combat (W1-C). */
+  /** Extra Rip chain capacity for combat. */
   chainBonus: number;
 };
-export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
+export type Build = BuildEngine & {
   /** v8 arena: the wheel's two local teeth switch to a plate's suit at its bell (nothing else about the stage resets). */
   setLocal(soul: Soul): void;
   /** Restore a `save()` (live checkpoints). */
@@ -157,8 +143,6 @@ export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
   name(): string;
   /** What offers and `canWork` see. */
   state(): BuildState;
-  /** The damage budget: the best build's kills/min stay within this × a plain build's. */
-  killCeiling(): number;
   /** Owned card ids with aspect levels, for tests and reports. */
   owned(): ReadonlyArray<{ id: CardId; level: number }>;
   /** v4: tomes held this run (fusions and Rites), in the order read. */
@@ -171,7 +155,7 @@ export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
   riteStrikes(id: CardId, hand: Hand): Strike[];
   /**
    * v4 death (Stakes calls it): the run ends. Drops cards, relics, aspects, mutations, deck edits,
-   * tithes and tomes and returns the read tome ids for the codex. Ride counters (kills) stay.
+   * tithes and tomes and returns the read tome ids for the codex.
    */
   wipe(): CardId[];
 };
@@ -214,8 +198,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     titheElite = num('titheElite', 2, 0, 6, 1),
     titheRip = num('titheRip', 1, 0, 4, 1),
     debtBonus = num('debtCollector', 2, 0, 6, 1),
-    leaveTithes = num('leaveTithes', 3, 0, 8, 1),
-    killCeiling = num('buildKillCeiling', 1.5, 1, 3, 0.05);
+    leaveTithes = num('leaveTithes', 3, 0, 8, 1);
 
   const levels = new Map<CardId, number>(); // owned non-repeatable cards → aspect level (0 for others)
   const taken: CardId[] = []; // every take in order, including repeatable thinning
@@ -282,13 +265,13 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     const h: Hand & { virtual?: boolean } = { ...resolve(slots, rec) };
     const notes: string[] = [];
     if (h.name === 'Two pair' && owns('rusted-rosary')) {
-      Object.assign(h, { name: 'Triple', strength: 4, count: 3, passive: passives.Triple(h.lead) });
+      Object.assign(h, { name: 'Triple', strength: 4, count: 3 });
       notes.push('Rusted Rosary');
     }
     if (h.name === 'Rainbow' && owns('bent-halo')) {
       const pool = wheel();
       const rarest = [...souls].sort((a, b) => pool.filter((x) => x === a).length - pool.filter((x) => x === b).length)[0];
-      Object.assign(h, { name: 'Quartet', strength: 5, count: 4, lead: rarest, virtual: true, passive: passives.Quartet(rarest) });
+      Object.assign(h, { name: 'Quartet', strength: 5, count: 4, lead: rarest, virtual: true, form: rarest, glow: [rarest] });
       delete h.partner;
       notes.push('Bent Halo');
     } else if (h.name === 'Rainbow' && owns('black-mass')) {
@@ -300,8 +283,6 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       notes.push('Glass Reliquary');
     }
     h.notes = notes;
-    if (h.virtual) Object.assign(h, { form: h.lead, glow: [h.lead] });
-    else if (h.lead !== resolve(slots, rec).lead) Object.assign(h, { form: formFor(slots, h.lead), glow: [...parentsOf(formFor(slots, h.lead))] });
     return h;
   }
   const strength = (slots: readonly Rune[]) => hand(slots, [0, 0, 0, 0], false).strength;
@@ -586,8 +567,8 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     rolled,
     sacrifice,
     killed,
-    offer(kind: OfferKind, stage: Stage, rng: () => number): Offer | null {
-      return makeOffer(kind, stage, rng, { ...state(), slots: lastSlots, seal, size: offerSize(), lean: lean(), learned: learned() });
+    offer(kind: OfferKind, rng: () => number): Offer | null {
+      return makeOffer(kind, rng, { ...state(), slots: lastSlots, seal, size: offerSize(), lean: lean(), learned: learned() });
     },
     take,
     load(data) {
@@ -602,14 +583,6 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       districtKills = d.districtKills ?? 0;
       district = d.district ?? -1;
       seal = d.seal ?? null;
-    },
-    earn(n) {
-      tithes += Math.max(0, Math.round(n));
-    },
-    spend(n) {
-      if (n < 0 || n > tithes) return false;
-      tithes -= n;
-      return true;
     },
     reward(source, base) {
       const pay = base ?? (source === 'objective' ? titheObjective() : source === 'elite' ? titheElite() : titheRip());
@@ -643,9 +616,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       viewKey = key;
       const pool = wheel();
       return (viewed = {
-        cards: ownedCards().map(({ id, name, short, icon, rarity, family, kind }) =>
-          family ? { id, name, short, icon, rarity, family, kind } : { id, name, short, icon, rarity, kind },
-        ),
+        cards: ownedCards(),
         teeth: Object.fromEntries(souls.map((s) => [s, pool.filter((x) => x === s).length])) as Record<Soul, number>,
         tithes,
         odds: odds(slots),
@@ -682,7 +653,6 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       return [...aspects, ...rest].join(' · ') || 'None';
     },
     state,
-    killCeiling,
     owned: () => [...levels.entries()].map(([id, lv]) => ({ id, level: lv })),
     tomes,
     learned,
@@ -693,7 +663,5 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     riteStrikes,
     wipe,
   };
-  const engine: BuildEngine = build; // the §7 contract still holds
-  void engine;
   return build;
 }

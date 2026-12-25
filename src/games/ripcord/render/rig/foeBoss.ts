@@ -3,11 +3,13 @@
 // rider's Midjourney lineup: the Kennelmaster, `market-saint` = the Broker, `foundry-abbot` = the Foreman,
 // `ossuary-queen` = the Scrap Queen) breathe, crack, buckle, recoil and attack on a telegraphed lunge, and are cleaved
 // like the commons. Drawn at the origin (feet), `u` art px per unit.
+import { hash } from '../art';
 import type { BossView } from '../../sim/boss';
 import { hasArt, type ArtMode } from './foeArt';
 import { drawFx } from './fxAtlas';
-import { artBit, artHalf, artSprite } from './foeSprites';
+import { artHalf, artSprite } from './foeSprites';
 import { BossGait } from './foeBossWarp';
+import { gibs, smooth, star } from './temple';
 import { drawTemple, onClock, setTempleMotion } from './foeTemple';
 
 type G = CanvasRenderingContext2D;
@@ -20,9 +22,6 @@ export type BossPose = {
   slump: number;
   /** Seconds since the last hit landed on the show clock (-1 none recent): the stagger holds through a hitstop. */
   hitS: number;
-  /** Real seconds since the first frame that drew the hit (the one lighter frame is that frame alone; a hitstop never
-   *  stretches it). */
-  flashS?: number;
   phase: 'first' | 'second';
   /** Seconds since death (-1 alive). */
   dying: number;
@@ -35,8 +34,7 @@ export type BossPose = {
   leave?: 'limp' | 'strideOff';
   /** Leg phase in cycles from its world motion (`bossGait`); without it the legs shuffle in place. */
   gait?: number;
-  /** The sim's attack (`BossView.attack`): its kind, seconds since the wind-up began and the wind-up's length (the
-   *  slam lands at `s = wind`); without it each boss runs its own render-side loop. */
+  /** The sim's attack (`BossView.attack`): its kind, seconds since the wind-up began and the wind-up's length slam lands at `s = wind`). */
   attack?: { kind: string; s: number; wind: number };
   /** v8: beaten down, 0..1 (an elite sags onto its legs, head low; the War Temple kneels through `slump`). */
   down?: number;
@@ -51,20 +49,14 @@ export const setBossMotion = (m: number) => {
 /** The leg clock the renderer feeds with the boss's world x each frame (reset it when no boss is on stage). */
 export const bossGait = new BossGait();
 
-/** Map the sim's view to a pose. `hitAt` = sim time of the latest blow on the boss (an fx), else -1. `clock` drives
- *  the idle, telegraph and toll loop: pass the show clock (it stops in hitstop, so a freeze holds the boss too). */
-export function bossPoseOf(v: BossView, t: number, hitAt = -1, facing: 1 | -1 = -1, clock = t): BossPose {
-  // the blow's reaction runs on the show clock from the moment it landed, so the stagger, shake and chips hold in the
-  // hitstop with everything else (review iter 3, #10)
-  if (hitAt !== hitMemo.at) hitMemo = { at: hitAt, clock: clock - Math.max(0, t - hitAt), t0: t };
-  const hs = clock - hitMemo.clock;
-  const live = hitAt >= 0 && t - hitAt < 1.2 && hs < 0.8;
+/** Map the sim's view to a pose (the renderer sets `hitS` from the director's blow). `clock` drives the idle motion:
+ *  pass the show clock (it stops in hitstop, so a freeze holds the boss too). */
+export function bossPoseOf(v: BossView, t: number, facing: 1 | -1 = -1, clock = t): BossPose {
   return {
     t: clock,
     armor: v.armor,
     slump: v.slump,
-    hitS: live ? Math.max(0, hs) : -1,
-    flashS: live ? t - hitMemo.t0 : -1,
+    hitS: -1,
     // the War Temple's second phase is its organ loft and the chase
     phase: v.phase === 'second' || v.phase === 'organ' || v.phase === 'chase' ? 'second' : 'first',
     dying: v.slainAt >= 0 ? t - v.slainAt : -1,
@@ -83,16 +75,12 @@ function attackOf(v: BossView, t: number): { attack?: { kind: string; s: number;
   return s >= 0 && t < a.end ? { attack: { kind: a.kind, s, wind: Math.max(0.05, a.hit - a.at) } } : {};
 }
 
-
-let hitMemo = { at: -1, clock: 0, t0: 0 };
 /** The hit frame and hold modes: one lighter frame inside a white outline, then a pale outline through the hold.
- *  `flashS` < 0 means unknown (the renderer feeds only the director's `hitS`): then the tint lasts one DRAWN frame per
- *  blow (`tintFrames`), so neither a flurry (v5b #8: the Broker bleached for 1.8 s) nor a frozen show clock (the
+ *  The tint lasts one DRAWN frame per blow (`tintFrames`), so neither a flurry (v5b #8: the Broker bleached for 1.8 s) nor a frozen show clock (the
  *  Afterimage's hold, v6: the Temple bleached through the freeze) can stretch it. */
-export function bossHitMode(p: Pick<BossPose, 'hitS' | 'flashS'>, m = motion, drawn = 0): ArtMode {
+export function bossHitMode(p: Pick<BossPose, 'hitS'>, m = motion, drawn = 0): ArtMode {
   if (m <= 0 || p.hitS < 0) return 'plain';
-  const tint = p.flashS !== undefined && p.flashS >= 0 ? p.flashS < 0.034 : p.hitS < 0.034 && drawn <= 1;
-  return tint ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
+  return p.hitS < 0.034 && drawn <= 1 ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
 }
 /** Frames drawn since the latest blow per body (a blow = `hitS` falling back): renderer-side, one call per frame. */
 const tintMemo = new Map<string, { h: number; n: number }>();
@@ -107,20 +95,7 @@ export function tintFrames(key: string, hitS: number): number {
 }
 const hitMode = (p: BossPose, key: string) => bossHitMode(p, motion, tintFrames(key, p.hitS));
 
-const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
-const hash = (n: number) => {
-  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return v - Math.floor(v);
-};
 
-/** Pixel spark star. */
-function star(g: G, x: number, y: number, L: number, c = '#ffffff') {
-  x = Math.round(x);
-  y = Math.round(y);
-  g.fillStyle = c;
-  g.fillRect(x - L, y, L * 2 + 1, 1);
-  g.fillRect(x, y - L, 1, L * 2 + 1);
-}
 /** Jagged ink crack through a sprite (deterministic by seed). */
 function crack(g: G, x: number, y: number, len: number, seed: number) {
   g.fillStyle = '#14081a';
@@ -133,20 +108,6 @@ function crack(g: G, x: number, y: number, len: number, seed: number) {
     if (i % 4 === 3) g.fillRect(cx + (hash(seed * 3 + i) < 0.5 ? -1 : 1), cy, 1, 1);
   }
 }
-/** Gold chips knocked off by a hit (analytic ballistic in sprite px). */
-function chips(g: G, u: number, ox: number, oy: number, s: number, seed: number, names: string[], n: number) {
-  if (s < 0 || s > 0.9) return;
-  for (let i = 0; i < n; i++) {
-    const vx = (hash(seed + i) * 2 - 0.3) * 2.6 * u,
-      vy = -(1.5 + hash(seed + i * 7) * 2.5) * u,
-      gr = 14 * u;
-    const x = ox + vx * s,
-      y = Math.min(-2, oy + vy * s + 0.5 * gr * s * s);
-    const sp = artBit(names[i % names.length], u, s * (8 + i * 3));
-    if (sp) g.drawImage(sp.c, Math.round(x - sp.ax), Math.round(y - sp.ay));
-  }
-}
-
 /** Draw a boss at the origin (its feet), facing `pose.facing`. */
 export function drawBossRig(g: G, look: BossLook, pose: BossPose, u: number): void {
   if (!hasArt(look === 'archbishop' ? 'temple-1' : look)) return fallback(g, look, pose, u);
@@ -167,17 +128,12 @@ const CHIPS: Record<string, string[]> = {
   'market-saint': ['board1', 'plate0', 'lens1', 'cable0'],
 };
 /** An elite's telegraphed blow: a 0.6 s wind-up (reared back, crouched, its flavour glowing), a 0.45 s lunge, then
- *  recovery. Runs from the sim's attack event (structural `attack`) when it sends one, else every few seconds. */
-export const ELITE_ATTACK = { idle: 2.4, wind: 0.6, act: 0.45 } as const;
-export function eliteAttackS(p: Pick<BossPose, 't' | 'attack' | 'slump'>): number {
-  const L = ELITE_ATTACK.wind + ELITE_ATTACK.act;
-  if (p.attack) {
-    const s = onClock(p.attack, ELITE_ATTACK.wind);
-    return s >= 0 && s < L ? s : -1;
-  }
-  if (p.slump > 0.95) return -1;
-  const c = p.t % (ELITE_ATTACK.idle + L);
-  return c < ELITE_ATTACK.idle ? -1 : c - ELITE_ATTACK.idle;
+ *  recovery. Runs from the sim's attack event (structural `attack`). */
+const ELITE_ATTACK = { wind: 0.6, act: 0.45 } as const;
+export function eliteAttackS(p: Pick<BossPose, 'attack'>): number {
+  if (!p.attack) return -1;
+  const s = onClock(p.attack, ELITE_ATTACK.wind);
+  return s >= 0 && s < ELITE_ATTACK.wind + ELITE_ATTACK.act ? s : -1;
 }
 /** Where each elite's flavour fires (fractions of its sprite, facing +x). */
 const FLAVOUR: Record<string, readonly [number, number]> = {
@@ -204,7 +160,7 @@ function eliteFlavour(g: G, look: BossLook, s: number, x: number, y: number, u: 
   }
   if (a < 0) {
     // the telegraph: a ticking glint where the blow comes from, faster as it nears
-    if (Math.floor(s * (6 + s * 14)) % 2 === 0) star(g, x, y, Math.max(1, Math.round(u * 0.05)), '#ffd576');
+    if (Math.floor(s * (6 + s * 14)) % 2 === 0) star(g, x, y, Math.max(1, Math.round(u * 0.05)), '#ffd576', 1, '#ffd576');
     return;
   }
   if (look === 'market-saint') {
@@ -212,7 +168,7 @@ function eliteFlavour(g: G, look: BossLook, s: number, x: number, y: number, u: 
     for (const at of [0, 0.18]) {
       const q = a - at;
       if (q < 0 || q > 0.12) continue;
-      star(g, x, y, Math.round(u * 0.14 * (1 - q / 0.12)) + 1, '#ffd576');
+      star(g, x, y, Math.round(u * 0.14 * (1 - q / 0.12)) + 1, '#ffd576', 1, '#ffd576');
       g.fillStyle = '#ffe9b0';
       g.fillRect(Math.round(x + u * (0.3 + q * 30)), Math.round(y), Math.round(u * 0.5), 1);
     }
@@ -242,7 +198,7 @@ function elite(g: G, look: BossLook, p: BossPose, u: number) {
       g.restore();
     }
     g.globalAlpha = 1;
-    chips(g, u, 0, -spr.h * 0.5, d, 31, CHIPS[look], 9);
+    gibs(g, u, 0, -spr.h * 0.5, d, 31, 9, 2.6, 0.9, CHIPS[look], 0);
     return;
   }
   const second = p.phase === 'second';
@@ -312,7 +268,7 @@ function elite(g: G, look: BossLook, p: BossPose, u: number) {
     const f = FLAVOUR[look];
     eliteFlavour(g, look, as, -spr.ax + spr.w * f[0] + lean * spr.h * (1 - f[1]), -spr.ay + spr.h * f[1], u);
   }
-  chips(g, u, 0, -spr.h * 0.55, p.hitS, 7 + look.length, CHIPS[look], 5);
+  gibs(g, u, 0, -spr.h * 0.55, p.hitS, 7 + look.length, 5, 2.6, 0.9, CHIPS[look], 0);
   if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', 0, -spr.h * 0.55, u, { scale: 0.45, angle: Math.PI, alpha: 1 - p.hitS / 0.14 });
 }
 

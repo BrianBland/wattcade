@@ -14,17 +14,17 @@ import { heroBlade } from '../rig/heroDraw';
 import { isRune, soulsOf } from '../rig/heroBlade';
 import { HERO_DRAW } from '../run/tune';
 import { heroFace } from '../run/types';
-import { blit, bitmap, disc, fillPoly, line, px, ring, shadePoly, type Bitmap } from './pix';
+import { blit, bitmap, disc, line, px, ring, shadePoly, type Bitmap } from './pix';
 import { S, clamp01, foeById, hash, liveFoes, rise, step3, type Ctx, type G } from './ctx';
 
 export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
 /** A cast: `soul` is the strike drawn, `lead` the fx's own soul (a compound's other parent matches its swing by it). */
-export type SpellFx = { id: number; at: number; soul: Soul; power: number; lead?: Soul };
+type SpellFx = { id: number; at: number; soul: Soul; power: number; lead?: Soul };
 /** A victim this cast reaches: sim id, the render time it dies (or is struck), and where it was last seen. */
-export type Target = { id: number; at: number; x: number; y: number; dead: boolean; seen?: boolean };
+export type Target = { id: number; at: number; x: number; y: number; seen?: boolean };
 
 export const SPELL_LIFE: Record<Soul, number> = { Maw: 1.0, Volt: 0.9, Blood: 1.0, Siren: 1.05 };
-export const lifeOf = (f: SpellFx) => SPELL_LIFE[f.soul] * (f.power >= 5 ? 1.35 : 1);
+const lifeOf = (f: SpellFx) => SPELL_LIFE[f.soul] * (f.power >= 5 ? 1.35 : 1);
 
 const STAR: Bitmap = bitmap(['.y.', 'yly', '.y.']);
 
@@ -33,8 +33,7 @@ function castVictims(c: Ctx, f: SpellFx): Array<{ id: number; at: number }> {
   const out: Array<{ id: number; at: number }> = [];
   const soul = f.lead ?? f.soul;
   for (const st of c.frame.strikes) {
-    const hits = (st as { hits?: number[] }).hits;
-    if (st.soul !== soul || !hits || !hits.some((h) => Math.abs(h - f.at) < 1e-6)) continue;
+    if (st.soul !== soul || !st.hits?.some((h) => Math.abs(h - f.at) < 1e-6)) continue;
     for (const id of st.dead ?? []) out.push({ id, at: st.contactAt });
   }
   return out;
@@ -79,7 +78,7 @@ export abstract class Spell {
       for (const v of castVictims(c, this.f))
         if (!this.targets.some((t) => t.id === v.id)) {
           const p = foeById(c.frame, v.id);
-          if (p) this.targets.push({ id: v.id, at: v.at, x: p.x, y: p.y, dead: true, seen: true });
+          if (p) this.targets.push({ id: v.id, at: v.at, x: p.x, y: p.y, seen: true });
         }
     for (const t of this.targets) {
       const p = foeById(c.frame, t.id);
@@ -90,7 +89,7 @@ export abstract class Spell {
       }
     }
   }
-  abstract draw(c: Ctx, layer: 'back' | 'front'): void;
+  abstract draw(c: Ctx): void;
   /** He turned round (a tower's wall, run/tower.ts): what it laid down stays put, seen from the other side. */
   mirror(cx: number) {
     for (const q of this.targets) q.x = 2 * cx - q.x;
@@ -114,7 +113,7 @@ const JAW = { body: '#ffa630', hi: '#ffd58a', lo: '#c46a12', deep: '#5a2604', to
 const UPPER = [0, 0.06, 0.04, -0.3, 0.34, -0.44, 0.78, -0.36, 1.1, -0.18, 1.2, -0.02, 1.02, 0.03, 0.2, 0.05];
 const LOWER = [0, -0.02, 1.0, -0.02, 1.1, 0.05, 0.92, 0.2, 0.42, 0.28, 0.06, 0.2];
 type Bite = { id: number; at: number; x: number; y: number; dir: number; R: number; snaps: number };
-export const bitesFor = (power: number) => (power >= 3 ? 2 : 1);
+const bitesFor = (power: number) => (power >= 3 ? 2 : 1);
 /** 0 shut .. 1 wide at `a` s from the (first) contact. */
 export function jawOpen(a: number, snaps: number): number {
   if (a < -SNAP) return 0.6 + 0.4 * clamp01((a + GAPE) / (GAPE - SNAP));
@@ -133,8 +132,7 @@ export class MawSpell extends Spell {
     super.mirror(cx);
     for (const b of this.bites) (b.x = 2 * cx - b.x), (b.dir = -b.dir);
   }
-  draw(c: Ctx, layer: 'back' | 'front') {
-    if (layer !== 'front') return;
+  draw(c: Ctx) {
     this.track(c);
     const { frame, t, v, g } = c;
     for (const tg of this.targets)
@@ -202,7 +200,7 @@ function jaw(g: G, hx: number, hy: number, dir: number, Rp: number, rot: number,
   const to = (lx: number, ly: number): [number, number] => [hx + dir * (lx * cs - ly * sn) * Rp, hy + (lx * sn + ly * cs) * Rp];
   const pts: number[] = [];
   for (let i = 0; i < shape.length; i += 2) pts.push(...to(shape[i], shape[i + 1]));
-  for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) fillPoly(g, pts.map((p, i) => p + (i & 1 ? oy : ox)), JAW.deep);
+  for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) shadePoly(g, pts.map((p, i) => p + (i & 1 ? oy : ox)), () => JAW.deep);
   shadePoly(g, pts, (x, y) => {
     const dx = ((x + 0.5 - hx) * dir) / Rp,
       dy = (y + 0.5 - hy) / Rp;
@@ -225,7 +223,7 @@ function jaw(g: G, hx: number, hy: number, dir: number, Rp: number, rot: number,
     const a = to(lx - w, upper ? 0.02 : -0.01),
       b = to(lx + w, upper ? 0.02 : -0.01),
       tip = to(lx, L);
-    fillPoly(g, [a[0], a[1], b[0], b[1], tip[0], tip[1]], JAW.tooth);
+    shadePoly(g, [a[0], a[1], b[0], b[1], tip[0], tip[1]], () => JAW.tooth);
   }
 }
 
@@ -234,7 +232,7 @@ const SAW = { core: '#e8203a', hi: '#ff8a96', lo: '#8a0a22', tooth: '#ffd6dc' };
 const PROPS = new Set(['masonry', 'cage', 'mirror']);
 /** The saw's head runs SAW_SPEED u/s from the blade tip down the row; the line hangs SAW_STAY s after it has run, then
  *  draws in from the hero's end over SAW_FADE s. */
-export const SAW_SPEED = 40,
+const SAW_SPEED = 40,
   SAW_STAY = 0.14,
   SAW_FADE = 0.16;
 type SawNode = { id: number; x: number; y: number; d: number };
@@ -248,8 +246,7 @@ export class BloodSpell extends Spell {
     for (const n of this.nodes) n.x = 2 * cx - n.x;
     this.path = this.path.map(([x, y]) => [2 * cx - x, y]);
   }
-  draw(c: Ctx, layer: 'back' | 'front') {
-    if (layer !== 'front') return;
+  draw(c: Ctx) {
     this.track(c);
     const { frame, t, v, g } = c;
     if (!this.init && (t >= this.f.at - 0.02 || this.targets.length)) {
@@ -322,7 +319,7 @@ export class BloodSpell extends Spell {
     const n = this.huge ? 11 : 4 + Math.min(4, Math.round(this.f.power));
     const named = this.forced ? this.targets.map((q) => foeById(frame, q.id)).filter((p) => !!p) : [];
     const cast = new Set(this.targets.map((q) => q.id));
-    const list = (this.forced ? named : onStage(c).filter((p) => cast.has(p.id) || (!PROPS.has(p.kind) && (!(p as { armor?: boolean }).armor || p.kind === 'brute') && (p.x - h.x) * dir > -0.3)))
+    const list = (this.forced ? named : onStage(c).filter((p) => cast.has(p.id) || (!PROPS.has(p.kind) && (!p.armor || p.kind === 'brute') && (p.x - h.x) * dir > -0.3)))
       .sort((a, b) => Math.abs(a.x - h.x) - Math.abs(b.x - h.x))
       .slice(0, this.forced ? 32 : n)
       .sort((a, b) => (a.x - b.x) * dir);
@@ -446,8 +443,7 @@ export class VoltSpell extends Spell {
       at += HOP_S;
     }
   }
-  draw(c: Ctx, layer: 'back' | 'front') {
-    if (layer !== 'front') return;
+  draw(c: Ctx) {
     this.track(c);
     if (!this.init && (c.t >= this.f.at + 0.01 || this.targets.length)) {
       this.init = true;
@@ -568,7 +564,7 @@ export function drawScorch(c: Ctx, s: Scorch) {
     }
 }
 
-export const RING_SPEED = 15;
+const RING_SPEED = 15;
 export class SirenSpell extends Spell {
   ox = 0;
   oy = 0;
@@ -578,8 +574,7 @@ export class SirenSpell extends Spell {
     super.mirror(cx);
     this.ox = 2 * cx - this.ox;
   }
-  draw(c: Ctx, layer: 'back' | 'front') {
-    if (layer !== 'front') return;
+  draw(c: Ctx) {
     this.track(c);
     const { frame, t, v, g } = c;
     if (!this.init) {
@@ -656,7 +651,7 @@ export class SirenSpell extends Spell {
 
 /** The heal: crimson motes stream from what he devoured (else from round him) into his chest, then a pulse rings out
  *  from it and small crosses rise. Lasts MEND_S. */
-export const MEND_S = 0.75;
+const MEND_S = 0.75;
 export class MendSpell extends Spell {
   constructor(
     f: SpellFx,
@@ -671,8 +666,7 @@ export class MendSpell extends Spell {
     super.mirror(cx);
     if (this.from) this.from = { ...this.from, x: 2 * cx - this.from.x };
   }
-  draw(c: Ctx, layer: 'back' | 'front') {
-    if (layer !== 'front') return;
+  draw(c: Ctx) {
     const { g, v, t } = c;
     const a = t - this.f.at;
     if (a < 0 || a > MEND_S) return;

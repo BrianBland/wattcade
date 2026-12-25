@@ -7,14 +7,11 @@
 // Colour rule: Maw amber, Blood crimson, Volt cyan, Siren violet; a compound wears its two parents. Renderer-only
 // (canvas); the pure colour and tier helpers are safe anywhere.
 import sigilUrl from './sigils/sigils.webp';
+import { loadImage } from './paint/kit';
 import meta from './sigils/sigils.json';
 import type { Compound, Rune, Soul } from '../sim/types';
-import { COMPOUND_LIST, OPPOSITE, PARENTS, isCompound } from '../sim/souls';
+import { PARENTS, isCompound } from '../sim/souls';
 import { colors, ivory } from './art';
-
-export type { Compound, Rune };
-export { OPPOSITE, PARENTS, isCompound };
-export const COMPOUNDS: readonly Compound[] = COMPOUND_LIST;
 
 /** The souls a rune is made of (one for a soul, its two parents for a compound). */
 export const soulsOf = (r: Rune | string): readonly Soul[] => (isCompound(r as Rune) ? PARENTS[r as Compound] : [r as Soul]);
@@ -25,14 +22,11 @@ export function colorsOf(r: Rune | string): [string, string] {
   const s = soulsOf(r);
   return [colors[s[0]] ?? ivory, colors[s[s.length - 1]] ?? ivory];
 }
-/** A rune's colour for frame `k` of a two-tone chase (a compound alternates its parents). */
-export const chaseColor = (r: Rune | string, k: number) => colorsOf(r)[k & 1];
 
-type Meta = { cell: number; order: string[]; tiers: string[]; boldBelow: number; disc: number; screen: number; colors: Record<string, string> };
+type Meta = { cell: number; order: string[]; tiers: string[]; boldBelow: number; disc: number; screen: number };
 const M = meta as Meta;
-export const SIGIL_CELL = M.cell;
-export const SIGILS = M.order as Rune[];
-export type SigilTier = 'detail' | 'bold';
+const SIGILS = M.order as Rune[];
+type SigilTier = 'detail' | 'bold';
 /** The tier a sigil drawn `cssPx` CSS px across should use: the designed bold glyph below `boldBelow`. */
 export const tierFor = (cssPx: number): SigilTier => (cssPx < M.boldBelow ? 'bold' : 'detail');
 /** Device px a sprite is rendered at for a draw `devPx` across: steps of 8 (bounded cache churn), never above the cell. */
@@ -41,21 +35,11 @@ export const spriteSize = (devPx: number) => Math.max(8, Math.min(M.cell, Math.c
 let img: HTMLImageElement | null = null;
 let loading: Promise<void> | null = null;
 /** Load the atlas once (resolves without a DOM or on error; the vector runes stand in). */
-export function loadSigils(): Promise<void> {
-  if (loading) return loading;
-  loading = new Promise<void>((ok) => {
-    if (typeof Image === 'undefined') return ok();
-    const im = new Image();
-    im.onload = () => {
-      img = im;
-      ok();
-    };
-    im.onerror = () => ok();
-    im.src = sigilUrl;
-  });
-  return loading;
+function loadSigils(): Promise<void> {
+  return (loading ??= loadImage(sigilUrl).then((im) => {
+    img = im;
+  }));
 }
-export const sigilsReady = () => !!img;
 // The renderer chunk imports this module before its first frame: start the load right away.
 if (typeof Image !== 'undefined') void loadSigils();
 
@@ -170,10 +154,10 @@ export function drawSigil(
   x: number,
   y: number,
   size: number,
-  o: { tier?: SigilTier; variant?: SigilVariant; crop?: SigilCrop; css?: number } = {},
+  o: { tier?: SigilTier; crop?: SigilCrop } = {},
 ): boolean {
   const dev = size * deviceScale(g);
-  const spr = sigilSprite(rune, dev, o.variant, o.tier ?? tierFor(o.css ?? dev / cssRatio(g)), o.crop);
+  const spr = sigilSprite(rune, dev, 'normal', o.tier ?? tierFor(dev / cssRatio(g)), o.crop);
   if (!spr) return false;
   const smooth = g.imageSmoothingEnabled;
   g.imageSmoothingEnabled = true;

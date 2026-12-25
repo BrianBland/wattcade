@@ -7,7 +7,7 @@
 // Pure: no DOM, no clock but the frame's.
 import type { Kind } from '../../sim/types';
 import type { RunLevel } from './level';
-import { inside, topAt } from './physics';
+import { clamp, fr, inside, topAt } from './physics';
 import { doorNear, type Storey } from './tower';
 import { heroFace, type FoePlace, type FoeReaction, type HeroPose, type Solid, type Strike } from './types';
 import { bladeReach, HERO_DRAW, U } from './tune';
@@ -16,11 +16,11 @@ import { bladeReach, HERO_DRAW, U } from './tune';
 export type SimFoe = { id: number; x: number; kind: Kind; hp?: number; armor?: boolean; ally?: boolean; atk?: { at: number; hit: number } };
 /** Stakes (v5b): a foe winding up (sim `atk`) closes to this far in front of the hero (u) and swings so its smear
  *  lands on him at the sim's `hit` (blocked or dodged on cue, a hit off cue). */
-export const STRIKE_GAP = 0.85;
+const STRIKE_GAP = 0.85;
 const STRIKE_V = 7;
 /** Farthest (u) a winding-up foe lunges from to reach him (one farther off is brought in from the frame's edge). */
 const LUNGE_MAX = 8;
-export type PlaceInput = {
+type PlaceInput = {
   t: number;
   dt: number;
   travel: number;
@@ -83,9 +83,7 @@ const BAND: Partial<Record<Strike['kind'], [number, number]>> = {
 const DEFAULT_BAND: [number, number] = [-0.6, 0.6];
 /** A soul swing's victim farther than this from the blade (u) is the spell's to deliver, not the blade's. */
 export const SOUL_REACH = 3.2;
-const fr = (n: number) => n - Math.floor(n);
 const hash = (a: number, b = 0) => fr(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453);
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 type Leap = { strike: number; t0: number; x0: number; y0: number; ground: boolean; spell: boolean; ally: boolean; yank: boolean };
 type Hop = { at: number; tx: number; ty: number };
@@ -109,7 +107,6 @@ type Track = {
   goneAt: number;
   armor?: boolean;
   ally?: boolean;
-  seen: number;
   leap?: Leap;
   hop?: Hop;
   nextHop: number;
@@ -128,12 +125,11 @@ type Track = {
   door?: Placed['door'];
 };
 
-export interface Placer {
+interface Placer {
   place(p: PlaceInput, level: RunLevel): Placed[];
   /** A boss room turned round (run/arena.ts): every foe stays where it is on screen, seen from the other side. */
   mirror(c: number): void;
   reset(): void;
-  readonly size: number;
 }
 
 /** Standable tops at x (not buried under another solid), highest first. */
@@ -153,17 +149,17 @@ export function standable(level: RunLevel, x: number): Solid[] {
 }
 
 /** The least gap (u, feet to feet) a victim keeps from the hero at contact: his half width, half a hero-width of air
- *  and its own half width. He never wears a foe at the blade (v3-iter4 #1: he vanished into the brute). */
-export const CONTACT_GAP = 0.25 * HERO_DRAW + 0.3 + 0.3;
+ *  and its own half width. He never wears a foe at the blade (he vanished into the brute). */
+const CONTACT_GAP = 0.25 * HERO_DRAW + 0.3 + 0.3;
 /** How far ahead of the hero's feet a swing's victim stands at contact (the `order`-th victim a little further). */
-export const bladeAhead = (st: { reach?: number }, order: number) => {
+const bladeAhead = (st: { reach?: number }, order: number) => {
   const reach = bladeReach(st);
   return clamp(reach * 0.78 + order * 0.32, CONTACT_GAP, reach + 0.3);
 };
 
 /** Where a victim's feet must be when its swing connects: in front of the hero's predicted feet, inside the kind's
- *  band, on its own tier when that tier is there (else in the air: it leapt). Exported for tests. */
-export function bladePoint(
+ *  band, on its own tier when that tier is there (else in the air: it leapt). */
+function bladePoint(
   st: Pick<Strike, 'kind' | 'reach'>,
   hero: { x: number; y: number },
   face: 1 | -1,
@@ -302,7 +298,6 @@ export function createPlacer(): Placer {
             reaction: 'advance',
             since: p.t,
             goneAt: Infinity,
-            seen: p.t,
             nextHop: p.t + 1 + 2 * hash(e.id, 9),
           };
           const sf = surfaceFor(level, tr.x, lane);
@@ -333,7 +328,6 @@ export function createPlacer(): Placer {
         tr.atk = e.atk;
         tr.armor = e.armor;
         tr.ally = e.ally;
-        tr.seen = p.t;
         tr.goneAt = Infinity;
       }
       // Foes the sim no longer lists wait (in place) for their swing, then die or vanish.
@@ -431,7 +425,7 @@ export function createPlacer(): Placer {
             setReaction(tr, 'dead', death ?? p.t);
             tr.leap = undefined;
             // Its leap tracked the blade, so it moved with the hero: dying with that momentum it rode along beside him
-            // (v3-iter4 #8: the knight on the rope). It keeps a little carry and the blow throws it off him.
+            // (the knight on the rope). It keeps a little carry and the blow throws it off him.
             tr.vx = p.hero.vx * 0.2;
             tr.vy = Math.min(tr.vy, 0) * 0.3;
           }
@@ -624,9 +618,6 @@ export function createPlacer(): Placer {
     },
     reset() {
       tracks.clear();
-    },
-    get size() {
-      return tracks.size;
     },
   };
 }

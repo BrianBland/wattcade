@@ -8,6 +8,12 @@ export const ink = '#0b0d12',
 /** v4 soul colours (the colour rule): Maw amber, Blood crimson, Volt cyan, Siren violet. */
 export const colors: Record<Soul, string> = { Maw: '#ffa630', Blood: '#e8203a', Volt: '#45f0ff', Siren: '#b45cff' };
 const tau = Math.PI * 2;
+export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** Stable hash in [0, 1), for decoration. */
+export const hash = (n: number) => {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
 export function poly(g: G, c: string, ...xy: number[]) {
   g.fillStyle = c;
   g.beginPath();

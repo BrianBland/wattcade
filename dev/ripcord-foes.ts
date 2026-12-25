@@ -1,17 +1,17 @@
 // RIPCORD v3 Bestiary harness: every foe kind through every reaction on a two-tier test platform, drawn into a
 // low-res pixel stage and scaled up nearest-neighbour (as the run renderer will).
-//   /dev/ripcord-foes.html            showcase loop (idle → advance → attack → flinch → launched → cleaved)
+//   /dev/ripcord-foes.html            showcase loop (idle → advance → attack → flinch → cleaved)
 //   ?manual=1                          time moves only on window.__advance(ms) (strip capture)
 //   ?sheet=1                           every pose frame of every kind, for close inspection
 //   ?perf=1                            15 foes + continuous deaths; window.__perf = { avg, p95, frames } ms/frame
 //   ?boss=1                            the War Temple (boss=elites: the four elites) through their hit reactions
-//   ?boss=1&idle=1                     the War Temple unhurt: its stomp / barrage loop
+//   ?boss=1&idle=1                     the War Temple unhurt (add &atk= for its blows)
 //   ...&k=0.7&atk=stomp               pin the damage (0…1) and play a sim attack event every 2.4 s
 //   ...&walk=5.7                       its legs on the gait clock as if striding +x at 5.7 u/s (backing away)
 //   &px=3&u=36                         screen px per art px, art px per world unit
 //   &bg=lilac                          mid-lilac backdrop (value-separation check)
 //   ?temple=1                          the v6 War Temple rig (render/rig/temple.ts): five damage states side by side
-//   ...&anim=walk|windup|slam|recoil|break|fall|limp|strideOff|stand|blow   one anim looping (blow = windup → slam)
+//   ...&anim=walk|windup|slam|break|fall|limp|strideOff|stand|blow   one anim looping (blow = windup → slam)
 //   ?temple=sheet                      every anim × state at fixed seconds (a contact sheet)
 //   ?fodder=1                          Run's fodder (ledge) and breakables (floor) alive, then struck down in turn
 //                                      (odd ones trampled, no strike); &fodder=perf adds them to the perf count
@@ -63,7 +63,6 @@ const solids: Solid[] = [
 const chunk: LevelChunk = { x0: -10, x1: 30, solids, features: [], district: 'test', seed: 1 };
 const level: Level = {
   span: () => [chunk],
-  groundAt: (x) => Math.max(-Infinity, ...solids.filter((s) => x >= s.x0 && x <= s.x1).map((s) => s.top)),
 };
 const cam = { x: 5.5, y: 2.1 };
 const toStage = (x: number, y: number): [number, number] => [stage.width / 2 + (x - cam.x) * U, stage.height * 0.5 - (y - cam.y) * U];
@@ -112,7 +111,6 @@ const STEPS: Array<[number, FoeReaction]> = [
   [0.45, 'advance'],
   [1.15, 'attack'],
   [1.9, 'flinch'],
-  [2.25, 'launched'],
   [2.7, 'dead'],
 ];
 function showcase(t: number) {
@@ -128,15 +126,7 @@ function showcase(t: number) {
       y = L.y;
     if (lt > 0.45) x -= Math.min(0.7, lt - 0.45) * 0.35;
     let vx = 0,
-      vy = 0,
-      spin = 0;
-    if (r === 'launched') {
-      vx = 1.4;
-      vy = 5.5 - 20 * rs;
-      x += 1.4 * rs;
-      y += 5.5 * rs - 10 * rs * rs;
-      spin = rs * 9;
-    }
+      vy = 0;
     if (r === 'dead') {
       const ls = 0.45;
       x += 1.4 * ls;
@@ -144,7 +134,7 @@ function showcase(t: number) {
       vx = 1.4;
       vy = 5.5 - 20 * ls;
     }
-    foes.push({ id: L.id, kind: L.kind, x, y, solidId: 0, facing: -1, reaction: r, reactionS: rs, vx, vy, spin });
+    foes.push({ id: L.id, kind: L.kind, x, y, solidId: 0, facing: -1, reaction: r, reactionS: rs, vx, vy });
     const w = (1 + (i % 3)) as 1 | 2 | 3;
     strikes.push({ id: i * 2, kind: KINDS[i], startAt: i * 0.05 + 1.7, contactAt: i * 0.05 + 1.9, endAt: i * 0.05 + 2.1, weight: 1, victims: [L.id] });
     strikes.push({ id: i * 2 + 1, kind: KINDS[i], startAt: i * 0.05 + 2.5, contactAt: i * 0.05 + 2.7, endAt: i * 0.05 + 2.9, weight: w, victims: [L.id] });
@@ -159,7 +149,7 @@ function frameAt(t: number, foes: FoePlace[], strikes: Strike[]): RunFrame {
     hero: { x: -3, y: 0, vx: 4, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 },
     strikes,
     foes,
-    camera: { x: cam.x, y: cam.y, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 },
+    camera: { x: cam.x, y: cam.y, zoom: U * PX, shakeX: 0, shakeY: 0 },
     speed: 0.5,
     freeze: 0,
   };
@@ -249,7 +239,7 @@ function bossFrame(t: number) {
   list.forEach((b, i) => {
     const [sx, sy] = toStage(xs[i], 0);
     g.setTransform(1, 0, 0, 1, Math.round(sx), Math.round(sy));
-    // &idle=1: unhurt and unhit, to watch the stomp / barrage loop
+    // &idle=1: unhurt and unhit
     const idle = q.get('idle') === '1';
     const lt = idle ? 0 : t % LOOP;
     // &k=0.7: pin the damage sweep (0 whole … 1 heart bare); &atk=stomp|barrage|pulse: a sim attack event every 2.4 s
@@ -399,18 +389,18 @@ function benchFrame(t: number) {
 }
 
 // ---------- v6 War Temple rig ----------
-const ANIMS: TempleAnim[] = ['stand', 'walk', 'windup', 'slam', 'recoil', 'break', 'fall', 'limp', 'strideOff'];
+const ANIMS = ['stand', 'walk', 'windup', 'slam', 'break', 'fall', 'limp', 'strideOff'];
 function templeLook(state: TempleState, anim: string, tt: number): TempleLook {
-  const lenOf: Record<string, number> = { windup: TEMPLE_ANIM.windup + 0.5, slam: TEMPLE_ANIM.slam + 0.6, recoil: TEMPLE_ANIM.recoil + 0.5, break: TEMPLE_ANIM.break + 0.6, fall: TEMPLE_ANIM.fallDust + 0.8, blow: TEMPLE_ANIM.windup + TEMPLE_ANIM.slam + 1 };
+  const lenOf: Record<string, number> = { windup: TEMPLE_ANIM.windup + 0.5, slam: TEMPLE_ANIM.slam + 0.6, break: TEMPLE_ANIM.break + 0.6, fall: TEMPLE_ANIM.fallDust + 0.8, blow: TEMPLE_ANIM.windup + TEMPLE_ANIM.slam + 1 };
   const L = lenOf[anim] ?? 1e9;
   let s = tt % L;
-  let a = anim as TempleAnim;
+  let a = (anim === 'break' ? 'stand' : anim) as TempleAnim;
   if (anim === 'blow') {
     if (s < 0.6) a = 'stand';
     else if (s < 0.6 + TEMPLE_ANIM.windup) ((a = 'windup'), (s -= 0.6));
     else ((a = 'slam'), (s -= 0.6 + TEMPLE_ANIM.windup));
   }
-  return { layers: 0, max: 0, state, anim: a, s, facing: 1, t: tt, lost: anim === 'break' ? s : undefined };
+  return { state, anim: a, s, facing: 1, t: tt, lost: anim === 'break' ? s : undefined };
 }
 function templeFrame(tt: number) {
   g.fillStyle = '#1a1424';
@@ -426,7 +416,7 @@ function templeFrame(tt: number) {
     g.fillRect(0, floor, stage.width, 2);
     for (let st = 1 as TempleState; st <= 5; st = (st + 1) as TempleState) {
       const x = Math.round(stage.width * (0.08 + (st - 1) * (sheetMode ? 0.12 : 0.19)));
-      const sample = sheetMode ? ({ stand: 0.5, walk: 0.3, windup: 0.55, slam: 0.08, recoil: 0.12, break: 0.18, fall: 1.7, limp: 0.25, strideOff: 0.4 } as Record<string, number>)[anims[r]] : tt;
+      const sample = sheetMode ? ({ stand: 0.5, walk: 0.3, windup: 0.55, slam: 0.08, break: 0.18, fall: 1.7, limp: 0.25, strideOff: 0.4 } as Record<string, number>)[anims[r]] : tt;
       g.save();
       g.translate(x, floor);
       drawWarTemple(g, templeLook(st, anims[r], sample), tu);

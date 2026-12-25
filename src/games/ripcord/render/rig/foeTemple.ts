@@ -1,5 +1,5 @@
 // RIPCORD Bestiary: the archbishop fight's War Temple, mapped onto the v6 rig (temple.ts: the jointed walker with its
-// wind-up, slam, recoil, break and fall). This adapter turns the sim's BossView pose into a TempleLook: its damage
+// wind-up, slam and fall). This adapter turns the sim's BossView pose into a TempleLook: its damage
 // state from armour, slump and heart, its legs on the gait clock, the sim's STOMP (and a standing sweep) as the
 // wind-up and slam, the CANNON BARRAGE (0.6 s telegraph: three ports on its face glow; then five shells, each with a
 // muzzle flash, a recoil jolt and smoke, arcing out to burst on the ground ahead) over a planted stance, the bared
@@ -7,10 +7,10 @@
 import type { BossPose } from './foeBoss';
 import { drawFx } from './fxAtlas';
 import { artSprite } from './foeSprites';
-import { drawWarTemple, setWarTempleMotion, TEMPLE_ANIM, type TempleAnim } from './temple';
+import { star, drawWarTemple, setWarTempleMotion, TEMPLE_ANIM, type TempleAnim } from './temple';
 
 type G = CanvasRenderingContext2D;
-export type TempleAttack = 'stomp' | 'barrage' | 'pulse';
+type TempleAttack = 'stomp' | 'barrage' | 'pulse';
 /** Damage state 1..5: 1–3 standing (plates cracking with its armor), 4 kneeling once half its knees crack, 5 its heart
  *  bared from the organ loft on (`phase` second) or when its armor is all but gone. The sim's `heart` is 1 − armor, so
  *  it alone would skip the cracked and kneeling states. */
@@ -27,46 +27,12 @@ export const TEMPLE_ATTACK: Record<TempleAttack, { wind: number; act: number }> 
   barrage: { wind: 0.6, act: 1.0 },
   pulse: { wind: 0.6, act: 0.5 },
 };
-/** The render-side loop per state until the sim sends attack events (idle seconds, then the attack). */
-const LOOPS: Record<'stand' | 'kneel' | 'heart', ReadonlyArray<readonly [number, TempleAttack]>> = {
-  stand: [
-    [2.0, 'stomp'],
-    [1.5, 'barrage'],
-  ],
-  kneel: [[1.8, 'barrage']],
-  heart: [[1.2, 'pulse']],
-};
-/** Where the War Temple is in its attack loop at `t` (show clock): the attack and seconds since its telegraph began,
- *  or null while idle. */
-export function templeCycle(state: number, t: number): { kind: TempleAttack; s: number } | null {
-  const loop = LOOPS[state >= 5 ? 'heart' : state === 4 ? 'kneel' : 'stand'];
-  const T = loop.reduce((n, [idle, k]) => n + idle + TEMPLE_ATTACK[k].wind + TEMPLE_ATTACK[k].act, 0);
-  let c = ((t % T) + T) % T;
-  for (const [idle, k] of loop) {
-    if (c < idle) return null;
-    c -= idle;
-    const d = TEMPLE_ATTACK[k].wind + TEMPLE_ATTACK[k].act;
-    if (c < d) return { kind: k, s: c };
-    c -= d;
-  }
-  return null;
-}
-
 let motion = 1;
 export const setTempleMotion = (m: number) => {
   motion = m;
   setWarTempleMotion(m);
 };
 const step = (k: number, n: number) => Math.min(1, Math.floor(k * n + 1e-6) / n); // drawn in n steps
-function star(g: G, x: number, y: number, L: number, c: string, core = '#ffffff') {
-  x = Math.round(x);
-  y = Math.round(y);
-  g.fillStyle = c;
-  g.fillRect(x - L, y, L * 2 + 1, 1);
-  g.fillRect(x, y - L, 1, L * 2 + 1);
-  g.fillStyle = core;
-  g.fillRect(x, y, 1, 1);
-}
 /** Muzzle ports on its face (fractions of the sprite, facing +x). */
 const PORTS: ReadonlyArray<readonly [number, number]> = [
   [0.9, 0.3],
@@ -82,16 +48,14 @@ export function onClock(a: { s: number; wind: number }, wind: number): number {
 }
 
 /** Which attack plays: the sim's (`BossPose.attack`: stomp, barrage, sweep; the sweep is the heart's pulse once it
- *  kneels, else a stomp) on the art's clock, else the render-side loop. */
+ *  kneels, else a stomp) on the art's clock, or none. */
 export function templeAttackOf(p: BossPose, state: number): { kind: TempleAttack; s: number } | null {
-  if (p.attack) {
-    const q = p.attack.kind;
-    const k: TempleAttack = q === 'barrage' ? 'barrage' : q === 'sweep' && state >= 4 ? 'pulse' : q === 'pulse' ? 'pulse' : 'stomp';
-    const A = TEMPLE_ATTACK[k];
-    const s = onClock(p.attack, A.wind);
-    return s >= 0 && s < A.wind + A.act ? { kind: k, s } : null;
-  }
-  return p.slump > 0.95 ? null : templeCycle(state, p.t);
+  if (!p.attack) return null;
+  const q = p.attack.kind;
+  const k: TempleAttack = q === 'barrage' ? 'barrage' : q === 'sweep' && state >= 4 ? 'pulse' : q === 'pulse' ? 'pulse' : 'stomp';
+  const A = TEMPLE_ATTACK[k];
+  const s = onClock(p.attack, A.wind);
+  return s >= 0 && s < A.wind + A.act ? { kind: k, s } : null;
 }
 
 /** The archbishop's anim for a pose: the fall once slain, the stomp and pulse as wind-up → slam, a planted stance
@@ -112,7 +76,7 @@ export function drawTemple(g: G, p: BossPose, u: number): void {
   if (p.dying > TEMPLE_ANIM.fallDust) return;
   const state = templeState(p);
   const { anim, s, atk } = templeAnimOf(p, state);
-  drawWarTemple(g, { layers: 0, max: 0, state, anim, s, facing: p.facing, t: p.t, gait: p.gait ?? p.t * 0.6, hitS: p.hitS, flashS: p.flashS }, u);
+  drawWarTemple(g, { state, anim, s, facing: p.facing, t: p.t, gait: p.gait ?? p.t * 0.6, hitS: p.hitS }, u);
   if (!atk || atk.kind === 'stomp') return;
   const spr = artSprite(`temple-${state}`, u);
   if (!spr) return;
@@ -148,7 +112,7 @@ function ports(g: G, s: number, ox: number, oy: number, W: number, H: number, u:
       const a = s - A.wind;
       const shot = Math.floor(a / 0.18);
       const f = a - shot * 0.18;
-      if (shot < 5 && shot % 3 === i && f < 0.06 && motion) star(g, L + 2, y, f < 0.033 ? 3 : 2, '#ffb040');
+      if (shot < 5 && shot % 3 === i && f < 0.06 && motion) star(g, L + 2, y, f < 0.033 ? 3 : 2, '#ffb040', 1);
       else {
         g.fillStyle = '#ff7a1a';
         g.fillRect(L - 1, y, 2, 1);

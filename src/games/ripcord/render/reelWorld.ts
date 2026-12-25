@@ -1,10 +1,9 @@
 import type { State } from '../sim/game';
-import { passTimes, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
-import { ivory, red as DANGER } from './art';
+import { clamp01, ivory, red as DANGER } from './art';
 import { colorOf } from './sigils';
 import type { Layout, Rect } from './layout';
-import { BURN_S, burnsOf, decidingOf, dreadOf, landingOf, payoffTier, type Landing } from './reels';
+import { BURN_S, burnsOf, decidingOf, dreadOf, landingOf, payoffTier, tickPulse, type Landing } from './reels';
 import { DECK_PX, IRON, PixelLayer, mix } from './reelsArt';
 
 // The world answers the reels (deck-owned). Nothing is drawn from the HUD into the world: the tease
@@ -18,7 +17,6 @@ import { DECK_PX, IRON, PixelLayer, mix } from './reelsArt';
 type G = CanvasRenderingContext2D;
 /** The hero's hood in design units and a focus radius (renderer: from `heroFocus`). */
 export type HeroMark = { x: number; y: number; r: number };
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const layer = new PixelLayer();
 export function disposeReelWorld() {
   layer.release();
@@ -27,7 +25,7 @@ export function disposeReelWorld() {
 /** Seconds the payoff plays, by tier (1 pair … 4 jackpot quartet). */
 export const payoffS = (tier: number) => 0.7 + 0.18 * tier;
 /** Coins per matched window, by tier. */
-export const coinsPer = (tier: number) => [0, 3, 6, 9, 13][Math.max(0, Math.min(4, tier))];
+const coinsPer = (tier: number) => [0, 3, 6, 9, 13][Math.max(0, Math.min(4, tier))];
 
 /** Is there anything for the world to show at this moment? (cheap; the HUD skips the layer otherwise). */
 export function worldActive(s: Pick<State, 't' | 'reels' | 'slots'>): boolean {
@@ -98,12 +96,12 @@ const IVORY = rgbOf(ivory);
 const DEAD = rgbOf(IRON[3]);
 
 /** What the hero's halo shows for the reels this frame: a tint (or none) and the notch count it ratchets to. */
-export type HaloDrive = { tint: { c: [number, number, number]; k: number } | null; tick: number | null };
+type HaloDrive = { tint: { c: [number, number, number]; k: number } | null; tick: number | null };
 
 /** How long a landing plays on the halo: a flash, a fast ratchet, then the soul colour fades (by tier). */
 export const haloHoldS = (tier: number) => 0.28 + 0.1 * tier;
 /** Notches the halo spins on a landing, by tier: the bigger the hand, the more it turns. */
-export const haloSpin = (tier: number) => 1 + tier;
+const haloSpin = (tier: number) => 1 + tier;
 /** Seconds between the landing ratchet's notches. */
 const SPIN_STEP = 0.045;
 
@@ -152,7 +150,7 @@ export function haloDrive(s: Pick<State, 't' | 'reels' | 'slots'>, motion: numbe
 
 export type Mote = { x: number; y: number; head: boolean; alpha: number };
 /** Motes the halo sheds on a landing, by tier (a pair sheds a few, a jackpot a crown of them). */
-export const motesPer = (tier: number) => [0, 5, 9, 13, 18][Math.max(0, Math.min(4, tier))];
+const motesPer = (tier: number) => [0, 5, 9, 13, 18][Math.max(0, Math.min(4, tier))];
 /**
  * Soul-coloured motes bursting off the halo when a set lands, in art px about the halo centre: a ring
  * thrown outward that slows and drifts up, blinking out. Pure (tested): depends only on the landing.
@@ -223,24 +221,10 @@ export function embersOf(s: Pick<State, 't' | 'reels'>, halo: { x: number; y: nu
   return out;
 }
 
-const ticks = new WeakMap<Reel, number[]>();
-function tickPulse(r: Reel, t: number): { k: number; n: number } {
-  let list = ticks.get(r);
-  if (!list) ticks.set(r, (list = passTimes(r)));
-  let last = r.start,
-    n = 0;
-  for (const at of list)
-    if (at <= t) {
-      last = at;
-      n++;
-    }
-  return { k: clamp01(1 - (t - last) / 0.12), n };
-}
-
 /* ------------------------------------------------------------------ the dim */
 
 /** The dim's posterized steps outward from the hero: clear inside, then flat alpha bands (v6: no checker dither). */
-export const DIM_STEPS = [0, 0.1, 0.18, 0.26, 0.34] as const;
+const DIM_STEPS = [0, 0.1, 0.18, 0.26, 0.34] as const;
 const DIM_INK = '#06030c';
 
 /**
@@ -309,7 +293,6 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
   const dec = decidingOf(s);
   const land = landingOf(s);
   if (dec) {
-    // The world falls back round the hero in flat posterized steps (no hero on stage: a plain vignette).
     // A wide vignette leaning toward him (never an iris round him: review iter 3, discs and circles):
     // only the stage's edges and corners dim.
     const cx = h ? Math.max(0.38 * W, Math.min(0.62 * W, h.x)) : W / 2;
@@ -365,15 +348,14 @@ export function deckWashK(land: Landing | null, motion: number): number {
   const fall = clamp01(1 - land.age / (0.3 + 0.06 * tier));
   return rise * fall * (0.12 + 0.045 * tier) * (motion ? 1 : 0.4);
 }
-export function deckWash(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: Layout, motion: number): number {
+export function deckWash(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: Layout, motion: number) {
   const land = landingOf(s);
   const k = deckWashK(land, motion);
-  if (k <= 0 || !land?.soul) return 0;
+  if (k <= 0 || !land?.soul) return;
   g.save();
   g.globalCompositeOperation = 'lighter';
   g.globalAlpha = k;
   g.fillStyle = colorOf(land.soul);
   g.fillRect(l.deck.x, l.deck.y, l.deck.w, l.deck.h);
   g.restore();
-  return k;
 }

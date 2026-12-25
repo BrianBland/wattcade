@@ -25,14 +25,13 @@ export const DODGE: Record<AttackKind, Dodge | null> = {
 /** Seconds before the slam the answer starts (a hop peaks at the slam; a roll is low through it). */
 export const DODGE_LEAD: Record<Dodge, number> = { hop: 0.27, roll: 0.16 };
 /** The slam's camera kick (CSS px at motion 1) and how long it rings (s). */
-export const SLAM_KICK = 5;
-export const SLAM_RING = 0.32;
+const SLAM_KICK = 5;
+const SLAM_RING = 0.32;
 /** How long the slam's crest / impacts draw after `hit` (s). */
-export const SLAM_SHOW = 0.45;
+const SLAM_SHOW = 0.45;
 
 export type SlamView = {
   kind: AttackKind;
-  n: number;
   phase: 'windup' | 'slam' | 'punish';
   /** windup: 0..1 to the slam; slam/punish: seconds since it. */
   k: number;
@@ -43,23 +42,20 @@ export type SlamView = {
   y: number;
   /** Where volleys and grabs land (world x on `y`). */
   marks: readonly number[];
-  /** The hero's answer (on cue), or null (off cue: he is clipped; a summon: nothing to dodge). */
-  dodge: Dodge | null;
 };
 
 /** The slam view for this frame, or null between attacks. `front`/`floor`: the boss's front edge and the ground it
  *  stands on (a wave runs along it); `heroX`: his feet now; `atHit`: where the plan puts his feet at the slam. */
-export function slamView(a: Attack | null | undefined, t: number, front: number, floor: number, heroX: number, atHit: { x: number; y: number }, onCue: boolean): SlamView | null {
+export function slamView(a: Attack | null | undefined, t: number, front: number, floor: number, heroX: number, atHit: { x: number; y: number }): SlamView | null {
   if (!a || a.kind === 'summon' || t < a.at || t > a.end) return null;
   const phase: SlamView['phase'] = t < a.hit ? 'windup' : t - a.hit < SLAM_SHOW ? 'slam' : 'punish';
   const k = phase === 'windup' ? Math.min(1, (t - a.at) / Math.max(0.05, a.hit - a.at)) : t - a.hit;
-  const d = DODGE[a.kind];
-  const wave = d === 'hop';
+  const wave = DODGE[a.kind] === 'hop';
   // A wave reaches from the boss to a stride behind him; a volley brackets where he will be at the slam.
   const x1 = Math.min(front - 0.4, heroX - 1.2);
   const hx = atHit.x;
   const marks = wave ? [] : a.kind === 'barrage' ? [hx - 0.9, hx + 0.1, hx + 1.1] : [hx + 0.2];
-  return { kind: a.kind, n: a.n, phase, k, x0: front, x1, y: wave ? floor : atHit.y, marks, dodge: onCue ? d : null };
+  return { kind: a.kind, phase, k, x0: front, x1, y: wave ? floor : atHit.y, marks };
 }
 
 /** The slam's camera kick (CSS px), alternating and decaying over `SLAM_RING`. */

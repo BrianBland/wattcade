@@ -103,7 +103,6 @@ const directed = ([20, 32, 45] as const).flatMap((minutes) =>
       } else if (s.surges || s.captures || s.archbishop === 'Slain') fail.push('Free bonus');
       if (script === 'idle' && (s.score || s.awakenings)) fail.push('Idle rewards');
       if (s.rerolls || s.sacrifices || s.placed) fail.push('Spent a hand without rider input');
-    if (s.burns || s.fusions || s.rites) fail.push('Souls burned, fused or cast without rider input');
       if (s.burns || s.fusions || s.rites) fail.push('Souls burned, fused or cast without rider input');
       return fail;
     },
@@ -128,13 +127,11 @@ const stakes = [3, 7].flatMap((seed) =>
         const fail: string[] = [];
         const deaths = Number(s.deaths),
           blinds = Number(s.blinds);
-        const byBlind = run.events.filter((e) => e.type === 'ripcord-death' && e.data?.cause !== 'health').length;
         const ended = run.events.filter((e) => e.type === 'ripcord-blind-cleared' || e.type === 'ripcord-blind-failed').length;
         const endings = run.events.filter((e) => e.type === 'ripcord-ending');
         if (!run.isOver) fail.push('Ride did not end');
         if (ended !== BLINDS_32) fail.push(ended + ' blinds ended, not ' + BLINDS_32);
         if (Number(s.runs) !== deaths + 1) fail.push('runs ' + s.runs + ' after ' + deaths + ' deaths');
-        if (byBlind) fail.push('Hanged for a blind ' + byBlind + '×');
         if (endings.length !== 1 || String(endings[0].data?.ending) !== String(s.ending).toLowerCase()) fail.push('Ending ' + s.ending + ' (' + endings.length + ' events)');
         const slain = run.events.filter((e) => e.type === 'ripcord-boss').length;
         if (slain !== (s.ending === 'Fallen' ? 1 : 0)) fail.push('War Temple slain ' + slain + '× with ending ' + s.ending);

@@ -2,9 +2,9 @@ import type { State } from '../sim/game';
 import { brakeAt, passTimes, reelPos, reelSpeed, type Reel } from '../sim/reel';
 import type { Compound, Rune, Soul } from '../sim/types';
 import { PARENTS, isCompound, opposes, soulOfRune } from '../sim/souls';
-import { gold, ivory, red } from './art';
-import { colorOf, colorsOf } from './sigils';
-import { STEEL, BUTTON, IRON, bulb, mix, px, resOf, rivet, runeSprite, type RuneVariant } from './reelsArt';
+import { clamp01, gold, hash, ivory, red } from './art';
+import { colorOf, colorsOf, deviceScale, type SigilVariant } from './sigils';
+import { STEEL, BUTTON, IRON, bulb, mix, px, rivet, runeSprite } from './reelsArt';
 import { drawSeal, sealRim } from './v8Hud';
 import type { Seal } from './v8View';
 
@@ -18,17 +18,15 @@ import type { Seal } from './v8View';
 // windows and the hand's name punches in on the deck.
 
 type G = CanvasRenderingContext2D;
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/** Seconds a landing keeps flashing, and a completed set keeps its beam. */
-export const STAMP_S = 0.36,
-  WIN_S = 1.4,
+/** Seconds a completed set keeps its beam. */
+export const WIN_S = 1.4,
   BOUNCE_S = 0.28;
 /** Drum geometry: half the window spans `VIEW` of the drum's arc; runes sit `STEP` apart on it. */
 const VIEW = (62 * Math.PI) / 180,
   STEP = (46 * Math.PI) / 180;
 
-export type ReelLook = {
+type ReelLook = {
   reel: Reel | null;
   spinning: boolean;
   /** Strip position in runes, bounce included. */
@@ -158,10 +156,6 @@ export function burnsOf(s: Pick<State, 't' | 'reels'> & { fx?: State['fx'] }): B
     if (w < 0) continue;
     out.push({ index, with: w, age, rune: f.soul, other: f.rune });
   }
-  for (const r of s.reels ?? []) {
-    if (!r?.burn || s.t < r.stop || s.t - r.stop > BURN_S || out.some((b) => b.index === r.index)) continue;
-    out.push({ index: r.index, with: r.burn.with, age: s.t - r.stop, rune: r.strip[r.land] });
-  }
   return out;
 }
 
@@ -213,7 +207,7 @@ export function heldLook(look: ReelLook, held: boolean): ReelLook {
  * landing lit (the newest reel completed it, or a jackpot made any set) and how long ago it landed.
  * Null while any reel turns or after WIN_S.
  */
-export function winOf(s: Pick<State, 't' | 'reels' | 'slots'>): { sets: { soul: Soul; sockets: number[] }[]; hit: Soul | null; age: number; jackpot: boolean } | null {
+export function winOf(s: Pick<State, 't' | 'reels' | 'slots'>): { reel: Reel; sets: { soul: Soul; sockets: number[] }[]; hit: Soul | null; age: number; jackpot: boolean } | null {
   if (anySpinning(s)) return null;
   let newest: Reel | null = null;
   for (const r of s.reels ?? []) if (r && (!newest || r.stop > newest.stop)) newest = r;
@@ -221,7 +215,6 @@ export function winOf(s: Pick<State, 't' | 'reels' | 'slots'>): { sets: { soul: 
   const age = s.t - newest.stop;
   if (age > WIN_S) return null;
   const sets: { soul: Soul; sockets: number[] }[] = [];
-  // Compounds draw as their first parent until the deck has compound sigils.
   const shown = s.slots.map(soulOfRune);
   for (const soul of new Set(shown)) {
     const sockets = shown.flatMap((v, i) => (v === soul ? [i] : []));
@@ -231,7 +224,7 @@ export function winOf(s: Pick<State, 't' | 'reels' | 'slots'>): { sets: { soul: 
   const jackpot = newest.kind === 'jackpot';
   const mine = shown[newest.index];
   const hit = mine === soulOfRune(newest.strip[newest.land]) && sets.some((x) => x.soul === mine) ? mine : jackpot && sets.length ? sets[0].soul : null;
-  return { sets, hit, age, jackpot };
+  return { reel: newest, sets, hit, age, jackpot };
 }
 
 /** The hand name's punch after the last landing hits a set: a scale ≥ 1 and a flash 0..1. */
@@ -264,9 +257,7 @@ export type Landing = {
 export function landingOf(s: Pick<State, 't' | 'reels' | 'slots'>): Landing | null {
   const w = winOf(s);
   if (!w) return null;
-  let newest: Reel | null = null;
-  for (const r of s.reels ?? []) if (r && (!newest || r.stop > newest.stop)) newest = r;
-  if (!newest) return null;
+  const newest = w.reel;
   const target = newest.strip[newest.land];
   const miss = !!newest.stake && !!newest.match && newest.match !== target && newest.kind !== 'jackpot';
   const set = w.hit ? w.sets.find((x) => x.soul === w.hit) : undefined;
@@ -301,7 +292,7 @@ const GHOST_A = [0.5, 0.32, 0.18];
  * fine pixels, so the slowest crawl still moves every frame. `glow` backlights the drum in a set's
  * colour (0..1); `flash` floods it for the landing burst.
  */
-export function drawDrum(
+function drawDrum(
   g: G,
   win: Win,
   look: ReelLook,
@@ -309,7 +300,7 @@ export function drawDrum(
   motion: number,
   glow: { c: string; k: number } | null = null,
   landing: 'hit' | 'miss' | 'plain' = 'plain',
-  pay: { variant?: RuneVariant; scale?: number; hide?: boolean; rune?: Rune } | null = null,
+  pay: { variant?: SigilVariant; scale?: number; hide?: boolean; rune?: Rune } | null = null,
 ) {
   const { x, y, w, h } = win;
   const R = h / 2 / Math.sin(VIEW);
@@ -319,7 +310,7 @@ export function drawDrum(
   g.rect(x, y, w, h);
   g.clip();
   // The runes are hi-res sigils drawn at the layer's fine pixels: scale them smoothly (restored with the clip).
-  const res = resOf(g);
+  const res = deviceScale(g);
   g.imageSmoothingEnabled = true;
   // Drum: stepped bands, darkest at the rims; a completed set lights it from behind.
   const bands = glow ? DRUM.map((c, i) => mix(c, glow.c, glow.k * (0.18 + 0.12 * i))) : DRUM;
@@ -406,7 +397,7 @@ export function drawDrum(
     g.globalAlpha = 1;
   }
   if (age >= 0 && age < (landing === 'hit' ? 0.12 : 0.07) && landing !== 'miss') {
-    const sprite = runeSprite(held, size, 'flash' as RuneVariant, res);
+    const sprite = runeSprite(held, size, 'flash' as SigilVariant, res);
     if (sprite) g.drawImage(sprite, dx, Math.round(mid - size / 2), size, size);
   } else if (age >= 0 && age < 0.3 && landing === 'miss') {
     // A tease misses: the drum goes dead for a beat (no flash), then lifts.
@@ -419,7 +410,7 @@ export function drawDrum(
 
 /* ------------------------------------------------------------------ the cabinet */
 
-export type CabinetGeo = {
+type CabinetGeo = {
   /** Cabinet box and the four windows, left to right, in deck-layer art px. */
   box: Win;
   windows: Win[];
@@ -436,7 +427,7 @@ export const gemOf = (w: Win) => ({ x: w.x + 8, y: w.y + w.h - 9, r: 6 });
 /** The cabinet's iron housing: brass rails, riveted pillars and the marquee bulbs along its top. */
 function housing(g: G, s: State, { box, windows, order }: CabinetGeo, motion: number) {
   const t = s.t;
-  const jp = (s as { jackpot?: { at: number; fire: number } | null }).jackpot;
+  const jp = s.jackpot;
   const deciding = decidingOf(s),
     spinning = anySpinning(s),
     landing = landingOf(s);
@@ -496,11 +487,9 @@ function housing(g: G, s: State, { box, windows, order }: CabinetGeo, motion: nu
 export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketState[], motion: number): { dx: number; dy: number }[] {
   const { box, windows, order } = geo;
   const t = s.t;
-  const jp = (s as { jackpot?: { at: number; fire: number } | null }).jackpot;
   const tease = teaseOf(s);
   const deciding = decidingOf(s);
   const win = winOf(s);
-  const spinning = anySpinning(s);
   const landing = landingOf(s);
   const tier = landing ? payoffTier(landing) : 0;
   const hitSet = landing?.kind === 'hit' ? landing : null;
@@ -585,7 +574,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     px(g, w.x - 1, w.y - 1, w.w + 1, 1, hi);
     px(g, w.x - 1, w.y - 1, 1, w.h + 1, inner);
     const drumLook = inSet ? { ...look, age: setAge } : look;
-    let pay: { variant?: RuneVariant; scale?: number; hide?: boolean; rune?: Rune } | null = null;
+    let pay: { variant?: SigilVariant; scale?: number; hide?: boolean; rune?: Rune } | null = null;
     if (burnAge >= 0) {
       const rune = burnIt!.index === i ? burnIt!.rune : burnIt!.other;
       pay = burnAge < 0.06 ? { variant: 'flash', rune } : { variant: 'dead', scale: 1 - (motion ? 0.4 : 0.2) * clamp01((burnAge - 0.06) / (BURN_S - 0.06)), rune };
@@ -661,8 +650,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     }
     // The deciding reel: its match's colour marching round it, an ivory pulse on every rune that clicks past.
     if (deciding && deciding.index === i && !deciding.landed && look.reel) {
-      const since = t - lastTickBefore(look.reel, t);
-      const k2 = clamp01(1 - since / 0.12);
+      const k2 = tickPulse(look.reel, t).k;
       g.globalAlpha = deciding.d;
       dashRing(g, w, colorOf(look.reel.match!), 1, motion ? Math.floor(t * 24) : 0);
       g.globalAlpha = deciding.d * (0.25 + 0.75 * k2);
@@ -726,11 +714,6 @@ function oddsStuds(g: G, w: Win, studs: number) {
   }
 }
 
-/** Deterministic 0..1 hash for decoration. */
-const hash = (n: number) => {
-  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return v - Math.floor(v);
-};
 /** Hairline cracks across a window's glass, `k` (0..1) of the way grown. */
 function cracks(g: G, w: Win, seed: number, k: number, c: string) {
   g.fillStyle = c;
@@ -778,7 +761,7 @@ function drawFusion(g: G, f: Fusion, windows: Win[], order: readonly number[], s
   if (f.age < FUSE_MERGE_S) {
     const u = motion ? (f.age / FUSE_MERGE_S) ** 2 : 1;
     const x = ax + (bx - ax) * u;
-    const spr = runeSprite(f.flying, size, 'normal', resOf(g));
+    const spr = runeSprite(f.flying, size, 'normal', deviceScale(g));
     if (spr) {
       g.imageSmoothingEnabled = true;
       for (let j = 3; j >= 1; j--) {
@@ -807,7 +790,7 @@ function drawFusion(g: G, f: Fusion, windows: Win[], order: readonly number[], s
 /** A set's light: full on the landing, fading over the last 0.4 s of WIN_S. */
 const winFade = (age: number) => 1 - clamp01((age - (WIN_S - 0.4)) / 0.4);
 /** A rectangle outline `gap` px outside the window. */
-function ring1(g: G, w: Win, c: string, gap: number) {
+export function ring1(g: G, w: Win, c: string, gap: number) {
   const x = w.x - 2 - gap,
     y = w.y - 2 - gap,
     ww = w.w + 4 + 2 * gap,
@@ -833,12 +816,17 @@ function dashRing(g: G, w: Win, c: string, gap: number, phase: number) {
   for (let k = ww - 2; k >= 0; k--) dot(x + k, y + hh - 1);
   for (let k = hh - 2; k > 0; k--) dot(x, y + k);
 }
-const ticksOf = new WeakMap<Reel, number[]>();
-/** Sim time of the last rune that clicked past the payline at or before t. */
-function lastTickBefore(r: Reel, t: number): number {
-  let ticks = ticksOf.get(r);
-  if (!ticks) ticksOf.set(r, (ticks = passTimes(r)));
-  let best = r.start;
-  for (const at of ticks) if (at <= t) best = at;
-  return best;
+const ticks = new WeakMap<Reel, number[]>();
+/** The deciding reel's ratchet: how fresh the last rune past the payline is (`k` 1..0) and how many have passed (`n`). */
+export function tickPulse(r: Reel, t: number): { k: number; n: number } {
+  let list = ticks.get(r);
+  if (!list) ticks.set(r, (list = passTimes(r)));
+  let last = r.start,
+    n = 0;
+  for (const at of list)
+    if (at <= t) {
+      last = at;
+      n++;
+    }
+  return { k: clamp01(1 - (t - last) / 0.12), n };
 }

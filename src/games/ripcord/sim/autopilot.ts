@@ -1,5 +1,4 @@
-import type { Hand } from './build';
-import { sockets } from './build';
+import { sockets, type Hand } from './build';
 import { OPPOSITE, parentsOf, RING } from './souls';
 import type { Trial } from './trial';
 import type { Autopilot, Offer, Rune, Soul } from './types';
@@ -9,7 +8,7 @@ import type { V8View } from './v8';
 // It presses through the same tap path as touch input and draws only from its own RNG fork,
 // so runs without it are untouched. It never touches load.
 
-export type PilotView = {
+type PilotView = {
   t: number;
   offer: Offer | null;
   slots: readonly Rune[];

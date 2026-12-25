@@ -12,13 +12,11 @@ describe('RIPCORD card tray: timing in the ride', () => {
     const closes: number[] = [];
     const tolls: number[] = [];
     let open = false;
-    let lastToll: unknown = null;
     for (let i = 0; i < 32 * 60 * 30; i++) {
       s.step(1);
-      const st = s.sim.snapshot() as State & { stakes?: { last?: { at: number } | null } };
-      const last = st.stakes?.last ?? null;
-      if (last && last !== lastToll && (!lastToll || (lastToll as { at: number }).at !== last.at)) tolls.push(last.at);
-      lastToll = last;
+      const st = s.sim.snapshot() as State;
+      const last = st.stakes.last;
+      if (last && last.at !== tolls.at(-1)) tolls.push(last.at);
       if (st.offer && !open) opens.push({ at: st.t, kind: st.offer.kind });
       if (!st.offer && open) closes.push(st.t);
       open = !!st.offer;

@@ -3,14 +3,15 @@
 // ripcord whips down from the dark and snaps taut, and he is yanked straight up out of the frame while the stage
 // irises to near-black around the cord. The dark holds until the new run is dealt: just before `until` the iris opens
 // on him dropping back in, still a silhouette, so the dead run's hand and blade never show (a new run, the same ride).
-// Pure timeline math here (tests);
-// the drawing is plain pixel fills into the stage. Reduced motion: no yank or whip (he fades to silhouette and the
+// Pure timeline math here (tests); the drawing fills the full-resolution canvas. Reduced motion: no yank or whip (he fades to silhouette and the
 // iris closes and opens), the darkness ramps the same (the photosensitivity guard holds it to its luma limits).
 import type { HeroPose } from './types';
+import { clamp } from './physics';
 import { HERO_DRAW } from './tune';
+import { makeCanvas } from '../rite/pix';
 
 /** What the director reads (Stakes' snapshot; absent = no death). */
-export type Dying = { at: number; cause: 'health' | 'blind'; until: number };
+export type Dying = { at: number; until: number };
 
 /** Beat timings (s from `at`), at a nominal 1.6 s beat; a shorter beat compresses them. */
 export const DEATH = {
@@ -31,9 +32,6 @@ export const DEATH = {
 };
 
 export type DeathView = {
-  cause: Dying['cause'];
-  /** Seconds since `at` (beat) or since `until` (respawn). */
-  s: number;
   phase: 'freeze' | 'whip' | 'yank' | 'dark' | 'respawn';
   /** 0..1 silhouette blend of the hero. */
   silhouette: number;
@@ -47,12 +45,10 @@ export type DeathView = {
   hero: HeroPose;
 };
 
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const easeIn = (u: number) => u * u * u;
 
 /** The beat at render time t for a death that froze the hero at `pose`; `live` is the run's own pose (where he
- *  respawns), `top` a world y over the band's top edge, `anchor` a gate's lintel (a failed blind) if there is one.
- *  Null when no beat shows. */
+ *  respawns), `top` a world y over the band's top edge. Null when no beat shows. */
 export function deathView(
   d: Dying | null | undefined,
   t: number,
@@ -60,7 +56,6 @@ export function deathView(
   live: HeroPose,
   top: number,
   motion: number,
-  anchor?: { x: number; y: number } | null,
 ): DeathView | null {
   if (!d) return null;
   const len = Math.max(0.5, d.until - d.at);
@@ -72,8 +67,6 @@ export function deathView(
   if (s < 0) return null;
   const m = clamp(motion, 0, 1);
   const neck = (p: { x: number; y: number }) => ({ x: p.x + 0.04, y: p.y + 0.86 * HERO_DRAW });
-  const ax = anchor ? anchor.x : pose.x + 0.04;
-  const ay = anchor ? anchor.y : top;
   // The respawn drop starts `DEATH.hold` before `until` (he is still a silhouette when the sim deals the new run), at
   // least 0.15 s after he is out of the frame. Stakes' beat is 1 s, so the black holds about 0.7 s.
   const back = Math.max(go + 0.15, len - DEATH.hold);
@@ -83,15 +76,10 @@ export function deathView(
     // the snap: a 0.08 s jolt up as the cord takes him, then the haul (none at reduced motion: he stays and fades)
     const jolt = phase === 'whip' ? 0 : phase === 'yank' ? 0.18 * Math.sin(Math.min(1, (s - ta) / 0.08) * Math.PI) * (1 - yu) : 0;
     const lift = (yu * DEATH.lift + jolt) * m;
-    // (a gate's noose lifts him at most 1 u off where he stood, so the held shot keeps him: a tall lintel pays out cord)
-    const y = Math.min(pose.y + lift, anchor ? Math.max(pose.y, Math.min(anchor.y - 0.86 * HERO_DRAW, pose.y + 1)) + jolt * m : Infinity);
     const swing = phase === 'yank' || phase === 'dark' ? 0.25 * Math.sin((s - ta) * 13) * (1 - yu * 0.6) * m : 0;
-    // on a gate's noose he is hauled in under its lintel as he rises
-    const x = anchor ? pose.x + (anchor.x - 0.04 - pose.x) * clamp(yu * 1.6 + (phase === 'yank' ? 0.2 : 0), 0, 1) * (m > 0 ? 1 : 0) : pose.x;
     const hero: HeroPose = {
       ...pose,
-      x,
-      y,
+      y: pose.y + lift,
       vx: 0,
       vy: phase === 'yank' ? 20 * yu : 0,
       move: phase === 'freeze' ? pose.move : 'fall',
@@ -108,16 +96,14 @@ export function deathView(
     const dark = DEATH.dark * clamp(s / Math.max(0.08, go), 0, 1) ** 0.7;
     // the iris starts wide on him and closes on the cord as he leaves (at reduced motion it closes where he stands)
     const iris = clamp(4.2 - 3.6 * clamp((s - fz) / Math.max(0.1, go - fz), 0, 1), 0.6, 4.2);
-    const focus = m > 0 ? { x, y: Math.min(nk.y, top - 0.6) } : { x: pose.x, y: pose.y + 0.6 };
+    const focus = m > 0 ? { x: pose.x, y: Math.min(nk.y, top - 0.6) } : { x: pose.x, y: pose.y + 0.6 };
     return {
-      cause: d.cause,
-      s,
       phase,
       silhouette: clamp(s / Math.max(0.04, fz), 0, 1),
       dark,
       iris,
       focus,
-      cord: s >= fz * 0.5 && (m > 0 || anchor) ? { x0: ax, y0: Math.max(ay, nk.y + 0.3), x1: nk.x, y1: nk.y, drop, slack: phase === 'whip' ? 1 - drop : 0 } : null,
+      cord: s >= fz * 0.5 && m > 0 ? { x0: pose.x + 0.04, y0: Math.max(top, nk.y + 0.3), x1: nk.x, y1: nk.y, drop, slack: phase === 'whip' ? 1 - drop : 0 } : null,
       hero,
     };
   }
@@ -128,8 +114,6 @@ export function deathView(
   const fall = (1 - u) * (1 - u) * 3.2 * m;
   const hero: HeroPose = fall > 0.02 ? { ...live, y: live.y + fall, vy: -12 * (1 - u), move: 'fall', grounded: false, moveS: r } : live;
   return {
-    cause: d.cause,
-    s: r,
     phase: 'respawn',
     silhouette: clamp(1 - u * 2.2, 0, 1),
     dark: DEATH.dark * (1 - u) ** 1.4,
@@ -190,17 +174,16 @@ export function drawDark(g: G, v: DeathView, toScreen: ToScreen, u: number, w: n
   g.restore();
 }
 
-/** The hero as a silhouette: draw him into a stage-sized buffer with the stage's own transform (his particles and
- *  chain land where they would), then stamp a crimson rim and a near-black body over the stage. */
+/** The hero as a silhouette: draw him into a canvas-sized buffer with the canvas's own transform (his particles and
+ *  chain land where they would), then stamp a crimson rim and a near-black body over the picture. */
 export class Silhouette {
   private c: HTMLCanvasElement | OffscreenCanvas | null = null;
   private rim: HTMLCanvasElement | OffscreenCanvas | null = null;
   private w = 0;
   private h = 0;
   private make(w: number, h: number) {
-    const mk = () => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }));
-    this.c = mk();
-    this.rim = mk();
+    this.c = makeCanvas(w, h);
+    this.rim = makeCanvas(w, h);
     this.w = w;
     this.h = h;
   }

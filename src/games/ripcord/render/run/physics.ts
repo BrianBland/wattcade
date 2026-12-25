@@ -3,7 +3,15 @@
 import type { Solid } from './types';
 import { BODY, HALF } from './tune';
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+export const fr = (n: number) => n - Math.floor(n);
+export const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
+export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** Smoothstep, clamped to 0..1. */
+export const ease = (u: number) => {
+  const q = clamp01(u);
+  return q * q * (3 - 2 * q);
+};
 
 /** Top surface height of a solid at x (slopes interpolate to topR). */
 export const topAt = (s: Solid, x: number) =>

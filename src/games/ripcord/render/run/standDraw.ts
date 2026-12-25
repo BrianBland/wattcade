@@ -6,13 +6,12 @@ import type { Soul } from '../../sim/types';
 import { mix } from '../reelsArt';
 import { colorOf, drawSigil } from '../sigils';
 import { dith } from '../rite/pix';
+import { fr, hash } from './physics';
 import { SHIELD_AT, type StandView } from './stand';
 
 type G = CanvasRenderingContext2D;
 const INK = '#07040c',
   LIT = '#fff6e6';
-const fr = (n: number) => n - Math.floor(n);
-const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
 
 /** The slab in units: x ahead of the heavy's feet (toward the hero), y up. Taller at its leading edge, like a riot
  *  shield seen a little from the side. */
@@ -26,7 +25,7 @@ const SLAB: readonly [number, number][] = [
   [-0.44, 0.44],
   [-0.46, 1.78],
 ];
-export const SLAB_H = 2.44;
+const SLAB_H = 2.44;
 /** Crack stages: whole, then five steps to nothing. */
 export const crackOf = (armour: number) => Math.max(0, Math.min(5, Math.floor((1 - armour) * 6)));
 
@@ -153,7 +152,7 @@ export function shieldPose(s: Pick<StandView, 'phase' | 'inS' | 'phaseS'>, shove
   return { dx: k, dy: 0 };
 }
 
-export type StandStage = {
+type StandStage = {
   /** Fine px per unit, and world → fine px. */
   u: number;
   toScreen(x: number, y: number): [number, number];

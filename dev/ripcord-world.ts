@@ -61,7 +61,6 @@ function makeChunk(i: number): LevelChunk {
       x = e + 1.2 + R(x + 3) * 1.6;
     }
     S('floor', x0, x1, -2.2, -40, 1);
-    F('rail', x0, -2.0, CH, 0);
     return { x0, x1, solids, features, district: districtAt(i), seed: i * 7919 + 17 };
   }
   // ground with a chasm, a stair up to a wall, a ledge over the gap, a roof, a bridge, a scaffold
@@ -109,7 +108,7 @@ const chunk = (i: number) => {
   if (!c) chunkCache.set(i, (c = makeChunk(i)));
   return c;
 };
-const level: Level = {
+const level: Level & { groundAt(x: number): number } = {
   span(a, b) {
     const out: LevelChunk[] = [];
     for (let i = Math.floor(a / CH); i <= Math.floor(b / CH); i++) out.push(chunk(i));
@@ -175,7 +174,7 @@ function frame(dt: number) {
     hero,
     strikes: strikeT ? [{ id: 1, kind: 'cleave', startAt: strikeT - 0.15, contactAt: strikeT, endAt: strikeT + 0.4, weight: 2, victims: [], soul: 'Blood' }] : [],
     foes,
-    camera: { x: x + 1.2, y: camY, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 },
+    camera: { x: x + 1.2, y: camY, zoom: U * PX, shakeX: 0, shakeY: 0 },
     speed: Math.min(1, speed / 12),
     freeze: frozen ? 0.1 : 0,
   };
@@ -206,7 +205,7 @@ function frame(dt: number) {
   const t3 = performance.now();
   const out = canvas.getContext('2d', { alpha: false })!;
   out.setTransform(dpr, 0, 0, dpr, 0, 0);
-  stage.present(out, 0, 0, w, h, rf.camera, { under: (g) => painter.under?.(g) });
+  stage.present(out, 0, 0, rf.camera, { under: (g) => painter.under?.(g) });
   // HUD inset guide
   out.fillStyle = 'rgba(10,8,20,0.82)';
   out.fillRect(0, h - insetB, w, insetB);

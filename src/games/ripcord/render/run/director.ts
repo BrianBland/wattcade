@@ -10,9 +10,9 @@ import { barrierFor, crashKick, createCrash, gateAt, gateShut, type CrashView } 
 import { createFodder, FODDER_HORIZON, type Fodder, type PathPt } from './fodder';
 import { createLevel, type LevelStage, type RunLevel } from './level';
 import { createPlacer, SOUL_REACH, standable, type Placed, type SimFoe } from './place';
-import { freezeAt, planStrikes, deathAt, strikeOf, type Hew, type StrikeFx } from './strikes';
+import { freezeAt, planStrikes, deathAt, strikeOf, type Hew, type PlannedStrike, type StrikeFx } from './strikes';
 import type { Level, RunFrame, Strike } from './types';
-import { bladeReach, BOSS_GAP, FODDER, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
+import { bladeReach, BOSS_GAP, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
 import { topAt } from './physics';
 import { DEATH, deathView, type DeathView, type Dying } from './death';
 import { DODGE, DODGE_LEAD, slamKick, slamView, type Attack, type SlamView } from './slam';
@@ -72,8 +72,6 @@ export type DirFrame = RunFrame & {
   push: number;
   /** A boss room's change of zoom, easing out through the final blit (1 = none). */
   pull: number;
-  /** World-units shift between the sim's fractions and the world (overlays use it too). */
-  drift: number;
   /** Where the boss stands (boss stages), and `hit`: show-clock seconds since its last presented blow (-1 = none
    *  within 0.8 s). Its rig's shake, kneel and chips age on it, so a hitstop holds them with the rest of the stage. */
   boss?: { x: number; y: number; hit: number } & Partial<ArenaBoss>;
@@ -170,12 +168,12 @@ export const SLOP_DELAY = 0.2,
   SLOP_DRAIN = 2.5;
 /** A surge held on the cue this long (s) earns a heavier swing tier (+1 weight, up to 3); slop past `SLOP_LIGHT`
  *  takes a tier off (the blade bites lighter: less hitstop, smaller smear). */
-export const SURGE_HEAVY = 1.2,
+const SURGE_HEAVY = 1.2,
   SLOP_LIGHT = 0.5;
 /** A blind's gate goes up this long (s) before its district ends, this far (u) past where the run will be then, but
  *  never further than just inside the right edge of the frame: it stands in view for the whole lead (he runs up to it
  *  and is held at its face while the toll is still open). */
-export const GATE_LEAD = 2.4,
+const GATE_LEAD = 2.4,
   GATE_PAST = 1.4,
   GATE_W_HALF = 0.75;
 /** A missed blind's gate holds this long (s) after its district ends ("TEMPLE KEEPS ITS …"), then its shutter rolls
@@ -222,8 +220,7 @@ export interface Director {
   reset(): void;
 }
 
-export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Director {
-  const withFodder = opts.fodder ?? FODDER;
+export function createDirector(seed = SEED): Director {
   let level: RunLevel = createLevel(seed, [{ index: 0, theme: 'bellyard' }]);
   let choreo = createChoreo(level);
   const placer = createPlacer();
@@ -234,7 +231,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   /** The reel tease, eased (0..1, already × motion). */
   let tease = 0;
   /** The hero's own clock rate under the tease: the world's slow on the ground, full speed in the air (a slowed arc
-   *  is a 0.6 s jump hanging for a second: the 1003 s float in iter3), eased so a take-off doesn't jerk. */
+   *  is a 0.6 s jump hanging for a second), eased so a take-off doesn't jerk. */
   let heroRate = 1;
   let pt = 0;
   let drift = 0;
@@ -285,8 +282,6 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   let gateBounce = -Infinity;
   /** The gate's blind as last seen (the sim drops a failed blind from its view the frame it fails). */
   let gateBlind: NonNullable<NonNullable<DirState['stakes']>['blind']> | null = null;
-  /** The boss attack the hero has already answered (its `n`). */
-  let dodged = -1;
   /** Foe attacks (id:hit) the hero already hopped. */
   const foeDodged = new Set<string>();
   /** Render time the gate's blind failed (it holds GATE_KEEP, then lifts). */
@@ -331,7 +326,6 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     gateBounce = -Infinity;
     gateBlind = null;
     gateFailT = Infinity;
-    dodged = -1;
     surgeS = 0;
     clangAt = -Infinity;
     atkHit.clear();
@@ -410,14 +404,14 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       level.towers =
         !!s.v8 && !s.stage.boss && s.stage.theme !== 'escape' && !fin && !(s.stage.nextBoss && until((s.stage.start ?? 0) + (s.stage.len ?? 0)) < TOWER_LEAD) && until(s.stakes?.blind?.endsAt) > TOWER_LEAD;
       /** The view's half width (u), its right edge (view x), and that edge on his own stretch of the run. */
-      const half = o.view.w / 2 / Math.max(1, camera.u * o.view.px || 1);
-      const edge = Math.max(viewX(sec, choreo.pose().x), sec.odd ? 2 * sec.cx - camera.x : camera.x) + half;
+      const zoom = Math.max(1, camera.u * o.view.px || 1);
+      const half = o.view.w / 2 / zoom;
+      const shotX = sec.odd ? 2 * sec.cx - camera.x : camera.x;
+      const edge = Math.max(viewX(sec, choreo.pose().x), shotX) + half;
       // Which floor a point of the run is on, and whether it is in the picture (the shot as painted, last frame's).
       const storey = (x: number) => storeyAt(level.folds, x);
-      const shotX = sec.odd ? 2 * sec.cx - camera.x : camera.x;
       const seen = (x: number, y: number) => {
-        const z = Math.max(1, camera.u * o.view.px || 1);
-        return Math.abs(viewX(sectionAt(level.folds, x), x) - shotX) < half + 0.5 && y > camera.y - o.view.bottom / 2 / z - 2 && y < camera.y + (o.view.bottom / 2 - o.view.top) / z + 0.5;
+        return Math.abs(viewX(sectionAt(level.folds, x), x) - shotX) < half + 0.5 && y > camera.y - o.view.bottom / 2 / zoom - 2 && y < camera.y + (o.view.bottom / 2 - o.view.top) / zoom + 0.5;
       };
       const cut = (x: number, len: number, floors?: number) => seat(level.folds, x, len, { right: edge + UNSEEN, floors });
       // v8: a marked heavy gets its ground ahead of the view, and holds the run from the moment it plants.
@@ -449,7 +443,6 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // v8: a boss stage's room. He runs into it; then the ground stops and the duel has him until the fight is over.
       const stage_ = arena.step(
         {
-          t,
           show,
           dt: frozen ? 0 : dt * slow,
           sim: s.v8?.arena ?? null,
@@ -533,8 +526,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       if (gateShut(gc, show) && gc!.x > hp.x - 0.4) cap = Math.min(cap, gc!.x - GATE_W_HALF - 0.35);
       // A blind gate still shut when he reaches it stops him at its face (he hacks at it) until the toll resolves (a
       // missed one holds a beat, then rolls up).
-      const gv = gc;
-      const atGate = gateShut(gv, show) && choreo.pose().grounded && choreo.pose().x > gv!.x - GATE_W_HALF - 1.4 && choreo.pose().x < gv!.x;
+      const atGate = gateShut(gc, show) && choreo.pose().grounded && choreo.pose().x > gc!.x - GATE_W_HALF - 1.4 && choreo.pose().x < gc!.x;
       // A boss slam: on cue he answers it at the slam (a hop over a ground wave, a roll under a volley or a grab);
       // off cue he runs on into it and the sim's `hurt` clips him (the knock below).
       // (in a room it answers for itself: nothing swings from the air or off its knees)
@@ -546,13 +538,11 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // the answer gets it back)
       const cp = body().pose();
       const clear = !cp.grounded || (answer === 'roll' && (cp.move === 'roll' || cp.move === 'slide'));
-      if (atk && answer && !clear && (s.cue.on || s.cue.settling) && t >= atk.hit - DODGE_LEAD[answer] && t < atk.hit) {
-        if (body().dodge(answer)) dodged = atk.n;
-      }
+      if (atk && answer && !clear && (s.cue.on || s.cue.settling) && t >= atk.hit - DODGE_LEAD[answer] && t < atk.hit) body().dodge(answer);
       // A foe's lunge on cue (Stakes v5b: unarmoured foes' blows are dodged, armoured ones parried): he hops it.
       if ((s.cue.on || s.cue.settling) && !dying && !s.stakes?.dying && !clear)
         for (const e of s.enemies) {
-          const a = (e as { atk?: { hit: number } }).atk;
+          const a = e.atk;
           if (!a || e.armor || e.kind === 'brute' || e.kind === 'knight' || foeDodged.has(e.id + ':' + a.hit)) continue;
           if (t >= a.hit - DODGE_LEAD.hop && t < a.hit && body().dodge('hop')) foeDodged.add(e.id + ':' + a.hit);
         }
@@ -586,8 +576,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         deathPose = { ...hero };
         respawned = false;
       } else if (sd && dying) dying = sd;
-      const zNow = Math.max(1, camera.u * o.view.px || 1);
-      const top = camera.y + (o.view.bottom / 2 - o.view.top) / zNow + 0.6;
+      const top = camera.y + (o.view.bottom / 2 - o.view.top) / zoom + 0.6;
       const death = dying && deathPose ? deathView(dying, t, deathPose, hero, top, o.motion) : null;
       if (dying && !death && t - dying.until > DEATH.respawn) {
         dying = null;
@@ -605,8 +594,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       const blind = s.stakes?.blind;
       if (blind && blind.district === gateFor) gateBlind = blind;
       if (blind && blind.district !== gateFor && blind.state !== 'failed' && blind.endsAt - t <= GATE_LEAD && blind.endsAt > t) {
-        const zg = Math.max(1, camera.u * o.view.px || 1);
-        const right = Math.max(hero.x, camera.x + sec.off) + o.view.w / 2 / zg;
+        const right = Math.max(hero.x, camera.x + sec.off) + o.view.w / 2 / zoom;
         const at = choreo.predict(blind.endsAt - holdAcc);
         // (a boss room's far door is the way out of the district: its gate goes up there)
         const door = arena.active ? arena.deck : null;
@@ -618,7 +606,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           const y = topAt(q, x);
           if (on === undefined || Math.abs(y - tier) < Math.abs(on - tier)) on = y;
         }
-        crash.arm(gateAt(level, x, blind.toll > 0 ? blind.dealt / blind.toll : 0, seed ^ blind.district, on));
+        crash.arm(gateAt(level, x, blind.toll > 0 ? blind.dealt / blind.toll : 0, on));
         gateFor = blind.district;
         gateBlind = blind;
       }
@@ -671,8 +659,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       if (s.fx.length) lastFx = Math.max(lastFx, s.fx[s.fx.length - 1].id);
       // Fodder and breakables between the sim's waves: a body on the blade about every 1.5 s. Stepped before the
       // strike planner so Impact can read this frame's contacts (`fodderContacts()`).
-      const zoomNow = Math.max(1, camera.u * o.view.px || 1);
-      const viewW = o.view.w / zoomNow;
+      const viewW = o.view.w / zoom;
       // (the shot as his stretch of the run has it: he may have turned this frame)
       const on = sectionAt(level.folds, hero.x);
       const camX = (on.odd ? 2 * on.cx - shotX : shotX) + on.off;
@@ -684,9 +671,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         const q = body().predict(at - holdAcc);
         path.push({ t: at, x: q.x, y: q.y, grounded: q.grounded });
       }
-      const extras = !withFodder
-        ? []
-        : fodder.step(
+      const extras = fodder.step(
             {
               t,
               dt: frozen ? 0 : dt * slow,
@@ -706,10 +691,10 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
               viewRight: camX + viewW / 2,
               storey,
               hall: hall_,
-              viewTop: camera.y + (o.view.bottom / 2 - o.view.top) / zoomNow,
+              viewTop: camera.y + (o.view.bottom / 2 - o.view.top) / zoom,
               // A fodder strike the judge would not swing is no strike: that body is trampled or gives up.
               strikeOf: (id) => {
-                const st = strikeOf(id) as Strike | undefined;
+                const st = strikeOf(id);
                 return st && verdicts.get(st.id)?.swing === false ? undefined : st;
               },
               deathAt: (id) => {
@@ -734,7 +719,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       const listed = new Set<number>();
       for (const e of s.enemies) {
         listed.add(e.id);
-        const a = (e as { atk?: { at: number; hit: number } }).atk;
+        const a = e.atk;
         if (a && !e.ally) atkHit.set(e.id, a.hit);
         if (a && !e.ally && offCue && t <= a.hit + 0.05) menace.add(e.id);
       }
@@ -747,11 +732,10 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         if (t > until) landed.delete(id);
         else menace.add(id);
       }
-      const judge = (st: Strike): Verdict => {
+      const judge = (st: PlannedStrike): Verdict => {
         const spell = new Set<number>();
-        const hits = (st as { hits?: readonly number[] }).hits;
-        if (hits?.length && Math.max(...hits) < startT - 1e-6) return { swing: false, spell };
-        if ((st as { boss?: boolean }).boss) return { swing: !!bossOn, spell };
+        if (st.hits.length && Math.max(...st.hits) < startT - 1e-6) return { swing: false, spell };
+        if (st.boss) return { swing: !!bossOn, spell };
         const hc = body().predict(st.contactAt - holdAcc);
         const reach = bladeReach(st);
         let swing = false;
@@ -824,7 +808,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         const sp = verdicts.get(st.id)?.spell;
         // (Fodder comes to the blade on its own; props are judged in reach or not swung.)
         const v = foes.find((f) => st.victims.includes(f.id) && f.reaction !== 'dead' && !sp?.has(f.id));
-        if (v) body().attack(st.id, st.contactAt - holdAcc, v.x, v.y, st.weight);
+        if (v) body().attack(st.contactAt - holdAcc, v.x, v.y, st.weight);
       }
       if (attacked.size > 64) for (const id of attacked) if (!strikes.some((st) => st.id === id)) attacked.delete(id);
       const room = arena.view(show);
@@ -842,7 +826,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           // the rite's deaths win (it only names foes it kills: Rip, sacrifice, and kills the sacrifice's frenzy makes
           // while it holds the world); nothing is yanked or lunges to the blade while the Afterimage holds
           deathAt: (id) => o.deathAt?.(id) ?? deathAt(id),
-          strikeOf: (id) => (o.hold || menace.has(id) ? undefined : (strikeOf(id) as Strike | undefined)),
+          strikeOf: (id) => (o.hold || menace.has(id) ? undefined : strikeOf(id)),
           spell: (id, strike) => verdicts.get(strike)?.spell.has(id),
           viewRight: camX + viewW / 2,
           ...(level.folds.length ? { storey, seen } : {}),
@@ -893,7 +877,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           if (f.x < 0.6 && f.kind !== 'boss') continue;
           if (!bossHits.has(f.id)) {
             const due = f.kind === 'boss' ? f.at + 1.2 : f.at;
-            const sw = swings.find((st) => ((st as { hits?: readonly number[] }).hits ?? []).some((h) => Math.abs(h - f.at) < 1e-6 || Math.abs(h - due) < 1e-6));
+            const sw = swings.find((st) => (st.hits ?? []).some((h) => Math.abs(h - f.at) < 1e-6 || Math.abs(h - due) < 1e-6));
             // A blow its own swing carries lands at contact; a lone far kill waits out a running freeze.
             if (f.at >= startT - 1e-6 && t >= (sw ? sw.contactAt : due) && (sw || !frozen)) bossHits.set(f.id, show);
           }
@@ -906,7 +890,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       const ph = atk ? body().predict(Math.max(pt, atk.hit - holdAcc)) : null;
       const slam =
         atk && boss && bossOn && ph
-          ? slamView(atk, t, boss.x - (big ? bigBox(bossOn) : roadBox(bossOn)).w / 2, boss.y, hero.x, { x: ph.x, y: ph.grounded ? ph.y : (body().landing()?.y ?? boss.y) }, s.cue.on || !!s.cue.settling)
+          ? slamView(atk, t, boss.x - (big ? bigBox(bossOn) : roadBox(bossOn)).w / 2, boss.y, hero.x, { x: ph.x, y: ph.grounded ? ph.y : (body().landing()?.y ?? boss.y) })
           : null;
       const land = hero.grounded ? null : body().landing();
       // The next swing's victim (still alive) and where the plan puts the hero in half a second, for the framing.
@@ -958,7 +942,6 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           foes: flat ? foes : foes.filter((f) => sectionAt(level.folds, f.x).off === h.off).map((f) => spot(f)!),
           shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion) + 0.4 * slamKick(slam, o.motion),
           shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)) + slamKick(slam, o.motion),
-          punch,
           frozen,
           // (walking off after its fate, the camera lets it go)
           motion: o.motion,
@@ -970,14 +953,13 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       );
       // Keep the level's cache bounded.
       level.prune(hero.x - 40);
-      const { punch: _p, pull, ...cam } = camera_;
-      void _p;
+      const { pull, ...cam } = camera_;
       const all = extras.length && !duel ? [...foes, ...extras] : foes;
       const own = <P extends { x: number }>(p: P): P => (h.off ? { ...p, x: p.x - h.off } : p);
       const facing = (f: Placed): Placed => {
         const q = localOf(level.folds, h, f.x);
         if (q.dir > 0) return { ...f, x: q.x };
-        return { ...f, x: q.x, facing: -f.facing as 1 | -1, ...(f.vx !== undefined ? { vx: -f.vx } : {}), ...(f.spin !== undefined ? { spin: -f.spin } : {}) };
+        return { ...f, x: q.x, facing: -f.facing as 1 | -1, ...(f.vx !== undefined ? { vx: -f.vx } : {}) };
       };
       // The doors they came in by, still open.
       const doors: Door[] = [];
@@ -1010,7 +992,6 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         punch,
         push: TEASE_PUSH * tease,
         pull,
-        drift,
         show,
         ...(turn ? { turn } : {}),
         ...(doors.length ? { doors } : {}),

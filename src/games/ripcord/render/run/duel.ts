@@ -4,20 +4,18 @@
 // boss is always toward +x; run/arena.ts mirrors the picture when the fight runs left), and most moves are measured from
 // `home`, the spot his blade reaches it from, so they travel with the boss as it is driven. Pure and deterministic.
 import type { Choreo } from './choreo';
+import { clamp, fr, hash } from './physics';
 import { GRAV, LIFT } from './tune';
 import type { HeroPose, Move, SlopKind } from './types';
 
 const TAU = Math.PI * 2;
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-const fr = (n: number) => n - Math.floor(n);
-const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
 /** He closes on `home` at most this fast (u/s) while he presses. */
 const CLOSE_V = 6.5;
 /** Seconds of moves kept planned ahead (the strike planner looks this far). */
 const AHEAD_S = 0.9;
 
 /** What the room tells him each frame. */
-export type DuelIn = {
+type DuelIn = {
   /** Where he stands to cut it, and the wall behind him (the least x his feet may reach). */
   home: number;
   wall: number;
@@ -58,7 +56,7 @@ export type Duel = Pick<Choreo, 'step' | 'pose' | 'predict' | 'landing' | 'attac
 };
 
 /** Air time of a hop `h` high (u), and its take-off speed. */
-export const airS = (h: number) => 2 * Math.sqrt((2 * h) / GRAV);
+const airS = (h: number) => 2 * Math.sqrt((2 * h) / GRAV);
 const airV = (h: number) => Math.sqrt(2 * GRAV * h);
 const hop = (x0: number, x1: number, h: number, move: Move = 'jump', spin = 0): Leg => ({ move, T: airS(h), x0, x1, air: true, y0: 0, vy: airV(h), spin });
 const go = (move: Move, x0: number, x1: number, T: number, spin = 0): Leg => ({ move, T, x0, x1, spin });
@@ -230,16 +228,14 @@ export function createDuel(seed: number): Duel {
       return { x: last.x, y: last.y, grounded: last.grounded };
     },
     landing() {
-      if (last.grounded) return { x: last.x, y: aimed.y, t: now };
-      let ts = t0;
+      if (last.grounded) return { x: last.x, y: aimed.y };
       for (const l of legs) {
-        ts += l.T;
-        if (!l.air || (legs[legs.indexOf(l) + 1] && !legs[legs.indexOf(l) + 1].air)) return { x: X(l, l.x1), y: aimed.y, t: ts };
+        if (!l.air || (legs[legs.indexOf(l) + 1] && !legs[legs.indexOf(l) + 1].air)) return { x: X(l, l.x1), y: aimed.y };
       }
       return null;
     },
     /** (His swings meet it from where he is: nothing bends his moves.) */
-    attack: () => null,
+    attack: () => {},
     dodge(kind) {
       const l = legs[0];
       if (!last.grounded || !l || l.abs) return false;

@@ -6,10 +6,9 @@
 // the whole stage (iter-3 review #9: a pink-white stage frame on a brute hit). `guard.ts` holds every presented stage
 // to the photosensitivity limits whatever draws it.
 import { createHitstop, createTrauma, damp } from '../../../core/feel';
-import { CUT } from './rite/afterimage';
+import { SPLIT } from './rite/afterimage';
 import { ripBurstAt } from './rite/chain';
 
-/** The fields juice reads. `weight` and `order` come from the sim once it sends them. */
 export type JuiceFx = {
   id: number;
   at: number;
@@ -17,7 +16,7 @@ export type JuiceFx = {
   power: number;
   x?: number;
   foe?: string;
-  weight?: number;
+  weight: number;
   order?: number;
 };
 export type Juice = { dx: number; dy: number; hold: number };
@@ -25,37 +24,12 @@ export type Juice = { dx: number; dy: number; hold: number };
 /** Hold seconds per weight: 0 none · 1 one frame · 2 45 ms · 3 90 ms. */
 export const HOLD = [0, 1 / 60, 0.045, 0.09] as const;
 /** Trauma added per weight (shake is trauma², so small hits stay subtle). */
-export const TRAUMA = [0, 0, 0.25, 0.6] as const;
+const TRAUMA = [0, 0, 0.25, 0.6] as const;
 /** Peak shake in design units at trauma 1. */
-export const SHAKE = 24;
+const SHAKE = 24;
 const DECAY = 1.8;
 const WINDOW = 2.6;
 const NONE: Juice = { dx: 0, dy: 0, hold: 0 };
-
-/**
- * Weight of an effect. Uses the sim's `weight` when it sets one (non-zero), else derives it
- * from the kind and power the sim already sends (see the CONTRACT-REQUEST in NOTES.md).
- */
-export function weightOf(f: JuiceFx): number {
-  if (f.weight) return Math.max(0, Math.min(3, Math.round(f.weight)));
-  switch (f.kind) {
-    case 'kill':
-      return f.power >= 2 || f.foe === 'brute' ? 2 : 1;
-    case 'break':
-    case 'detonate':
-      return 1;
-    case 'spell':
-      return f.power >= 5 ? 2 : 0;
-    case 'rip':
-      return f.power >= 10 ? 3 : 2;
-    case 'knock':
-      return 2;
-    case 'shadow':
-    case 'boss':
-      return 3;
-  }
-  return 0;
-}
 
 /**
  * When the effect's impact lands on screen. Most land when spawned. The boss bursts after its 1.2 s
@@ -63,7 +37,7 @@ export function weightOf(f: JuiceFx): number {
  */
 export function impactAt(f: JuiceFx): number {
   if (f.kind === 'boss') return f.at + 1.2;
-  if (f.kind === 'shadow') return f.at + CUT;
+  if (f.kind === 'shadow') return f.at + SPLIT;
   if ((f.kind === 'detonate' || f.kind === 'kill') && f.order !== undefined) return ripBurstAt(f.at, f.order);
   return f.at;
 }
@@ -78,7 +52,7 @@ export function juiceFrame(s: { t: number; fx: readonly JuiceFx[] }, motion: num
   // Impacts in time order (the boss and sacrifice land later than they spawn).
   const hits: Array<{ at: number; w: number }> = [];
   for (const f of s.fx) {
-    const w = weightOf(f);
+    const w = f.weight;
     if (!w) continue;
     const at = impactAt(f);
     if (at > s.t || s.t - at > WINDOW) continue;

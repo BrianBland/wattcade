@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createGameSession, DataHub, runHeadless, testProfile } from '../../../core';
 import { InputHub, ScriptedInput } from '../../../input';
 import { module as game } from '../index';
-import { createBuild, draw, teeth, sockets, souls, resolve } from '../sim/build';
+import { createBuild, draw, teeth, sockets, resolve } from '../sim/build';
+import { SOUL_LIST as souls } from '../sim/souls';
 import type { State } from '../sim/game';
-import { layout } from '../render/layout';
 
 describe('RIPCORD', () => {
   it('uses local and drafted odds, excludes the discard and bounds echoes', () => {
@@ -16,7 +16,7 @@ describe('RIPCORD', () => {
       const pool = wheel.filter((v) => v !== discard);
       expect(pool.map((_, i) => draw(wheel, () => (i + 0.5) / pool.length, discard))).toEqual(pool);
     }
-    const build = createBuild({ rng: () => 0, tuning: { num: (_k, d) => () => d }, unlocks: [] });
+    const build = createBuild({ tuning: { num: (_k, d) => () => d }, unlocks: [] });
     build.take('copper');
     build.take('conductor');
     expect(build.rolled('Volt', ['Volt', 'Maw', 'Blood', 'Siren']).map((s) => s.soul)).toEqual(['Volt', 'Blood', 'Volt']);
@@ -195,24 +195,4 @@ describe('RIPCORD', () => {
     session.finish();
     control.session.finish();
   });
-  for (const [w, h] of [
-    [1180, 820],
-    [820, 1180],
-    [960, 540],
-  ])
-    it('clears the HUD at ' + w, () => {
-      const i = { bottom: 92, left: 0, right: 0, top: 0 };
-      const l = layout(w, h, i);
-      for (const r of [l.store, l.cast, ...l.slots, ...l.choices]) {
-        expect((r.y + r.h) * l.scale).toBeLessThan(h - i.bottom);
-        expect(r.x).toBeGreaterThanOrEqual(0);
-        expect((r.x + r.w) * l.scale).toBeLessThan(w);
-      }
-      const buttons = [l.store, ...l.slots, l.cast];
-      for (const [i, a] of buttons.entries())
-        for (const b of buttons.slice(i + 1))
-          expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
-      expect(l.ground + 24).toBeLessThan(l.cast.y);
-      expect(l.choices[0].x + l.choices[0].w).toBeLessThan(l.choices[1].x);
-    });
 });

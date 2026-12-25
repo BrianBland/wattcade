@@ -1,7 +1,7 @@
 // RIPCORD v3 render seams (orchestrator-owned): the speedrun traversal, the hero rig, the world painter and the
 // pixel stage are built in parallel against these types. Change them only with the orchestrator.
 //
-// World units: 1 u = the hero's standing height (hood tip to boots, sword excluded). +x is forward (right),
+// World units: 1 u = the hero's collision height; he is drawn HERO_DRAW u tall (tune.ts). +x is forward (right),
 // +y is UP (the painter flips to screen space). The level is an endless deterministic function of
 // (course seed, stage index, district) and world x. Everything here is pure: no DOM, no Canvas, no clock.
 import type { Kind } from '../../sim/types';
@@ -34,7 +34,6 @@ export type FeatureKind =
   | 'torch' // light source
   | 'spikes'
   | 'door' // breakable door/barricade the hero crashes through
-  | 'rail' // grind rail
   | 'banner'
   | 'pipe'
   | 'gap'; // a chasm under [x, x + w]
@@ -54,10 +53,8 @@ export type Tower = {
   y: readonly number[];
   climb: readonly TowerClimb[];
   side: ReadonlyArray<1 | -1>;
-  h: number;
   slab: number;
   yL: number;
-  yR: number;
   bays: ReadonlyArray<readonly number[]>;
   doors: ReadonlyArray<readonly number[]>;
   hooks: ReadonlyArray<{ x: number; y: number }>;
@@ -86,8 +83,6 @@ export type LevelChunk = {
 export interface Level {
   /** Chunks overlapping [x0, x1], left to right. Pure and cached: the same args give the same objects. */
   span(x0: number, x1: number): readonly LevelChunk[];
-  /** Highest standable top at x (for foe placement and landing tests); -Infinity over a chasm. */
-  groundAt(x: number): number;
 }
 
 /** The hero's locomotion state. A choreographer picks moves like a speedrunner: never a flat jog for long. */
@@ -106,7 +101,6 @@ export type Move =
   | 'vault' // hand-plant over a low obstacle
   | 'ledge' // catch a ledge and pull up
   | 'swing' // on a chain
-  | 'grind'
   | 'dive' // steep downward dash toward a target
   | 'plunge' // straight-down sword slam
   | 'dash'; // horizontal burst through foes
@@ -161,13 +155,13 @@ export type Strike = {
   victims: number[];
   soul?: 'Maw' | 'Blood' | 'Volt' | 'Siren';
   /** Optional hints from run/strikes.ts (Blade): the victims this swing kills (the rest flinch), where it connects
-   *  (world units ahead of the hero's feet), the blade's travel at contact (radians, +x forward, +y up: where victims
-   *  are thrown), how far the follow-through drags the hero forward, and its place in a combo string. */
+   *  (hero heights ahead of his feet, see bladeReach), the blade's travel at contact (radians, +x forward, +y up: where victims
+   *  are thrown), how far the follow-through drags the hero forward. */
   dead?: number[];
+  hits?: number[];
   reach?: number;
   dir?: number;
   lunge?: number;
-  combo?: number;
   /** Rite (the Afterimage's iaido cut): every victim comes apart where it stands, heavies too (no launch). */
   sever?: boolean;
 };
@@ -181,7 +175,7 @@ export type PropKind = 'urn' | 'candelabra' | 'crate' | 'reliquary' | 'skulls' |
 /** Where a sim enemy stands in the world this frame and how it is reacting. A placement with a NEGATIVE id and
  *  `fodder` or `prop` set is presentation-only (Run places it; Impact draws it and may give it a light strike;
  *  `kind` is then only a fallback look for drawers that ignore the new fields). */
-export type FoeReaction = 'idle' | 'advance' | 'attack' | 'flinch' | 'launched' | 'dead';
+export type FoeReaction = 'idle' | 'advance' | 'attack' | 'flinch' | 'dead';
 export type FoePlace = {
   id: number;
   kind: Kind;
@@ -190,11 +184,10 @@ export type FoePlace = {
   solidId: number;
   facing: -1 | 1;
   reaction: FoeReaction;
-  /** Seconds since the reaction began; launched/dead bodies carry their own ballistic state. */
+  /** Seconds since the reaction began; dead bodies carry their own ballistic state. */
   reactionS: number;
   vx?: number;
   vy?: number;
-  spin?: number;
   /** Presentation-only fodder (negative id): what scurries or flies at the hero. */
   fodder?: FodderKind;
   /** Presentation-only breakable prop (negative id) standing on a platform top. */
@@ -212,7 +205,6 @@ export type Camera = {
   /** Shake offset in screen px (already scaled by motionScale). */
   shakeX: number;
   shakeY: number;
-  roll: number;
 };
 
 /** Camera ↔ Paint seam (v5b): how the run camera frames the world this frame, in stage art px (y down from the stage
@@ -221,9 +213,8 @@ export type Camera = {
 export type Framing = {
   /** Art px per world unit (the stage's `u`). */
   u: number;
-  /** World units visible across the stage, and down the play band. */
+  /** World units visible across the stage. */
   worldW: number;
-  worldH: number;
   /** Stage art-px y of the play band's top (under the timeline strip) and bottom (the deck's top). */
   bandTop: number;
   bandBottom: number;

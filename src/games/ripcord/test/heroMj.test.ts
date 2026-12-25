@@ -5,20 +5,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RIG, heroSkeleton, type Skeleton } from '../render/rig/heroPose';
 import { MJ, drawBounds, headAngle, mjDensity, mjPose, type Draw, type MjExtra } from '../render/rig/heroMj';
-import { ANTICIPATION, FOLLOW, RECOVER, heroHold, heroPhase } from '../render/run/strikes';
-import type { HeroPose, Move, Strike, StrikeKind } from '../render/run/types';
+import { heroPhase } from '../render/run/strikes';
+import { KINDS, MOVES, pose, strike } from './poses';
 
-const MOVES: Move[] = ['run', 'sprint', 'jump', 'flip', 'double', 'fall', 'land', 'roll', 'slide', 'wallrun', 'walljump', 'vault', 'ledge', 'swing', 'grind', 'dive', 'plunge', 'dash'];
-const KINDS: StrikeKind[] = ['cleave', 'uppercut', 'sweep', 'thrust', 'spin', 'plunge', 'aerial', 'execute'];
-const GROUNDED = new Set<Move>(['run', 'sprint', 'land', 'slide', 'grind', 'dash', 'wallrun']);
-const pose = (move: Move, t: number): HeroPose => {
-  const air = !GROUNDED.has(move);
-  return { x: t * 8, y: air ? 1 : 0, vx: 8, vy: air ? 2 : 0, move, moveT: (t % 0.8) / 0.8, moveS: t % 0.8, grounded: !air, lean: 0, spin: 0 };
-};
-const strike = (kind: StrikeKind, weight: 1 | 2 | 3): Strike => {
-  const contactAt = ANTICIPATION[weight];
-  return { id: 1, kind, weight, startAt: 0, contactAt, endAt: contactAt + heroHold({ weight }) + FOLLOW[weight] + RECOVER[weight], victims: [1] };
-};
 const extra = (sk: Skeleton): MjExtra => ({ tail: 2.4, lining: 2.3, swordA: sk.sword, sword: 'sword', smear: sk.smear ? 0.8 : 0, smearDir: 1 });
 /** Where a draw puts a point given in its part's atlas px (relative to the part's rect). */
 function at(d: Draw, px: number, py: number): [number, number] {

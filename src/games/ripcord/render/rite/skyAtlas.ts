@@ -4,42 +4,30 @@
 // stage draws it at (2×2 box halvings, then one smooth step), cuts the alpha hard and caches it; `level` 1..3 is a
 // Bayer-dithered fade (`ditherKeep`, shared with every sprite fade). Renderer-only (canvas).
 import skyUrl from './art/sky.png';
+import { loadImage } from '../paint/kit';
 import meta from './art/sky.json';
-import { ditherKeep } from '../rig/fxAtlas';
+import { ditherCopy } from '../rig/fxAtlas';
+import { CanvasCache } from '../paint/kit';
 import { makeCanvas, releaseCanvas, type Canvas } from './pix';
 
-export type SkyName = keyof typeof meta.parts;
+type SkyName = keyof typeof meta.parts;
 const parts = meta.parts as Record<SkyName, { rect: number[] }>;
-const MAX_CACHED = 24;
 type Ctx2 = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 class SkyAtlas {
   private img: HTMLImageElement | null = null;
   private loading: Promise<void> | null = null;
-  private cache = new Map<string, Canvas>();
+  private cache = new CanvasCache<Canvas>(24);
 
   get ready() {
     return !!this.img;
   }
-  get size() {
-    return this.cache.size;
-  }
   load(): Promise<void> {
-    if (this.loading) return this.loading;
-    this.loading = new Promise<void>((ok) => {
-      if (typeof Image === 'undefined') return ok();
-      const im = new Image();
-      im.onload = () => {
-        this.img = im;
-        ok();
-      };
-      im.onerror = () => ok();
-      im.src = skyUrl;
-    });
-    return this.loading;
+    return (this.loading ??= loadImage(skyUrl).then((im) => {
+      this.img = im;
+    }));
   }
   release() {
-    for (const c of this.cache.values()) releaseCanvas(c);
     this.cache.clear();
   }
 
@@ -52,20 +40,7 @@ class SkyAtlas {
     w = Math.max(2, Math.round(w));
     h = Math.max(2, Math.round(h));
     const key = `${name}|${w}|${h}|${level}`;
-    const hit = this.cache.get(key);
-    if (hit) {
-      this.cache.delete(key);
-      this.cache.set(key, hit);
-      return hit;
-    }
-    const out = level >= 4 ? this.build(name, w, h) : this.fade(this.plate(name, w, h, 4)!, level);
-    this.cache.set(key, out);
-    while (this.cache.size > MAX_CACHED) {
-      const k = this.cache.keys().next().value as string;
-      releaseCanvas(this.cache.get(k));
-      this.cache.delete(k);
-    }
-    return out;
+    return this.cache.get(key) ?? this.cache.set(key, level >= 4 ? this.build(name, w, h) : ditherCopy(this.plate(name, w, h, 4)!, level));
   }
 
   private build(name: SkyName, w: number, h: number): Canvas {
@@ -99,19 +74,6 @@ class SkyAtlas {
     const im = g.getImageData(0, 0, w, h);
     const d = im.data;
     for (let i = 3; i < d.length; i += 4) d[i] = d[i] >= 128 ? 255 : 0;
-    g.putImageData(im, 0, 0);
-    return out;
-  }
-
-  private fade(full: Canvas, level: number): Canvas {
-    const w = full.width,
-      h = full.height;
-    const out = makeCanvas(w, h);
-    const g = out.getContext('2d', { willReadFrequently: true }) as Ctx2;
-    g.drawImage(full as CanvasImageSource, 0, 0);
-    const im = g.getImageData(0, 0, w, h);
-    const d = im.data;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!ditherKeep(x, y, level)) d[(y * w + x) * 4 + 3] = 0;
     g.putImageData(im, 0, 0);
     return out;
   }

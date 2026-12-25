@@ -66,8 +66,8 @@ const BASE_STEP: Record<Tier, number> = {
   drive: 0.117,
   hot: 0.106,
 };
-export const BEAT = 4; // steps per beat
-export const BAR = 16; // steps per bar
+const BEAT = 4; // steps per beat
+const BAR = 16; // steps per bar
 
 /** A bar grid counted back from the next change of load: step 0 is that change's downbeat. */
 export type Grid = { end: number; step: number };
@@ -87,9 +87,6 @@ export function planGrid(prev: Grid | null, t: number, end: number, pace: string
 /** The step index at time t (negative before the change), and its sim time. */
 export const stepAt = (g: Grid, t: number): number => Math.floor((t - g.end) / g.step + 1e-6);
 export const timeOf = (g: Grid, k: number): number => g.end + k * g.step;
-
-/** Sim times of the four count-in beats and the downbeat for a grid. */
-export const countInTimes = (g: Grid): number[] => [-16, -12, -8, -4, 0].map((k) => timeOf(g, k));
 
 export type MusicView = {
   pace: string | undefined;
@@ -254,7 +251,7 @@ const RANK: Record<string, number> = {
   kill: 4,
   slash: 5,
 };
-export type FxLike = { id: number; at: number; kind: string };
+type FxLike = { id: number; at: number; kind: string };
 /** New effects worth voicing this frame: unseen, fresh and capped by rank. */
 export function freshFx<T extends FxLike>(fx: readonly T[], after: number, t: number): T[] {
   return fx

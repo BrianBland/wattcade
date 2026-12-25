@@ -1,13 +1,12 @@
 // Coach chips: one short line at a time (≤ 24 characters), triggered by what the rider has or hasn't
 // done yet, never by the clock. Each lesson retires for the rest of the ride once it is learned.
-// A sim-provided `coach` string (SnapshotV3Extra) wins when present.
 
 import type { V8View } from '../sim/v8';
 
-export type CoachTopic = 'rip' | 'cast' | 'place' | 'roll' | 'sim' | 'match' | 'heat' | 'ease' | 'wild';
+type CoachTopic = 'rip' | 'cast' | 'place' | 'roll' | 'match' | 'heat' | 'ease' | 'wild';
 export type CoachChip = { text: string; topic: CoachTopic };
-/** The few snapshot fields the coach reads (today's names; all optional in V3 fixtures). */
-export type CoachView = {
+/** The few snapshot fields the coach reads (optional ones may be absent in tests). */
+type CoachView = {
   t: number;
   pending?: boolean;
   ready?: boolean;
@@ -18,7 +17,6 @@ export type CoachView = {
   lastSlot?: number;
   changedAt?: number;
   warning?: string;
-  coach?: string | null;
   /** v8 (sim/v8.ts): the Demand, the sockets and the load. */
   v8?: V8View;
   /** Something with the rider's full attention (an offer, a push or a trial). Chips stay quiet. */
@@ -36,7 +34,7 @@ export const COACH_TEXT = {
   heat: 'Hot souls ride heavier',
   ease: 'L paddle eases the load',
   wild: 'Wild: next roll matches',
-} as const satisfies Record<Exclude<CoachTopic, 'sim'>, string>;
+} as const satisfies Record<CoachTopic, string>;
 
 export function createCoach() {
   let rolled = false,
@@ -90,7 +88,6 @@ export function createCoach() {
       wasPending = !!s.pending;
       wasReady = !!s.ready;
       hadCapture = !!s.capture;
-      if (s.coach) return { text: s.coach.slice(0, COACH_MAX), topic: 'sim' };
       if (s.pending && !ripped) return { text: COACH_TEXT.rip, topic: 'rip' };
       const v8 = s.v8 ? lesson(s, s.v8) : null;
       if (v8) return v8;

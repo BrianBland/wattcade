@@ -1,8 +1,9 @@
 import { makeRng } from '../../../core/rng';
 import { askFtp, RECOVERY } from './archetypes';
 import { arenaOf, createArena, planArenas, suitAt, type ArenaEvent, type ArenaView } from './arena';
+import { shuffle } from './course';
 import { isCompound, OPPOSITE, parentsOf, SOUL_LIST } from './souls';
-import type { Course, CourseAt, Pace, Rune, Segment, Soul, Stage } from './types';
+import type { Course, CourseAt, Num, Pace, Rune, Segment, Soul, Stage } from './types';
 
 // RIPCORD v8 (ride and roll, design: out/ripcord/v8-design/DESIGN.md), sim only, behind `ripcord.v8`. Pure: no ctx,
 // no DOM. Every stage has a Demand suit (the district's home cult, a rival incursion, or the War Temple's four).
@@ -13,11 +14,11 @@ import type { Course, CourseAt, Pace, Rune, Segment, Soul, Stage } from './types
 // heavy holds the hero, and distance (only in work, on the plan's pace) pays the district's gate. Riding above the
 // plan charges the Rite.
 
-export type Affinity = 'aligned' | 'neutral' | 'opposed';
+type Affinity = 'aligned' | 'neutral' | 'opposed';
 type Home = Soul | 'contested' | 'all' | 'none';
 /** District home cults (a remap is one row). `contested` rotates every stage, `all` is the War Temple's four. Keyed on
  *  `districtName` (the renderers' key; the labels are Night Market, Bone Foundry, Maglev Kennels, Scrapyard). */
-export const HOME: Readonly<Record<string, Home>> = {
+const HOME: Readonly<Record<string, Home>> = {
   'Red Quarter': 'Blood',
   Foundry: 'Maw',
   'Kennel Line': 'Volt',
@@ -28,12 +29,12 @@ export const HOME: Readonly<Record<string, Home>> = {
   Daybreak: 'none',
 };
 /** Steady paces Strain may sit on (at least `v8StrainMinS` long): never recoveries, warm-up, sprints, surges or ramps. */
-export const STEADY: ReadonlySet<Pace> = new Set<Pace>(['tempo', 'threshold', 'grind', 'spin', 'under']);
+const STEADY: ReadonlySet<Pace> = new Set<Pace>(['tempo', 'threshold', 'grind', 'spin', 'under']);
 /** Interval efforts Strain sits on whatever their length (2026-12-21): VO2 ONs and the overs of over-unders. The
  *  personal ceiling at twice the rep's length is what keeps a short hard rep safe. */
 export const INTERVAL: ReadonlySet<Pace> = new Set<Pace>(['vo2on', 'over']);
 /** Compressed ranks: affinity carries the weight. */
-export const RANK_EDGE: Readonly<Record<string, number>> = { Rainbow: 0.8, Pair: 1, 'Two pair': 1.1, Triple: 1.25, Quartet: 1.5 };
+const RANK_EDGE: Readonly<Record<string, number>> = { Rainbow: 0.8, Pair: 1, 'Two pair': 1.1, Triple: 1.25, Quartet: 1.5 };
 
 /** Work moves the hero and plants heavies; recoveries and the warm-up hold the par marker still. */
 export const isWork = (seg: Pick<Segment, 'pace'>) => !RECOVERY.has(seg.pace) && seg.pace !== 'warm';
@@ -51,16 +52,8 @@ export function pipsOf(r: Rune, aspects: Readonly<Partial<Record<Soul, number>>>
   return Math.max(0, ...parentsOf(r).map((s) => aspects[s] ?? 0));
 }
 
-type Rng = () => number;
-function shuffle<T>(list: T[], rng: Rng) {
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [list[i], list[j]] = [list[j], list[i]];
-  }
-  return list;
-}
 
-export type DemandPlan = {
+type DemandPlan = {
   /** Demand per stage index (null: none, e.g. daybreak). Recovery stages preview the next work stage's suit. */
   suits: readonly (Soul | null)[];
   /** Each district's suit sequence over its work stages, shown at its start. */
@@ -111,7 +104,7 @@ export function planDemands(course: Pick<Course, 'stages'>, seed: number): Deman
   return { suits, sequence: (d) => seqs.get(d) ?? [] };
 }
 
-export type HeavyPlan = { at: number; end: number; stage: number };
+type HeavyPlan = { at: number; end: number; stage: number };
 /** Marked heavies: one per `every` work seconds of each work segment, the first `first` s in, jittered, none in the last
  *  4 s. On stage time from its own rng (`seed ^ 0x4ea7`), so a press never changes the next one. */
 export function planHeavies(course: Pick<Course, 'stages'>, seed: number, o: { every: number; first: number; jitter: number }): HeavyPlan[] {
@@ -139,7 +132,7 @@ export function workSeconds(course: Pick<Course, 'stages'>, district: number, sk
   return n;
 }
 
-export type SocketV8 = {
+type SocketV8 = {
   affinity: Affinity | null;
   pips: number;
   /** Off suit and invested, armed, on steady work: it adds notches. */
@@ -153,7 +146,7 @@ export type SocketV8 = {
 export type HeavyView = { id: number; at: number; until: number; hp: number; max: number; suit: Soul | null; cuts: number; /** Blade cuts landed on it so far (the renderer swings on each). */ landed: number };
 /** How the last heavy left the road, for the renderer: broken by the blade or a Rite, or it shouldered past. */
 export type FelledView = { id: number; at: number; by: 'cuts' | 'rite' | 'past' };
-export type V8Event =
+type V8Event =
   | { type: 'slip' }
   | { type: 'slack'; on: boolean }
   | { type: 'heavy'; id: number }
@@ -215,8 +208,7 @@ export type V8View = {
   arena: ArenaView | null;
 };
 
-type Num = (k: string, d: number, lo: number, hi: number, step: number, desc?: string) => () => number;
-export type V8Deps = {
+type V8Deps = {
   course: Course;
   seed: number;
   ftp: number;
@@ -224,7 +216,7 @@ export type V8Deps = {
   capFtp(durationS: number): number;
 };
 /** One tick of the hand as the strain controller sees it. */
-export type HandIn = {
+type HandIn = {
   t: number;
   at: CourseAt;
   slots: readonly Rune[];
@@ -238,7 +230,7 @@ export type HandIn = {
   /** The plan's trainer load (×FTP) on this segment now. */
   loadFtp: number;
 };
-export type RideIn = {
+type RideIn = {
   t: number;
   dt: number;
   at: CourseAt;
@@ -456,7 +448,7 @@ export function createV8(num: Num, deps: V8Deps) {
       return { strain: applied, notches };
     },
     /** After the trainer tick: the held share, auto-slip, the Rite charge, the heavy and the distance (metres). */
-    after(r: RideIn): { metres: number; flow: number } {
+    after(r: RideIn): { metres: number } {
       planW = r.planW;
       const F = deps.ftp;
       const work = isWork(r.at.seg);
@@ -524,10 +516,10 @@ export function createV8(num: Num, deps: V8Deps) {
       // The arena: the race runs inside the room (no road metres), on Edge against the plate's suit.
       arena.tick({ t, dt: r.dt, stage: r.at.stage.index, graced: graced && r.moving, moving: r.moving, dying: r.dying, edge, cueRpm: r.cueRpm, cutsPerRev: r.cutsPerRev, missed: r.missed ?? 0 });
       for (const e of arena.drain()) events.push(e);
-      if (arena.active) return { metres: 0, flow: 0 };
+      if (arena.active) return { metres: 0 };
       // Distance: work only, the plan's pace on cue (never cadence), a crawl off cue, nothing while held or hanged.
       const v = !work || r.dying || heavy ? 0 : graced ? runMps() : r.moving ? offMps() : 0;
-      return { metres: v * r.dt, flow: work ? v / runMps() : 0 };
+      return { metres: v * r.dt };
     },
     /** The Rite on the road (a breach): shatters the current heavy; the hero rushes `rush` of the gate (×2 for a recipe). */
     breach(toll: number, recipe: boolean): number {

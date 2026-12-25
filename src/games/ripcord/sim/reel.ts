@@ -1,12 +1,12 @@
 import { makeRng } from '../../../core/rng';
-import { parentsOf } from './souls';
+import { parentsOf, SOUL_LIST } from './souls';
 import type { Rune, Soul } from './types';
 
 // Slot reels (pure, sim-safe). A reroll draws its outcome from ctx.rng at press time, then the
 // socket spins for a while before it counts: the strip, the stop time and the easing live here so
 // the sim, the HUD and the audio agree on every rune that passes the payline.
 
-export type ReelKind = 'roll' | 'jackpot' | 'free';
+type ReelKind = 'roll' | 'jackpot' | 'free';
 /** Slot anticipation: 0 none, 3 the reel can complete a triple, 4 a quartet. */
 export type Stake = 0 | 3 | 4;
 export type Reel = {
@@ -23,12 +23,8 @@ export type Reel = {
   stake: Stake;
   /** The soul that completes the stake. */
   match?: Soul;
-  /** v4: landing here burns out with the opposite soul held in socket `with` (both respin free). */
-  burn?: { with: number };
   /** v4: landing here fuses with a neighbour into `into`; socket `freed` spins again for free. */
   fuse?: { into: import('./types').Compound; freed: number };
-  /** @deprecated Legacy shape number (older renderers); the spin's shape follows `stake`. */
-  decay: number;
 };
 
 /**
@@ -54,7 +50,7 @@ const V_BLUR = 16;
 const KICK = 0.32;
 
 type Timing = Pick<Reel, 'start' | 'stop' | 'land'> & { stake?: Stake };
-type Shape = { d: number; k: number; r: number; q: number; c: number; vc: number; ve: number; cruise: number; v0: number; vm: number; norm: number };
+type Shape = { d: number; k: number; r: number; q: number; c: number; vc: number; ve: number; cruise: number; vm: number; norm: number };
 
 /**
  * The spin's speed profile, in seconds from the press: a kick back (k), a ramp to the blur (r), the
@@ -63,7 +59,7 @@ type Shape = { d: number; k: number; r: number; q: number; c: number; vc: number
  */
 function shapeOf(d: number, stake: Stake, land: number | null): Shape {
   d = Math.max(1e-3, d);
-  const { vc, ve, c: crawl } = CRAWL[stake] ?? CRAWL[0];
+  const { vc, ve, c: crawl } = CRAWL[stake];
   // The kick lasts 4–5 frames at 30 fps (never under 4, even on a short jackpot spin), then the strip
   // whips straight to top speed (r: under a frame) and holds it; the brake from the blur into the
   // crawl is a drum losing speed, not a cut. A plain spin's crawl gives way so the blur keeps at least
@@ -73,13 +69,11 @@ function shapeOf(d: number, stake: Stake, land: number | null): Shape {
     q = Math.min(stake ? 0.16 : 0.1, 0.15 * d);
   const c = Math.max(0, Math.min(crawl, CRAWL_SHARE * d, stake ? Infinity : d - k - r - q - CRUISE_SHARE * d));
   const cruise = Math.max(0, d - k - r - q - c);
-  // The ramp starts from rest at the bottom of the kick (-KICK), so v0 is 0.
-  const v0 = 0;
   const fixed = -KICK + (q * vc) / 2 + (c * (vc + ve)) / 2;
   const per = r / 2 + cruise + q / 2;
   const vm = land === null ? V_BLUR : Math.max(vc, (land - fixed) / Math.max(1e-6, per));
   const total = fixed + vm * per;
-  return { d, k, r, q, c, vc, ve, cruise, v0, vm, norm: land === null || total <= 0 ? 1 : land / total };
+  return { d, k, r, q, c, vc, ve, cruise, vm, norm: land === null || total <= 0 ? 1 : land / total };
 }
 
 /** Distance (runes, before `norm`) and speed `x` seconds into the spin. */
@@ -90,8 +84,8 @@ function along(s: Shape, x: number): [number, number] {
   if (x < s.k) return [-KICK * Math.sin((Math.PI * x) / (2 * s.k)), (-KICK * Math.PI * Math.cos((Math.PI * x) / (2 * s.k))) / (2 * s.k)];
   let p = -KICK;
   x -= s.k;
-  if (x < s.r) return [p + s.v0 * x + ((s.vm - s.v0) * x * x) / (2 * s.r), s.v0 + ((s.vm - s.v0) * x) / s.r];
-  p += (s.r * (s.v0 + s.vm)) / 2;
+  if (x < s.r) return [p + (s.vm * x * x) / (2 * s.r), (s.vm * x) / s.r];
+  p += (s.r * s.vm) / 2;
   x -= s.r;
   if (x < s.cruise) return [p + s.vm * x, s.vm];
   p += s.vm * s.cruise;
@@ -108,8 +102,6 @@ export function runesFor(durS: number, stake: Stake = 0): number {
   const s = shapeOf(durS, stake, null);
   return Math.max(6, Math.round(along(s, s.d)[0]));
 }
-/** @deprecated The spin's shape now comes from its stake (CRAWL); kept so older renderers still read a number. */
-export const decayFor = (stake: Stake) => (stake ? 4 : 3.2);
 
 /**
  * Position along the strip in runes (0 … land): a kick back, the blur, then a brake into a crawl the
@@ -161,7 +153,7 @@ export function passTimes(r: Timing): number[] {
  * stops. With three other sockets a pair is always one rune away, so only a triple or a quartet in
  * play counts. The discard can never come back, so a set built on it is no tease.
  */
-export function anticipation(others: readonly Rune[], discard: Rune, pool: readonly Soul[]): { stake: Stake; match?: Soul } {
+export function anticipation(others: readonly Rune[], discard: Rune | null, pool: readonly Soul[]): { stake: Stake; match?: Soul } {
   let best: Soul | undefined,
     n = 0;
   const souls = others.flatMap(parentsOf);
@@ -213,7 +205,7 @@ export function stripFor(o: {
     // A hit must not tease with the matching soul right beside the stop.
     if (o.match && !miss && (i === o.land - 1 || i === o.land + 1)) avoid.add(o.match);
     const options = pool.filter((s) => !avoid.has(s));
-    const from = options.length ? options : (['Maw', 'Blood', 'Volt', 'Siren'] as Rune[]).filter((s) => !avoid.has(s));
+    const from = options.length ? options : SOUL_LIST.filter((s) => !avoid.has(s));
     strip[i] = from[Math.floor(rng() * from.length)];
   }
   return strip;

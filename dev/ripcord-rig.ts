@@ -75,7 +75,6 @@ const MOVES: Seg[] = [
   { move: 'plunge', dur: 0.3 },
   { move: 'land', dur: 0.25 },
   { move: 'dash', dur: 0.4 },
-  { move: 'grind', dur: 0.8 },
   { move: 'run', dur: 0.6 },
 ];
 const AIR: Move[] = ['jump', 'flip', 'double', 'fall', 'walljump', 'swing', 'dive', 'plunge', 'ledge', 'wallrun', 'vault'];
@@ -114,7 +113,6 @@ function choreo(list: Seg[], t: number): HeroPose & { label: string } {
         case 'roll': vx = 7; spin = (k / s.dur) * Math.PI * 2; break;
         case 'flip': spin = Math.min(1, k / s.dur) * Math.PI * 2; break;
         case 'land': vx += (4 - vx) * 0.1; break;
-        case 'grind': vx = 8; break;
         case 'swing': {
           const a = Math.sin((k / s.dur) * Math.PI * 1.3 - 0.9) * 0.9;
           spin = -a * 0.6;
@@ -235,7 +233,7 @@ function plannerFrame(t: number) {
 }
 
 // ---------- drawing ----------
-const level: Level = { span: () => [], groundAt: () => 0 };
+const level: Level = { span: () => [] };
 /** drawHero cost (ms) for the frame-cost probe: window.__rigStats. */
 const stats = { n: 0, total: 0, max: 0 };
 (window as unknown as { __rigStats: typeof stats }).__rigStats = stats;
@@ -284,7 +282,7 @@ function frame(t: number) {
     bladeInput.glow = q.get('glow') ? q.get('glow')!.split(',').filter(isSoul) : r ? soulsOf(r) : [];
   }
   const rf: RunFrame = {
-    t, level, hero, strikes, foes: [] as FoePlace[], camera: { x: camX, y: 0, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 }, speed: Math.min(1, Math.abs(hero.vx) / 12), freeze: fz.hero,
+    t, level, hero, strikes, foes: [] as FoePlace[], camera: { x: camX, y: 0, zoom: U * PX, shakeX: 0, shakeY: 0 }, speed: Math.min(1, Math.abs(hero.vx) / 12), freeze: fz.hero,
   };
   // backdrop (&bg=pink: the bell yard's mid-value pink sky, the hardest one to read him against)
   if (q.get('bg') === 'pink') {

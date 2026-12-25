@@ -1,6 +1,6 @@
 import { makeRng } from '../../../core/rng';
 import { RECOVERY } from './archetypes';
-import type { Course, Pace, Soul } from './types';
+import type { Course, Num, Pace, Soul } from './types';
 
 // Stakes (v5b): health, the hanged death, the district blinds and the War Temple's condition. Pure: no ctx, no DOM,
 // no load. Health drops only when a telegraphed attack visibly lands: a foe's wind-up or a boss slam connecting with
@@ -16,9 +16,9 @@ import type { Course, Pace, Soul } from './types';
 // `templeCrippledShare` of it stripped, it limps off, else it walks away whole. A resolved blind's outcome title holds
 // the next toll's meter back for `blindHoldS` (it never starts under "TEMPLE KEEPS ITS …"; blows still count).
 
-export type Ward = { soul: Soul; rule: 'cancel' | 'double' };
-export type BlindState = 'open' | 'cleared' | 'failed';
-export type Blind = {
+type Ward = { soul: Soul; rule: 'cancel' | 'double' };
+type BlindState = 'open' | 'cleared' | 'failed';
+type Blind = {
   district: number;
   name: string;
   toll: number;
@@ -27,10 +27,10 @@ export type Blind = {
   endsAt: number;
   state: BlindState;
 };
-export type Dying = { at: number; cause: 'health'; until: number };
+type Dying = { at: number; until: number };
 export type Ending = 'fallen' | 'crippled' | 'whole';
 /** The War Temple's condition: `max` layers, `stripped` the ones paid blinds took off, in order. */
-export type Temple = { layers: number; max: number; stripped: string[] };
+type Temple = { layers: number; max: number; stripped: string[] };
 /** snapshot.stakes (seam, snapshotFormat 7). */
 export type StakesView = {
   health: number;
@@ -51,16 +51,16 @@ export type StakesView = {
   /** When the ending was decided (the horizon Temple's ending beat starts from it). */
   endedAt: number | null;
 };
-export type StakesEvent =
+type StakesEvent =
   | { type: 'hurt'; amount: number; why: string }
-  | { type: 'death'; cause: Dying['cause'] }
+  | { type: 'death' }
   | { type: 'respawn'; run: number }
   | { type: 'blind-cleared'; district: number; name: string; layer: string }
   | { type: 'blind-failed'; district: number; name: string; layer: string }
   | { type: 'ending'; ending: Ending; stripped: number; max: number };
 
 /** The War Temple's layers, outermost first: blind i strips layer i; the last blind always guards its heart. */
-export const TEMPLE_LAYERS = ['armour', 'cannons', 'left leg', 'bell', 'right leg', 'spine', 'organ'] as const;
+const TEMPLE_LAYERS = ['armour', 'cannons', 'left leg', 'bell', 'right leg', 'spine', 'organ'] as const;
 export function templeLayers(n: number): string[] {
   if (n <= 0) return [];
   return [...TEMPLE_LAYERS.slice(0, Math.min(n - 1, TEMPLE_LAYERS.length)), ...Array.from({ length: Math.max(0, n - 1 - TEMPLE_LAYERS.length) }, (_, i) => 'plating ' + (i + 2)), 'heart'];
@@ -81,7 +81,7 @@ export const finaleMult = (finale: number, carry: number, kept: number) => final
 /** A blind as planned before the ride: its place in the order, where its district starts and ends, its ward.
  *  The toll is set from tunables when the blind opens (live tuning applies at the next blind). */
 export type BlindPlan = { district: number; name: string; order: number; last: boolean; start: number; endsAt: number; ward: Ward | null };
-export type BlindOpts = {
+type BlindOpts = {
   /** Chance a blind from `wardFrom` on carries a ward. */
   wardChance: number;
   wardFrom: number;
@@ -123,7 +123,6 @@ export function planBlinds(course: Course, seed: number, o: BlindOpts): BlindPla
 
 /** What hurt the hero, or dealt damage: a soul, the blade, a finisher. */
 export type Source = Soul | 'blade' | 'rip' | 'sacrifice';
-export type StakesNum = (k: string, d: number, lo: number, hi: number, step: number, desc?: string) => () => number;
 /** One frame of the ride the stakes judge: only the cue state, never raw watts (ERG + Grade parity). */
 export type StakesFrame = {
   t: number;
@@ -139,9 +138,9 @@ export type StakesFrame = {
  *  `plates` (the boss arena, sim/arena.ts): the War Temple's plates replace its heart gate. Its layers are the outer
  *  gates plus the plates (`plate()` strips one); it falls when every plate broke and the chase was earned (`chase()`),
  *  limps off crippled with at least `v8CrippledPlates` broken, else walks away whole (`arenaEndingOf`). */
-export type DistanceMode = { toll(p: BlindPlan, kept: number): number; plates?: readonly string[] };
+type DistanceMode = { toll(p: BlindPlan, kept: number): number; plates?: readonly string[] };
 
-export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distance?: DistanceMode) {
+export function createStakes(num: Num, plans: readonly BlindPlan[], distance?: DistanceMode) {
   const hitHurt = num('hurtPerHit', 0.026, 0, 0.5, 0.005, "Health an off-cue hero loses when a foe's attack lands on a work segment"),
     armorMult = num('hurtArmorMult', 1.5, 1, 3, 0.1, 'Armored foes hit this much harder'),
     gapS = num('hurtGapS', 3, 0, 6, 0.1, 'Seconds after a hit when the hero cannot be hurt again'),
@@ -200,10 +199,10 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
 
   function die() {
     if (dying) return;
-    dying = { at: frame.t, cause: 'health', until: frame.t + dyingS() };
+    dying = { at: frame.t, until: frame.t + dyingS() };
     health = 0;
     deaths++;
-    queue.push({ type: 'death', cause: 'health' });
+    queue.push({ type: 'death' });
   }
   function decide() {
     if (ending || !blinds.length) return;

@@ -25,6 +25,14 @@ export function rng(seed: number) {
 export type Rng = ReturnType<typeof rng>;
 export const irange = (r: Rng, a: number, b: number) => Math.floor(a + (b - a + 1) * r());
 
+/** RGB 0..255 → [hue 0..360, saturation 0..1, value 0..1]. */
+export function hsv([r, g, b]: readonly number[]): [number, number, number] {
+  const mx = Math.max(r, g, b),
+    d = mx - Math.min(r, g, b);
+  const h = d === 0 ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx / 255];
+}
+
 export function makeCanvas(w: number, h: number): Canvas {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.ceil(w));
@@ -36,8 +44,24 @@ export function ctx2d(c: Canvas): G {
   g.imageSmoothingEnabled = false;
   return g;
 }
+/** An image, decoded; null without a DOM or on error. */
+export function loadImage(url: string | undefined): Promise<HTMLImageElement | null> {
+  if (!url || typeof Image === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.decoding = 'async';
+    im.onload = () => {
+      // decode off the main thread before the first draw needs it
+      const d = (im as HTMLImageElement & { decode?: () => Promise<void> }).decode;
+      if (d) d.call(im).then(() => resolve(im), () => resolve(im));
+      else resolve(im);
+    };
+    im.onerror = () => resolve(null);
+    im.src = url;
+  });
+}
 /** Releases a canvas's backing store (iPad keeps VRAM until width hits 0). */
-export function release(c: Canvas | undefined | null) {
+export function release(c: Canvas | OffscreenCanvas | undefined | null) {
   if (c) {
     c.width = 0;
     c.height = 0;
@@ -45,10 +69,10 @@ export function release(c: Canvas | undefined | null) {
 }
 
 /** LRU of canvases keyed by string; evicted canvases are released. */
-export class CanvasCache {
-  private m = new Map<string, Canvas>();
+export class CanvasCache<C extends Canvas | OffscreenCanvas = Canvas> {
+  private m = new Map<string, C>();
   constructor(private max: number) {}
-  get(key: string): Canvas | undefined {
+  get(key: string): C | undefined {
     const c = this.m.get(key);
     if (c) {
       this.m.delete(key);
@@ -56,7 +80,7 @@ export class CanvasCache {
     }
     return c;
   }
-  set(key: string, c: Canvas) {
+  set(key: string, c: C) {
     const old = this.m.get(key);
     if (old && old !== c) release(old);
     this.m.delete(key);
@@ -82,7 +106,7 @@ export function rgb(hex: string): RGB {
   const n = parseInt(hex.slice(1, 7), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
-export function hex([r, g, b]: RGB) {
+function hex([r, g, b]: RGB) {
   return '#' + ((1 << 24) | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b)).toString(16).slice(1);
 }
 const clamp255 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
@@ -152,8 +176,8 @@ export function oval(g: G, c: string, cx: number, cy: number, rx: number, ry: nu
     if (w > 0) g.fillRect(Math.round(cx - w / 2), Math.round(cy + dy), w, 1);
   }
 }
-/** Bresenham line, w px thick (square brush). */
-export function line(g: G, c: string, x0: number, y0: number, x1: number, y1: number, w = 1) {
+/** Bresenham line, w px thick (square brush); `skip` drops pixels. */
+export function line(g: G, c: string, x0: number, y0: number, x1: number, y1: number, w = 1, skip?: (x: number, y: number) => boolean) {
   g.fillStyle = c;
   let x = Math.round(x0),
     y = Math.round(y0);
@@ -166,7 +190,7 @@ export function line(g: G, c: string, x0: number, y0: number, x1: number, y1: nu
   let err = dx + dy;
   const o = Math.floor(w / 2);
   for (let i = 0; i < 4096; i++) {
-    g.fillRect(x - o, y - o, w, w);
+    if (!skip?.(x, y)) g.fillRect(x - o, y - o, w, w);
     if (x === X && y === Y) break;
     const e2 = 2 * err;
     if (e2 >= dy) {
@@ -258,7 +282,7 @@ export const bayer = (x: number, y: number) => (BAYER4[(y & 3) * 4 + (x & 3)] + 
 
 const patterns = new Map<string, CanvasPattern | null>();
 /** A 4x4 ordered-dither pattern of `c` covering `level`/16 of the pixels (pattern space = the target canvas). */
-export function ditherPattern(g: G, c: string, level: number): CanvasPattern | string {
+function ditherPattern(g: G, c: string, level: number): CanvasPattern | string {
   const L = Math.max(0, Math.min(16, Math.round(level)));
   if (L >= 16) return c;
   const key = c + L;
@@ -281,3 +305,10 @@ export function dither(g: G, c: string, k: number, x: number, y: number, w: numb
 }
 /** Positive modulo. */
 export const mod = (a: number, n: number) => ((a % n) + n) % n;
+
+/** Blit a horizontally looping canvas at scroll offset x (art px), top y. */
+export function loop(g: G, c: Canvas, x: number, y: number, W: number) {
+  const P = c.width;
+  let sx = Math.round(mod(x, P)) - P;
+  for (; sx < W; sx += P) if (sx + P > 0) g.drawImage(c, sx, Math.round(y));
+}

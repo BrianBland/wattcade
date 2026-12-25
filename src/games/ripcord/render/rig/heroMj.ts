@@ -9,7 +9,9 @@ import { RIG, ik, type Skeleton } from './heroPose';
 import type { BladeAnim, Soul } from './heroBlade';
 import { SOUL_RGB } from './heroBlade';
 import mjUrl from './art/hero-mj.webp';
+import { makeCanvas } from '../rite/pix';
 import { HERO_RIM } from '../run/tune';
+import { loadImage } from '../paint/kit';
 import meta from './art/hero-mj.json';
 
 type RGB = readonly [number, number, number];
@@ -23,7 +25,7 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export const MJ_SCALE = 1.22;
 
 type PartMeta = { rect: number[]; pivot: number[]; z?: number; side?: string; axis?: number[]; eye?: number[]; kind?: string };
-export type MjMeta = {
+type MjMeta = {
   master: number;
   lift: number;
   footH: number;
@@ -187,28 +189,16 @@ export const mjAtlas = {
     return !!img;
   },
   load(): Promise<void> {
-    if (loading) return loading;
-    loading = new Promise<void>((ok) => {
-      if (typeof Image === 'undefined') return ok();
-      const im = new Image();
-      im.onload = () => {
-        img = im;
-        ok();
-      };
-      im.onerror = () => ok();
-      im.src = mjUrl;
-    });
-    return loading;
+    return (loading ??= loadImage(mjUrl).then((im) => {
+      img = im;
+    }));
   },
 };
 
-function canvas(w: number, h: number): Canvas {
-  return typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
-}
 type Surf = { c: Canvas; g: Ctx };
 function surf(s: Surf | null, w: number, h: number): Surf {
   if (s && s.c.width >= w && s.c.height >= h) return s;
-  const c = canvas(Math.max(w, s?.c.width ?? 0, 64), Math.max(h, s?.c.height ?? 0, 64));
+  const c = makeCanvas(Math.max(w, s?.c.width ?? 0, 64), Math.max(h, s?.c.height ?? 0, 64));
   return { c, g: c.getContext('2d') as Ctx };
 }
 /** The hero (H), a scratch mask (M) and a second scratch for the erosion (E). Grow-only. */
@@ -220,18 +210,28 @@ let B: Surf | null = null;
 
 /** Soul-tinted glow masks, per (blade, colours): a multiply of the white mask, its alpha restored. */
 const tinted = new Map<string, Canvas>();
-function tintedGlow(name: string, cols: readonly RGB[]): Canvas | null {
-  const p = MJ.parts[name + 'Glow'];
+function tintedPart(key: string, p: PartMeta | undefined, shade: (g: Ctx, w: number, h: number) => string | CanvasGradient): Canvas | null {
   if (!p || !img) return null;
-  const key = `${name}|${cols.map((c) => c.join(',')).join('|')}`;
   let c = tinted.get(key);
   if (c) return c;
   const [x, y, w, h] = p.rect;
-  c = canvas(w, h);
+  c = makeCanvas(w, h);
   const g = c.getContext('2d') as Ctx;
   g.drawImage(img, x, y, w, h, 0, 0, w, h);
   g.globalCompositeOperation = 'multiply';
-  if (cols.length > 1) {
+  g.fillStyle = shade(g, w, h);
+  g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(img, x, y, w, h, 0, 0, w, h);
+  if (tinted.size > 24) tinted.delete(tinted.keys().next().value!);
+  tinted.set(key, c);
+  return c;
+}
+const keyOf = (cols: readonly RGB[]) => cols.map((c) => c.join(',')).join('|');
+function tintedGlow(name: string, cols: readonly RGB[]): Canvas | null {
+  const p = MJ.parts[name + 'Glow'];
+  return tintedPart(`${name}|${keyOf(cols)}`, p, (g, w) => {
+    if (cols.length <= 1) return `rgb(${cols[0].join(',')})`;
     // a compound alternates its parents' colours by segment along the blade (from the grip)
     const gr = g.createLinearGradient(p.pivot[0], 0, w, 0);
     const n = 6;
@@ -240,47 +240,28 @@ function tintedGlow(name: string, cols: readonly RGB[]): Canvas | null {
       gr.addColorStop(i / n, css);
       gr.addColorStop(Math.min(1, (i + 1) / n - 1e-3), css);
     }
-    g.fillStyle = gr;
-  } else g.fillStyle = `rgb(${cols[0].join(',')})`;
-  g.fillRect(0, 0, w, h);
-  g.globalCompositeOperation = 'destination-in';
-  g.drawImage(img, x, y, w, h, 0, 0, w, h);
-  if (tinted.size > 24) tinted.delete(tinted.keys().next().value!);
-  tinted.set(key, c);
-  return c;
+    return gr;
+  });
 }
 
 /** The slash trail in the lead soul's colour (a compound runs from one parent's to the other's), or pale steel. */
 const STEEL_TRAIL: RGB = [226, 222, 214];
 function tintedSmear(cols: readonly RGB[]): Canvas | null {
   const p = MJ.parts.smear;
-  if (!p || !img) return null;
   const list = cols.length ? cols : [STEEL_TRAIL];
-  const key = 'smear|' + list.map((c) => c.join(',')).join('|');
-  let c = tinted.get(key);
-  if (c) return c;
-  const [x, y, w, h] = p.rect;
-  c = canvas(w, h);
-  const g = c.getContext('2d') as Ctx;
-  g.drawImage(img, x, y, w, h, 0, 0, w, h);
-  g.globalCompositeOperation = 'multiply';
-  const gr = g.createRadialGradient(p.pivot[0], p.pivot[1], h * 0.3, p.pivot[0], p.pivot[1], h);
-  // the hot outer edge stays near white, the body takes the soul (a compound: its second parent on the inside)
-  const a = list[0],
-    b = list[list.length - 1];
-  const hot = a.map((v) => Math.round(v + (255 - v) * 0.75));
-  gr.addColorStop(0, `rgb(${b.join(',')})`);
-  gr.addColorStop(0.55, `rgb(${b.join(',')})`);
-  gr.addColorStop(0.72, `rgb(${a.join(',')})`);
-  gr.addColorStop(0.95, `rgb(${a.join(',')})`);
-  gr.addColorStop(0.975, `rgb(${hot.join(',')})`);
-  g.fillStyle = gr;
-  g.fillRect(0, 0, w, h);
-  g.globalCompositeOperation = 'destination-in';
-  g.drawImage(img, x, y, w, h, 0, 0, w, h);
-  if (tinted.size > 24) tinted.delete(tinted.keys().next().value!);
-  tinted.set(key, c);
-  return c;
+  return tintedPart('smear|' + keyOf(list), p, (g, _w, h) => {
+    const gr = g.createRadialGradient(p.pivot[0], p.pivot[1], h * 0.3, p.pivot[0], p.pivot[1], h);
+    // the hot outer edge stays near white, the body takes the soul (a compound: its second parent on the inside)
+    const a = list[0],
+      b = list[list.length - 1];
+    const hot = a.map((v) => Math.round(v + (255 - v) * 0.75));
+    gr.addColorStop(0, `rgb(${b.join(',')})`);
+    gr.addColorStop(0.55, `rgb(${b.join(',')})`);
+    gr.addColorStop(0.72, `rgb(${a.join(',')})`);
+    gr.addColorStop(0.95, `rgb(${a.join(',')})`);
+    gr.addColorStop(0.975, `rgb(${hot.join(',')})`);
+    return gr;
+  });
 }
 
 /** His eye's light: a small crimson bloom over the socket, painted once. */
@@ -288,7 +269,7 @@ let eyeC: Canvas | null = null;
 function eyeGlow(): Canvas {
   if (eyeC) return eyeC;
   const n = 64;
-  eyeC = canvas(n, n);
+  eyeC = makeCanvas(n, n);
   const g = eyeC.getContext('2d') as Ctx;
   const gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
   gr.addColorStop(0, 'rgba(255,120,90,1)');
@@ -308,7 +289,7 @@ function eyeAt(sk: Skeleton, sway: number, R: number, X0: number, Y0: number): [
   return [(sk.hip[0] + n[0] + e[0]) * R - X0, (sk.hip[1] - MJ.lift + n[1] + e[1]) * R - Y0];
 }
 
-export type MjDraw = {
+type MjDraw = {
   sk: Skeleton;
   extra: MjExtra;
   /** On the ground: the smear is cut at the floor line. */
@@ -333,7 +314,7 @@ export type MjDraw = {
 };
 
 /** What the last frame left in H (for the Afterimage stamp and the blit). */
-export const mjLast = { w: 0, h: 0, X0: 0, Y0: 0, S: 2, ok: false };
+const mjLast = { w: 0, h: 0, X0: 0, Y0: 0, S: 2, ok: false };
 
 /** Radius of the eye's bloom (rig units). */
 const EYE_R = 0.05;
@@ -536,17 +517,20 @@ function bladeGlow(g: Ctx, dr: Draw, d: MjDraw, k: number, R: number, X0: number
  *  canvas compositing is fill-rate bound). */
 type Box = { x: number; y: number; w: number; h: number };
 
-/** M (box-sized) = the pixels of H's box where H shifted by (dx, dy) is empty: an edge band opposite the shift. */
-function edgeBand(b: Box, dx: number, dy: number) {
+/** M (box-sized) = `keep` at (kx, ky) minus `cut` at (cx, cy), in one flat colour: an edge band. */
+function bandMask(b: Box, keep: Canvas, kx: number, ky: number, cut: Canvas, cx: number, cy: number, colour: string): Canvas {
   M = surf(M, b.w, b.h);
   const m = M.g;
   m.setTransform(1, 0, 0, 1, 0, 0);
   m.globalAlpha = 1;
   m.globalCompositeOperation = 'copy';
-  m.drawImage(B!.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
+  m.drawImage(keep, 0, 0, b.w, b.h, kx, ky, b.w, b.h);
   m.globalCompositeOperation = 'destination-out';
-  m.drawImage(B!.c, 0, 0, b.w, b.h, dx, dy, b.w, b.h);
-  return m;
+  m.drawImage(cut, 0, 0, b.w, b.h, cx, cy, b.w, b.h);
+  m.globalCompositeOperation = 'source-in';
+  m.fillStyle = colour;
+  m.fillRect(0, 0, b.w, b.h);
+  return M.c;
 }
 
 /** The rim (HERO_RIM): the district colour on his lit edge (`band` wide) with a white-hot core (`core` wide), a light
@@ -562,33 +546,20 @@ function rimPass(b: Box, rim: RGB, light: [number, number], S: number) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   const inner = (width: number, colour: string, alpha: number) => {
     if (width <= 0 || alpha <= 0) return;
-    const m = edgeBand(b, -lx * width * S, -ly * width * S);
-    m.globalCompositeOperation = 'source-in';
-    m.fillStyle = colour;
-    m.fillRect(0, 0, b.w, b.h);
+    const m = bandMask(b, B!.c, 0, 0, B!.c, -lx * width * S, -ly * width * S, colour);
     g.globalCompositeOperation = 'source-atop';
     g.globalAlpha = alpha;
-    g.drawImage(M!.c, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
+    g.drawImage(m, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
   };
   inner(R.band, css(rim), R.strength * R.tint);
   inner(R.core, css(hot), R.strength);
   // outside lines: H moved by (dx, dy), minus H itself, drawn behind him
   const outer = (dx: number, dy: number, colour: string, alpha: number) => {
     if (alpha <= 0) return;
-    M = surf(M, b.w, b.h);
-    const m = M.g;
-    m.setTransform(1, 0, 0, 1, 0, 0);
-    m.globalAlpha = 1;
-    m.globalCompositeOperation = 'copy';
-    m.drawImage(B!.c, 0, 0, b.w, b.h, dx, dy, b.w, b.h);
-    m.globalCompositeOperation = 'destination-out';
-    m.drawImage(B!.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
-    m.globalCompositeOperation = 'source-in';
-    m.fillStyle = colour;
-    m.fillRect(0, 0, b.w, b.h);
+    const m = bandMask(b, B!.c, dx, dy, B!.c, 0, 0, colour);
     g.globalCompositeOperation = 'destination-over';
     g.globalAlpha = alpha;
-    g.drawImage(M!.c, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
+    g.drawImage(m, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
   };
   outer(lx * S, ly * S, css(hot), R.glow);
   outer(-lx * S, -ly * S, 'rgb(10,6,14)', R.ink);
@@ -622,20 +593,10 @@ function hurtPass(b: Box, k: number, flash: number, S: number) {
     [0, -r],
   ])
     e.drawImage(B!.c, 0, 0, b.w, b.h, dx, dy, b.w, b.h);
-  M = surf(M, b.w, b.h);
-  const m = M.g;
-  m.setTransform(1, 0, 0, 1, 0, 0);
-  m.globalAlpha = 1;
-  m.globalCompositeOperation = 'copy';
-  m.drawImage(B!.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
-  m.globalCompositeOperation = 'destination-out';
-  m.drawImage(E.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
-  m.globalCompositeOperation = 'source-in';
-  m.fillStyle = flash > 0 ? 'rgb(96,0,16)' : HURT_EDGE;
-  m.fillRect(0, 0, b.w, b.h);
+  const m = bandMask(b, B!.c, 0, 0, E.c, 0, 0, flash > 0 ? 'rgb(96,0,16)' : HURT_EDGE);
   g.globalCompositeOperation = 'source-atop';
   g.globalAlpha = flash > 0 ? 0.9 : 0.85 * Math.min(1, k * 1.6);
-  g.drawImage(M.c, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
+  g.drawImage(m, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
 }
@@ -673,14 +634,14 @@ export function blitMj(g: CanvasRenderingContext2D) {
 export function stampMj(fill: RGB, edge: RGB): { c: Canvas; X0: number; Y0: number; scale: number } | null {
   if (!H || !mjLast.ok) return null;
   const { w, h, X0, Y0, S } = mjLast;
-  const c = canvas(w, h);
+  const c = makeCanvas(w, h);
   const g = c.getContext('2d') as Ctx;
   g.drawImage(H.c, 0, 0, w, h, 0, 0, w, h);
   g.globalCompositeOperation = 'source-in';
   g.fillStyle = `rgb(${fill.join(',')})`;
   g.fillRect(0, 0, w, h);
   // edge: the stamp minus itself shifted each way
-  const m = canvas(w, h);
+  const m = makeCanvas(w, h);
   const mg = m.getContext('2d') as Ctx;
   mg.drawImage(c, 0, 0);
   mg.globalCompositeOperation = 'destination-in';

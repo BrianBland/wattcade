@@ -1,16 +1,32 @@
 // RIPCORD v4 hero secondary motion (owner: Blade): the coat tails and the crimson ripcord as verlet ropes in world
 // space, the hood's lag, the sword's inertia on the run and a small spark pool. Stateful but deterministic
 // for a given frame sequence (fixed 120 Hz substeps, hash noise keyed on time). No DOM.
+import { hash } from '../art';
 import type { HeroPose } from '../run/types';
 import type { Skeleton } from './heroPose';
 
 const STEP = 1 / 120;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-/** Deterministic hash noise in [0, 1). */
-export const hash = (n: number) => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
+
+/** Four passes that pull each link back to `seg` long; the first link gives way wholly to its anchor (node 0). */
+export function relaxRope(x: Float64Array, y: Float64Array, n: number, seg: number) {
+  for (let it = 0; it < 4; it++)
+    for (let i = 1; i < n; i++) {
+      const dx = x[i] - x[i - 1],
+        dy = y[i] - y[i - 1];
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const k = (d - seg) / d;
+      if (i === 1) {
+        x[i] -= dx * k;
+        y[i] -= dy * k;
+      } else {
+        x[i] -= dx * k * 0.5;
+        y[i] -= dy * k * 0.5;
+        x[i - 1] += dx * k * 0.5;
+        y[i - 1] += dy * k * 0.5;
+      }
+    }
+}
 
 export class Rope {
   x: Float64Array;
@@ -48,23 +64,7 @@ export class Rope {
       this.x[i] += vx + fx * dt * dt;
       this.y[i] += vy + (this.gravity * (1 - lift) + fy) * dt * dt;
     }
-    for (let it = 0; it < 4; it++) {
-      for (let i = 1; i < this.n; i++) {
-        const dx = this.x[i] - this.x[i - 1],
-          dy = this.y[i] - this.y[i - 1];
-        const d = Math.hypot(dx, dy) || 1e-6;
-        const k = (d - this.seg) / d;
-        if (i === 1) {
-          this.x[i] -= dx * k;
-          this.y[i] -= dy * k;
-        } else {
-          this.x[i] -= dx * k * 0.5;
-          this.y[i] -= dy * k * 0.5;
-          this.x[i - 1] += dx * k * 0.5;
-          this.y[i - 1] += dy * k * 0.5;
-        }
-      }
-    }
+    relaxRope(this.x, this.y, this.n, this.seg);
   }
 }
 

@@ -10,11 +10,10 @@ import type { Stage } from '../run/types';
 import type { DistrictKey } from './palette';
 import type { PlateSet } from './art';
 import type { Scene } from './scenery';
-import { gradeOf } from './values';
-import { makeCanvas, mix, mod, release, rgb, type Canvas, type G } from './kit';
-import { rng } from './kit';
+import { AIR } from './values';
+import { loadImage, makeCanvas, mod, release, rgb, rng, type Canvas, type G } from './kit';
 
-export type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; solid?: number; scale?: number; base?: string; red: number; hero: number; bytes: number };
+type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; solid?: number; scale?: number; base?: string; red: number; hero: number; bytes: number };
 export const HI = hi as unknown as { h: number; plates: Record<string, HiPlate> };
 
 // URLs only (Vite emits each file); nothing decodes until a district asks for it.
@@ -26,7 +25,7 @@ const urlOf = (key: string) => URLS[`./art/hi/${key}.webp`];
 export const GOD_GROW = 0.3;
 /** Keep at most this many districts' images decoded (the current, the one fading out, one ahead). */
 const KEEP = 3;
-/** The far plate's veil of air over the horizon (v5: 0.26). */
+/** The far plate's veil of air over the horizon. */
 export const VEIL = 0.07;
 
 type Pair = { far: HTMLImageElement; mid: HTMLImageElement };
@@ -38,8 +37,7 @@ const pairKey = (set: PlateSet, d: DistrictKey) => set + '-' + d;
 
 /** The turning points of a seamless "ping-pong" walk across a plate w px wide: forward to the right edge, back to a
  *  random point, forward again... and finally back to 0, so the strip wraps. Every turn is a mirror axis, so every
- *  join is seamless, while landmarks come round at irregular spacings instead of every 2w (review: the mid plates
- *  repeated every ~782 px). Pure; exported for the test. */
+ *  join is seamless, while landmarks come round at irregular spacings instead of every 2w. Pure; exported for the test. */
 export function pingPong(w: number, seed: number, turns = 6): number[] {
   const r = rng(seed);
   const pts = [0, w];
@@ -61,23 +59,6 @@ export function hashKey(s: string) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
-}
-
-
-function loadImage(url: string | undefined): Promise<HTMLImageElement | null> {
-  if (!url || typeof Image === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const im = new Image();
-    im.decoding = 'async';
-    im.onload = () => {
-      // decode off the main thread before the first draw needs it
-      const d = (im as HTMLImageElement & { decode?: () => Promise<void> }).decode;
-      if (d) d.call(im).then(() => resolve(im), () => resolve(im));
-      else resolve(im);
-    };
-    im.onerror = () => resolve(null);
-    im.src = url;
-  });
 }
 
 /** Load a district's far and mid plates (resolves true when both are ready, false if they failed or never will). */
@@ -137,6 +118,10 @@ export function releaseHi() {
   for (const p of loaded.values()) p.far.src = p.mid.src = '';
   loaded.clear();
   pending.clear();
+  for (const c of strips.values()) release(c);
+  strips.clear();
+  for (const c of rays.values()) release(c);
+  rays.clear();
 }
 
 /** A smooth vertical alpha strip of colour c from a0 (top) to a1 (bottom): 1 x 64 px, stretched with smoothing to any
@@ -193,10 +178,6 @@ export function ray(w: number, h: number): Canvas {
   return c;
 }
 
-/** Each plate pre-scaled once (high quality) to the size it is drawn at on the device, so a frame copies it 1:1 at
- *  whole device pixels with no filtering (crisper, and the cheapest blit there is on a CPU canvas). Rebuilt when the
- *  device scale settles somewhere new (a resize; a zoom punch only draws the cached copy scaled) or the far plate
- *  has grown a step (GROW_STEP of its height) with the ride. */
 /** The mid plate's lower rows (DEPTH_ROW..1) at source resolution, cut once per plate for the lower levels. */
 const crops = new Map<string, Canvas>();
 function cropOf(key: string, im: HTMLImageElement, r0: number): Canvas {
@@ -219,6 +200,10 @@ function cropOf(key: string, im: HTMLImageElement, r0: number): Canvas {
 type Scaled = { c: Canvas; dev: number; h: number; pend: number; n: number; tag: string; at: number };
 const scaled = new Map<string, Scaled>();
 const GROW_STEP = 0.005;
+/** Each plate pre-scaled once (high quality) to the size it is drawn at on the device, so a frame copies it 1:1 at
+ *  whole device pixels with no filtering (crisper, and the cheapest blit there is on a CPU canvas). Rebuilt when the
+ *  device scale settles somewhere new (a resize; a zoom punch only draws the cached copy scaled) or the far plate
+ *  has grown a step (GROW_STEP of its height) with the ride. */
 function scaledOf(key: string, im: CanvasImageSource, wArt: number, hArt: number, dev: number, tag = '', post?: (g: G, k: number) => void, at = 0, slack = Infinity): Scaled {
   let e = scaled.get(key);
   const devOff = !e || Math.abs(e.dev - dev) > dev * 0.01;
@@ -314,8 +299,8 @@ const devOf = (g: G) => {
  *  of behind the level strip), and `ground`, the settled floor line (`Framing.groundY`). Without a framing (the
  *  world harness, tests) they sit at the wide camera's usual fractions of the play area. */
 export type Horizon = { horizon: number; ground: number };
-export const HORIZON_AT = 0.4;
-export const GROUND_AT = 0.71;
+const HORIZON_AT = 0.4;
+const GROUND_AT = 0.71;
 export function horizonOf(ph: number, f?: { horizonY?: number; groundY?: number } | null): Horizon {
   const ok = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
   const ground = ok(f?.groundY) ? f!.groundY! : ph * GROUND_AT;
@@ -340,13 +325,13 @@ export function farPlace(m: HiPlate, s: Stage, ph: number, camX: number, camY: n
   return { W, H, y0, x: -camX * parFar - (gx * W - s.w * 0.62) };
 }
 
+/** The mid plate's foot between the horizon (0) and the floor (1), and its height over the foot's screen y (> 1 lets
+ *  the keyed sky over its roofs run off the top). */
+const MID_FOOT = 0.9;
+const MID_TALL = 1.02;
 /** Where the mid plate sits (art px): the district's city whole, roofs to street, in the open part of the screen.
  *  Its foot stands between the horizon and the floor (the play band darkens what is behind the actors) and it is as
  *  tall as the room above that (0.55–0.95 of the play area), riding a little with the camera's height. */
-/** The mid plate's foot between the horizon (0) and the floor (1), and its height over the foot's screen y (> 1 lets
- *  the keyed sky over its roofs run off the top). */
-export const MID_FOOT = 0.9;
-export const MID_TALL = 1.02;
 export function midPlace(m: HiPlate, ph: number, camY: number, hz: Horizon = horizonOf(ph)) {
   const foot = hz.horizon + (hz.ground - hz.horizon) * MID_FOOT;
   // a set may draw its city smaller (`scale`, hires.py SETS midScale: the Scrapyard's junk band stays under the skull)
@@ -362,11 +347,11 @@ export function midPlace(m: HiPlate, ph: number, camY: number, hz: Horizon = hor
  *  levels, not a repeat. It runs to `end`, DEPTH_TAIL of the play area under the floor line (the stage's own drop
  *  into the dark covers what is deeper), then fades over DEPTH_FADE into flat dark. Each band draws its rows down
  *  to `r1` (a fraction of the band). Pure; exported for the test. */
-export const DEPTH_ROW = 0.42;
+const DEPTH_ROW = 0.42;
 export const DEPTH_DARK = [0.42, 0.66, 0.82, 0.92, 0.97];
-export const DEPTH_TAIL = 0.34;
-export const DEPTH_FADE = 0.2;
-export type DepthBand = { y: number; top: number; bottom: number; r1: number; a0: number; a1: number; shift: number };
+const DEPTH_TAIL = 0.34;
+const DEPTH_FADE = 0.2;
+type DepthBand = { top: number; bottom: number; r1: number; a0: number; a1: number; shift: number };
 export function depthEnd(sh: number, ph: number, hz: Horizon) {
   return Math.min(sh, hz.ground + DEPTH_TAIL * ph);
 }
@@ -378,16 +363,14 @@ export function depthPlan(mp: { H: number; bottom: number }, end: number): Depth
   for (let k = 0; top < end && k < 12; k++) {
     const a0 = DEPTH_DARK[Math.min(k, DEPTH_DARK.length - 1)],
       a1 = DEPTH_DARK[Math.min(k + 1, DEPTH_DARK.length - 1)];
-    // y: the band's rect top in the walk (its row 0 lands on `top`)
-    out.push({ y: top, top, bottom: top + bh, r1: Math.min(1, (end - top) / bh), a0, a1, shift: 0.37 * (k + 1) });
+    out.push({ top, bottom: top + bh, r1: Math.min(1, (end - top) / bh), a0, a1, shift: 0.37 * (k + 1) });
     top += bh;
   }
   return out;
 }
 
 /** The whole full-resolution backdrop of one scene. `sky` is the pixel layer Rite's Afterimage draws between the far
- *  plate and the mid skyline (stage-sized, drawn nearest-neighbour), `band` the play band's mask (stage-sized, drawn
- *  smooth). Returns false when the scene's plates have not decoded (the stage then paints its fallback sky). */
+ *  plate and the mid skyline (stage-sized, drawn nearest-neighbour). Returns false when the scene's plates have not decoded (the stage then paints its fallback sky). */
 export function drawHi(
   g: G,
   s: Stage,
@@ -396,8 +379,6 @@ export function drawHi(
   camY: number,
   scene: Scene,
   progress: number,
-  t: number,
-  m: number,
   alpha: number,
   sky: Canvas | null,
   hz: Horizon = horizonOf(ph),
@@ -423,10 +404,9 @@ export function drawHi(
   {
     const f = farPlace(fm, s, ph, camX, camY, scene.par.far, progress, hz);
     // a whisper of the district's air over the horizon, baked into the scaled plate (it sits at a fixed height on
-    // the stage; the plate drifts only camY * 0.035 under it). v5b: depth comes from value and silhouette (the far
-    // plate is lit and detailed, the mid city darker), not fog, so this is 0.07 where it was 0.26
-    const fg = gradeOf(scene.district, 'far');
-    const veil = fg.map ? mix(fg.air, fg.map[fg.map.length - 2], 0.3) : fg.air;
+    // the stage; the plate drifts only camY * 0.035 under it). Depth comes from value and silhouette (the far
+    // plate is lit and detailed, the mid city darker), not fog, so it stays light
+    const veil = AIR[scene.district].far;
     const vy = hz.horizon - ph * 0.2 - f.y0;
     const im = scaledOf('far-' + k, pair.far, f.W, f.H, dev, veil, (cg) => {
       cg.imageSmoothingEnabled = true;
@@ -512,7 +492,7 @@ export function drawHi(
           cg.imageSmoothingEnabled = true;
           cg.drawImage(strip(dark, d.a0, d.a1), 0, 0, mp.W, bandH);
         });
-        walk(d.y, 0, d.r1, d.shift, be, bandH);
+        walk(d.top, 0, d.r1, d.shift, be, bandH);
       }
       // ...and on down into the dark
       const fy = Math.max(mp.bottom, end - DEPTH_FADE * ph),
@@ -526,11 +506,4 @@ export function drawHi(
   }
   g.restore();
   return true;
-}
-
-export function disposeHi() {
-  for (const c of strips.values()) release(c);
-  strips.clear();
-  for (const c of rays.values()) release(c);
-  rays.clear();
 }

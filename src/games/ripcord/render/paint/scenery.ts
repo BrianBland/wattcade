@@ -4,7 +4,7 @@
 import type { PlateSet } from './art';
 import { LOOKS, districtOf, type DistrictKey, type Look } from './palette';
 
-export type NearStyle = 'arcade' | 'rails' | 'stalls' | 'forge' | 'bones' | 'organ' | 'spires';
+export type NearStyle = 'rails' | 'stalls' | 'forge' | 'bones' | 'organ' | 'spires';
 
 export type Scene = {
   key: string;

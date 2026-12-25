@@ -7,12 +7,13 @@
 // Nothing here is a title card or a wipe: the light ramps in over seconds and holds for the rest of the ride.
 // It also dresses the fight: the giant visibly carries the layers the ride failed to strip (its damage state follows
 // the stakes' temple, not only combat's armour). Pure math is exported for tests; drawing is Canvas 2D only.
-import { farState } from '../rig/templeFar';
+import { rgba } from '../paint/kit';
+import { templeStateOf } from '../rig/temple';
 
 type G = CanvasRenderingContext2D;
 export type Ending = 'fallen' | 'crippled' | 'whole';
 /** What the staging reads from the snapshot (`State` satisfies it structurally). */
-export type FinaleState = {
+type FinaleState = {
   t: number;
   stakes?: { ending?: Ending | null; endedAt?: number | null; temple?: { layers: number; max: number; stripped: readonly string[] } } | null;
   boss?: { id?: string; fate?: Ending } | null;
@@ -24,9 +25,9 @@ export const FINALE_DELAY = 1.2;
 /** Seconds each fate plays on the road: the fall (its death art runs 2.6 s, then dust), the limp and the stride off. */
 export const FINALE_S: Record<Ending, number> = { fallen: 4.2, crippled: 8, whole: 7 };
 /** Seconds the sky takes to come into its fate's light (a slow grade, never a flash). */
-export const FINALE_RAMP_S = 3.5;
+const FINALE_RAMP_S = 3.5;
 /** How fast it leaves (world u/s on top of keeping pace with the hero): a limp, a stride. */
-export const FINALE_PACE: Record<Ending, number> = { fallen: 0, crippled: 1.3, whole: 3.2 };
+const FINALE_PACE: Record<Ending, number> = { fallen: 0, crippled: 1.3, whole: 3.2 };
 
 /** The decided fate and seconds into its beat (negative while the finale gate's beat reads), or null. */
 export function finaleOf(s: FinaleState, t = s.t): { ending: Ending; e: number } | null {
@@ -63,7 +64,7 @@ export function finalePose(
 }
 
 /** The damage look the War Temple fights in, from the stakes alone on a ride with blinds (combat's armour only adds
- *  plate cracks and its knees the kneel): at least what the stripped layers show (farState: whole 1, cracking 2–3,
+ *  plate cracks and its knees the kneel): at least what the stripped layers show (templeStateOf: whole 1, cracking 2–3,
  *  kneeling 4 once the crippled share is stripped, heart bared 5 with only the heart left), and its heart bares as
  *  the fight's own toll (the heart blind) fills. Returned as pose overrides for foeTemple's templeState (armour,
  *  slump, heart): without this combat bares its heart in every chase, even on a Temple that kept every layer. */
@@ -73,7 +74,7 @@ export function templeLook(
 ) {
   const temple = stakes?.temple;
   if (!temple || temple.max <= 0) return pose;
-  const st = farState(temple.stripped.length, temple.max);
+  const st = templeStateOf(temple.stripped.length, temple.max);
   const want = st >= 5 ? { armor: 0.1, slump: 0.5, heart: 0.95 } : st === 4 ? { armor: 0.3, slump: 0.6, heart: 0 } : st === 3 ? { armor: 0.3, slump: 0, heart: 0 } : st === 2 ? { armor: 0.6, slump: 0, heart: 0 } : { armor: 1, slump: 0, heart: 0 };
   const b = stakes?.blind;
   const fight = b && b.layer === 'heart' && b.toll > 0 ? Math.min(1, b.dealt / b.toll) : 0;
@@ -81,7 +82,7 @@ export function templeLook(
 }
 
 /** 0..1: how far into its fate's light the world is (holds at 1 for the rest of the ride). */
-export function finaleLight(ending: Ending | null | undefined, e: number, motion = 1): number {
+export function finaleLight(ending: Ending | null | undefined, e: number): number {
   if (!ending || e <= 0) return 0;
   // reduced motion: the same light, eased in over the same seconds (a grade is not motion, but no step either)
   const k = Math.min(1, e / FINALE_RAMP_S);
@@ -91,7 +92,7 @@ export function finaleLight(ending: Ending | null | undefined, e: number, motion
 /** Per fate: the sky's light (`under`: the full-res backdrop under the stage) and a lighter wash over the whole world.
  *  `screen` lifts toward a colour (dawn), `multiply` dims through one (dusk, the dark city). */
 type Wash = { op: GlobalCompositeOperation; top: string; low: string; a: number };
-export const FINALE_SKY: Record<Ending, { sky: Wash[]; world: Wash[]; sun?: { c: string; a: number; r: number } }> = {
+const FINALE_SKY: Record<Ending, { sky: Wash[]; world: Wash[]; sun?: { c: string; a: number; r: number } }> = {
   // a bright, warm dawn: lavender above, rose and gold at the horizon, a sun swelling where it went down. Mostly a
   // light over the city's own colours (one heavy gold screen turned every sign and roof the same khaki)
   fallen: {
@@ -117,20 +118,15 @@ export const FINALE_SKY: Record<Ending, { sky: Wash[]; world: Wash[]; sun?: { c:
   },
 };
 
-/** `#rrggbb` → `rgba(r,g,b,a)`. */
-export function rgba(hex: string, a: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
-
-function wash(g: G, w: Wash, x: number, y: number, W: number, H: number, k: number) {
-  if (k <= 0.005) return;
+function wash(g: G, w: Wash, x: number, y: number, W: number, H: number, k: number, horizon?: number) {
+  if (k * w.a <= 0.005) return;
   g.save();
   g.globalCompositeOperation = w.op;
   g.globalAlpha = Math.min(1, w.a * k);
   const gr = g.createLinearGradient(0, y, 0, y + H);
   gr.addColorStop(0, w.top);
-  gr.addColorStop(1, w.low);
+  if (horizon !== undefined) gr.addColorStop(horizon, w.low);
+  gr.addColorStop(1, horizon === undefined ? w.low : rgba(w.low, 0.6));
   g.fillStyle = gr;
   g.fillRect(x, y, W, H);
   g.restore();
@@ -144,19 +140,7 @@ export function drawFinaleSky(g: G, ending: Ending, k: number, W: number, H: num
   // one gradient down the whole backdrop: top colour to the horizon's, then the far city below it takes the same light
   // fading to 60 % (no step at the horizon)
   const h = Math.min(0.98, Math.max(0.02, horizon / Math.max(1, H)));
-  for (const w of look.sky) {
-    if (k * w.a <= 0.005) continue;
-    g.save();
-    g.globalCompositeOperation = w.op;
-    g.globalAlpha = Math.min(1, w.a * k);
-    const gr = g.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, rgba(w.top, 1));
-    gr.addColorStop(h, rgba(w.low, 1));
-    gr.addColorStop(1, rgba(w.low, 0.6));
-    g.fillStyle = gr;
-    g.fillRect(0, 0, W, H);
-    g.restore();
-  }
+  for (const w of look.sky) wash(g, w, 0, 0, W, H, k, h);
   if (look.sun) {
     const r = Math.max(8, H * look.sun.r);
     g.save();

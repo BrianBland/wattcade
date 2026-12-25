@@ -14,53 +14,10 @@ describe('RIPCORD scenarios', () => {
   }, 60_000);
 });
 
-// Golden replay recorded at 2d482800 (before the Wave 0 split into course/combat/build/autopilot).
-// With autopilot off, every original scenario must keep its summary, trainer commands and event
-// stream exactly. Intended diffs since the recording (none change these five rides):
-// - F6: a capture no longer auto-arms placement. The scripts never press, so nothing moves.
-// - D1: chargeS 32 → 50. Only gates the sacrifice, which the scripts never fire.
-// - W1-C (honest combat): spawns follow stage time, armor turns away off-cue cuts, foes that reach
-//   the hero knock him back, set-piece objectives and a capped chain. Summaries (kills, score,
-//   new objectives/setPieces/knocks keys) and event hashes were regenerated; every `mixer` hash and
-//   command count is unchanged, because combat never touches the load.
-// - W2-A: boss phase events (enter, phase, knee, fled) and the `elites`/`scars` summary fields.
-//   Kills and trainer commands are unchanged.
-// - W1-B build engine (regenerated on purpose): drafts now offer three cards from the build
-//   engine and the timeout takes the best-fit preselect, so the five no-press rides end with a
-//   different build (summary.build, the new summary.tithes), different strikes (kills, score) and
-//   `ripcord-card` instead of `ripcord-mutation` events. Offers draw from ctx.rng, and kills from
-//   strikes, the sacrifice and the Rip feed the build's `killed` hook. Trainer commands (count and
-//   mixer hash) are unchanged for all five.
-// - v3 Reels: rerolls spin before they count and the sacrifice fires after a jackpot spin-up. The five
-//   rides never press, so summaries, trainer commands and event hashes are all unchanged (only
-//   autopilot rides, which this file does not pin, see the delays).
-// - v4 soul rename (Wolf→Maw, Storm→Volt, Bell→Siren): soul strings in events and card names change, so every
-//   event hash and summary.build string was regenerated. Kills, scores and every mixer hash are unchanged.
-// - v4 strike forms (sim/forms.ts): Maw bites close, Blood wounds a line, Volt arcs, Siren rings and shoves,
-//   so pulses hit different foes: kills, knocks, score and event hashes moved a little. Mixer hashes unchanged.
-// - v4 Stakes (sim/stakes.ts): summaries gain `runs`, `deaths` and `blinds`. The 12-minute cathedral has one
-//   district, so it has no blinds; z2 and spin are hanged once by health (foes reaching an off-cue hero), and
-//   the new run's fresh hand changes their kills, score, knocks, build, tithes and event hashes. Every `mixer`
-//   hash and command count is unchanged (stakes never touch the load; also checked against main for 20/32/45).
-// - v4 boss attacks (sim/boss.ts): bosses wind up, slam and leave a punish window on their own clock; a slam
-//   takes `bossSlamHurt` from an off-cue hero, so the off-cue rides' health and hangings can move. The attack
-//   events stay in the sim (quiet). Mixer hashes unchanged.
-// - v4 opposites, fusions and tomes: two fusion relics join the relic pool and summaries gain burns, fusions
-//   and rites, so event hashes changed. The no-press rides never burn or fuse; their kills match. Mixer unchanged.
-// - v4 Maw devours (game.ts `devour`): a Maw kill stacks gorge (`gorgeBoost` per stack on Maw strikes, round score)
-//   and heals on cue; Brood raises thralls every few devours instead of Hunt's pups, and cards speak cyber-metal
-//   (summary.build names, new `devours`). Kills move slightly, scores rise with gorge. Mixer hashes unchanged.
-// - v4 trial shapes: the hand's form picks the trial (a compound rides both parents' legs) and `ripcord-awaken`
-//   names the rune, so the two rides that win trials changed event hashes. Summaries and mixer unchanged.
-// - v5b visible hits (sim/combat.ts, sim/stakes.ts): foes close in, wind up (`atk`) and strike instead of barging
-//   past; off cue the blow lands (health, a knock; within `hurtGapS` of a hit it only shoulders past) and the wind-up
-//   guards against his off-cue blade, on cue it is blocked or dodged (fx `block`/`dodge`); the off-cue damage ramp is
-//   gone (`hurtPerHit` 0.026) and the hanged beat is 1 s (was 2.4). The off-cue rides (z2, mash, spin) kill less
-//   (kills, score, devours, knocks, build) and their event hashes moved; deaths stay (z2 2, spin 1). The cathedral
-//   has no blinds, so no `ending` key. Every `mixer` hash and command count is unchanged.
-// - v6 card tray: `choiceS` 16 → 10, so the no-press rides take each preselect 6 s sooner and the cathedral's scores
-//   move by a few points (event hashes too). No blinds in the cathedral, so the toll pause never runs. Mixer unchanged.
-// Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
+// Golden replay (recorded at 2d482800): with the autopilot off, every original cathedral scenario must keep its summary,
+// trainer commands and event stream exactly. A change to the game may move summaries and events; the `mixer` hashes and
+// command counts never move, because the fight never touches the load. Regenerate deliberately with
+// RIPCORD_GOLDEN=write and explain the diff in the commit message.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
 const originals = ['follow-cue', 'idle', 'z2', 'mash', 'spin'].map((s) => 'cathedral-' + s);

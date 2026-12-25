@@ -8,7 +8,7 @@ import { CHUNK, createLevel, seamY } from '../render/run/level';
 import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
 import { createDirector, GATE_KEEP, heldBoss, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
-import { actorClip, baseU, bossU, framingOf, project, RunCamera, type CamView } from '../render/run/camera';
+import { actorClip, baseU, bossU, framingOf, project, RunCamera } from '../render/run/camera';
 import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
 import type { Placed } from '../render/run/place';
@@ -16,6 +16,7 @@ import { barrierFor, crashKick, createCrash } from '../render/run/crash';
 import { bladeReach, GRAV, HERO_DRAW, PX } from '../render/run/tune';
 import { drawYanks } from '../render/run/yank';
 import type { DirFrame, DirState } from '../render/run/director';
+import { bandOf } from './band';
 
 const THEMES: SetPieceId[] = ['bellyard', 'rooftops', 'kennel', 'market', 'foundry', 'procession', 'ferry', 'mirror', 'escape'];
 const bodyOf = (m: HeroPose['move']) =>
@@ -157,10 +158,8 @@ describe('RIPCORD run: choreography', () => {
       expect(a.air, theme).toBeLessThan(0.68);
       expect(Math.abs(poses[poses.length - 1].x - nominal), theme).toBeLessThan(25);
     }
-    // iter3 #8 (floaty air): work airtime was 78 % (a third of the free airs over 0.62 s), now 45-55 %; airs with
-    // nothing to touch come down within about 0.6 s. iter4: heavier gravity and fast take-offs on long leaps, so even
-    // a chasm double jump is a quick arc (the longest was 1.05 s). The widest chasms still take 0.8-0.95 s, a handful in
-    // two hours of running (14 seeds, every district), so the bound is on how rare they are.
+    // Airs with nothing to touch come down within about 0.6 s. The widest chasms take 0.8-0.95 s, a handful in two
+    // hours of running (14 seeds, every district), so the bound is on how rare they are.
     expect(sum / THEMES.length).toBeGreaterThanOrEqual(0.45);
     expect(sum / THEMES.length).toBeLessThanOrEqual(0.55);
     expect(stints.filter((s) => s > 0.62).length / stints.length).toBeLessThan(0.02);
@@ -199,8 +198,7 @@ describe('RIPCORD run: choreography', () => {
       easy += airOf(ride(theme, 0.15, 7.5, 40).poses).air / THEMES.length;
       work += airOf(ride(theme, 0.9, 8.5, 40).poses).air / THEMES.length;
     }
-    // Easy was 52 % air, then 46 %; recovery now hugs the ground (climbs cost, mantles instead of wall-run pops, no
-    // show hops or chain swings, brisk take-offs): ~35 %. The rest is the level (tier drops, faces to climb).
+    // Recovery hugs the ground: ~35 % air. The rest is the level (tier drops, faces to climb).
     expect(easy).toBeLessThan(0.38);
     expect(work - easy).toBeGreaterThan(0.1);
   });
@@ -314,7 +312,7 @@ describe('RIPCORD run: choreography', () => {
       const x = s.sim.snapshot() as State;
       const f = d.frame(x, x.t, { dt: 1 / 30, motion: 1, view: { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px: PX } });
       // (the hanged beat and a boss room move him their own ways)
-      const road = !(f as { room?: unknown }).room && !x.stakes?.dying;
+      const road = !f.room && !x.stakes?.dying;
       if (road && was !== null) {
         // (as painted: on a tower's floor that runs left he moves the other way, and nothing jumps at the turn)
         const dx: number = turned === !!f.turn?.flip ? (turned ? was - drawn(f) : drawn(f) - was) : 0;
@@ -337,15 +335,13 @@ describe('RIPCORD run: choreography', () => {
 
 describe('RIPCORD run: director and camera', () => {
   it('frames the hero and foes above the HUD, under 1.5 ms a frame', () => {
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     for (const [w, h] of [
       [1180, 820],
       [820, 1180],
     ]) {
-      const l = layout(w, h, insets);
-      const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+      const view = bandOf(w, h);
       // The actors' clip never reaches the HUD inset.
-      expect(actorClip(view).h * view.px).toBeLessThanOrEqual(h - insets.bottom);
+      expect(actorClip(view).h * view.px).toBeLessThanOrEqual(h - 92);
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
       s.step(200 * 30);
       const d = createDirector();
@@ -379,7 +375,7 @@ describe('RIPCORD run: director and camera', () => {
       }
       expect(ms / n).toBeLessThan(1.5);
       expect(foes).toBeGreaterThan(0);
-      // Big enough to read: the hero is ~30+ art px tall at 3 screen px per art px, in both orientations.
+      // Big enough to read: the hero is ~30+ art px tall at `PX` screen px per art px, in both orientations.
       expect(baseU(view), `${w}x${h}`).toBeGreaterThanOrEqual(28);
       // Real vertical camera travel: the hero moves around the band, not along one line.
       expect(ymax - ymin).toBeGreaterThan(40);
@@ -387,9 +383,7 @@ describe('RIPCORD run: director and camera', () => {
   });
 
   it('v5b: shows ~1.6-2x the old 8.4 u across with the hero 1/5-1/6 of the band, and frames a horizon for Paint', () => {
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-    const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const view = bandOf();
     const f = framingOf(view);
     expect(f.worldW).toBeGreaterThan(8.4 * 1.6);
     expect(f.worldW).toBeLessThan(9.6 * 2);
@@ -404,9 +398,7 @@ describe('RIPCORD run: director and camera', () => {
   });
 
   it('a hitstop frame holds still: camera, shake, zoom punch and reel push (paint3 freeze audit)', () => {
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-    const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const view = bandOf();
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     s.step(180 * 30);
     const d = createDirector();
@@ -445,9 +437,7 @@ describe('RIPCORD run: director and camera', () => {
 
   it('a leap under the reel tease plays at full speed (the world slows, the air does not hang)', () => {
     // 1003 s in iter3: a 0.85 s jump, wall-run and pop played at the tease's 0.6x took 1.4 s.
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-    const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const view = bandOf();
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     s.step(1000 * 30);
     const d = createDirector();
@@ -479,9 +469,7 @@ describe('RIPCORD run: director and camera', () => {
   });
 
   it('the boss holds still through hitstop too', () => {
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-    const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const view = bandOf();
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     let simT = 0,
       pairs = 0,
@@ -489,8 +477,7 @@ describe('RIPCORD run: director and camera', () => {
       strides = 0,
       blows = 0,
       simMoved = 0;
-    // 479 s: the first boss; 1505-1625 s: the Archbishop (v4: two minutes, since the hand's burns move its blows) (iter3 #10: it shook and buckled through the freeze at 1520,
-    // its blow aged on the render clock from the sim's hit, not the presented contact).
+    // 479 s: the first boss; 1505-1625 s: the Archbishop (two minutes, since the hand's burns move its blows)
     for (const [at, secs] of [
       [479, 6],
       [1505, 120],
@@ -536,10 +523,7 @@ describe('RIPCORD run: director and camera', () => {
 
 describe('RIPCORD run: blade meets victim', () => {
   it('every blade victim is within reach of the hero at contact (real sim moments)', () => {
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-    const [w, h] = [1180, 820];
-    const l = layout(w, h, insets);
-    const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const view = bandOf();
     const s = createGameSession({
       game,
       profile: testProfile(),
@@ -599,30 +583,22 @@ describe('RIPCORD run: blade meets victim', () => {
       [1180, 820],
       [820, 1180],
     ]) {
-      const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-      const l = layout(w, h, insets);
-      const view: CamView = {
-        w,
-        h,
-        top: l.y + l.world.top * l.scale,
-        bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale),
-        px: PX,
-        clearTop: l.y + (l.objective.y + l.objective.h) * l.scale + 4,
-      };
+      const l = layout(w, h, { top: 0, left: 0, right: 0, bottom: 92 });
+      const view = { ...bandOf(w, h), clearTop: l.y + (l.objective.y + l.objective.h) * l.scale + 4 };
       const cam = new RunCamera();
       // The archbishop as the director stands it: on the arena floor, a few strides ahead of the hero.
       const boss = { x: 24 + 2.3 + 2.4, y: 0, h: 4.3, w: 4.6 };
-      let c = cam.update({ dt: 1 / 30, hero: pose(24, 0), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, punch: 0, boss }, view);
+      let c = cam.update({ dt: 1 / 30, hero: pose(24, 0), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, boss }, view);
       for (let i = 0; i < 90; i++) {
         const hx = 24 + Math.sin(i / 9) * 1.5;
-        c = cam.update({ dt: 1 / 30, hero: pose(hx, i % 30 < 15 ? 0 : 1.8), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, punch: 0, boss }, view);
+        c = cam.update({ dt: 1 / 30, hero: pose(hx, i % 30 < 15 ? 0 : 1.8), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, boss }, view);
       }
       expect(cam.u, `${w}x${h}`).toBeLessThanOrEqual(bossU(view, boss.h, boss.w));
       expect(cam.u, `${w}x${h} still big`).toBeGreaterThanOrEqual(24);
       const [, head] = project(c, view, boss.x, boss.y + boss.h);
       const [, feet] = project(c, view, boss.x, boss.y);
       const [right] = project(c, view, boss.x + boss.w / 2, boss.y);
-      expect(head, `${w}x${h} crown under the objective panel`).toBeGreaterThanOrEqual(view.clearTop! - 1);
+      expect(head, `${w}x${h} crown under the objective panel`).toBeGreaterThanOrEqual(view.clearTop - 1);
       expect(feet, `${w}x${h} feet above the deck`).toBeLessThanOrEqual(view.bottom + 1);
       expect(right).toBeLessThanOrEqual(w + 1);
     }
@@ -635,9 +611,7 @@ describe('RIPCORD run: blade meets victim', () => {
       [1180, 820],
       [820, 1180],
     ]) {
-      const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-      const l = layout(w, h, insets);
-      const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+      const view = bandOf(w, h);
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
       s.step(1505 * 30);
       const d = createDirector();
@@ -662,11 +636,7 @@ describe('RIPCORD run: blade meets victim', () => {
   });
 
   it('keeps the hero in the left-centre third with the road ahead open (real sim moments)', () => {
-    // iter4: the follow spring's lag let him drift to 0.39-0.49 of the width, half the screen behind him; the follow
-    // now leads by his speed, so he sits at 0.30-0.36 and the frame's middle sits low in the band.
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-    const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const view = bandOf();
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     let simT = 0;
     const xs: number[] = [];
@@ -742,9 +712,7 @@ describe('RIPCORD run: contact is the rhythm', () => {
   // The reviewer's moments (seed 7, 32 minutes, autopilot triples): 420 r081–r089 swung at an empty cave (a Blood cast
   // with nobody in reach), 420 and 1760 showed no foe for 3 s.
   const MOMENTS = [180, 420, 560, 694, 1003, 1300, 1323.5, 1520, 1760];
-  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-  const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+  const view = bandOf();
   type Run = { at: number; contacts: number[]; swings: number; skipped: number; misses: string[]; fodder: number };
   let runs: Run[] | null = null;
   /** One pass over the moments (a fresh director at each, like a capture), fodder on, `secs` of render each. */
@@ -755,7 +723,7 @@ describe('RIPCORD run: contact is the rhythm', () => {
     for (const at of MOMENTS) {
       s.step(Math.round((at - simT) * 30));
       simT = at;
-      const d = createDirector(undefined, { fodder: true });
+      const d = createDirector();
       const run: Run = { at, contacts: [], swings: 0, skipped: 0, misses: [], fodder: 0 };
       const seen = new Set<number>();
       let prevT = -1;
@@ -834,11 +802,11 @@ describe('RIPCORD run: contact is the rhythm', () => {
     expect(rows.reduce((a, r) => a + r.fodder, 0)).toBeGreaterThan(20);
   });
 
-  it('fodder is presentation-only, deterministic and off by default', () => {
-    const go = (fodder: boolean) => {
+  it('fodder is presentation-only and deterministic', () => {
+    const go = () => {
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
       s.step(200 * 30);
-      const d = createDirector(undefined, { fodder });
+      const d = createDirector();
       const seen: string[] = [];
       for (let i = 0; i < 8 * 30; i++) {
         s.step(1);
@@ -848,21 +816,18 @@ describe('RIPCORD run: contact is the rhythm', () => {
       }
       return { seen, made: d.fodder.made.length };
     };
-    const a = go(true),
-      b = go(true);
+    const a = go(),
+      b = go();
     expect(a.seen.length).toBeGreaterThan(30);
     expect(a.made).toBeGreaterThan(3);
     expect(b.seen).toEqual(a.seen);
     for (const q of a.seen) expect(q.split(':')[1]).toMatch(/^(rat|crow|imp|doll|beetle|novice|urn|candelabra|crate|reliquary|skulls|lantern|pew|gargoyle)$/);
-    expect(go(false).seen).toEqual([]);
   });
 });
 
 describe('RIPCORD run: the reel tease', () => {
   it('slows the world to ~0.6x and leans the camera in while the deciding reel crawls (x motion)', () => {
-    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-    const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const view = bandOf();
     const go = (tease: number, motion: number) => {
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
       s.step(240 * 30);
@@ -894,10 +859,8 @@ describe('RIPCORD run: the reel tease', () => {
 });
 
 describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', () => {
-  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-  const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
-  /** Real sim frames from 240 s with Stakes' fields grafted on (they land separately): `stakes(t)` per frame. */
+  const view = bandOf();
+  /** Real sim frames from 240 s with Stakes' fields grafted on: `stakes(t)` per frame. */
   const run = (stakes: (t: number) => DirState['stakes'], seconds: number, motion = 1) => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     s.step(240 * 30);
@@ -914,7 +877,7 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
   it('is quick: silhouette at once, yanked out of the frame, a short dark, respawned into the run by `until`', () => {
     const at = 241,
       until = 242;
-    const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 4);
+    const frames = run((t) => ({ dying: t >= at && t < until ? { at, until } : null }), 4);
     const beat = frames.filter((f) => f.death);
     expect(frames.filter((f) => f.t < at).every((f) => !f.death)).toBe(true);
     expect(beat.length).toBeGreaterThan(30);
@@ -939,24 +902,18 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
     const after = frames.find((f) => f.t > until + 0.5)!;
     expect(after.death).toBeUndefined();
     expect(Math.abs(after.hero.x - after.camera.x)).toBeLessThan(6);
-  });
-
-  it("at Stakes' 1 s beat the dark holds until the new run, about 0.4 s after he is gone", () => {
-    const at = 241,
-      until = 242;
-    const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 4);
+    // the dark holds until the new run, about 0.4 s after he is gone
     const dark = frames.filter((f) => f.death?.phase === 'dark');
     expect(dark.length).toBeGreaterThan(3);
     expect(dark[dark.length - 1].t - dark[0].t).toBeLessThan(0.5);
     // never near-black for long
     expect(frames.filter((f) => (f.death?.dark ?? 0) >= 0.6).length / 30).toBeLessThanOrEqual(0.8);
-    expect(frames.some((f) => f.death?.phase === 'respawn')).toBe(true);
   });
 
   it('reduced motion: no yank, the beat fades him to silhouette in place', () => {
     const at = 241,
       until = 242;
-    const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 2.5, 0);
+    const frames = run((t) => ({ dying: t >= at && t < until ? { at, until } : null }), 2.5, 0);
     const beat = frames.filter((f) => f.death && f.death.phase !== 'respawn');
     const y0 = beat[0].hero.y;
     expect(beat.length).toBeGreaterThan(20);
@@ -992,16 +949,14 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
 });
 
 describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', () => {
-  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-  const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+  const view = bandOf();
   const ride = (from: number, secs: number, tuning: Record<string, number> = {}) => {
     const profile = testProfile();
     const tuningRegistry = new TuningRegistry({ profileId: profile.id, storage: null });
     const s = createGameSession({ game, profile, input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32 }, tuningRegistry });
     for (const [k, v] of Object.entries(tuning)) tuningRegistry.set('ripcord.' + k, v);
     s.step(from * 30);
-    const d = createDirector(undefined, { fodder: true });
+    const d = createDirector();
     const out: Array<{ f: DirFrame; st: State }> = [];
     for (let i = 0; i < secs * 30; i++) {
       s.step(1);
@@ -1052,14 +1007,12 @@ describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', 
 });
 
 describe('RIPCORD run: boss attacks staged (v4)', () => {
-  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-  const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+  const view = bandOf();
   type Seen = { kind: string; n: number; on: boolean; windup: number; atHit?: HeroPose; kick: number; strip?: { x0: number; x1: number; hx: number } };
   const watch = (from: number, secs: number, motion = 1) => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     s.step(from * 30);
-    const d = createDirector(undefined, { fodder: true });
+    const d = createDirector();
     const seen = new Map<number, Seen>();
     for (let i = 0; i < secs * 30; i++) {
       s.step(1);
@@ -1114,13 +1067,11 @@ describe('RIPCORD run: boss attacks staged (v4)', () => {
 });
 
 describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
-  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
-  const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 2 };
+  const view = bandOf();
   it('a winding-up foe lunges onto his front and swings, its smear landing at the sim hit (z2, seed 7)', () => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7, simOpts: { minutes: 32 } });
     s.step(120 * 30);
-    const d = createDirector(undefined, { fodder: true });
+    const d = createDirector();
     let n = 0,
       near = 0,
       swinging = 0;
@@ -1144,7 +1095,7 @@ describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
   it('a landed blow reads as him struck: a knock-back without a flip, and the attacker barges past instead of dying (v6)', () => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7, simOpts: { minutes: 32 } });
     s.step(120 * 30);
-    const d = createDirector(undefined, { fodder: true });
+    const d = createDirector();
     let seenFx = -1,
       hurts = 0,
       staged = 0,

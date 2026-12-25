@@ -7,7 +7,7 @@
 import type { SetPieceId } from '../../sim/types';
 import type { Feature, FeatureKind, Level, LevelChunk, Solid, SolidKind } from './types';
 import { makeRng } from '../../../../core/rng';
-import { topAt } from './physics';
+import { fr, topAt } from './physics';
 import { buildFold, FLOOR_H, FLOOR_W, shiftRoom, type Fold, type FoldRooms } from './tower';
 import { CHUNK, TIER } from './tune';
 
@@ -48,6 +48,8 @@ export function grammarOf(stage: LevelStage): Grammar {
 export interface RunLevel extends Level {
   /** Rooms not built yet use this stage's grammar (rooms already on screen keep theirs). */
   enterStage(stage: LevelStage): void;
+  /** Highest standable top at x (for foe placement and landing tests); -Infinity over a chasm. */
+  groundAt(x: number): number;
   /** Solids overlapping [x0, x1]. */
   solids(x0: number, x1: number): Solid[];
   features(x0: number, x1: number): Feature[];
@@ -59,7 +61,6 @@ export interface RunLevel extends Level {
   clearing(x0: number, x1: number, y: number, o?: { head?: number; like?: Solid }): Solid[];
   /** The stage that built the room at x. */
   stageAt(x: number): LevelStage;
-  readonly built: number;
   /** v8: rooms not built yet may go up as towers (run/tower.ts). */
   towers: boolean;
   /** The towers so far, in order: how the run folds into the view. */
@@ -70,7 +71,6 @@ export interface RunLevel extends Level {
   readonly view: Level & { stageAt(x: number): LevelStage };
 }
 
-const fr = (n: number) => n - Math.floor(n);
 const h01 = (a: number, b = 0, c = 0) => fr(Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453);
 const smooth = (q: number) => q * q * (3 - 2 * q);
 
@@ -528,7 +528,7 @@ const KITS: Record<Grammar, Kit> = {
   },
 };
 
-function pickMod(b: Room, mods: Kit['mods']) {
+function pickMod<T>(b: Room, mods: ReadonlyArray<readonly [number, T]>): T {
   let total = 0;
   for (const [w] of mods) total += w;
   let r = b.rng() * total;
@@ -537,7 +537,7 @@ function pickMod(b: Room, mods: Kit['mods']) {
 }
 
 /** Build room i for a stage. Pure: the same arguments give the same room. */
-export function buildRoom(seed: number, i: number, stage: LevelStage, cords = false): LevelChunk {
+function buildRoom(seed: number, i: number, stage: LevelStage, cords = false): LevelChunk {
   const kit = KITS[grammarOf(stage)];
   const x0 = i * CHUNK,
     x1 = x0 + CHUNK;
@@ -663,14 +663,7 @@ export function buildRoom(seed: number, i: number, stage: LevelStage, cords = fa
   const route = b.solids.filter((s) => s.top > F + 0.5);
   for (const s of route) {
     if (s.x1 - s.x0 < 2.5) continue;
-    let total = 0;
-    for (const [w] of kit.deco) total += w;
-    let r = b.rng() * total,
-      kind: FeatureKind = kit.deco[0][1];
-    for (const [w, k] of kit.deco) if ((r -= w) <= 0) {
-      kind = k;
-      break;
-    }
+    const kind = pickMod(b, kit.deco);
     const fx = s.x0 + (s.x1 - s.x0) * b.r(0.25, 0.75);
     const ty = topAt(s, fx);
     if (kind === 'torch') b.feat('torch', fx, ty + 1.3, 0.3, 0.5);
@@ -687,7 +680,7 @@ export function buildRoom(seed: number, i: number, stage: LevelStage, cords = fa
 /** Open air a clearing leaves over its deck (u): a heavy, the hero's biggest swing and a hop over a charge. */
 export const CLEAR_HEAD = 4.4;
 /** Features that stand in the way of a fight (or hang into it), and lights, which keep lighting it. */
-const IN_THE_WAY = new Set<FeatureKind>(['chain', 'hook', 'spikes', 'door', 'rail', 'bell', 'pipe', 'banner']);
+const IN_THE_WAY = new Set<FeatureKind>(['chain', 'hook', 'spikes', 'door', 'bell', 'pipe', 'banner']);
 /** The part of `s` left of x (or right of it), slopes kept. */
 function part(s: Solid, a: number, b: number, id: number): Solid {
   const out: Solid = { ...s, id, x0: a, x1: b, top: topAt(s, a) };
@@ -695,7 +688,7 @@ function part(s: Solid, a: number, b: number, id: number): Solid {
   return out;
 }
 /** One room with [a, b] cleared at height y (see `RunLevel.clearing`). Pure: returns a new room. */
-export function clearRoom(c: LevelChunk, a: number, b: number, y: number, head: number, like?: Solid): { room: LevelChunk; deck: Solid } {
+function clearRoom(c: LevelChunk, a: number, b: number, y: number, head: number, like?: Solid): { room: LevelChunk; deck: Solid } {
   const x0 = Math.max(a, c.x0),
     x1 = Math.min(b, c.x1);
   const rev = (c.rev ?? 0) + 1;
@@ -803,11 +796,6 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
       for (let j = Math.floor(a / CHUNK); j <= Math.floor(b / CHUNK); j++) out.push(drawn(j));
       return out;
     },
-    groundAt(x) {
-      let best = -Infinity;
-      for (const s of drawn(Math.floor(x / CHUNK)).solids) if (x >= s.x0 && x <= s.x1) best = Math.max(best, topAt(s, x));
-      return best;
-    },
     stageAt: (x) => stageOf(viewRoom(Math.floor(x / CHUNK)).i),
   };
   const span = (x0: number, x1: number) => {
@@ -866,8 +854,5 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
     },
     view,
     stageAt: (x) => room(Math.floor(x / CHUNK)) && stageOf(Math.floor(x / CHUNK)),
-    get built() {
-      return rooms.size;
-    },
   };
 }

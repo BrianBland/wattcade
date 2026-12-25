@@ -5,31 +5,25 @@
 // shudders, swaps with a burst of the new colours and cools into its glow. Timing and state only:
 // heroMj.ts paints the glow from it, and heroDraw calls `overlay` for the form's idle effects.
 
+import { hash } from '../art';
+import { isCompound, parentsOf as soulsOf } from '../../sim/souls';
+import type { Rune, Soul } from '../../sim/types';
+export { soulsOf, type Rune, type Soul };
+
 /** The painted sword bodies (hero-mj.json parts; the Maw's jaws closed, opening, biting). */
-export type SwordPart = 'sword' | 'swordMaw0' | 'swordMaw1' | 'swordMaw2' | 'swordBlood' | 'swordVolt' | 'swordSiren';
-export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
-export type Compound = 'Frenzy' | 'Grinder' | 'Banshee' | 'Feedback';
-export type Rune = Soul | Compound;
+type SwordPart = 'sword' | 'swordMaw0' | 'swordMaw1' | 'swordMaw2' | 'swordBlood' | 'swordVolt' | 'swordSiren';
 type RGB = readonly [number, number, number];
 
 /** Soul colours (brief: Maw amber, Blood crimson, Volt cyan, Siren violet). */
 export const SOUL_RGB: Record<Soul, RGB> = { Maw: [255, 166, 48], Blood: [232, 32, 58], Volt: [69, 240, 255], Siren: [180, 92, 255] };
-export const PARENTS: Record<Compound, readonly [Soul, Soul]> = {
-  Frenzy: ['Maw', 'Blood'],
-  Grinder: ['Maw', 'Volt'],
-  Banshee: ['Blood', 'Siren'],
-  Feedback: ['Volt', 'Siren'],
-};
 export const isSoul = (r: unknown): r is Soul => r === 'Maw' || r === 'Blood' || r === 'Volt' || r === 'Siren';
-export const isRune = (r: unknown): r is Rune => isSoul(r) || r === 'Frenzy' || r === 'Grinder' || r === 'Banshee' || r === 'Feedback';
-/** The souls a rune is made of (a soul is its own parent). */
-export const soulsOf = (r: Rune): readonly Soul[] => (isSoul(r) ? [r] : PARENTS[r]);
+export const isRune = (r: unknown): r is Rune => isSoul(r) || isCompound(r as Rune);
 
 type Body = 'maw' | 'blood' | 'volt' | 'siren';
 /** Which sword body a rune wields: a compound takes its first parent's body (Frenzy and Grinder the jaws, Banshee the
  *  saw, Feedback the hammer) and adds the other parent's effect on top. */
 const BODY: Record<Rune, Body> = { Maw: 'maw', Blood: 'blood', Volt: 'volt', Siren: 'siren', Frenzy: 'maw', Grinder: 'maw', Banshee: 'blood', Feedback: 'siren' };
-export type BladeFx = 'chomp' | 'drip' | 'arc' | 'ring';
+type BladeFx = 'chomp' | 'drip' | 'arc' | 'ring';
 const FX: Record<Rune, readonly BladeFx[]> = {
   Maw: ['chomp'],
   Blood: ['drip'],
@@ -44,28 +38,10 @@ const FX: Record<Rune, readonly BladeFx[]> = {
 /** What the renderer feeds the rig each frame (set from the sim snapshot by `setBladeFrom`). */
 export const bladeInput: { form: Rune | null; glow: readonly Soul[] } = { form: null, glow: [] };
 
-type HandLike = { form?: unknown; glow?: unknown; lead?: unknown; partner?: unknown; count?: number; name?: string };
-/**
- * The hand's form and glow from a snapshot. The Souls seam (`hand.form`, `hand.glow`) wins; until it lands the lead
- * soul of a Pair or better is the form and the lead (+ partner) glow, so the blade already changes with the reels.
- */
-export function bladeOf(state: { hand?: HandLike | null }): { form: Rune | null; glow: Soul[] } {
-  const h = state.hand;
-  if (!h) return { form: null, glow: [] };
-  if ('form' in h || 'glow' in h) {
-    const form = isRune(h.form) ? h.form : null;
-    const glow = Array.isArray(h.glow) ? (h.glow as unknown[]).filter(isSoul).slice(0, 2) : form ? [...soulsOf(form)] : [];
-    return { form, glow };
-  }
-  const strong = (h.count ?? 0) >= 2 && h.name !== 'Rainbow';
-  const lead = isSoul(h.lead) ? h.lead : null;
-  if (!strong || !lead) return { form: null, glow: [] };
-  return { form: lead, glow: isSoul(h.partner) && h.partner !== lead ? [lead, h.partner] : [lead] };
-}
-export function setBladeFrom(state: { hand?: HandLike | null }) {
-  const b = bladeOf(state);
-  bladeInput.form = b.form;
-  bladeInput.glow = b.glow;
+/** The hand's form and glow (the snapshot's `hand`). */
+export function setBladeFrom(s: { hand?: { form: Rune | null; glow: readonly Soul[] } | null }) {
+  bladeInput.form = s.hand?.form ?? null;
+  bladeInput.glow = s.hand?.glow ?? [];
 }
 
 /** Transform beat: the old blade burns white for BURN_S, swaps, and the new one cools over the rest of BEAT_S. */
@@ -90,11 +66,6 @@ const rampOf = (s: Soul) => {
   let r = RAMP_CACHE.get(s);
   if (!r) RAMP_CACHE.set(s, (r = glowRamp(SOUL_RGB[s])));
   return r;
-};
-/** Deterministic hash noise in [0, 1). */
-const hash = (n: number) => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
 };
 
 /** Frame-to-frame state of the blade: which form it shows, the transform beat, the glow's ease. Clock = the rig's
@@ -208,14 +179,12 @@ export class BladeAnim {
     const ca = Math.cos(angle),
       sa = Math.sin(angle);
     const at = (a: number, off: number): [number, number] => [grip[0] + ca * a * L - sa * off, grip[1] + sa * a * L + ca * off];
-    const souls = soulsOf(f);
     const colourOf = (s: Soul, b: number) => {
       const r = rampOf(s)[b];
       return pack(r[0] | 0, r[1] | 0, r[2] | 0);
     };
     for (const fx of FX[f]) {
       const s: Soul = fx === 'arc' ? 'Volt' : fx === 'ring' ? 'Siren' : fx === 'drip' ? 'Blood' : 'Maw';
-      const soul = souls.includes(s) ? s : souls[0];
       if (fx === 'arc') {
         // Two jagged arcs, re-rolled every 0.07 s (static under reduced motion).
         const seed = motion > 0 ? Math.floor(now / 0.07) : 0;
@@ -228,7 +197,7 @@ export class BladeAnim {
             const a = a0 + ((a1 - a0) * j) / steps;
             const off = j === steps ? 0 : (hash(seed * 9.3 + n * 13 + j) - 0.5) * 7;
             const [qx, qy] = at(a, off);
-            line(plot, px, py, qx, qy, j % 2 ? colourOf(soul, 3) : colourOf(soul, 2));
+            line(plot, px, py, qx, qy, j % 2 ? colourOf(s, 3) : colourOf(s, 2));
             px = qx;
             py = qy;
           }
@@ -239,7 +208,7 @@ export class BladeAnim {
         const age = motion > 0 ? (now % per) / per : 0.5;
         const R = 2 + age * L * 0.3;
         const [tx, ty] = at(1.0, 0);
-        const c = colourOf(soul, age < 0.5 ? 3 : 2);
+        const c = colourOf(s, age < 0.5 ? 3 : 2);
         const spread = 1.1;
         const n = Math.ceil(R * spread * 2);
         for (let j = 0; j <= n; j++) {

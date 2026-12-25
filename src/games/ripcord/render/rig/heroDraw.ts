@@ -50,7 +50,6 @@ function puff(name: FxName, at: readonly [number, number], life: number, scale: 
 export async function heroReady(): Promise<void> {
   await Promise.all([mjAtlas.load(), fxAtlas.load()]);
 }
-const dripColour = (): [number, number, number] => [SOUL_RGB.Blood[0], SOUL_RGB.Blood[1], SOUL_RGB.Blood[2]];
 
 /** Rig coordinates are in hero heights about his feet; the stage draws him HERO_DRAW world units tall. */
 let feet: [number, number] = [0, 0];
@@ -69,13 +68,13 @@ export function heroBlade(): Readonly<typeof bladeAt> | null {
 /** The last drawn frame's place (the Afterimage stamps him from it). */
 const last = { t: -Infinity, x: 0, y: 0, face: 1 };
 /** A flat silhouette of the hero as last drawn: `c` holds it in rig px (box at X0, Y0 from his feet, mirrored when
- *  `face` < 0), at world feet (x, y) and frame time `t`. */
-export type HeroStamp = { c: HTMLCanvasElement | OffscreenCanvas; x: number; y: number; face: number; X0: number; Y0: number; t: number; /** canvas px per rig px (the screen's density) */ scale: number };
+ *  `face` < 0). */
+export type HeroStamp = { c: HTMLCanvasElement | OffscreenCanvas; face: number; X0: number; Y0: number; /** canvas px per rig px (the screen's density) */ scale: number };
 /** Stamp the last drawn frame as one flat `fill` colour with an `edge` rim (the Afterimage's afterimages: his own
  *  silhouette at his scale); null before a frame is drawn or without a canvas (node). */
 export function heroStamp(fill: readonly [number, number, number], edge: readonly [number, number, number]): HeroStamp | null {
   const s = Number.isFinite(last.t) ? stampMj(fill, edge) : null;
-  return s && { c: s.c, x: last.x, y: last.y, face: last.face, X0: s.X0, Y0: s.Y0, t: last.t, scale: s.scale };
+  return s && { c: s.c, face: last.face, X0: s.X0, Y0: s.Y0, scale: s.scale };
 }
 /** Where and when the hero was last drawn (world feet), else null. */
 export function heroLast(): { x: number; y: number; t: number } | null {
@@ -193,7 +192,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     // Transform flourish: free hands raise the blade upright beside him while it burns and changes, then settle.
     const k = Math.sin(Math.PI * Math.min(1, beat * 1.15)) * 0.85;
     const p = sk.pose;
-    sk = solve(hero, { ...p, sword: p.sword + (near(-Math.PI / 2 - 0.35, p.sword) - p.sword) * k, gX: p.gX + (0.13 - p.gX) * k, gY: p.gY + (0.02 - p.gY) * k, hands: p.hands + (1 - p.hands) * k }, null, 0, sk.face);
+    sk = solve(hero, { ...p, sword: p.sword + (near(-Math.PI / 2 - 0.35, p.sword) - p.sword) * k, gX: p.gX + (0.13 - p.gX) * k, gY: p.gY + (0.02 - p.gY) * k, hands: p.hands + (1 - p.hands) * k }, null, sk.face);
   }
   // (a landed blow throws him back without turning him round)
   const face = (hero.slop?.kind === 'hurt' ? 1 : heroFace(hero)) * sk.face;
@@ -286,7 +285,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   const tease = rigOptions.haloTint;
   const drip = (along: number) => {
     const [wx, wy] = HeroSecondary.world(hero, face, [sk.grip[0] + Math.cos(swordA) * RIG.blade * along, sk.grip[1] + Math.sin(swordA) * RIG.blade * along + 0.04]);
-    sec.burst(wx, wy, 1, Math.PI / 2, 0.3, 0.6, pack(...dripColour()), 0.5);
+    sec.burst(wx, wy, 1, Math.PI / 2, 0.3, 0.6, pack(...SOUL_RGB.Blood), 0.5);
   };
   // Astra's painted parts in full colour on their own canvas, drawn MJ_SCALE larger about his feet (blade, trail and FX
   // with him, so they stay on his hands).
@@ -396,7 +395,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   if (face < 0) g.scale(-1, 1);
   // Spin turn: the body narrows edge-on about the hip (never thinner than 40 %, so it stays a silhouette); the
   // mirror for its back view is already in `face`.
-  const tw = Math.abs(turnScale(sk.turn));
+  const tw = Math.max(0.4, Math.abs(sk.turn));
   if (tw < 0.999) {
     const hx = sk.hip[0] * u;
     g.translate(hx, 0);
@@ -442,8 +441,6 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   g.restore();
 }
 
-/** Horizontal draw scale through a spin turn (signed: negative = mirrored back view), clamped to ±0.4. */
-const turnScale = (turn: number) => (turn < 0 ? -1 : 1) * Math.max(0.4, Math.abs(turn));
 /** The red spine chain: alternating bright/dark links along the rope, an iron hook at the end. */
 function chainPixels(local: (x: number, y: number) => [number, number], u: number) {
   const r = sec.chain;

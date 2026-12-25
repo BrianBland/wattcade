@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { TEMPLE_ANIM, templePose, templeSlamReach, templeStateOf, type TempleAnim, type TempleLook } from './temple';
-import { farAnim } from './templeFar';
+import { TEMPLE_ANIM, templePose, templeStateOf, type TempleAnim, type TempleLook } from './temple';
 
-const look = (anim: TempleAnim, s: number, o: Partial<TempleLook> = {}): TempleLook => ({ layers: 0, max: 6, anim, s, facing: -1, t: s, ...o });
+const look = (anim: TempleAnim, s: number, o: Partial<TempleLook> = {}): TempleLook => ({ state: 1, anim, s, facing: -1, t: s, ...o });
 
 describe('the War Temple rig (v6)', () => {
   it('picks its damage state by layers stripped, never healing as more go', () => {
-    expect(templeStateOf(0, 6)).toBe(1);
+    expect([0, 1, 2, 4].map((n) => templeStateOf(n, 6))).toEqual([1, 2, 3, 4]); // (4 of 6: past 60 %, kneeling)
     expect(templeStateOf(5, 6)).toBe(5);
     expect(templeStateOf(0, 0)).toBe(1);
     const s = Array.from({ length: 8 }, (_, i) => templeStateOf(i, 7));
@@ -35,16 +34,6 @@ describe('the War Temple rig (v6)', () => {
     expect(contact.sq).toBeGreaterThan(0.05); // and the squash rings out
     expect(contact.tilt).toBeGreaterThan(0); // lurching forward into it
     expect(templePose(look('slam', TEMPLE_ANIM.slam)).front).toBeCloseTo(0, 2); // settled
-    expect(templeSlamReach(1).wave).toBeGreaterThan(templeSlamReach(1).foot);
-  });
-
-  it('recoils away and breaks with a jolt, both settling', () => {
-    const r = templePose(look('recoil', 0.05));
-    expect(r.tilt).toBeLessThan(-0.05);
-    expect(r.dx).toBeLessThan(0);
-    expect(Math.abs(templePose(look('recoil', TEMPLE_ANIM.recoil)).tilt)).toBeLessThan(0.01);
-    expect(templePose(look('break', 0.05)).shake).not.toBe(0);
-    expect(templePose(look('break', 0.6)).shake).toBe(0);
   });
 
   it('falls: shudders, buckles, topples about its feet and lies still', () => {
@@ -85,11 +74,4 @@ describe('the War Temple rig (v6)', () => {
     expect(templePose(look('walk', 0, { state: 5, gait: 0.25 })).tilt).toBeGreaterThan(0.03);
   });
 
-  it('plays the skyline endings on the same rig', () => {
-    expect(farAnim(null, -1)).toBe('walk');
-    expect(farAnim('fallen', -0.5)).toBe('walk');
-    expect(farAnim('fallen', 1)).toBe('fall');
-    expect(farAnim('crippled', 1)).toBe('limp');
-    expect(farAnim('whole', 1)).toBe('strideOff');
-  });
 });

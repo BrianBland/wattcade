@@ -6,10 +6,11 @@ import type { Course, Segment, Stage } from '../sim/types';
 
 const lengths = [20, 32, 45] as const;
 const seeds = Array.from({ length: 100 }, (_, i) => i + 1);
-const build = (minutes: (typeof lengths)[number], seed: number) => buildCourse({ minutes, rng: makeRng(seed), unlocks: [] });
+const build = (minutes: (typeof lengths)[number], seed: number) => buildCourse({ minutes, rng: makeRng(seed) });
 const ask = (seg: Segment) => (seg.surge ? PUSH.ftp : seg.pace === 'ramp' ? 1 : PACES[seg.pace].ftp);
 
 describe('RIPCORD course director', () => {
+
   for (const minutes of lengths)
     it(minutes + ' minutes: every seed passes the audit and keeps its own rules', () => {
       for (const seed of seeds) {

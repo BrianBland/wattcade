@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import meta from '../render/sigils/sigils.json';
 import { colors } from '../render/art';
-import { COMPOUNDS, OPPOSITE, PARENTS, SIGIL_CELL, colorOf, colorsOf, soulsOf, spriteSize, tierFor } from '../render/sigils';
+import { COMPOUND_LIST as COMPOUNDS, OPPOSITE, PARENTS } from '../sim/souls';
+import { colorOf, colorsOf, soulsOf, spriteSize, tierFor } from '../render/sigils';
 import type { Soul } from '../sim/types';
 
 const SOULS: Soul[] = ['Maw', 'Blood', 'Volt', 'Siren'];
@@ -61,7 +62,7 @@ describe('ripcord sigils', () => {
     expect(tierFor(120)).toBe('detail');
     expect(spriteSize(1)).toBe(8);
     expect(spriteSize(97)).toBe(104);
-    expect(spriteSize(5000)).toBe(SIGIL_CELL);
+    expect(spriteSize(5000)).toBe(meta.cell);
   });
 
   it('maps runes to colours and opposites across flesh and machine', () => {

@@ -1,11 +1,9 @@
-import { PARENTS } from './souls';
+import { PARENTS, SOUL_LIST } from './souls';
 import type { Card, CardId, Compound, Rune, Soul } from './types';
 
 // The RIPCORD card catalog (audit §5): data only. Aspects change what a soul's pulse does,
 // mutations shape the draw wheel, relics bend hand rules, legendaries come from cracked seals.
 // Effects live in build.ts and read cards by id. `short` is the ≤ 28-char line on the card.
-
-export const SOULS = ['Maw', 'Blood', 'Volt', 'Siren'] as const satisfies readonly Soul[];
 
 /** What `canWork` sees: the build at offer time. */
 export type BuildState = {
@@ -29,7 +27,7 @@ export type CardDef = Card & {
 };
 
 const always = () => true;
-const total = (s: BuildState) => SOULS.reduce((n, k) => n + s.own[k], 0);
+const total = (s: BuildState) => SOUL_LIST.reduce((n, k) => n + s.own[k], 0);
 const has = (soul: Soul) => (s: BuildState) => s.own[soul] > 0 || s.local === soul;
 const aspect = (
   family: Soul,
@@ -116,10 +114,10 @@ const thinning = (key: 'exorcise' | 'consecrate' | 'twin', soul: Soul): CardDef 
   canWork:
     key === 'exorcise'
       ? // Keep at least five own teeth and two souls besides the local faction.
-        (s) => s.own[soul] > 0 && total(s) >= 5 && SOULS.filter((k) => (k === soul ? s.own[k] - 1 : s.own[k]) > 0).length >= 2
+        (s) => s.own[soul] > 0 && total(s) >= 5 && SOUL_LIST.filter((k) => (k === soul ? s.own[k] - 1 : s.own[k]) > 0).length >= 2
       : key === 'consecrate'
         ? // Only the local faction's soul, and only while another soul has a tooth to convert.
-          (s) => s.local === soul && SOULS.some((k) => k !== soul && s.own[k] > 0)
+          (s) => s.local === soul && SOUL_LIST.some((k) => k !== soul && s.own[k] > 0)
         : (s) => s.own[soul] > 0 && total(s) <= 14,
 });
 
@@ -137,7 +135,7 @@ export const MUTATIONS: readonly CardDef[] = [
   mutation('Speaker stack', 'Add two Siren teeth'),
   mutation('Dynamo', 'Add two Volt teeth'),
   mutation('Red tide', 'Add two Blood teeth'),
-  ...(['exorcise', 'consecrate', 'twin'] as const).flatMap((key) => SOULS.map((soul) => thinning(key, soul))),
+  ...(['exorcise', 'consecrate', 'twin'] as const).flatMap((key) => SOUL_LIST.map((soul) => thinning(key, soul))),
 ];
 
 const relic = (id: string, name: string, short: string, canWork: CardDef['canWork'] = always, rarity: 1 | 2 = 1): CardDef => ({
@@ -151,7 +149,7 @@ const relic = (id: string, name: string, short: string, canWork: CardDef['canWor
   canWork,
 });
 /** Relics that fire their own triggers (the Lantern repeats them). */
-export const TRIGGER_RELICS: readonly CardId[] = ['patron-of-strays', 'tithe-box', 'gravedigger'];
+const TRIGGER_RELICS: readonly CardId[] = ['patron-of-strays', 'tithe-box', 'gravedigger'];
 export const RELICS: readonly CardDef[] = [
   relic('rusted-rosary', 'Rusted Prayer Chip', 'Two pair counts as Triple'),
   relic('bent-halo', 'Bent Halo', 'Rainbow = Quartet of rarest', always, 2),
@@ -181,7 +179,7 @@ const legendary = (id: string, name: string, short: string, family?: Soul, canWo
   canWork,
 });
 /** Set by meta.ts on the first War Temple kill (the boss id stays `archbishop`). */
-export const HUBCAP_UNLOCK = 'archbishop-slain';
+const HUBCAP_UNLOCK = 'archbishop-slain';
 export const LEGENDARIES: readonly CardDef[] = [
   legendary('the-shepherd', 'Shepherd of Thralls', 'Devoured armor rises strong', 'Maw', has('Maw')),
   legendary('fenrirs-collar', 'Bottomless Jaw', 'Full Maw hand: survive once', 'Maw', has('Maw')),
@@ -190,7 +188,7 @@ export const LEGENDARIES: readonly CardDef[] = [
   legendary('requiem-engine', 'Dirge Engine', 'Siren replays your sacrifice', 'Siren', has('Siren')),
   legendary('black-mass', 'Black Mass', 'Rainbow counts as strength 5'),
   legendary('the-ripcord', 'The Ripcord', 'Rips fire twice, 2nd doubled'),
-  // Meta unlock: first kill of the War Temple (W2-D sets the flag).
+  // Meta unlock: first kill of the War Temple (meta.ts sets the flag).
   legendary('hubcap-halo', 'Hubcap Halo', 'Sacrifice keeps your hand', undefined, (s) =>
     s.unlocks.includes(HUBCAP_UNLOCK),
   ),
@@ -222,7 +220,7 @@ const fusionTome = (into: Compound, name: string): CardDef => ({
   teaches: into,
   canWork: always,
 });
-export type RiteDef = { id: CardId; name: string; recipe: readonly Rune[]; deep?: boolean };
+type RiteDef = { id: CardId; name: string; recipe: readonly Rune[]; deep?: boolean };
 export const RITES: readonly RiteDef[] = [
   { id: 'rite:gorge', name: 'Rite of Gorging', recipe: ['Maw', 'Frenzy', 'Maw'] },
   { id: 'rite:dead-signal', name: 'Dead Signal', recipe: ['Volt', 'Feedback', 'Siren'] },

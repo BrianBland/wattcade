@@ -239,7 +239,7 @@ const ROLE: Record<Role, string> = {
   step: '',
 };
 const STEP_WORDS = ['Pump low', 'Pump higher', 'Top stroke', 'Ease back'];
-/** Pieces with their own look in render/scene.ts; others wear their district's theme. */
+/** Pieces with their own look; others wear their district's theme. */
 const LOOKS: ReadonlySet<SetPieceId> = new Set<SetPieceId>([
   'bellyard',
   'rooftops',
@@ -283,9 +283,9 @@ const DISTRICT_LABELS: Record<string, string> = {
 };
 export const districtLabel = (stage: Pick<Stage, 'districtName'>) => DISTRICT_LABELS[stage.districtName] ?? stage.districtName;
 /** Work pieces a district draws from: 60 s stages, 120 s intervals and recoveries. */
-export const WORK: readonly SetPieceId[] = ['kennel', 'mirror', 'censer', 'choir', 'procession', 'foundry', 'rooftops'];
-export const BIG: readonly SetPieceId[] = ['organ', 'counterweight'];
-export const REST: readonly SetPieceId[] = ['market', 'ferry'];
+const WORK: readonly SetPieceId[] = ['kennel', 'mirror', 'censer', 'choir', 'procession', 'foundry', 'rooftops'];
+const BIG: readonly SetPieceId[] = ['organ', 'counterweight'];
+const REST: readonly SetPieceId[] = ['market', 'ferry'];
 
 /** District kinds per ride length (§4.3). The Archbishop holds the last district. */
 type Kind = 'elite' | 'interval' | 'boss' | 'cathedral';
@@ -319,7 +319,7 @@ function bag<T>(items: readonly T[], rng: () => number) {
     },
   };
 }
-function shuffle<T>(list: T[], rng: () => number) {
+export function shuffle<T>(list: T[], rng: () => number) {
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [list[i], list[j]] = [list[j], list[i]];
@@ -329,7 +329,7 @@ function shuffle<T>(list: T[], rng: () => number) {
 
 function make(
   piece: SetPieceId,
-  d: { name: string; theme: SetPieceId; faction?: Soul; index: number },
+  d: { name: string; theme: SetPieceId; index: number },
   timing: Timing,
   o: { arch?: ArchetypeId; parts?: Part[]; name?: string; surge?: [SurgeKind, string]; words?: PieceDef['words'] } = {},
 ): Draft {
@@ -394,9 +394,9 @@ function permutations(n: number): number[][] {
 }
 
 /** Small D: a trial needs a long work segment (≥ 30 s of a trialable pace); at most one per segment. */
-export const TRIAL_MIN_S = 30;
+const TRIAL_MIN_S = 30;
 /** Where a trial fits: a whole preview + window inside one steady work segment of at least `minS`. */
-export function trialSpot(stage: Draft, minS = TRIAL_MIN_S): number | undefined {
+function trialSpot(stage: Draft, minS = TRIAL_MIN_S): number | undefined {
   if (stage.segments.some((s) => s.surge)) return;
   for (const seg of stage.segments) {
     if (!TRIALABLE.has(seg.pace) || seg.len < Math.max(minS, 7 + 12 + 2)) continue;
@@ -413,7 +413,7 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
     themes = bag(DISTRICTS, rng);
   const out: Draft[] = [];
   // Entry: wake the bells, warm up, a first drill and the first draft on a warm stage.
-  const yard = { name: 'Bell yard', theme: 'bellyard' as SetPieceId, faction: 'Siren' as Soul, index: 0 };
+  const yard = { name: 'Bell yard', theme: 'bellyard' as SetPieceId, index: 0 };
   const entry: Draft[] = [
     make('bellyard', yard, timing),
     make('bellyard', yard, timing, { arch: 'warm', name: 'Antenna climb', words: { main: 'Climb the masts' } }),
@@ -596,7 +596,7 @@ export function buildCourse(o: CourseOptions & { timing?: Timing }): Course {
 export const archbishop = (stage: Stage) => stage.boss === 'archbishop';
 
 /** The original twelve-minute course, for renderers and tests that need it without a sim. */
-export const cathedralCourse = buildCourse({ minutes: 12, rng: () => 0, unlocks: [] });
+export const cathedralCourse = buildCourse({ minutes: 12, rng: () => 0 });
 /** A finish is a stage with a surge segment: the push that captures a soul or cracks a seal. */
 export const surgeOf = (stage: Stage) => stage.segments.find((s) => s.surge)?.surge;
 /** Kills feed the Rip chain in finish stages and boss stages. */

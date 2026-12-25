@@ -6,13 +6,13 @@ import {
   archR,
   ctx2d,
   disc,
-  dither,
   irange,
   lancet,
   line,
   makeCanvas,
   mix,
   oval,
+  poly,
   rect,
   rng,
   spire,
@@ -22,7 +22,7 @@ import {
 } from './kit';
 import { fadeFill } from './light';
 
-export const NEAR_W = 1024;
+const NEAR_W = 1024;
 
 type Ink = { body: string; dark: string; rim: string; rim2: string; lit: string; lit2: string; trim: string };
 
@@ -284,19 +284,8 @@ function pylon(g: G, k: Ink, x: number, base: number, beamY: number) {
   rect(g, k.body, x - 5, beamY, 10, base - beamY);
   rect(g, k.rim, x - 5, beamY, 1, base - beamY);
   rect(g, k.dark, x + 3, beamY, 2, base - beamY);
-  poly2(g, k.body, x - 16, beamY, x + 16, beamY, x + 6, beamY + 10, x - 6, beamY + 10);
+  poly(g, k.body, [x - 16, beamY, x + 16, beamY, x + 6, beamY + 10, x - 6, beamY + 10]);
   for (let y = beamY + 16; y < base; y += 12) rect(g, k.dark, x - 4, y, 8, 1);
-}
-
-function poly2(g: G, c: string, x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) {
-  g.fillStyle = c;
-  g.beginPath();
-  g.moveTo(x0, y0);
-  g.lineTo(x1, y1);
-  g.lineTo(x2, y2);
-  g.lineTo(x3, y3);
-  g.closePath();
-  g.fill();
 }
 
 /** A junk tower: crushed car blocks stacked crooked, a tyre or two, rebar sticking out (the Scrapyard). */
@@ -360,12 +349,11 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
   const base = h;
   const W = NEAR_W;
   switch (style) {
-    case 'arcade':
     case 'organ': {
       // an arcade of columns carrying arches, broken in places, chains and bells in the bays
-      const bay = style === 'organ' ? 128 : 112;
+      const bay = 128;
       const colW = 12;
-      const spring = base - Math.round(h * (style === 'organ' ? 0.72 : 0.55));
+      const spring = base - Math.round(h * 0.72);
       for (let x = 0; x < W; x += bay) {
         const broken = r() < 0.25;
         wrap(x, bay + colW, r, (xx, r) => {
@@ -394,17 +382,15 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
               rect(g, i < 10 ? k.rim2 : k.rim, Math.round(cxA + Math.cos(a) * (aw / 2 - 3)), Math.round(cyA + 1 + Math.sin(a) * (aw / 2 - 3)), 1, 1);
             }
             rect(g, k.rim2, cxA - 2, cyA - R0 - 1, 4, 5); // keystone
-            if (style === 'organ') {
-              // a dim rose in the spandrel
-              const sx = ax + aw + colW / 2,
-                sy = spring - Math.round(aw * 0.3);
-              disc(g, k.dark, sx, sy, 7);
-              for (let i = 0; i < 8; i++) {
-                const a = (i / 8) * Math.PI * 2;
-                disc(g, mix(look.glass[i % look.glass.length], k.body, 0.55), sx + Math.cos(a) * 4, sy + Math.sin(a) * 4, 1.6);
-              }
-              disc(g, mix(look.lit[0], k.body, 0.4), sx, sy, 1.5);
+            // a dim rose in the spandrel
+            const sx = ax + aw + colW / 2,
+              sy = spring - Math.round(aw * 0.3);
+            disc(g, k.dark, sx, sy, 7);
+            for (let i = 0; i < 8; i++) {
+              const a = (i / 8) * Math.PI * 2;
+              disc(g, mix(look.glass[i % look.glass.length], k.body, 0.55), sx + Math.cos(a) * 4, sy + Math.sin(a) * 4, 1.6);
             }
+            disc(g, mix(look.lit[0], k.body, 0.4), sx, sy, 1.5);
             // the entablature runs over both columns, so whole bays join up and only the broken ones gap
             const ey = spring - Math.round(aw * 0.55) - 10;
             rect(g, k.body, xx, ey, bay + colW, 10);
@@ -424,7 +410,7 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
               );
             }
           }
-          if (style === 'organ' && r() < 0.6) organPipes(g, k, xx + colW + 18, base - 4, r);
+          if (r() < 0.6) organPipes(g, k, xx + colW + 18, base - 4, r);
           if (r() < 0.5) bell(g, k, xx + colW + Math.round(bay * 0.45), irange(r, 20, Math.round(h * 0.35)), 0.8 + r() * 0.5);
           else if (r() < 0.5) pod(g, k, look, xx + colW + Math.round(bay * 0.55), irange(r, 24, Math.round(h * 0.4)), r);
         });

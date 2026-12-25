@@ -1,6 +1,5 @@
 import type { ControlHint, GameContext, GameEvent, GameHud, GameSim } from '../../../contracts';
 import { createSim as createRide, type Checkpoint, type RideOpts } from './game';
-import { buildCourse } from './course';
 import { sockets } from './build';
 import {
   awards,
@@ -22,23 +21,13 @@ import {
 
 type Minutes = 12 | 20 | 32 | 45;
 type Ride = ReturnType<typeof createRide>;
-export type RideMeta = { rideId: number; minutes: Minutes; oath: OathId; firstRide: boolean; scars: string[] };
+type RideMeta = { rideId: number; minutes: Minutes; oath: OathId; firstRide: boolean };
 /** What `checkpoint()` hands to the next sim: the lobby (start fresh) or a ride at a district boundary. */
 export type Resume = { lobby: true } | { meta: RideMeta; ride: Checkpoint };
 type Opts = Omit<RideOpts, 'resume'> & { autopilot?: unknown; resume?: Resume };
 
-/** Ride lengths the course can build today. W1-A adds 20/32/45; until then the lobby offers 12. */
-export function lengths(): Minutes[] {
-  const built = ([20, 32, 45] as const).filter((minutes) => {
-    try {
-      buildCourse({ minutes, rng: () => 0.5, unlocks: [] });
-      return true;
-    } catch {
-      return false;
-    }
-  });
-  return built.length ? [...built] : [12];
-}
+/** Ride lengths, one bell each. */
+const LENGTHS: Minutes[] = [20, 32, 45];
 
 export type LobbyView = {
   phase: 'lobby';
@@ -87,7 +76,6 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
     ctx.emit(e);
     if (e.type === 'ripcord-boss') award('slain:archbishop', awards.slain('archbishop'));
     else if (e.type === 'ripcord-escaped') award('escaped:archbishop', awards.escaped('archbishop'));
-    else if (e.type === 'ripcord-mutation' && typeof e.data?.mod === 'string') persist(sight(meta, [e.data.mod]));
     else if (e.type === 'ripcord-codex' && typeof e.data?.ids === 'string') persist(sight(meta, e.data.ids.split(','))); // read tomes (v4)
   };
 
@@ -96,9 +84,8 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
   function start(minutes: Minutes, oath: OathId, firstRide: boolean, resume?: { meta: RideMeta; ride: Checkpoint }) {
     if (resume) rideMeta = resume.meta;
     else {
-      const scars = [...meta.scars];
       persist(beginRide(meta, minutes, oath));
-      rideMeta = { rideId: meta.ride!.id, minutes, oath, firstRide, scars };
+      rideMeta = { rideId: meta.ride!.id, minutes, oath, firstRide };
     }
     const m = rideMeta;
     const { resume: _r, ...rest } = opts ?? {};
@@ -107,18 +94,15 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
       minutes: m.minutes,
       oath: m.oath,
       firstRide: m.firstRide,
-      scars: m.scars,
-      unlocks: unlockList(meta, m.oath),
+      unlocks: unlockList(meta),
       resume: resume?.ride,
     });
   }
 
   // ---------- lobby ----------
-  const offered = lengths();
+  const offered = LENGTHS;
   const ready = readyOaths(meta);
-  let choice = Math.max(0, offered.indexOf(meta.lastMinutes as Minutes));
-  if (!offered.includes(meta.lastMinutes as Minutes)) choice = Math.max(0, offered.indexOf(32));
-  if (!offered.includes(32) && !offered.includes(meta.lastMinutes as Minutes)) choice = Math.floor(offered.length / 2);
+  let choice = offered.indexOf(offered.includes(meta.lastMinutes as Minutes) ? (meta.lastMinutes as Minutes) : 32);
   let oath = Math.max(0, ready.findIndex((o) => o.id === meta.lastOath));
   let t = 0,
     spin = 0,

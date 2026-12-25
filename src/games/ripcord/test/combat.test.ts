@@ -7,11 +7,11 @@ import { module as game } from '../index';
 import { scenarios } from '../scenarios';
 import { resolve } from '../sim/build';
 import { createCombat, type CombatCue, type Frame } from '../sim/combat';
-import { makeCourse } from '../sim/course';
+import { makeCourse, PIECES } from '../sim/course';
 import type { State } from '../sim/game';
 import type { Effect, Pace, SetPieceId, Soul, Stage, Strike, SurgeKind } from '../sim/types';
 
-// Honest combat (audit W1-C): off-cue riding visibly loses, foes that reach the hero knock him
+// Honest combat (audit): off-cue riding visibly loses, foes that reach the hero knock him
 // back, spawns follow stage time, the chain is capped and releases in order. None of it ever
 // touches the trainer (the golden test pins trainer commands).
 const DT = 1 / 30;
@@ -111,7 +111,8 @@ function harness(rooms: Array<Omit<Stage, 'index' | 'start'>>, seed = 1) {
   const fx: Effect[] = [];
   const events: Array<{ t: number; type: string }> = [];
   let t = 0,
-    id = 0;
+    id = 0,
+    paid = 0;
   const cue: CombatCue = { on: true, settling: false, moving: true, fix: '', kind: 'pace' };
   const combat = createCombat(ctx, {
     now: () => t,
@@ -123,8 +124,9 @@ function harness(rooms: Array<Omit<Stage, 'index' | 'start'>>, seed = 1) {
     score: () => {},
     say: () => {},
     emit: (type) => events.push({ t, type }),
+    tithe: (n) => (paid += n),
   });
-  const frame: Frame = { hand: resolve(['Maw', 'Blood', 'Volt', 'Siren']), slots: [], mods: [], burning: false, qualified: false };
+  const frame = frameOf();
   let rev = 0;
   return {
     combat,
@@ -134,6 +136,9 @@ function harness(rooms: Array<Omit<Stage, 'index' | 'start'>>, seed = 1) {
     course,
     get t() {
       return t;
+    },
+    get paid() {
+      return paid;
     },
     /** Ride for `s` seconds at `rpm` (cuts follow the crank, two per rev). */
     ride(s: number, rpm: number, cutsPerRev = 2) {
@@ -251,34 +256,15 @@ describe('RIPCORD combat: module', () => {
   });
 
   it('wins objectives on stage time and pays a tithe through the host callback', () => {
-    let paid = 0;
     const h = harness([room('bellyard', 'easy'), room('ferry', 'easy')]);
-    // The harness host has no tithe hook; rebuild one with it.
-    const ctx = { tuning: { num: (_k: string, d: number) => () => d }, rng: makeRng(2) } as unknown as GameContext;
-    let t = 0;
-    const cue: CombatCue = { on: true, settling: false, moving: true, fix: '', kind: 'easy' };
-    const c = createCombat(ctx, {
-      now: () => t,
-      stage: () => h.course.at(t).stage,
-      cue: () => cue,
-      id: () => 0,
-      effect: () => {},
-      score: () => {},
-      say: () => {},
-      emit: () => {},
-      tithe: (n) => (paid += n),
-    });
-    for (; t < 61; t += DT) c.step(DT, 0.04, 0, frameOf());
-    expect(paid).toBe(3);
-    expect(c.objectives).toEqual({ won: 1, set: 1 });
-    expect(c.objective).toBeNull(); // the ferry asks nothing
+    h.ride(61, 72);
+    expect(h.paid).toBe(3);
+    expect(h.combat.objectives).toEqual({ won: 1, set: 1 });
+    expect(h.combat.objective).toBeNull(); // the ferry asks nothing
   });
 
   it('survives a 45-minute ride over every piece with bounded state', () => {
-    const pieces = Object.keys({
-      bellyard: 0, procession: 0, kennel: 0, foundry: 0, organ: 0, rooftops: 0, counterweight: 0,
-      ferry: 0, market: 0, mirror: 0, censer: 0, nave: 0, choir: 0, elite: 0, archbishop: 0, escape: 0,
-    }) as SetPieceId[];
+    const pieces = Object.keys(PIECES) as SetPieceId[];
     const paces: Pace[] = ['easy', 'tempo', 'threshold', 'spin', 'grind', 'vo2on', 'sprint', 'over', 'ramp', 'pyramid'];
     const rooms = Array.from({ length: 45 }, (_, i) => room(pieces[i % pieces.length], paces[i % paces.length], 60, i % 5 === 4 ? 'capture' : undefined));
     const h = harness(rooms, 9);
@@ -297,7 +283,7 @@ describe('RIPCORD combat: module', () => {
       if (s % 120 === 0) h.fx.splice(0, h.fx.length); // the game keeps 2.6 s of fx
     }
     expect(h.t).toBeGreaterThan(45 * 60 - 1);
-    const asking = rooms.filter((r) => !['ferry', 'market', 'escape'].includes(r.piece)).length; // they ask nothing
+    const asking = rooms.filter((r) => !['ferry', 'market', 'escape', 'elite', 'archbishop'].includes(r.piece)).length; // they ask nothing
     expect(h.combat.objectives.set).toBe(asking);
     expect(Number.isFinite(h.combat.travel)).toBe(true);
   });

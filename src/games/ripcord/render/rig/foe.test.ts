@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
-import { FINE_SCALE, flashMode, holdMode, hsv, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
+import { FINE_SCALE, flashMode, holdMode, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
+import { hsv } from '../paint/kit';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
 import { M, Pix } from './foePix';
 import { bossHitMode, bossPoseOf, tintFrames } from './foeBoss';
+import { TEMPLE_ATTACK, templeAttackOf, templeState } from './foeTemple';
 import type { BossView } from '../../sim/boss';
 
 const solids: Solid[] = [
@@ -12,14 +14,14 @@ const solids: Solid[] = [
   { id: 2, kind: 'ledge', x0: 1, x1: 3, top: 2, bottom: 1.6, variant: 0 },
   { id: 3, kind: 'wall', x0: 5, x1: 6, top: 6, bottom: -2, variant: 0 },
 ];
-const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }], groundAt: () => 0 };
+const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }] };
 const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
   t,
   level,
   hero: { x: -2, y: 0, vx: 0, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 },
   strikes,
   foes: [],
-  camera: { x: 0, y: 1, zoom: 100, shakeX: 0, shakeY: 0, roll: 0 },
+  camera: { x: 0, y: 1, zoom: 100, shakeX: 0, shakeY: 0 },
   speed: 0,
   freeze,
 });
@@ -288,7 +290,7 @@ describe('gore world', () => {
       { id: 1, kind: 'floor', x0: 1.2, x1: 12, top: 0, bottom: -8, variant: 0 },
       { id: 3, kind: 'floor', x0: -8, x1: 12, top: -8, bottom: -10, variant: 0 },
     ];
-    const lvl: Level = { span: () => [{ x0: -50, x1: 50, solids: deck, features: [], district: 't', seed: 1 }], groundAt: () => 0 };
+    const lvl: Level = { span: () => [{ x0: -50, x1: 50, solids: deck, features: [], district: 't', seed: 1 }] };
     const at = (t: number, strikes: Strike[] = []): RunFrame => ({ ...frame(t, strikes), level: lvl, hero: { ...frame(t).hero, x: -1.6, y: 0 } });
     const g = new Gore();
     let t = 0;
@@ -347,8 +349,7 @@ describe('gore world', () => {
 });
 
 describe('boss pose', () => {
-  it('loops the War Temple through stomp and barrage standing, barrage kneeling and pulse with its heart bare', async () => {
-    const { templeCycle, templeState, TEMPLE_ATTACK } = await import('./foeTemple');
+  it('picks the damage state of the War Temple', async () => {
     expect(templeState({ armor: 1, slump: 0, heart: 0 })).toBe(1);
     expect(templeState({ armor: 0.5, slump: 0, heart: 0 })).toBe(2);
     expect(templeState({ armor: 0.2, slump: 0.1, heart: 0 })).toBe(3);
@@ -356,35 +357,26 @@ describe('boss pose', () => {
     expect(templeState({ armor: 0.2, slump: 0.6, heart: 0.8 })).toBe(4);
     expect(templeState({ armor: 0.2, slump: 0.6, heart: 0.8, phase: 'second' })).toBe(5);
     expect(templeState({ armor: 0.05, slump: 0.25, heart: 0.95 })).toBe(5);
-    expect(templeCycle(1, 1)).toBeNull(); // idle first
-    const st = TEMPLE_ATTACK.stomp;
-    expect(templeCycle(1, 2.3)).toEqual({ kind: 'stomp', s: expect.closeTo(0.3) });
-    const T = 2 + st.wind + st.act + 1.5 + TEMPLE_ATTACK.barrage.wind + TEMPLE_ATTACK.barrage.act;
-    expect(templeCycle(1, 2 + st.wind + st.act + 1.6)?.kind).toBe('barrage');
-    expect(templeCycle(1, 2.3 + T * 3)?.kind).toBe('stomp');
-    expect(templeCycle(4, 2.0)?.kind).toBe('barrage');
-    expect(templeCycle(5, 1.4)?.kind).toBe('pulse');
   });
   it('plays the sim\'s attack event when it sends one, and only for the attack\'s length', async () => {
-    const { templeAttackOf, TEMPLE_ATTACK } = await import('./foeTemple');
     const v = { id: 'archbishop', armor: 1, slump: 0, phase: 'first', slainAt: -1, fledAt: -1, knees: 0, kneesMax: 3, pipes: 0, pipesMax: 4, heart: 0, attack: { kind: 'barrage', n: 1, at: 9.5, hit: 10.2, end: 11.4 } } as unknown as BossView;
-    const p = bossPoseOf(v, 10, -1, -1, 1); // the show clock alone would be idle
+    const p = bossPoseOf(v, 10, -1, 1); // the show clock alone would be idle
     expect(p.attack).toEqual({ kind: 'barrage', s: expect.closeTo(0.5), wind: expect.closeTo(0.7) });
     // the sim's 0.7 s wind-up plays on the art's telegraph, so the volley leaves on the sim's slam
     expect(templeAttackOf(p, 1)).toEqual({ kind: 'barrage', s: expect.closeTo((0.5 / 0.7) * TEMPLE_ATTACK.barrage.wind) });
-    expect(templeAttackOf(bossPoseOf(v, 10.2, -1, -1, 1), 1)?.s).toBeCloseTo(TEMPLE_ATTACK.barrage.wind);
-    const late = bossPoseOf(v, 10.2 + TEMPLE_ATTACK.barrage.act + 0.05, -1, -1, 1);
+    expect(templeAttackOf(bossPoseOf(v, 10.2, -1, 1), 1)?.s).toBeCloseTo(TEMPLE_ATTACK.barrage.wind);
+    const late = bossPoseOf(v, 10.2 + TEMPLE_ATTACK.barrage.act + 0.05, -1, 1);
     expect(late.attack).toBeDefined(); // the punish window is still open
     expect(templeAttackOf(late, 1)).toBeNull(); // but the volley is over
-    expect(bossPoseOf(v, 11.5, -1, -1, 1).attack).toBeUndefined();
+    expect(bossPoseOf(v, 11.5, -1, 1).attack).toBeUndefined();
     // a sweep is the heart's pulse once it kneels
     const sw = { ...v, attack: { kind: 'sweep', n: 2, at: 9.5, hit: 10.2, end: 11.4 } } as unknown as BossView;
-    expect(templeAttackOf(bossPoseOf(sw, 10, -1, -1, 1), 5)?.kind).toBe('pulse');
-    expect(templeAttackOf(bossPoseOf(sw, 10, -1, -1, 1), 1)?.kind).toBe('stomp');
-    // no event: the render-side loop (baseline: the same pose without it is not stuck idle)
+    expect(templeAttackOf(bossPoseOf(sw, 10, -1, 1), 5)?.kind).toBe('pulse');
+    expect(templeAttackOf(bossPoseOf(sw, 10, -1, 1), 1)?.kind).toBe('stomp');
+    // no event: no blow
     const { attack: _a, ...bare } = v as unknown as Record<string, unknown>;
-    expect(bossPoseOf(bare as unknown as BossView, 10, -1, -1, 1).attack).toBeUndefined();
-    expect(templeAttackOf(bossPoseOf(bare as unknown as BossView, 10, -1, -1, 2.3), 1)?.kind).toBe('stomp');
+    expect(bossPoseOf(bare as unknown as BossView, 10, -1, 1).attack).toBeUndefined();
+    expect(templeAttackOf(bossPoseOf(bare as unknown as BossView, 10, -1, 2.3), 1)).toBeNull();
   });
   it('steps its legs with its world motion, holds them in hitstop and drops teleports', async () => {
     const { BossGait, GAIT } = await import('./foeBossWarp');
@@ -404,48 +396,22 @@ describe('boss pose', () => {
     for (let i = 0; i <= 60; i++) s.update(3, i / 60, -1);
     expect(s.phase).toBeCloseTo(GAIT.idleHz, 1);
   });
-  it('maps the sim view: hits fade, death and flight clocks start at their stamps', async () => {
-    const { bossPoseOf } = await import('./foeBoss');
-    const v = { id: 'archbishop', phase: 'second', armor: 0.4, knees: 2, kneesMax: 3, slump: 0.5, climb: 0, pipes: 1, pipesMax: 4, window: -1, windowMult: 1, heart: 0.6, slainAt: 10, fledAt: -1, phaseAt: 0, sealWon: false, verb: '', scars: [] } as const;
-    const p = bossPoseOf({ ...v, scars: [] }, 12, 11.9);
-    expect(p.hitS).toBeCloseTo(0.1);
+  it('maps the sim view: the death clock starts at its stamp', async () => {
+    const v = { id: 'archbishop', phase: 'second', armor: 0.4, knees: 2, kneesMax: 3, slump: 0.5, climb: 0, pipes: 1, pipesMax: 4, heart: 0.6, slainAt: 10, fledAt: -1 } as const;
+    const p = bossPoseOf(v, 12, -1, 7.5);
     expect(p.dying).toBeCloseTo(2);
     expect(p.phase).toBe('second');
-    expect(bossPoseOf({ ...v, scars: [] }, 12, 5).hitS).toBe(-1);
-    // the loop runs on the clock it is given (the show clock in game), the hit and death clocks on sim time
-    const q = bossPoseOf({ ...v, scars: [] }, 12, 11.9, -1, 7.5);
-    expect(q.t).toBe(7.5);
-    expect(q.hitS).toBeCloseTo(0.1);
-  });
-});
-
-describe('boss pose', () => {
-  it('holds the blow\'s stagger through a hitstop (show clock) while the tint stays one real frame', () => {
-    const v = { armor: 1, slump: 0, phase: 'first', slainAt: -1, fledAt: -1, knees: 0, kneesMax: 3, pipes: 0, pipesMax: 4, heart: 0 } as unknown as BossView;
-    // the blow lands at t = 10 with the show clock at 8; the show clock then stops for 0.2 s of hitstop
-    const a = bossPoseOf(v, 10.0, 10, -1, 8.0);
-    const b = bossPoseOf(v, 10.2, 10, -1, 8.0);
-    expect(a.hitS).toBe(0);
-    expect(b.hitS).toBe(0); // frozen with the stage
-    expect(b.flashS).toBeCloseTo(0.2); // the tint frame is long over
-    // and it resumes when the show clock moves again (baseline: it is not stuck at zero)
-    expect(bossPoseOf(v, 10.3, 10, -1, 8.1).hitS).toBeCloseTo(0.1);
-    expect(bossPoseOf(v, 10.3, -1, -1, 8.1).hitS).toBe(-1);
+    expect(p.t).toBe(7.5); // the loop runs on the clock it is given, the death clock on sim time
   });
 });
 
 describe('boss hit modes', () => {
-  it('tints one frame only, even when the renderer has no flash clock (v5b #8: the bleached Broker)', () => {
-    // baseline: the very first frame of a blow is the lighter tint
-    expect(bossHitMode({ hitS: 0, flashS: -1 }, 1)).toBe('tint');
-    // the renderer passes flashS -1 (unknown): 0.1 s into the blow it is the pale-outline hold, not the tint
-    expect(bossHitMode({ hitS: 0.1, flashS: -1 }, 1)).toBe('edge');
-    expect(bossHitMode({ hitS: 0.5, flashS: -1 }, 1)).toBe('plain');
-    // a known flash clock wins: frozen show clock, real time moved on
-    expect(bossHitMode({ hitS: 0, flashS: 0.2 }, 1)).toBe('edge');
-    expect(bossHitMode({ hitS: 0, flashS: -1 }, 0)).toBe('plain');
+  it('tints one drawn frame only (v5b #8: the bleached Broker)', () => {
+    expect(bossHitMode({ hitS: 0.1 }, 1)).toBe('edge');
+    expect(bossHitMode({ hitS: 0.5 }, 1)).toBe('plain');
+    expect(bossHitMode({ hitS: 0 }, 0)).toBe('plain');
     // a frozen show clock (hitS held at 0): only the first drawn frame of the blow is the tint
-    const seq = [0, 0, 0, 0.1, 0].map((h) => bossHitMode({ hitS: h, flashS: -1 }, 1, tintFrames('t', h)));
+    const seq = [0, 0, 0, 0.1, 0].map((h) => bossHitMode({ hitS: h }, 1, tintFrames('t', h)));
     expect(seq).toEqual(['tint', 'edge', 'edge', 'edge', 'tint']); // a new blow (hitS fell back) tints again
   });
 });

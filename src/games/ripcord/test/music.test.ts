@@ -5,7 +5,7 @@ import { module as game } from '../index';
 import { cathedralCourse } from '../sim/course';
 import type { State } from '../sim/game';
 import { RipAudio } from '../render/audio';
-import { countInTimes, freshFx, holeFor, MAX_FX_PER_FRAME, planGrid, score, stepAt, timeOf } from '../render/music';
+import { freshFx, holeFor, MAX_FX_PER_FRAME, planGrid, score, stepAt, timeOf } from '../render/music';
 
 // A fake shared audio graph: a clock the test advances, a voice budget like sfx.ts and a log of
 // every oscillator/noise start, so RipAudio runs in Node against real snapshots.
@@ -81,7 +81,7 @@ describe('bar grid', () => {
   it('lands the count-in on every segment boundary, four even beats ahead', () => {
     for (const seg of segments) {
       const g = planGrid(null, seg.start, seg.end, seg.pace);
-      const times = countInTimes(g);
+      const times = [-16, -12, -8, -4, 0].map((k) => timeOf(g, k));
       expect(times[4]).toBeCloseTo(seg.end, 9);
       for (let i = 1; i < 5; i++) expect(times[i]! - times[i - 1]!).toBeCloseTo(g.step * 4, 9);
       // The segment is a whole number of bars, so its first step is a downbeat too.

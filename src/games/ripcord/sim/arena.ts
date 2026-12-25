@@ -1,7 +1,8 @@
 import { makeRng } from '../../../core/rng';
 import { RECOVERY } from './archetypes';
+import { shuffle } from './course';
 import { SOUL_LIST } from './souls';
-import type { BossId, Course, Pace, Soul, Stage } from './types';
+import type { BossId, Course, Num, Pace, Soul, Stage } from './types';
 
 // RIPCORD v8 boss arena (DESIGN §8, step 3), sim only, behind `ripcord.v8`. Pure: no ctx, no DOM.
 // A boss fight is a distance race inside a fixed room. Each plate sits on one of the fight's existing work segments
@@ -14,12 +15,12 @@ import type { BossId, Course, Pace, Soul, Stage } from './types';
 // Elites: one plate, then the seal surge as the finisher. The 45-minute mid boss: a plate per over, its boss surge the
 // finisher. The War Temple: four plates, one per suit in an order from its own stream, then the final chase.
 
-export type ArenaKind = 'elite' | 'mid' | 'temple';
-export type PlateState = 'pending' | 'broken' | 'missed';
-export type ArenaPhase = 'assault' | 'counter' | 'under' | 'expose' | 'chase' | 'done';
+type ArenaKind = 'elite' | 'mid' | 'temple';
+type PlateState = 'pending' | 'broken' | 'missed';
+type ArenaPhase = 'assault' | 'counter' | 'under' | 'expose' | 'chase' | 'done';
 export type Span = { start: number; end: number };
 /** `surge`: the plate sits on a boss surge (a max effort): Strain never does, so hot souls hit cold there. */
-export type PlatePlan = Span & { n: number; stage: number; pace: Pace; len: number; surge: boolean; suit: Soul; dir: 1 | -1 };
+type PlatePlan = Span & { n: number; stage: number; pace: Pace; len: number; surge: boolean; suit: Soul; dir: 1 | -1 };
 export type ArenaPlan = {
   id: number;
   kind: ArenaKind;
@@ -35,13 +36,6 @@ export type ArenaPlan = {
 };
 
 const isWork = (pace: Pace) => !RECOVERY.has(pace) && pace !== 'warm';
-function shuffle<T>(list: T[], rng: () => number) {
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [list[i], list[j]] = [list[j], list[i]];
-  }
-  return list;
-}
 
 /**
  * The ride's arenas from its boss stages: elites, the mid boss and the War Temple. Plates take the existing work
@@ -130,8 +124,7 @@ export type ArenaView = {
   bellS: number;
 };
 
-type Num = (k: string, d: number, lo: number, hi: number, step: number, desc?: string) => () => number;
-export type ArenaTick = {
+type ArenaTick = {
   t: number;
   dt: number;
   stage: number;
@@ -319,6 +312,5 @@ export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps()
     },
   };
 }
-export type Arena = ReturnType<typeof createArena>;
 
 const round = (v: number) => Math.round(v * 1000) / 1000;

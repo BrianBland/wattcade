@@ -4,6 +4,9 @@ import { InputHub } from '../../../input';
 import { POWER_DURATIONS, TYPICAL_SHAPE } from '../../../progression/powerProfile';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
+import { OPPOSITE } from '../sim/souls';
+import type { Segment, Stage } from '../sim/types';
+import type { V8 } from '../sim/v8';
 
 /** Time for a test of a few whole rides on a slow machine. */
 export const LONG = 120_000;
@@ -16,7 +19,7 @@ function curveProfile(): Profile {
 }
 
 export type Ride = {
-  script?: string; autopilot?: string; minutes?: 12 | 20 | 32 | 45; seed?: number; v8?: boolean; erg?: boolean; taps?: [number, string][];
+  autopilot?: string; minutes?: 12 | 20 | 32 | 45; seed?: number; v8?: boolean; erg?: boolean; taps?: [number, string][];
   /** The rider has a power curve on record (else only an FTP). */
   curve?: boolean;
   /** Ticks between looks (default every tick). */
@@ -35,7 +38,7 @@ export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => voi
     game,
     profile: o.curve ? curveProfile() : testProfile(),
     input: new InputHub(),
-    fake: { script: o.script ?? 'follow-cue' },
+    fake: { script: 'follow-cue' },
     seed: o.seed ?? 3,
     simOpts: { minutes, ...(o.v8 === false ? {} : { v8: true }), ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
     tuningRegistry: new TuningRegistry({ profileId: 'test', storage: null }),
@@ -53,7 +56,23 @@ export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => voi
     s.step(every);
     each?.(s.sim.snapshot() as State, sets);
   }
-  return { s, rec: s.finish() };
+  return s.finish();
 }
 /** The ride's own load effect among a tick's sets. */
 export const last = (sets: ResistanceEffect[]) => sets.filter((e) => e.id === 'ripcord').at(-1);
+/** What the sim hands v8 for a landed quartet opposed to the segment's Demand, two pips deep, at time `t`. */
+export function opposedHand(core: V8, stage: Stage, seg: Segment, loadFtp: number) {
+  const soul = OPPOSITE[core.demandOf(stage, stage.start + seg.at + 1)!];
+  return (t: number) => ({
+    t,
+    at: { stage, sec: t - stage.start, seg, segSec: t - stage.start - seg.at },
+    slots: [soul, soul, soul, soul],
+    landed: [true, true, true, true],
+    rank: 'Quartet',
+    aspects: { [soul]: 2 },
+    suspended: false,
+    erg: false,
+    ergCap: 1.5,
+    loadFtp,
+  });
+}

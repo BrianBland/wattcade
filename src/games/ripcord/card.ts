@@ -41,11 +41,15 @@ function stroke(g: G, c: string, w: number, ...xy: number[]) {
   g.stroke();
 }
 
-function disc(g: G, x: number, y: number, r: number, c: string) {
+function disc(g: G, x: number, y: number, r: number, c: string, rim = 0) {
   g.fillStyle = c;
   g.beginPath();
   g.arc(x, y, r, 0, TAU);
   g.fill();
+  if (!rim) return;
+  g.strokeStyle = INK;
+  g.lineWidth = rim;
+  g.stroke();
 }
 
 function oval(g: G, x: number, y: number, rx: number, ry: number, c: string, rot = 0) {
@@ -76,17 +80,7 @@ function scrapCity(g: G, t: number) {
 
   // The dead god's helm: plated, cracked, a visor slit with one steady ember eye.
   poly(g, '#18202c', 92, 86, 98, 54, 122, 30, 158, 24, 192, 36, 208, 62, 212, 86);
-  g.strokeStyle = '#33405a';
-  g.lineWidth = 0.9;
-  g.beginPath();
-  g.moveTo(92, 86);
-  g.lineTo(98, 54);
-  g.lineTo(122, 30);
-  g.lineTo(158, 24);
-  g.lineTo(192, 36);
-  g.lineTo(208, 62);
-  g.lineTo(212, 86);
-  g.stroke();
+  stroke(g, '#33405a', 0.9, 92, 86, 98, 54, 122, 30, 158, 24, 192, 36, 208, 62, 212, 86);
   poly(g, '#05070b', 150, 24, 156, 46, 151, 50);
   g.fillStyle = '#05070b';
   g.fillRect(110, 56, 92, 6);
@@ -186,12 +180,7 @@ function halo(g: G, t: number, color: string) {
     const a = (i / 6) * TAU;
     const cx = Math.cos(a) * 16.6;
     const cy = Math.sin(a) * 16.6;
-    disc(g, cx, cy, 3.5, '#241428');
-    g.strokeStyle = INK;
-    g.lineWidth = 0.9;
-    g.beginPath();
-    g.arc(cx, cy, 3.5, 0, TAU);
-    g.stroke();
+    disc(g, cx, cy, 3.5, '#241428', 0.9);
     g.save();
     g.translate(cx, cy);
     g.rotate(-spin);
@@ -212,12 +201,7 @@ function halo(g: G, t: number, color: string) {
   g.restore();
   g.save();
   g.rotate(-spin * 1.7);
-  disc(g, 0, 0, 7, '#6e4034');
-  g.strokeStyle = INK;
-  g.lineWidth = 1.1;
-  g.beginPath();
-  g.arc(0, 0, 7, 0, TAU);
-  g.stroke();
+  disc(g, 0, 0, 7, '#6e4034', 1.1);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
     stroke(g, INK, 0.8, Math.cos(a) * 3, Math.sin(a) * 3, Math.cos(a) * 6.2, Math.sin(a) * 6.2);
@@ -244,12 +228,7 @@ function scarf(g: G, t: number) {
 function chainSword(g: G, t: number) {
   glow(g, 64, 0, 26, 'rgba(255,45,82,0.32)');
   inked(g, COAT2, 1.3, -11, -6.5, 17, -7.5, 19, 7.5, -10, 6.5);
-  disc(g, 4, 0, 4.3, GOLD);
-  g.strokeStyle = INK;
-  g.lineWidth = 1;
-  g.beginPath();
-  g.arc(4, 0, 4.3, 0, TAU);
-  g.stroke();
+  disc(g, 4, 0, 4.3, GOLD, 1);
   inked(g, VERM, 1.5, 17, -8, 112, -6.8, 132, 0, 112, 7, 17, 7.8);
   poly(g, '#ff6a78', 21, -5.8, 108, -5, 122, -0.2, 108, -1.4, 21, -2);
   poly(g, BONE, 23, -1, 114, -0.6, 126, 0.2, 114, 1.3, 23, 1.5);

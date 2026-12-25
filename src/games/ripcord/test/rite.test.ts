@@ -7,10 +7,11 @@ import type { State } from '../sim/game';
 import { createDirector, type DirFrame } from '../render/run/director';
 import { stageSize, viewOf } from '../render/paint/stage';
 import { createRite, type Rite } from '../render/rite';
-import { Afterimage, CUT, DRAW, FINISHER_S, HOPS, HOP_S, KNEEL, RELEASE, SPLIT, cutDeath, drainAlpha } from '../render/rite/afterimage';
+import { Afterimage, DRAW, FINISHER_S, HOPS, HOP_S, KNEEL, RELEASE, SPLIT, cutDeath, drainAlpha } from '../render/rite/afterimage';
 import { SPECS } from '../render/rig/foeKinds';
 import { KillChain, RIP_LEAD, RIP_STEP, chainLength, ripBurstAt } from '../render/rite/chain';
 import type { RiteFrame } from '../render/rite/ctx';
+import { PX } from '../render/run/tune';
 
 type Call = { fn: string; args: unknown[]; style: unknown; op: unknown };
 /** A 2D context that records every call (and the fill style / composite op it was made with). */
@@ -33,7 +34,7 @@ function recorder() {
   return { g, calls };
 }
 
-const STAGE = stageSize(1180, 820, 3, 92);
+const STAGE = stageSize(1180, 820, PX, 92);
 const OPTS = { minutes: 32, autopilot: 'triples' };
 
 /** Ride seed 7 from `from` to `to` seconds, planning and drawing the rite every half sim tick. */
@@ -43,7 +44,7 @@ function ride(from: number, to: number, motion = 1, each?: (r: Rite, f: DirFrame
   const d = createDirector();
   const rite = createRite();
   rite.setMotion(motion);
-  const view = { w: 1180, h: 820, px: 3, top: 0, bottom: 820 - 92 };
+  const view = { w: 1180, h: 820, px: PX, top: 0, bottom: 820 - 92 };
   let last: RiteFrame | undefined;
   const times: number[] = [];
   for (let i = 0; i < (to - from) * 30; i++) {
@@ -89,10 +90,10 @@ const SAC = shadowAfter(690);
 
 describe('RIPCORD rite: timing', () => {
   it('kills the sacrifice victims along the cut, and the Rip in its order', () => {
-    expect(cutDeath(10, 0)).toBeCloseTo(10 + CUT, 6);
+    expect(cutDeath(10, 0)).toBeCloseTo(10 + SPLIT, 6);
     for (let r = 1; r < 20; r++) {
       expect(cutDeath(10, r)).toBeGreaterThanOrEqual(cutDeath(10, r - 1));
-      expect(cutDeath(10, r)).toBeLessThanOrEqual(10 + CUT + 0.08 + 1e-9);
+      expect(cutDeath(10, r)).toBeLessThanOrEqual(10 + SPLIT + 0.08 + 1e-9);
     }
     expect(ripBurstAt(5, 0)).toBeCloseTo(5 + RIP_LEAD, 6);
     expect(ripBurstAt(5, 3) - ripBurstAt(5, 2)).toBeCloseTo(RIP_STEP, 6);
@@ -136,7 +137,7 @@ describe('RIPCORD rite: the Afterimage flash-step', () => {
   const hero = { x: 0, y: 0, vx: 8, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 };
   const foe = (id: number, kind: string, x: number) => ({ id, kind, x, y: 0, solidId: 1, facing: -1, reaction: 'advance', reactionS: 0 });
   const foes = [foe(1, 'monk', 3), foe(2, 'brute', 6.5), foe(4, 'hound', -4), foe(3, 'monk', 40)];
-  const frame = { t: 10, hero, level, strikes: [], freeze: 0, foes, camera: { x: 2, y: 1, zoom: 90, shakeX: 0, shakeY: 0, roll: 0 } } as unknown as RiteFrame;
+  const frame = { t: 10, hero, level, strikes: [], freeze: 0, foes, camera: { x: 2, y: 1, zoom: 90, shakeX: 0, shakeY: 0 } } as unknown as RiteFrame;
   const a = new Afterimage();
   const cuts = new Map<number, string>();
   a.start(10, 'Blood', 4, [1, 2, 3, 4].map((id, r) => ({ id, at: cutDeath(10, r) })), (id, kind) => cuts.set(id, kind));
@@ -318,7 +319,7 @@ describe('RIPCORD rite: sacrifice victims and reduced motion', () => {
       if (sh) shadowAt = sh.at;
       for (const p of f.foes) {
         const d = rite.deathAt(p.id);
-        if (d !== undefined && Number.isFinite(shadowAt) && d >= shadowAt + CUT - 1e-6 && d <= shadowAt + CUT + 0.08 + 1e-6) seen.set(p.id, { at: d });
+        if (d !== undefined && Number.isFinite(shadowAt) && d >= shadowAt + SPLIT - 1e-6 && d <= shadowAt + SPLIT + 0.08 + 1e-6) seen.set(p.id, { at: d });
       }
     });
     expect(Number.isFinite(shadowAt)).toBe(true);

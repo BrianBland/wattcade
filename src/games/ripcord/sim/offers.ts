@@ -1,13 +1,12 @@
-import { ASPECTS, LEAVE, LEGENDARIES, MUTATIONS, RELICS, SOULS, TOMES, cardAt, riteDef, type BuildState, type CardDef } from './cards';
-import { isCompound, PARENTS } from './souls';
-import { soulCounts } from './souls';
+import { ASPECTS, LEAVE, LEGENDARIES, MUTATIONS, RELICS, TOMES, cardAt, riteDef, type BuildState, type CardDef } from './cards';
+import { isCompound, PARENTS, SOUL_LIST, soulCounts } from './souls';
 import type { Card, Offer, OfferKind, Rune, Soul, Stage } from './types';
 
 // Draft offers (audit §5): up to three options (left / up / right), each one that can work in
 // this build and none the rider already owns. Legendaries come only from a cracked seal and are
 // take-or-leave. The preselect, which wins on timeout, is the best fit for the current build.
 
-export type OfferContext = BuildState & {
+type OfferContext = BuildState & {
   /** Souls in the current hand, for synergy. */
   slots: readonly Rune[];
   /** A cracked seal's family waiting for its reveal, else null. */
@@ -51,7 +50,7 @@ function affinity(c: OfferContext, soul: Soul | undefined) {
 
 function aspectOptions(c: OfferContext): Option[] {
   const out: Option[] = [];
-  for (const soul of SOULS) {
+  for (const soul of SOUL_LIST) {
     const held = c.aspects[soul];
     if (held) {
       // The slot is taken: offer its upgrade until epic.
@@ -98,7 +97,7 @@ function tomeOptions(c: OfferContext): Option[] {
   });
 }
 
-export function makeOffer(kind: OfferKind, _stage: Stage, rng: () => number, c: OfferContext): Offer | null {
+export function makeOffer(kind: OfferKind, rng: () => number, c: OfferContext): Offer | null {
   const n = Math.max(2, Math.min(3, Math.round(c.size)));
   if (kind === 'legendary') {
     // A surprise: the seal showed only its family. Its family's legendaries weigh 2, the

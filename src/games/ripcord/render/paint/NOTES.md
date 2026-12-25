@@ -15,7 +15,7 @@ const g = stage.begin(), v = stage.view(frame.camera);
 painter.back(g, frame, state, v.toScreen);    // sky, plates, shafts, play band, level, props, light pools
 /* actors: hero, foes, effects in the same g (u = v.u art px per unit) */
 painter.front(g, frame, state, v.toScreen);   // ground fog, weather, foreground, grade (nothing additive)
-stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under(g) });
+stage.present(ctx, 0, 0, frame.camera, { under: (g) => painter.under(g) });
 // under() draws the hi-res backdrop first (same shake, roll and zoom punch; 1 unit = 1 art px), then the
 // transparent-skied stage is upscaled over it nearest-neighbour; HUD on top
 ```
@@ -153,7 +153,7 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
   (mid, `pingPong`). It is rebuilt when the device scale settles somewhere new (20 frames: not for a zoom punch, which
   draws the cached copy scaled) and every 0.5 % of growth as the god's far plate looms (GOD_GROW 0.3, continuous with
   ride progress, no more steps). The veil is baked into the far plate's scaled copy.
-- **Pixel-stage art** (`tools/ripcord-art/paint.py`): the roofs' near strip (palette-snapped at runtime, plates.ts) and
+- **Pixel-stage art** (`tools/ripcord-art/paint.py`): the roofs' near strip (one flat ink at runtime, art.ts) and
   the 12-tile 36 px atlas.
 
 ## Play band (iter-3 review #1, "violet on a violet cathedral"; v5: a smooth fade over the hi-res plates)

@@ -28,7 +28,7 @@ const DECK_BEFORE = 5.2,
 const FLOOR_BEFORE = 3.7,
   FLOOR_AFTER = 1;
 /** It charges (u/s) when it shoulders past, and is gone this long (s) after. */
-export const CHARGE_V = 8.5;
+const CHARGE_V = 8.5;
 const CHARGE_S = 1.7;
 /** How long before the plant it heaves the shield down (s): the slam lands as he arrives. */
 const SLAM_AT = 0.42;
@@ -37,7 +37,7 @@ const SHOVE_EVERY = 1.9;
 /** Broken, the shards stay this long (s). */
 const SHATTER_S = 1.3;
 
-export type StandPhase = 'wait' | 'hold' | 'broken' | 'past';
+type StandPhase = 'wait' | 'hold' | 'broken' | 'past';
 /** What the painter needs (`RunFrame` seam): the heavy's feet, its shield and what became of it. */
 export type StandView = {
   id: number;
@@ -84,7 +84,7 @@ type Body = {
   chargeX: number;
 };
 
-export type StandIn = {
+type StandIn = {
   t: number;
   show: number;
   dt: number;
@@ -186,10 +186,6 @@ export function createStand() {
   };
 
   return {
-    /** The heavy ahead or in his way, if any. */
-    get body(): Readonly<Body> | null {
-      return body;
-    },
     /** He may not pass this while it stands. */
     get halt(): Halt | undefined {
       return body && (body.phase === 'wait' || body.phase === 'hold') ? body.halt : undefined;
@@ -288,4 +284,3 @@ export function createStand() {
     },
   };
 }
-export type Stand = ReturnType<typeof createStand>;

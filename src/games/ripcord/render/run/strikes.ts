@@ -7,6 +7,7 @@
 // decision never changes once a swing has started; it reads only the sim's fx/enemy lists, so the same frames give the
 // same plan. Run calls `planStrikes` once per render frame; Bestiary and Run time deaths with `deathAt(foeId)`.
 import { fodderContacts } from './fodder';
+import { clamp01 } from './physics';
 import type { FoePlace, HeroPose, Move, Strike, StrikeKind } from './types';
 
 type Soul = NonNullable<Strike['soul']>;
@@ -24,7 +25,7 @@ export type StrikeFx = {
   order?: number;
 };
 export type StrikeFoe = { id: number; x: number; kind: string; hp?: number; hit?: number; armor?: boolean; ally?: boolean };
-export type StrikeState = { t: number; fx: readonly StrikeFx[]; enemies: readonly StrikeFoe[] };
+type StrikeState = { t: number; fx: readonly StrikeFx[]; enemies: readonly StrikeFoe[] };
 
 /** Wind-up seconds per weight (index = weight). */
 export const ANTICIPATION = [0, 0.12, 0.22, 0.35] as const;
@@ -34,10 +35,10 @@ export const FOLLOW = [0, 0.12, 0.17, 0.24] as const;
 export const RECOVER = [0, 0.16, 0.24, 0.34] as const;
 /** Victim hitstop seconds per weight at full motion: the struck body flashes (its own silhouette, 1–2 frames) then
  *  holds its hurt pose this long before it recoils and comes apart. */
-export const HITSTOP = [0, 0.1, 0.2, 0.28] as const;
+const HITSTOP = [0, 0.1, 0.2, 0.28] as const;
 /** Attacker hitstop seconds per weight (shorter: the blade bites, then tears on while the victim is still stuck).
  *  The whole world (camera, parallax, particles) freezes with the attacker: `freezeAt(...).world`. A light cut holds
- *  two 30 fps frames, a heavy one 4–5, a huge one 6–7 (review iter 2, #5: heavy hits freeze the whole frame). */
+ *  two 30 fps frames, a heavy one 4–5, a huge one 6–7 (heavy hits freeze the whole frame). */
 export const HERO_HITSTOP = [0, 0.066, 0.15, 0.22] as const;
 /** A victim's death never lags its sim hit by more than this (seconds). */
 export const BUFFER = 0.5;
@@ -66,7 +67,7 @@ export type FodderHit = { id: number; at: number; prop?: boolean };
 /** v8: a cut the sim landed on the heavy holding him (run/stand.ts): a swing on its shield, or the one that breaks it. */
 export type Hew = { at: number; foe: number; weight: 1 | 2 | 3; dead: boolean };
 
-/** World units ahead of the hero's feet where each kind connects (Run can magnetise victims there). */
+/** Hero heights ahead of his feet (see bladeReach) where each kind connects (Run can magnetise victims there). */
 export const REACH: Record<StrikeKind, number> = {
   cleave: 1.35,
   sweep: 1.4,
@@ -108,7 +109,7 @@ const AIR_MOVES = new Set<Move>(['jump', 'flip', 'double', 'fall', 'walljump', '
 
 /** A planned swing: the seam's Strike plus what the planner needs to keep it stable. The rig also reads `form` (a
  *  fodder kick or flick instead of a full swing) and `size` (how big the victim is: 0.3 fodder … 1 a heavy foe, 1.15
- *  the boss), which scale the smear and the impact so a rat never gets a brute's crescent (review iter 3, #7). */
+ *  the boss), which scale the smear and the impact so a rat never gets a brute's crescent. */
 export type PlannedStrike = Strike & {
   dead: number[];
   /** Sim times of the hits this swing presents (tests check the buffer against them). */
@@ -119,6 +120,7 @@ export type PlannedStrike = Strike & {
   lunge: number;
   form?: 'kick' | 'flick';
   size: number;
+  boss?: boolean;
 };
 /** How fodder and breakables are struck: ground scurriers are kicked (the boot meets them at `KICK_REACH`), flyers
  *  get a rising flick of the blade, props and the hopping imp/novice a short chop. */
@@ -150,9 +152,6 @@ const isSoul = (s: string | undefined): s is Soul => s === 'Maw' || s === 'Blood
 export const heroHold = (s: Pick<Strike, 'weight'>, motion = 1) => HERO_HITSTOP[s.weight] * clamp01(motion);
 /** Seconds of victim hitstop for one strike at this motion scale. */
 export const foeHold = (s: Pick<Strike, 'weight'>, motion = 1) => HITSTOP[s.weight] * clamp01(motion);
-function clamp01(v: number) {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
 
 /**
  * Seconds since the strike's wind-up began, with the attacker's hitstop taken out: the clock stops at contact for
@@ -165,7 +164,7 @@ export function strikeClock(s: Pick<Strike, 'startAt' | 'contactAt' | 'weight'>,
   return Math.max(c, tau - heroHold(s, motion));
 }
 
-export type StrikePhase = { strike: Strike; part: 'wind' | 'follow' | 'recover'; k: number; clock: number };
+type StrikePhase = { strike: Strike; part: 'wind' | 'follow' | 'recover'; k: number; clock: number };
 /**
  * The strike the hero is performing at `now` (the newest one whose window holds it), with the part and 0..1 progress
  * through it. A chained swing takes over from the previous one's recovery.
@@ -208,7 +207,7 @@ export function freezeAt(strikes: readonly Strike[], now: number, motion = 1): {
   return { hero, foe, weight, world: hero };
 }
 
-export interface StrikePlanner {
+interface StrikePlanner {
   /** Plan from this frame's sim state (and Run's upcoming fodder contacts, if any). Returns the swings still relevant
    *  (ending within KEEP_S), oldest first. */
   plan(s: StrikeState, now: number, hero: HeroPose, foes: readonly FoePlace[], fodder?: readonly FodderHit[], hews?: readonly Hew[]): PlannedStrike[];
@@ -427,7 +426,7 @@ export function createStrikePlanner(): StrikePlanner {
     }
   }
 
-  function place(h: Hit, now: number, hero: HeroPose, foes: readonly FoePlace[]) {
+  function place(h: Hit, hero: HeroPose, foes: readonly FoePlace[]) {
     if (h.source === 'lone') {
       // A bleed pops on its own clock; a recent Blood swing claims it as its victim.
       if (h.victim !== undefined) deaths.set(h.victim, { at: h.at + LONE_DEATH });
@@ -528,9 +527,9 @@ export function createStrikePlanner(): StrikePlanner {
         i = j;
       }
       hits.sort((a, b) => a.at - b.at);
-      for (const h of hits) place(h, now, hero, foes);
+      for (const h of hits) place(h, hero, foes);
     }
-    if (hews) for (const h of hews) place({ at: h.at, weight: h.weight, dead: h.dead, source: 'blade', foe: 'brute', victim: h.foe, x: 0 }, now, hero, foes);
+    if (hews) for (const h of hews) place({ at: h.at, weight: h.weight, dead: h.dead, source: 'blade', foe: 'brute', victim: h.foe, x: 0 }, hero, foes);
     if (fodder?.length) planFodder(now, hero, foes, fodder);
     // Forget what ended long ago.
     if (strikes.length && strikes[0].endAt < s.t - KEEP_S) strikes = strikes.filter((st) => st.endAt >= s.t - KEEP_S);
@@ -552,13 +551,10 @@ export function createStrikePlanner(): StrikePlanner {
 
 // The default planner behind `planStrikes`/`deathAt` (one run on screen at a time; it resets when the clock rewinds).
 const shared = createStrikePlanner();
-let lastPlan: readonly PlannedStrike[] = [];
 
 /** This frame's swings from the sim state (see createStrikePlanner). Call once per render frame. */
 export function planStrikes(s: StrikeState, now: number, hero: HeroPose, foes: readonly FoePlace[], hews?: readonly Hew[]): PlannedStrike[] {
-  const out = shared.plan(s, now, hero, foes, fodderContacts(), hews);
-  lastPlan = out;
-  return out;
+  return shared.plan(s, now, hero, foes, fodderContacts(), hews);
 }
 /** Render time a sim foe dies visually (key death reactions on it), from the last `planStrikes` call. */
 export function deathAt(foeId: number): number | undefined {
@@ -567,8 +563,4 @@ export function deathAt(foeId: number): number | undefined {
 /** The newest swing that hits this foe, from the last `planStrikes` call. */
 export function strikeOf(foeId: number): PlannedStrike | undefined {
   return shared.strikeOf(foeId);
-}
-/** The swings from the last `planStrikes` call. */
-export function plannedStrikes(): readonly PlannedStrike[] {
-  return lastPlan;
 }

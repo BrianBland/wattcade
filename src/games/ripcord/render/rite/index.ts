@@ -1,5 +1,5 @@
 // RIPCORD v4 Rite (owner: the Rite workstream): the payoff of the rider's agency (the soul hand and the sacrifice),
-// drawn inside the low-resolution pixel stage in world coordinates. There is no screen-space overlay pass any more.
+// drawn inside the low-resolution pixel stage in world coordinates.
 //   - the kill chain on the hero's spine with its trophies, and the Rip that whips it through its victims (chain.ts)
 //   - the four soul strikes cast off the blade against the real platforms and victims, compounds as both parents (spells.ts)
 //   - the Afterimage: the world drains to ink, the hero flash-steps through every foe leaving ink-shadow afterimages,
@@ -17,7 +17,7 @@
 // world on a heavy contact instead of running through it.
 import { drawFx, fxAtlas } from '../rig/fxAtlas';
 import { heroChainTip } from '../rig/heroDraw';
-import { setBladeFrom } from '../rig/heroBlade';
+import { setBladeFrom, type Rune, type Soul as RigSoul } from '../rig/heroBlade';
 import { deathAt as bladeDeathAt } from '../run/strikes';
 import { heroFace, type Strike, type StrikeKind } from '../run/types';
 import { animKick } from '../paint/solids';
@@ -27,14 +27,14 @@ import { Afterimage, FINISHER_S, cutDeath } from './afterimage';
 import { inkAtlas } from './inkAtlas';
 import { lightPool, releasePools } from './pool';
 import { skyAtlas } from './skyAtlas';
-import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
+import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
 import { SirenSpell, BloodSpell, MawSpell, MendSpell, drawScorch, makeSpells, type Scorch, type Soul, type Spell } from './spells';
 import { S, clamp01, hash, foeById, rise, type Ctx, type G, type RiteFrame } from './ctx';
 import { line, px } from './pix';
 
 /** The sim fields the rite reads (`State` satisfies it). */
-export type RiteFx = { id: number; at: number; kind: string; x: number; power: number; soul?: string; foe?: string; order?: number; rune?: string };
-export type RiteState = {
+type RiteFx = { id: number; at: number; kind: string; x: number; power: number; soul?: string; foe?: string; order?: number; rune?: string };
+type RiteState = {
   t: number;
   fx: readonly RiteFx[];
   enemies: readonly { id: number; x: number; kind: string; hp?: number; ally?: boolean }[];
@@ -42,8 +42,8 @@ export type RiteState = {
   pending: boolean;
   /** A sacrifice spinning up (the Afterimage's plates bake during it, not on the cut's frame). */
   jackpot?: { strength: number; lead: string } | null;
-  /** The hand: its form and glow souls drive the hero's blade (rig/heroBlade.ts `bladeOf`). */
-  hand?: { form?: unknown; glow?: unknown; lead?: unknown; partner?: unknown; count?: number; name?: string } | null;
+  /** The hand: its form and glow souls drive the hero's blade (rig/heroBlade.ts). */
+  hand?: { form: Rune | null; glow: readonly RigSoul[] } | null;
 };
 type Death = { at: number; strike: Strike };
 
@@ -81,8 +81,6 @@ export interface Rite {
   mirror(cx: number): void;
   reset(): void;
   dispose(): void;
-  /** Debug: active spells, cached plates. */
-  stats(): { spells: number; plates: number; deaths: number };
 }
 
 export function createRite(): Rite {
@@ -241,7 +239,7 @@ export function createRite(): Rite {
         const p = id >= 0 ? placed(id) : undefined;
         if (p) {
           devoured = { id, at: f.at, x: p.x, y: p.y + 0.5 };
-          spells.push(new MawSpell({ id: f.id, at: f.at, soul: 'Maw', power: 2 }, [{ id, at: f.at + 0.12, x: p.x, y: p.y, dead: true }]));
+          spells.push(new MawSpell({ id: f.id, at: f.at, soul: 'Maw', power: 2 }, [{ id, at: f.at + 0.12, x: p.x, y: p.y }]));
         }
       } else if (f.kind === 'heal') {
         const from = devoured && f.at - devoured.at < 0.6 ? { id: devoured.id, x: devoured.x, y: devoured.y } : null;
@@ -387,8 +385,6 @@ export function createRite(): Rite {
       if (!c) return;
       for (const q of scorches) drawScorch(c, q);
       after.drawBack(c);
-      // allies (the spectral hounds) run behind the hero's plane
-      for (const sp of spells) sp.draw(c, 'back');
       const a = anchor(c);
       // the hanged beat (Run's `frame.death`): his own ripcord takes him; the kill chain is not drawn
       if ((c.frame as { death?: unknown }).death) {
@@ -406,7 +402,7 @@ export function createRite(): Rite {
     front() {
       if (!c) return;
       const cx = c;
-      for (const sp of spells) sp.draw(cx, 'front');
+      for (const sp of spells) sp.draw(cx);
       // The Rip: trophy nodes stand on an arc ahead of the hero, foes where they stand.
       for (const r of releases) {
         if (cx.t < r.at || cx.t > ripEnd(r)) continue;
@@ -514,7 +510,5 @@ export function createRite(): Rite {
       inkAtlas.release();
       c = null;
     },
-    stats: () => ({ spells: spells.length, plates: after.cached, deaths: deaths.size }),
   };
 }
-export { chainPixels };

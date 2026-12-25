@@ -1,5 +1,3 @@
-import type { State } from '../sim/game';
-import type { Soul } from '../sim/types';
 import type { V8View } from '../sim/v8';
 import { ivory, gold, red } from './art';
 import { artOf, inked, mint, skull, unitsOf, type Band } from './hudKit';

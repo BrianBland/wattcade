@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
-import { resample, type Raw } from './foeArt';
 import { Gore } from './foeGore';
 import { fodderArt, isFodder, Litter, type FodderBody } from './foeFodder';
 
 const solids: Solid[] = [{ id: 1, kind: 'floor', x0: -5, x1: 5, top: 0, bottom: -2, variant: 0 }];
-const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }], groundAt: () => 0 };
+const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }] };
 const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
   t,
   level,
   hero: { x: -1, y: 0, vx: 6, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 },
   strikes,
   foes: [],
-  camera: { x: 0, y: 1, zoom: 100, shakeX: 0, shakeY: 0, roll: 0 },
+  camera: { x: 0, y: 1, zoom: 100, shakeX: 0, shakeY: 0 },
   speed: 0,
   freeze,
 });
@@ -81,7 +80,7 @@ describe('fodder and breakables', () => {
     expect(gore.pieces.some((p) => p.bit === 'lens0')).toBe(true); // the drone's lens
     expect(gore.pieces.filter((p) => p.bit.startsWith('plate')).length).toBeGreaterThanOrEqual(2);
     expect(gore.drops.filter((d) => d.fluid === 4).length).toBeGreaterThan(8); // the gremlin's sparks
-    expect(gore.drops.filter((d) => d.fluid === 6).length).toBeGreaterThan(10); // data motes
+    expect(gore.drops.filter((d) => d.fluid === 5).length).toBeGreaterThan(10); // data motes
     expect(litter.wisps.length).toBeGreaterThan(0);
     // every death pops (the drone and gremlin in their own colours, sized to them), the terminal with its data light
     expect(litter.rays.length).toBe(3);
@@ -100,14 +99,14 @@ describe('fodder and breakables', () => {
     const litter = new Litter(gore);
     litter.kill(body(-1, { fodder: 'rat' }), frame(0));
     run(gore, litter, 0, 0.05);
-    expect(gore.drops.some((d) => d.fluid === 7)).toBe(true);
+    expect(gore.drops.some((d) => d.fluid === 6)).toBe(true);
     expect(gore.drops.some((d) => d.fluid === 0)).toBe(false);
     const g2 = new Gore();
     const l2 = new Litter(g2);
     l2.kill(body(-2, { fodder: 'novice' }), frame(0));
     run(g2, l2, 0, 0.05);
     expect(g2.drops.some((d) => d.fluid === 0)).toBe(true);
-    expect(g2.drops.some((d) => d.fluid === 7)).toBe(false);
+    expect(g2.drops.some((d) => d.fluid === 6)).toBe(false);
   });
 
   it('freezes smoke and the relic rays in hitstop', () => {

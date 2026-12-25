@@ -3,12 +3,13 @@
 // plating cracks and tears, 4 kneeling on a broken leg, 5 its heart bared. Standing states are a jointed puppet cut
 // from the one cutout at draw time: the body above the hips and two legs that swing on hip pivots (drawn behind it),
 // so it WALKS with its feet planted, REARS and lifts its front leg through a WIND-UP, STAMPS it down in the SLAM (dust,
-// a crack racing ahead, a shockwave rolling at the hero), RECOILS when struck back, tears a visible plate off when a
-// layer is lost (BREAK, an overlay over any anim), and plays the three endings: FALL (shudders, buckles, topples and
+// a crack racing ahead, a shockwave rolling at the hero), tears a visible plate off when a
+// layer is lost (`lost`, an overlay over any anim), and plays the three endings: FALL (shudders, buckles, topples and
 // lies), LIMP (lurching on its cracked front leg) and STRIDE OFF (long strides, its back turned). Kneeling states lurch
 // and slam with the whole body. Pure pose maths (`templePose`) is separate from drawing and tested.
 //
 // Drawn at the origin (its feet's anchor), y down, `u` art px per world unit, the cutout facing +x (`facing` flips it).
+import { hash } from '../art';
 import { drawFx } from './fxAtlas';
 import { artBit, artSprite, type Sprite } from './foeSprites';
 import { bossHitMode, tintFrames } from './foeBoss';
@@ -16,13 +17,10 @@ import type { ArtMode } from './foeArt';
 
 type G = CanvasRenderingContext2D;
 export type TempleState = 1 | 2 | 3 | 4 | 5;
-export type TempleAnim = 'stand' | 'walk' | 'windup' | 'slam' | 'recoil' | 'break' | 'fall' | 'limp' | 'strideOff';
+export type TempleAnim = 'stand' | 'walk' | 'windup' | 'slam' | 'fall' | 'limp' | 'strideOff';
 export type TempleLook = {
-  /** Layers stripped so far, out of `max` (the stakes' temple): picks the damage-state art. */
-  layers: number;
-  max: number;
-  /** Pin the damage state instead (the archbishop fight's own mapping). */
-  state?: TempleState;
+  /** The damage-state art. */
+  state: TempleState;
   anim: TempleAnim;
   /** Seconds into `anim` (the show clock, so a hitstop holds it). Loops (walk, limp, strideOff, stand) run on. */
   s: number;
@@ -35,19 +33,17 @@ export type TempleLook = {
   gait?: number;
   /** Seconds since a layer was stripped (undefined or < 0: none): a plate tears off over any anim. */
   lost?: number;
-  /** Seconds since a blade blow landed (< 0 none), and real seconds since its first frame (< 0 unknown). */
+  /** Seconds since a blade blow landed (< 0 none). */
   hitS?: number;
-  flashS?: number;
   /** motionScale (shake, tremble and debris spray scale with it; poses still read at 0). */
   motion?: number;
 };
 
-/** Seconds per anim: windup → slam is the blow (the slam stamps at its s = 0); recoil, break and fall play once
+/** Seconds per anim: windup → slam is the blow (the slam stamps at its s = 0); `break` the torn plate's overlay; fall plays once
  *  (fall then lies still, its dust settling until `fallDust`); the loops' periods. */
 export const TEMPLE_ANIM = {
   windup: 0.6,
   slam: 0.55,
-  recoil: 0.7,
   break: 0.9,
   fall: 2.6,
   fallDust: 3.6,
@@ -60,30 +56,20 @@ export const TEMPLE_ANIM = {
   walkHz: 0.7,
 } as const;
 
-/** Damage-state art for `layers` stripped of `max`: whole 1, cracking 2–3, kneeling once `crippled` of it is gone, its
+/** Damage-state art for `layers` stripped of `max`: whole 1, cracking 2–3, kneeling once 60 % of it is gone, its
  *  heart bared when only the heart is left. */
-export function templeStateOf(layers: number, max: number, crippled = 0.6): TempleState {
+export function templeStateOf(layers: number, max: number): TempleState {
   if (max <= 0 || layers <= 0) return 1;
   if (layers >= max - 1) return 5;
   const k = layers / max;
-  if (k >= crippled) return 4;
+  if (k >= 0.6) return 4;
   return k >= 0.3 ? 3 : 2;
 }
-const stateOf = (l: TempleLook): TempleState => l.state ?? templeStateOf(l.layers, l.max);
 
 /** The War Temple's height in world units (state 1; the others keep the art's shared source scale). */
 export const TEMPLE_H = 4.2;
-/** Its size at `u` (art px), or a nominal size before the art loads. */
-export function templeSize(state: TempleState, u: number): { w: number; h: number } {
-  const s = artSprite(`temple-${state}`, u);
-  if (s) return { w: s.w, h: s.h };
-  const H = [1, 1, 0.96, 0.88, 0.71, 0.65][state];
-  return { w: Math.round(u * 1.3), h: Math.round(u * TEMPLE_H * H) };
-}
-/** World units ahead of its feet where the slam lands (its stamping foot) and how far the shockwave rolls past it. */
-export function templeSlamReach(state: TempleState): { foot: number; wave: number } {
-  return state <= 3 ? { foot: 0.75, wave: 3.4 } : { foot: 0.9, wave: 2.8 };
-}
+/** How far the slam's shockwave rolls past its stamping foot (world units). */
+const slamWave = (state: TempleState) => (state <= 3 ? 3.4 : 2.8);
 
 /** The stilt legs per standing state (fractions of the sprite, facing +x): the hip line (y from the top) and the x the
  *  legs part at (the back leg left of it, the front leg right of it). Measured on the shipped cutouts. */
@@ -117,15 +103,14 @@ const PLATE: Record<TempleState, readonly [number, number, number, number]> = {
   5: [0.45, 0.4, 0.9, 0.62],
 };
 
-export type TemplePose = {
+type TemplePose = {
   /** Leg angles (radians, canvas: negative swings the foot forward/+x) for the back and the front leg. */
   back: number;
   front: number;
-  /** Body: rise (fraction of its height, up), tilt (radians, + leans forward), squash (0..), x shift (units). */
+  /** Body: rise (fraction of its height, up), tilt (radians, + leans forward), squash (0..). */
   rise: number;
   tilt: number;
   sq: number;
-  dx: number;
   /** Whole-body rotation about its front foot (the fall), and screen shake in art px (× motion). */
   rot: number;
   shake: number;
@@ -135,15 +120,15 @@ export type TemplePose = {
 };
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
+export const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 const stepped = (k: number, n: number) => Math.min(1, Math.floor(clamp01(k) * n + 1e-6) / n);
 
 /** The rig's pose for a look (pure). `standing` states swing their legs; kneeling ones lurch with the whole body. */
 export function templePose(l: TempleLook): TemplePose {
-  const state = stateOf(l);
+  const state = l.state;
   const standing = state <= 3;
   const m = l.motion ?? 1;
-  const p: TemplePose = { back: 0, front: 0, rise: 0, tilt: 0, sq: 0, dx: 0, rot: 0, shake: 0, glow: 0.35, tremble: 0 };
+  const p: TemplePose = { back: 0, front: 0, rise: 0, tilt: 0, sq: 0, rot: 0, shake: 0, glow: 0.35, tremble: 0 };
   const s = Math.max(0, l.s);
   const A = TEMPLE_ANIM;
   const legSwing = (amp: number, cycles: number) => {
@@ -208,26 +193,6 @@ export function templePose(l: TempleLook): TemplePose {
       }
       break;
     }
-    case 'recoil': {
-      // struck back: it reels away, wobbles and steps to catch itself
-      const k = clamp01(s / A.recoil);
-      const env = Math.exp(-4 * k);
-      p.tilt = -0.14 * env * Math.cos(k * 9);
-      p.dx = -0.18 * Math.sin(Math.min(1, k * 2.4) * Math.PI * 0.5);
-      p.sq = 0.06 * env;
-      p.shake = s < 0.2 ? Math.round(Math.sin(s * 90) * 2 * (1 - s / 0.2)) : 0;
-      if (standing) {
-        p.back = 0.22 * env;
-        p.front = -0.12 * env;
-      }
-      break;
-    }
-    case 'break':
-      // the body jolts as the plate tears (the plate itself is drawn by the break overlay)
-      p.shake = s < 0.3 ? Math.round(Math.sin(s * 80) * 3 * (1 - s / 0.3)) : 0;
-      p.sq = s < 0.25 ? 0.05 * (1 - s / 0.25) : 0;
-      p.tilt = -0.05 * Math.exp(-6 * s);
-      break;
     case 'fall': {
       if (s < A.fallShudder) {
         p.shake = Math.floor(s * 24) % 2 ? 2 : -2;
@@ -262,7 +227,7 @@ export function templePose(l: TempleLook): TemplePose {
       break;
     }
   }
-  // a blade blow staggers it a little (never the full recoil)
+  // a blade blow staggers it a little
   const h = l.hitS ?? -1;
   if (h >= 0 && h < 0.3) {
     p.sq += 0.05 * (1 - h / 0.3);
@@ -275,15 +240,11 @@ export function templePose(l: TempleLook): TemplePose {
 
 let motion = 1;
 export const setWarTempleMotion = (m: number) => void (motion = m);
-const hash = (n: number) => {
-  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return v - Math.floor(v);
-};
 /** Screen px per procedural pixel (stars, cracks, waves): 2 on the fine sprite layer, so details keep their size. */
 const pxOf = (u: number) => Math.max(1, Math.round(u / 40));
 const qa = (a: number) => Math.round(a / 0.02) * 0.02; // angles in steps (no rotation crawl)
 
-function star(g: G, x: number, y: number, L: number, c: string, q: number, core = '#ffffff') {
+export function star(g: G, x: number, y: number, L: number, c: string, q = 1, core = '#ffffff') {
   x = Math.round(x);
   y = Math.round(y);
   g.fillStyle = c;
@@ -295,7 +256,7 @@ function star(g: G, x: number, y: number, L: number, c: string, q: number, core 
 
 const GIBS = ['plate0', 'plate2', 'gear1', 'cable1', 'servo0', 'plate5', 'spring1', 'gear4', 'plate3', 'gear2'];
 /** Gibs and stones in an analytic arc (sprite px; s seconds since thrown). */
-function gibs(g: G, u: number, ox: number, oy: number, s: number, seed: number, n: number, spread = 2.6, life = 1.2) {
+export function gibs(g: G, u: number, ox: number, oy: number, s: number, seed: number, n: number, spread = 2.6, life = 1.2, names = GIBS, shift = seed) {
   if (s < 0 || s > life) return;
   for (let i = 0; i < n; i++) {
     const vx = (hash(seed + i) * 2 - 0.3) * spread * u,
@@ -303,7 +264,7 @@ function gibs(g: G, u: number, ox: number, oy: number, s: number, seed: number, 
       gr = 14 * u;
     const x = ox + vx * s,
       y = Math.min(-2, oy + vy * s + 0.5 * gr * s * s);
-    const sp = artBit(GIBS[(i + seed) % GIBS.length], u, s * (8 + i * 3));
+    const sp = artBit(names[(i + shift) % names.length], u, s * (8 + i * 3));
     if (sp) g.drawImage(sp.c, Math.round(x - sp.ax), Math.round(y - sp.ay));
   }
 }
@@ -313,9 +274,9 @@ function gibs(g: G, u: number, ox: number, oy: number, s: number, seed: number, 
  * in its own frame (+x ahead of it).
  */
 export function drawWarTemple(g: G, l: TempleLook, u: number): void {
-  const state = stateOf(l);
+  const state = l.state;
   const mt = (l.motion ?? motion) * motion;
-  const mode: ArtMode = l.hitS !== undefined ? bossHitMode({ hitS: l.hitS, flashS: l.flashS }, mt, tintFrames('temple', l.hitS)) : 'plain';
+  const mode: ArtMode = l.hitS !== undefined ? bossHitMode({ hitS: l.hitS }, mt, tintFrames('temple', l.hitS)) : 'plain';
   const lostFlash = l.lost !== undefined && l.lost >= 0 && l.lost < 0.05 && mt > 0;
   const spr = artSprite(`temple-${state}`, u, lostFlash ? 'tint' : mode) ?? artSprite('temple-1', u, mode);
   if (!spr) return;
@@ -329,7 +290,7 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   g.imageSmoothingEnabled = false;
   g.scale(l.facing, 1);
   const shake = p.shake * q + (p.tremble && Math.floor(l.t * 30) % 2 ? q : 0);
-  g.translate(Math.round(shake + p.dx * u), 0);
+  g.translate(Math.round(shake), 0);
   // the fall: everything turns about its front foot (kneeling, about its belly: the knee ahead of it goes under), and
   // what the turn puts below the floor line is buried
   const pivX = ox + W * (state === 5 ? 0.66 : 0.86);
@@ -373,7 +334,7 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   } else {
     // kneeling: the whole cutout heaves, rears and slams (a shear about its base)
     g.save();
-    if (p.tilt) g.transform(1, 0, -p.tilt, 1, p.tilt * 0, 0);
+    if (p.tilt) g.transform(1, 0, -p.tilt, 1, 0, 0);
     g.drawImage(spr.c, 0, 0, W, H, ox, oy + by, W, H - Math.round(sq * 0.5));
     body(g, l, state, spr, ox, oy + by, u, q, p);
     g.restore();
@@ -396,7 +357,6 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
     // (in the ground's own frame: the dust lies along the floor, not along the turned body)
     g.save();
     g.scale(l.facing, 1);
-    g.translate(Math.round(p.dx * u), 0);
     fallFx(g, l.s, pivX, W, H, u, q, mt);
     g.restore();
   }
@@ -460,9 +420,9 @@ function slamFx(g: G, s: number, foot: number, back: number, u: number, q: numbe
   const k = s / TEMPLE_ANIM.slam;
   drawFx(g, 'dust2', foot, -1, u, { scale: 0.9 + k * 1.2, pivot: 'b', alpha: 1 - k });
   drawFx(g, 'dust2', back, -1, u, { scale: 0.6 + k, pivot: 'b', flip: true, alpha: (1 - k) * 0.8 });
-  const reach = templeSlamReach(state);
+  const wave = slamWave(state);
   // the crack: a jagged ink line along the floor, out ahead of the foot
-  const len = Math.round(Math.min(1, s / 0.2) * u * reach.wave * 0.8);
+  const len = Math.round(Math.min(1, s / 0.2) * u * wave * 0.8);
   g.fillStyle = '#14081a';
   let y = -q;
   for (let x = 0; x < len; x += q) {
@@ -476,7 +436,7 @@ function slamFx(g: G, s: number, foot: number, back: number, u: number, q: numbe
     const age = s - r * 0.08;
     if (age < 0 || age > 0.4) continue;
     const kk = age / 0.4;
-    const cx = foot + u * (0.3 + kk * (reach.wave - 0.3));
+    const cx = foot + u * (0.3 + kk * (wave - 0.3));
     const R = Math.round(u * (0.4 + kk * 0.35));
     g.fillStyle = kk < 0.4 ? '#ffe2a0' : '#ff8a2a';
     const n = Math.max(8, Math.round((R * 1.2) / q));

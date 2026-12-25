@@ -3,37 +3,19 @@
 // whose seams are a 1–2 px ordered-dither fringe and whose rim dissolves into dither, baked at its final pixel size
 // and blitted 1:1. Never a smooth gradient or a flat disc, and the same recipe as the district's lamps, so the stage
 // has one kind of light. This module only caches them at Rite's sizes.
+import { CanvasCache, type Canvas } from '../paint/kit';
 import { fadeV, poolCanvas } from '../paint/light';
-import { hasCanvas, releaseCanvas, type Canvas } from './pix';
+import { hasCanvas } from './pix';
 
 /** Flat bands in a pool and its brightest band's alpha (drawn 'lighter', strength set by globalAlpha). */
 const BANDS = 3;
 const PEAK = 1;
-const MAX_CACHED = 32;
-const pools = new Map<string, Canvas>();
+const pools = new CanvasCache(32);
+const cached = (key: string, make: () => Canvas): Canvas | null => pools.get(key) ?? (hasCanvas() ? pools.set(key, make()) : null);
 
-function cached(key: string, make: () => Canvas): Canvas | null {
-  const hit = pools.get(key);
-  if (hit) {
-    pools.delete(key);
-    pools.set(key, hit);
-    return hit;
-  }
-  if (!hasCanvas()) return null;
-  const cv = make();
-  pools.set(key, cv);
-  while (pools.size > MAX_CACHED) {
-    const k = pools.keys().next().value as string;
-    releaseCanvas(pools.get(k));
-    pools.delete(k);
-  }
-  return cv;
-}
-
-/** A light pool of radius `R` art px (round it to a step of 4 so the cache stays small), centred on (R, R·ry);
- *  `ry` squashes it (ground light). */
-export function lightPool(col: string, R: number, ry = 1): Canvas | null {
-  return cached(`${col}|${R}|${ry}`, () => poolCanvas({ rx: R, ry: Math.max(1, R * ry), c: col, n: BANDS, a: PEAK }));
+/** A light pool of radius `R` art px (round it to a step of 4 so the cache stays small), centred on (R, R). */
+export function lightPool(col: string, R: number): Canvas | null {
+  return cached(`${col}|${R}`, () => poolCanvas({ rx: R, ry: R, c: col, n: BANDS, a: PEAK }));
 }
 
 /** A band of light W × H fading from `top` alpha at its top edge to `foot` at its foot, in the painter's flat fringed
@@ -50,7 +32,4 @@ export function lightField(col: string, W: number, H: number, top: number, foot 
   );
 }
 
-export function releasePools() {
-  for (const c of pools.values()) releaseCanvas(c);
-  pools.clear();
-}
+export const releasePools = () => pools.clear();

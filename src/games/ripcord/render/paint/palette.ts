@@ -13,7 +13,7 @@ import { mix } from './kit';
 export type DistrictKey = 'bellyard' | 'kennel' | 'market' | 'foundry' | 'ossuary' | 'cathedral' | 'daybreak';
 export const DISTRICTS: readonly DistrictKey[] = ['bellyard', 'kennel', 'market', 'foundry', 'ossuary', 'cathedral', 'daybreak'];
 
-export type Weather = 'ash' | 'rain' | 'embers' | 'motes' | 'petals';
+type Weather = 'ash' | 'rain' | 'embers' | 'motes';
 
 export type Look = {
   key: DistrictKey;
@@ -23,8 +23,6 @@ export type Look = {
   sky: readonly string[];
   /** Cloud shadow, cloud body, cloud rim. */
   cloud: readonly [string, string, string];
-  /** Distant skyline, from the haze-most to the nearest far tone. */
-  far: readonly string[];
   /** Mid buildings, dark → light. */
   mid: readonly string[];
   /** Lit windows (warm first). */
@@ -73,7 +71,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     outdoor: true,
     sky: ['#040b0e', '#09181d', '#102a30', '#1a4046', '#2e5e60', '#6a9a90'],
     cloud: ['#0b1e22', '#22444a', '#86bcb0'],
-    far: ['#5a8a86', '#3e6a6a', '#2a4e50'],
     mid: ['#090d0f', '#11191b', '#1b2529', '#28363a', '#3a4c4e'],
     lit: ['#ffc46a', '#5ef0dc', '#ffe8b8'],
     glass: ['#30f0d8', '#ffb040', '#5ab8ff', '#e048c8', '#a8ff70'],
@@ -99,7 +96,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     outdoor: true,
     sky: ['#03060f', '#081428', '#122848', '#20406a', '#3a6290', '#7aa0c4'],
     cloud: ['#0a1628', '#1e3454', '#6c90bc'],
-    far: ['#30507a', '#244066', '#1a3050'],
     mid: ['#0a0d13', '#131822', '#1d2532', '#2c3748', '#3e4c60'],
     lit: ['#7ae8ff', '#ffd08a', '#d8f6ff'],
     glass: ['#45f0ff', '#7ab8ff', '#ffd060', '#e0f0ff', '#8a6aff'],
@@ -126,7 +122,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     outdoor: true,
     sky: ['#0a0407', '#1a070d', '#340d17', '#561420', '#8c2430', '#d06058'],
     cloud: ['#1e080f', '#4a101c', '#f08070'],
-    far: ['#6a202a', '#4e161f', '#360e16'],
     mid: ['#0a0507', '#13090c', '#1e0f13', '#2d171c', '#402329'],
     lit: ['#ffb34a', '#ff7a3a', '#ffe8c8'],
     glass: ['#b41e2c', '#ffb040', '#30d8e0', '#ff8a4a', '#ffd890'],
@@ -153,7 +148,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     outdoor: true,
     sky: ['#060403', '#160c06', '#34180a', '#6a2e0e', '#b25a16', '#f0a040'],
     cloud: ['#1c0e06', '#40200c', '#ff9a38'],
-    far: ['#5a2a10', '#401e0c', '#2c1408'],
     mid: ['#0a0706', '#120d0a', '#1d1410', '#2b1e17', '#3f2d22'],
     lit: ['#ffd35a', '#ff9a2c', '#fff0b0'],
     glass: ['#ffb030', '#ff8a1c', '#ffd860', '#e8a040', '#ffe8a0'],
@@ -178,7 +172,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     outdoor: true,
     sky: ['#06040f', '#100a22', '#1e1440', '#33226a', '#523a98', '#9a84d8'],
     cloud: ['#120c28', '#2a1e54', '#a88cff'],
-    far: ['#5a4a9a', '#43367a', '#2e2558'],
     mid: ['#08070b', '#0f0d16', '#191625', '#262236', '#38334d'],
     lit: ['#c890ff', '#ffc878', '#f0e8ff'],
     glass: ['#b45cff', '#8a7aff', '#d8b0ff', '#7a50ff', '#ffc060'],
@@ -205,7 +198,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     outdoor: false,
     sky: ['#070209', '#110416', '#1c0824', '#290d34', '#371342', '#44184e'],
     cloud: ['#1c0824', '#371342', '#c060e0'],
-    far: ['#561c5a', '#421548', '#2e0e36'],
     mid: ['#090509', '#110a12', '#1b111c', '#271a29', '#362438'],
     lit: ['#b45cff', '#ff4a7a', '#f0d0ff'],
     glass: ['#b45cff', '#d81c56', '#ff60a8', '#7a30d0', '#40d8ff', '#e0a040'],
@@ -231,7 +223,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     outdoor: true,
     sky: ['#26303e', '#46566a', '#788a96', '#bcb8a2', '#ecd6a8', '#fff0d0'],
     cloud: ['#5a6474', '#b8ac98', '#fff2d2'],
-    far: ['#a2a8a4', '#848c8e', '#68707a'],
     mid: ['#1d2026', '#2b3036', '#3d4248', '#535a5f', '#6f7475'],
     lit: ['#ffe29a', '#7ae8e0', '#fff8e0'],
     glass: ['#ffd060', '#5ae0e0', '#9a8aff', '#ffb070', '#c8f0ff'],

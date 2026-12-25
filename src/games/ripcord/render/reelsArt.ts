@@ -1,13 +1,14 @@
-import type { Soul } from '../sim/types';
+import type { Rune } from '../sim/types';
 import { colors, ink, ivory, rune } from './art';
 import { PX } from './run/tune';
-import { colorOf, deviceScale, releaseSigils, sigilSprite, soulsOf, type Rune, type SigilCrop } from './sigils';
+import { mix, rgb } from './paint/kit';
+import { colorOf, deviceScale, releaseSigils, sigilSprite, soulsOf, type SigilCrop, type SigilVariant } from './sigils';
 
-// Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip), cyber-metal since v4. Everything is
-// drawn with integer rects into small low-resolution canvases at `DECK_PX` CSS px per art pixel and scaled up
-// nearest-neighbour. Since v6 that is the world stage's own `PX` (v5b moved the stage to 2 and left the deck at a
-// chunkier 3), and the HUD snaps each band's origin to the stage's grid, so the deck and the world share one pixel. The rune sprites are made once per size from the vector runes: supersampled, cut to a
-// hard alpha, snapped to a three-tone ramp per soul, lit from the top left and outlined in ink.
+// Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip), cyber-metal. Everything is drawn
+// with integer rects into small low-resolution canvases at `DECK_PX` CSS px per art pixel and scaled up
+// nearest-neighbour. That is the world stage's own `PX`, and the HUD snaps each band's origin to the stage's grid, so
+// the deck and the world share one pixel. The rune sprites are made once per size from the vector runes: supersampled,
+// cut to a hard alpha, snapped to a three-tone ramp per soul, lit from the top left and outlined in ink.
 
 type G = CanvasRenderingContext2D;
 export const DECK_PX = PX;
@@ -20,12 +21,7 @@ export const HAZARD = '#ffc21a';
 /** Controller face-button colours (shell padModel.FACE_COLOR), by socket Y, Z, A, B. */
 export const BUTTON = ['#23aee0', '#f0602e', '#3cc062', '#e23ca4'] as const;
 
-const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-export function mix(a: string, b: string, k: number) {
-  const A = hex(a),
-    B = hex(b);
-  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join('');
-}
+export { mix };
 
 /**
  * A low-resolution layer: draw in art px, then blit nearest-neighbour. Null without a DOM. `ss`
@@ -133,17 +129,13 @@ export function dot(g: G, cx: number, cy: number, r: number, c: string) {
     for (let x = -r; x <= r; x++) if (x * x + y * y <= r2) g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1);
 }
 
-export type RuneVariant = 'normal' | 'flash' | 'dead';
 const sprites = new Map<string, HTMLCanvasElement>();
 
 /** The rune's ramp: shadow, body, light (a compound's lead parent). */
-export function ramp(s: Rune): [string, string, string] {
+function ramp(s: Rune): [string, string, string] {
   const c = colorOf(s);
   return [mix(c, ink, 0.48), c, mix(c, ivory, 0.55)];
 }
-
-/** Fine (device) px per art px of a pixel layer's context: what `runeSprite`'s `res` wants. */
-export const resOf = deviceScale;
 
 /**
  * A sprite of a rune to draw `size` × `size` art px (null without a DOM): its hi-res bold sigil (render/sigils.ts),
@@ -151,7 +143,7 @@ export const resOf = deviceScale;
  * compound falls back to its lead parent). Draw it at `size` art px with smoothing on (`drawRune`). `flash` washes
  * it ivory (the landing flash); `dead` cold iron (a burnt-out socket).
  */
-export function runeSprite(r: Rune, size: number, variant: RuneVariant = 'normal', res = 1, crop: SigilCrop = 'disc'): HTMLCanvasElement | null {
+export function runeSprite(r: Rune, size: number, variant: SigilVariant = 'normal', res = 1, crop: SigilCrop = 'disc'): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const sigil = sigilSprite(r, size * res, variant, 'bold', crop);
   if (sigil) return sigil;
@@ -174,7 +166,7 @@ export function runeSprite(r: Rune, size: number, variant: RuneVariant = 'normal
   sg.drawImage(big, 0, 0, inner, inner);
   const src = sg.getImageData(0, 0, inner, inner).data;
   const [shade, body, light] = ramp(soul);
-  const palette = [hex(ink), hex(colors[soul]), hex(ivory)];
+  const palette = [rgb(ink), rgb(colors[soul]), rgb(ivory)];
   // 0 empty, 1 ink detail, 2 body, 3 ivory detail.
   const cell = new Uint8Array(size * size);
   for (let y = 0; y < inner; y++)
@@ -222,8 +214,8 @@ export function runeSprite(r: Rune, size: number, variant: RuneVariant = 'normal
 
 /** Draw a rune `size` art px square at (x, y) in a pixel layer, crisp at the layer's fine pixels (smoothing on for the
  *  scaled hi-res sigil, whatever the layer's setting). `crop: 'screen'` for a socket that draws its own rim. */
-export function drawRune(g: G, r: Rune, x: number, y: number, size: number, o: { variant?: RuneVariant; crop?: SigilCrop } = {}) {
-  const sprite = runeSprite(r, size, o.variant, resOf(g), o.crop);
+export function drawRune(g: G, r: Rune, x: number, y: number, size: number, o: { crop?: SigilCrop } = {}) {
+  const sprite = runeSprite(r, size, 'normal', deviceScale(g), o.crop);
   if (!sprite) return;
   const smooth = g.imageSmoothingEnabled;
   g.imageSmoothingEnabled = true;

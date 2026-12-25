@@ -5,12 +5,12 @@ import type { Objective, Pace, Segment, SetPieceId, Stage } from './types';
 // bands of their own, so a rider on cue always succeeds. Pure: no ctx, no rng, no DOM.
 
 /** What a completed unit does in the world (combat.ts acts on it). */
-export type Link = 'bell' | 'shield' | 'cage' | 'floor' | 'pipe' | 'leap' | 'haul' | 'mirror' | 'swing' | 'span' | 'pane' | 'crack';
+type Link = 'shield' | 'cage' | 'mirror' | 'pipe';
 /** Which segments feed progress when the stage has none of the spec's own paces. */
 type Fallback = 'any' | 'hard';
-export type ObjectiveSpec = {
+type ObjectiveSpec = {
   verb: string; // ≤ 18 chars
-  link: Link;
+  link?: Link;
   /** `pool`: `units` × need seconds of on-cue time across eligible segments.
    *  `segments`: every eligible segment is one unit and needs its own on-cue time. */
   mode: 'pool' | 'segments';
@@ -27,9 +27,9 @@ export type ObjectiveSpec = {
 
 const easyPaces: readonly Pace[] = ['easy', 'warm', 'float', 'vo2off'];
 
-/** The thirteen objectives. `ferry`, `market` and `escape` ask nothing of the legs. */
+/** The eleven objectives. `ferry`, `market` and `escape` ask nothing of the legs; boss stages have their own fight. */
 export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
-  bellyard: { verb: 'Jack the antennas', link: 'bell', mode: 'pool', units: 4, unitS: 6, fallback: 'any' },
+  bellyard: { verb: 'Jack the antennas', mode: 'pool', units: 4, unitS: 6, fallback: 'any' },
   procession: {
     verb: 'Split shields',
     link: 'shield',
@@ -43,7 +43,6 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
   kennel: { verb: 'Free the hounds', link: 'cage', mode: 'pool', units: 3, unitS: 6, paces: ['spin'], fallback: 'hard' },
   foundry: {
     verb: 'Swing the crane',
-    link: 'floor',
     mode: 'pool',
     units: 5,
     unitS: 6,
@@ -52,10 +51,9 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
     slip: true,
   },
   organ: { verb: 'Charge the coils', link: 'pipe', mode: 'segments', units: 2, unitS: 18, paces: ['vo2on'], fallback: 'hard' },
-  rooftops: { verb: 'Leap the chasms', link: 'leap', mode: 'segments', units: 3, unitS: 5, paces: ['sprint'], fallback: 'hard' },
+  rooftops: { verb: 'Leap the chasms', mode: 'segments', units: 3, unitS: 5, paces: ['sprint'], fallback: 'hard' },
   counterweight: {
     verb: 'Haul the floors',
-    link: 'haul',
     mode: 'segments',
     units: 4,
     unitS: 18,
@@ -63,11 +61,10 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
     fallback: 'hard',
   },
   mirror: { verb: 'Smash holo panels', link: 'mirror', mode: 'pool', units: 6, unitS: 4, fallback: 'any' },
-  censer: { verb: 'Pump the piston', link: 'swing', mode: 'pool', units: 4, unitS: 6, paces: ['pyramid'], fallback: 'any' },
-  nave: { verb: 'Outrun the scrap', link: 'span', mode: 'pool', units: 4, unitS: 6, paces: ['ramp'], fallback: 'hard' },
+  censer: { verb: 'Pump the piston', mode: 'pool', units: 4, unitS: 6, paces: ['pyramid'], fallback: 'any' },
+  nave: { verb: 'Outrun the scrap', mode: 'pool', units: 4, unitS: 6, paces: ['ramp'], fallback: 'hard' },
   choir: {
     verb: 'Hold the signal',
-    link: 'pane',
     mode: 'pool',
     units: 5,
     unitS: 5,
@@ -75,15 +72,12 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
     fallback: 'any',
     continuous: true,
   },
-  // Stubs for W2-A: a plain on-cue pool until the boss and elite phases exist.
-  elite: { verb: 'Break the elite', link: 'crack', mode: 'pool', units: 3, unitS: 8, fallback: 'hard' },
-  archbishop: { verb: 'Siege the temple', link: 'crack', mode: 'pool', units: 3, unitS: 8, fallback: 'hard' },
 };
 
 /** The cue fields an objective reads: exactly what ride.ts judged this frame. */
 export type CueView = { on: boolean; settling: boolean; moving: boolean; fix: string };
 export type ObjectiveEvent =
-  | { type: 'unit'; index: number; link: Link }
+  | { type: 'unit'; index: number; link?: Link }
   | { type: 'won' }
   | { type: 'missed' }
   | { type: 'slip' }

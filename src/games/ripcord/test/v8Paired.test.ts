@@ -12,7 +12,7 @@ function paired(pilot: Pilot, seed: number, erg = false) {
   if (!r) {
     // Flow: metres ÷ free run, averaged over the ride's districts (gates are too coarse for a few 20-minute rides).
     const by = new Map<number, number>();
-    const { rec } = ride({ minutes: 20, seed, erg, curve: true, every: 15, ...(pilot === 'none' ? {} : { autopilot: pilot }) }, (s) => {
+    const rec = ride({ minutes: 20, seed, erg, curve: true, every: 15, ...(pilot === 'none' ? {} : { autopilot: pilot }) }, (s) => {
       const g = s.v8!.gate;
       if (g) by.set(g.district, g.flow);
     });

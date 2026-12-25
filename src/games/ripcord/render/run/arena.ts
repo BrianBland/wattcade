@@ -12,6 +12,7 @@ import { baseU, type CamView } from './camera';
 import type { Choreo, Halt } from './choreo';
 import { createDuel, type Duel } from './duel';
 import type { RunLevel } from './level';
+import { ease } from './physics';
 import { deckAt, SHIELD_AT, type StandView } from './stand';
 import type { HeroPose } from './types';
 
@@ -60,7 +61,6 @@ export const roomView = (id: string) => ({ viewH: bigBox(id).h + (id === 'archbi
 export const roomW = (viewW: number, id: string) => Math.max(bigBox(id).w + PLAY, Math.min(ROOM_MAX, viewW - 2.7));
 
 export type ArenaIn = {
-  t: number;
   /** The show clock and its step (0 while a hitstop holds the stage). */
   show: number;
   dt: number;
@@ -99,10 +99,9 @@ export type ArenaStage = {
   doors: readonly [number, number];
   /** The boss's near edge: the lit floor runs from it to the door it is driven to. */
   front: number;
-  /** That door (+1 right), the suit lit there, and the plates. */
+  /** That door (+1 right), and the suit lit there. */
   to: 1 | -1;
   suit: Soul | null;
-  plates: ArenaView['plates'];
   /** 'done' before the boss is in and once the fight is over: nothing is lit. */
   phase: ArenaView['phase'];
   /** Show-clock seconds since it last hit a door (and which), and since it last landed; big when never. */
@@ -152,10 +151,6 @@ type Room = {
   gone: boolean;
 };
 
-const smooth = (k: number) => {
-  const q = Math.max(0, Math.min(1, k));
-  return q * q * (3 - 2 * q);
-};
 const brokenOf = (s: ArenaView) => s.plates.filter((q) => q.state === 'broken').length;
 const pendingOf = (s: ArenaView) => s.plates.some((q) => q.state === 'pending');
 
@@ -245,7 +240,7 @@ export function createArenaStage(seed: number) {
         r.lapAt = r.at > 0.6 ? -Infinity : show;
       }
       if (show - r.lapAt > LAP_S + LAP_REST) return { k: 1, flip: !r.flip };
-      return { k: Math.max(r.at, smooth((show - r.lapAt) / LAP_S)), flip: r.flip };
+      return { k: Math.max(r.at, ease((show - r.lapAt) / LAP_S)), flip: r.flip };
     }
     r.chase = false;
     if (r.downed) return { k: 1, flip: r.flip };
@@ -473,7 +468,6 @@ export function createArenaStage(seed: number) {
         front: r.bossX - (r.flip ? -1 : 1) * bigBox(r.id).w * 0.3,
         to: r.flip ? -1 : 1,
         suit: r.last.suit,
-        plates: r.last.plates,
         phase: r.stage !== 'fight' || r.fated || r.act === 'drop' || r.act === 'fall' || r.act === 'away' ? 'done' : r.last.phase,
         crash: show - r.crash,
         crashAt: r.crashAt,

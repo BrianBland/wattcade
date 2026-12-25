@@ -4,7 +4,7 @@
 // doors) and lights are returned as lists the painter draws per frame.
 //
 // Feature coordinates (world units, +y up), as the painter reads them:
-//   window/door/banner/pipe/spikes/rail: (x, y) = bottom-left, w x h the size (rail: y = rail height, h ignored)
+//   window/door/banner/pipe/spikes: (x, y) = bottom-left, w x h the size
 //   chain/bell: (x, y) = anchor, h = length;  torch: (x, y) = the flame;  gap: [x, x + w] has no floor.
 import type { Feature, LevelChunk, Solid, Tower } from '../run/types';
 import type { TileName } from './art';
@@ -17,7 +17,6 @@ import {
   archR,
   ctx2d,
   disc,
-  dither,
   irange,
   lancet,
   line,
@@ -45,9 +44,9 @@ const M = 28; // art-px margin around the solids for overhangs and props
  *  silhouette of each platform. */
 const FACE = 0.42;
 
-export type LightKind = 'window' | 'torch' | 'candle' | 'hot' | 'lamp';
+export type LightKind = 'window' | 'torch' | 'candle' | 'lamp';
 export type Light = { x: number; y: number; r: number; c: string; k: number; kind: LightKind; seed: number };
-export type AnimKind = 'chain' | 'hook' | 'bell' | 'banner' | 'torch' | 'candle' | 'door' | 'steam' | 'drip';
+type AnimKind = 'chain' | 'hook' | 'bell' | 'banner' | 'torch' | 'candle' | 'door' | 'steam' | 'drip';
 export type Anim = { kind: AnimKind; x: number; y: number; w: number; h: number; variant: number; seed: number };
 export type ChunkArt = {
   canvas: Canvas;
@@ -108,10 +107,6 @@ function faceTile(look: Look, b: Solid): TileName {
   switch (b.kind) {
     case 'roof':
       return heart ? 'membrane' : b.variant % 3 === 2 ? 'plate' : 'corrugated';
-    case 'car':
-      return b.variant % 2 ? 'corrugated' : 'plate';
-    case 'scaffold':
-      return 'mesh';
     case 'pillar':
       return heart ? 'vertebrae' : b.variant % 2 ? 'plate' : 'concrete';
     default:
@@ -119,15 +114,6 @@ function faceTile(look: Look, b: Solid): TileName {
   }
 }
 
-
-/** Bake one chunk at `uc` art px per unit, all at once. */
-export function bakeChunk(chunk: LevelChunk, look: Look, uc: number, outdoor: boolean): ChunkArt {
-  const it = bakeSteps(chunk, look, uc, outdoor);
-  for (;;) {
-    const r = it.next();
-    if (r.done) return r.value;
-  }
-}
 
 /** The bake as small steps (one solid, window or prop pass each), so the painter can spread a chunk over several
  *  frames under a time budget instead of hitching on arrival. The canvas is complete only once it returns. */
@@ -148,7 +134,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     minY = Math.min(minY, standing.has(b) ? b.bottom - 0.2 : shows ? b.bottom - (b.kind === 'ledge' || b.kind === 'bridge' ? DEPTH : 0.5) : tmin - DEPTH);
   }
   for (const f of chunk.features)
-    if (f.kind === 'window' || f.kind === 'pipe' || f.kind === 'spikes' || f.kind === 'rail') maxY = Math.max(maxY, f.y + f.h + 0.3);
+    if (f.kind === 'window' || f.kind === 'pipe' || f.kind === 'spikes') maxY = Math.max(maxY, f.y + f.h + 0.3);
   if (!Number.isFinite(maxY)) {
     maxY = 1;
     minY = 0;
@@ -205,7 +191,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
   yield;
   for (const b of solids)
     if (order[b.kind] <= 1) {
-      solid(c, b, chunk.features);
+      solid(c, b);
       yield;
     }
   for (const f of chunk.features)
@@ -215,7 +201,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     }
   for (const b of solids)
     if (order[b.kind] > 1) {
-      solid(c, b, chunk.features, chunk.tower);
+      solid(c, b, chunk.tower);
       yield;
     }
   if (chunk.tower) {
@@ -228,9 +214,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
   return out;
 }
 
-// ---------- solids ----------
-
-function solid(c: Ctx, b: Solid, features: readonly Feature[], tower?: Tower) {
+function solid(c: Ctx, b: Solid, tower?: Tower) {
   const { g, look, uc } = c;
   const x0 = c.X(b.x0),
     x1 = c.X(b.x1);
@@ -244,7 +228,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[], tower?: Tower) {
   const bot = c.Y(Math.max(b.bottom, deepest));
   if (!shows && !stand) c.out.deep.push([b.x0, b.x1, deepest]);
   if (b.kind === 'slab') return; // (a tower draws its own decks)
-  if (b.kind === 'scaffold') return scaffold(c, b, x0, x1, tL, bot, shows);
+  if (b.kind === 'scaffold') return scaffold(c, x0, x1, tL, bot);
   if (b.kind === 'car') return car(c, b, x0, x1, tL, bot);
   const stepped = b.kind === 'stair' && b.topR !== undefined;
   // outline of the body (y grows down)
@@ -293,7 +277,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[], tower?: Tower) {
   else slopeCap(c, x0, x1, tL, tR);
   if (bays.length && look.key !== 'cathedral' && tL === tR && x1 - x0 > uc * 1.4) lipLamps(c, x0, x1, tL, b.variant + x0);
   const crag = shows && b.kind === 'ledge' && b.variant % 2 === 0;
-  if (crag) cragUnder(c, b, x0, x1, bot);
+  if (crag) cragUnder(c, x0, x1, bot);
   else if (shows) underside(c, b, x0, x1, bot);
   // (a pipe on a tower's floor stands on that floor)
   const deck = tower && b.kind === 'bridge' ? tower.y.reduce((at, y) => (y < b.bottom ? Math.max(at, y) : at), -Infinity) : -Infinity;
@@ -303,7 +287,6 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[], tower?: Tower) {
     crumble(c, x0, tL, 1);
     crumble(c, x1, tL, -1);
   }
-  void features;
 }
 
 /** Irregular patches of a second stone (moss-eaten brick, rubble, a patched panel) so a long face never reads as
@@ -313,7 +296,6 @@ const PATCH: Partial<Record<TileName, TileName[]>> = {
   plate: ['concrete', 'corrugated'],
   corrugated: ['plate', 'concrete'],
   diamond: ['plate'],
-  hazard: ['plate'],
   neontile: ['concrete'],
   bone: ['membrane', 'vertebrae'],
   membrane: ['bone', 'veins'],
@@ -541,7 +523,7 @@ function cracks(c: Ctx, x0: number, x1: number, y0: number, y1: number, n: numbe
 
 /** A stone cap along a flat top at row y (the walking line), with dentils, moss and drips below. */
 function cornice(c: Ctx, x0: number, x1: number, y: number, b: Solid, over: number) {
-  const { g, look, uc, r } = c;
+  const { g, look, r } = c;
   const L = x0 - over,
     W = x1 - x0 + over * 2;
   rect(g, look.stone[5], L, y, W, 1);
@@ -579,7 +561,6 @@ function cornice(c: Ctx, x0: number, x1: number, y: number, b: Solid, over: numb
       rect(g, r() < 0.3 ? mix(look.glass[(x >> 3) % look.glass.length], look.stone[4], 0.4) : mix(look.stone[5], look.fog, 0.4), x, y, w, 1);
     }
   moss(c, x0, x1, y + 5, b);
-  void uc;
 }
 
 function slopeCap(c: Ctx, x0: number, x1: number, tL: number, tR: number) {
@@ -692,7 +673,7 @@ function crumble(c: Ctx, x: number, top: number, dir: 1 | -1) {
 }
 
 /** A floating ledge's rock: the slab tapers into a jagged crag with stalactites, falling into the dark. */
-function cragUnder(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
+function cragUnder(c: Ctx, x0: number, x1: number, bot: number) {
   const { g, look, uc, r } = c;
   const W = x1 - x0;
   const maxD = Math.min(uc * 1.8, W * 0.45);
@@ -807,7 +788,7 @@ function supports(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
   }
 }
 
-function scaffold(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number, shows: boolean) {
+function scaffold(c: Ctx, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc } = c;
   const deck = Math.max(3, Math.round(uc * 0.14));
   const [w0, w1, w2] = look.wood;
@@ -855,13 +836,12 @@ function scaffold(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: nu
     4,
   );
   g.restore();
-  void shows;
 }
 
 function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
   const bodyB = Math.min(bot, top + Math.round(uc * 1.55));
-  const [t0, t1, t2, t3] = look.trim;
+  const [t0, t1, t2] = look.trim;
   const iron = [mix(look.stone[0], look.abyss, 0.3), look.stone[0], look.stone[1], look.stone[2], look.stone[3]];
   const W = x1 - x0;
   // clerestory roof: a lead-grey barrel with a raised lantern strip, lit along its crown
@@ -946,7 +926,6 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
     }
     if (lit && i % 2 === 0) c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy + wh / 2)) / uc, r: 1.2, c: lamp, k: 0.45, kind: 'window', seed: x });
   }
-  void t3;
   // rivet rows and the lower belt
   for (let x = x0 + 2; x < x1 - 2; x += 3) {
     rect(g, iron[4], x, bodyT + 1, 1, 1);
@@ -1044,8 +1023,6 @@ function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: 
   g.restore();
 }
 
-// ---------- features ----------
-
 /** A leaded rose: an outer ring of petals in two alternating colours (12 when there is room), an inner ring of six
  *  in a third, lead spokes and rings, a lit hub, dimming toward the bottom like the lights below it. */
 function rose(g: G, look: Look, cx: number, cy: number, R: number, cols: readonly string[], lead: string) {
@@ -1126,7 +1103,7 @@ function window_(c: Ctx, f: Feature) {
 }
 
 /** The cult's sigil: the dead god's skull (cranium, two eye sockets, a toothed jaw) in pixel strokes. */
-export function sigil(g: G, cx: number, cy: number, R: number, col: string, hot: string, hole: string) {
+function sigil(g: G, cx: number, cy: number, R: number, col: string, hot: string, hole: string) {
   const r = Math.max(3, Math.round(R));
   oval(g, col, cx, cy - r * 0.2, r, r * 0.85);
   rect(g, col, Math.round(cx - r * 0.6), Math.round(cy + r * 0.4), Math.round(r * 1.2), Math.max(2, Math.round(r * 0.5)));
@@ -1174,18 +1151,6 @@ function feature(c: Ctx, f: Feature) {
         if ((x * 7) % 3 === 0) rect(g, '#c0133f', x + 2, y - sh, 1, 2);
       }
       rect(g, look.trim[0], x0, y, x1 - x0, 2);
-      break;
-    }
-    case 'rail': {
-      const x0 = c.X(f.x),
-        x1 = c.X(f.x + f.w),
-        y = c.Y(f.y);
-      rect(g, look.trim[1], x0, y, x1 - x0, 2);
-      rect(g, look.trim[3], x0, y, x1 - x0, 1);
-      for (let x = x0 + 2; x < x1; x += Math.round(uc * 0.6)) {
-        rect(g, look.trim[0], x, y + 2, 2, Math.round(uc * 0.4));
-        rect(g, look.trim[2], x, y + 2, 1, Math.round(uc * 0.4));
-      }
       break;
     }
     case 'pipe': {
@@ -1250,8 +1215,6 @@ function feature(c: Ctx, f: Feature) {
   }
 }
 
-// ---------- props ----------
-
 type PropFn = (c: Ctx, x: number, y: number, r: Rng) => number; // returns width used in art px
 // Static dressing never looks like a breakable (iter 3: Run places urns, candelabra, crates, reliquaries, skull
 // stacks, lanterns, pews and gargoyles in `frame.foes` for the blade to smash, and an identical prop beside one that
@@ -1273,7 +1236,7 @@ function props(c: Ctx, b: Solid, features: readonly Feature[]) {
   const { r, uc, look } = c;
   const list = PROPS[look.key];
   const blocked = (x: number) =>
-    features.some((f) => (f.kind === 'spikes' || f.kind === 'door' || f.kind === 'gap' || f.kind === 'rail') && x > f.x - 0.4 && x < f.x + f.w + 0.4);
+    features.some((f) => (f.kind === 'spikes' || f.kind === 'door' || f.kind === 'gap') && x > f.x - 0.4 && x < f.x + f.w + 0.4);
   let x = b.x0 + 0.35 + r() * 0.8;
   while (x < b.x1 - 0.5) {
     if (!blocked(x) && r() < 0.55) {
@@ -1465,7 +1428,7 @@ function jars(c: Ctx, x: number, y: number, r: Rng) {
   return n * 5 + 2;
 }
 
-function maskStall(c: Ctx, x: number, y: number, r: Rng) {
+function maskStall(c: Ctx, x: number, y: number) {
   const { g, look } = c;
   rect(g, look.wood[1], x, y - 12, 16, 12);
   rect(g, look.wood[2], x, y - 12, 16, 1);
@@ -1477,7 +1440,6 @@ function maskStall(c: Ctx, x: number, y: number, r: Rng) {
   }
   // a neon strip along the stall's awning
   rect(g, look.signs[1], x, y - 13, 16, 1);
-  void r;
   return 18;
 }
 
@@ -1528,24 +1490,22 @@ function ingots(c: Ctx, x: number, y: number, r: Rng) {
   return n * 5 + 2;
 }
 
-function anvil(c: Ctx, x: number, y: number, r: Rng) {
+function anvil(c: Ctx, x: number, y: number) {
   const { g, look } = c;
   rect(g, look.stone[1], x + 3, y - 5, 6, 5);
   rect(g, look.stone[2], x, y - 8, 13, 3);
   rect(g, look.stone[4], x, y - 8, 13, 1);
   poly(g, look.stone[2], [x + 13, y - 8, x + 17, y - 7, x + 13, y - 6]);
-  void r;
   return 18;
 }
 
-function lectern(c: Ctx, x: number, y: number, r: Rng) {
+function lectern(c: Ctx, x: number, y: number) {
   const { g, look } = c;
   rect(g, look.wood[1], x + 4, y - 10, 3, 10);
   rect(g, look.wood[0], x + 1, y - 2, 9, 2);
   poly(g, look.wood[2], [x, y - 10, x + 11, y - 13, x + 11, y - 11, x, y - 8]);
   rect(g, look.bone[3], x + 2, y - 12, 7, 1); // the open book
   rect(g, look.cloth[1], x + 5, y - 12, 1, 3);
-  void r;
   return 13;
 }
 
@@ -1670,7 +1630,6 @@ export function drawAnims(
             if (k > 0.6) rect(g, look.lit[2], x, y - 1, 1, 1);
             break;
           }
-          case 2:
           case 5: {
             // a neon sign: lit, with a rare brief stutter on one tube (local, a few pixels: no flash)
             const ph = (t * 0.37 + a.seed * 0.61) % 7;

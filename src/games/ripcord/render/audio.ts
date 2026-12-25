@@ -19,7 +19,7 @@ import {
   type Note,
 } from './music';
 import { jackpotNotes, reelNotes, setSize } from './reelAudio';
-import { BEATS, CUT, KNEEL } from './rite/afterimage';
+import { BEATS, SPLIT, KNEEL } from './rite/afterimage';
 import { createHeavyWatch, createStrainWatch, v8Of, type HeavyBeat, type StrainBeat } from './v8View';
 
 type Effect = State['fx'][number];
@@ -31,12 +31,6 @@ type Bus = {
   noise: AudioBuffer;
 };
 type Live = { src: AudioScheduledSourceNode; gain: GainNode; cue: boolean };
-/** Snapshot fields later waves add; read defensively. */
-type Extra = {
-  mixHole?: number;
-  seg?: { pace?: string; left?: number };
-  offer?: { kind?: string } | null;
-};
 
 const AHEAD = 0.1;
 const ROLL = [293.66, 349.23, 440, 587.33];
@@ -363,7 +357,7 @@ function voiceOf(f: Effect, legendary: boolean): { key: string; gap: number; pri
       return {
         ...base,
         priority: true,
-        notes: shadow(f.power, CUT),
+        notes: shadow(f.power, SPLIT),
       };
     case 'rip':
       return {
@@ -442,7 +436,7 @@ function voiceOf(f: Effect, legendary: boolean): { key: string; gap: number; pri
             : [{ ...hiss(900, 0.035, 0.11, 0, 2800, 1.4), atk: 0.04 }],
       };
     default:
-      return { ...base, notes: [] }; // kinds the sim does not emit yet (W1-D voices them)
+      return { ...base, notes: [] }; // no voice of their own (dodge, ending)
   }
 }
 
@@ -503,7 +497,6 @@ export class RipAudio {
 
   tick(s: State): void {
     if (this.dead) return;
-    const x = s as State & Extra;
     // The first frame and any jump in sim time only mark history, so nothing replays.
     const seek = this.t < 0 || s.t < this.t || s.t - this.t > 0.5;
     this.t = s.t;
@@ -526,8 +519,6 @@ export class RipAudio {
     if (seek) {
       this.reelSeen = newest;
       this.jackpotSeen = jp?.at ?? -1;
-    }
-    if (seek) {
       this.stop(true);
       this.recent.clear();
       this.grid = null;
@@ -554,18 +545,17 @@ export class RipAudio {
       return;
     }
     // The sim may open a hole ahead of the hit; hold the music down until the hit (at most 300 ms).
-    const mixHole = typeof x.mixHole === 'number' ? x.mixHole : -1;
-    if (mixHole >= 0 && s.t >= mixHole && s.t - mixHole < 0.3) this.hole(now, mixHole + 0.3 - s.t);
+    if (s.mixHole >= 0 && s.t >= s.mixHole && s.t - s.mixHole < 0.3) this.hole(now, s.mixHole + 0.3 - s.t);
     if (!seek)
       for (const f of freshFx(s.fx, after, s.t)) {
-        const v = voiceOf(f, x.offer?.kind === 'legendary');
+        const v = voiceOf(f, s.offer?.kind === 'legendary');
         if (!v.notes.length) continue;
         if (v.gap && now - (this.recent.get(v.key) ?? -1) < v.gap) continue;
         const jitter = v.priority ? 1 : 0.96 + Math.random() * 0.08;
         if (this.sound(v.notes, 0, v.priority, false, jitter)) {
           this.recent.set(v.key, now);
           // (the sacrifice holds the music down through its whole freeze, to the blow on the split)
-          if (f.kind === 'rip' || f.kind === 'shadow') this.hole(now, f.kind === 'shadow' ? CUT : holeFor(f.kind, f.power));
+          if (f.kind === 'rip' || f.kind === 'shadow') this.hole(now, f.kind === 'shadow' ? SPLIT : holeFor(f.kind, f.power));
         }
       }
     if (!seek) {
@@ -603,15 +593,14 @@ export class RipAudio {
   }
 
   private view(s: State): MusicView {
-    const x = s as State & Extra;
     const trial = s.trial;
     const trialLive = !!trial && !trial.won && s.sec >= trial.start && s.sec < trial.end;
     const held = !!s.cue.push && !!s.cue.on;
     return {
-      pace: x.seg?.pace ?? s.cue.seg?.pace ?? s.cue.kind,
+      pace: s.seg.pace,
       next: s.cue.road.hunt ? 'push' : (s.cue.road.nextPace ?? undefined),
       district: s.stage.district ?? 0,
-      faction: (s.stage as { faction?: string }).faction ?? s.prey,
+      faction: s.prey,
       boss: !!s.stage.boss && !s.dead,
       calm: !!s.offer,
       tension: trialLive ? trial.progress : held ? s.surge : -1,
@@ -620,7 +609,7 @@ export class RipAudio {
   }
 
   private backing(s: State, now: number): void {
-    const left = (s as State & Extra).seg?.left ?? s.cue.road.left;
+    const left = s.seg.left;
     const end = s.t + Math.max(0, left);
     const v = this.view(s);
     const prev = this.grid;

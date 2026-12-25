@@ -13,10 +13,10 @@ import { strip } from './hires';
 
 /** Height of the band's core over a platform top, the fade above it and the reach past each end (units). */
 export const BAND_H = 2.1;
-export const BAND_FADE = 3;
+const BAND_FADE = 3;
 export const BAND_SIDE = 0.6;
 /** Steepest the band's top may rise or fall: art px per art px (a ledge's band ramps down into the gap). */
-export const BAND_SLOPE = 0.35;
+const BAND_SLOPE = 0.35;
 
 /** Pure: the band's core top per stage column (art px; `h` = no band in that column). Each solid in view raises
  *  the band to BAND_H over its top across its width plus BAND_SIDE, then the profile is slope-limited both ways so
@@ -54,22 +54,22 @@ export function bandRuns(P: Float32Array, h: number): Array<[number, number, num
 }
 
 export class PlayBand {
-  /** Darken what is already on the stage (the backdrop) under the band of `solids`: a flat core of the district's
-   *  dark and a stepped fade above it (light.ts fadeFill, a cached pattern). Mixing toward a near-neutral dark pulls
-   *  value and chroma down together. Two whole-pixel fills per run, and it never reads the stage back. */
   /** The profile drawn last (stage px per column) and how much a light inside the band keeps (see `dim`). */
   private P: Float32Array | null = null;
   private keep = 1;
 
-  /** `smooth`: over the full-resolution plates (the stage is transparent there) the fade is a smooth translucent
-   *  strip instead of dithered steps, which would read as a checker over the crisp city. Returns whether it drew. */
-  draw(g: G, s: Stage, district: DistrictKey, dark: string, solids: readonly Solid[], toScreen: (x: number, y: number) => [number, number], u: number, smooth = false): boolean {
+  /** Darken what is already on the stage (the backdrop) under the band of `solids`: a flat core of the district's
+   *  dark and a stepped fade above it (light.ts fadeFill, a cached pattern). Mixing toward a near-neutral dark pulls
+   *  value and chroma down together. Two whole-pixel fills per run, and it never reads the stage back.
+   *  `smooth`: over the full-resolution plates (the stage is transparent there) the fade is a smooth translucent
+   *  strip instead of dithered steps, which would read as a checker over the crisp city. */
+  draw(g: G, s: Stage, district: DistrictKey, dark: string, solids: readonly Solid[], toScreen: (x: number, y: number) => [number, number], u: number, smooth: boolean) {
     this.P = null;
     const B = BAND[district];
-    if (!B || !solids.length) return false;
+    if (!solids.length) return;
     const P = bandProfile(solids, toScreen, s.w, s.h);
     const runs = bandRuns(P, s.h);
-    if (!runs.length) return false;
+    if (!runs.length) return;
     this.P = P;
     this.keep = 1 - B.a * 0.7;
     // the core is one flat fill; above it the fade rises in six flat levels whose seams interleave in an ordered
@@ -90,7 +90,6 @@ export class PlayBand {
       for (const [x, w, top] of runs) g.drawImage(st, x, top - fade, w, fade);
     } else for (const [x, w, top] of runs) fadeFill(g, dark, stops, x, top - fade, w, fade, 6);
     g.restore();
-    return true;
   }
 
   /** How much of its strength a light at stage (x, y) keeps: lights whose source sits inside the band (candles on a

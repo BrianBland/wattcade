@@ -5,7 +5,7 @@ import { buildCourse } from '../sim/course';
 import { affinity, createV8, planDemands, planHeavies, pipsOf, workSeconds } from '../sim/v8';
 import type { Soul } from '../sim/types';
 import { v8Lines } from '../render/v8Debug';
-import { last, LONG, ride } from './v8Ride';
+import { last, LONG, opposedHand, ride } from './v8Ride';
 
 // RIPCORD v8 (sim/v8.ts, DESIGN §9 property tests). The flag is off by default; these rides turn it on with
 // simOpts.v8. Each suppression check is paired with a positive baseline, so none passes vacuously.
@@ -24,7 +24,7 @@ describe('RIPCORD v8 rules', () => {
   it('home cult + incursions: home drives most work stages and the boss; incursions balance across suits', () => {
     const tally: Record<string, number> = { Maw: 0, Blood: 0, Volt: 0, Siren: 0 };
     for (let seed = 1; seed <= 40; seed++) {
-      const course = buildCourse({ minutes: 32, rng: makeRng(seed), unlocks: [] });
+      const course = buildCourse({ minutes: 32, rng: makeRng(seed) });
       const plan = planDemands(course, seed);
       for (const s of course.stages) {
         const home = ({ 'Red Quarter': 'Blood', Foundry: 'Maw', 'Kennel Line': 'Volt', Ossuary: 'Siren' } as Record<string, Soul>)[s.districtName];
@@ -43,7 +43,7 @@ describe('RIPCORD v8 rules', () => {
   });
 
   it('heavies: one per 12 work seconds on stage time, its own stream', () => {
-    const course = buildCourse({ minutes: 32, rng: makeRng(3), unlocks: [] });
+    const course = buildCourse({ minutes: 32, rng: makeRng(3) });
     const a = planHeavies(course, 9, { every: 12, first: 3, jitter: 1 });
     expect(planHeavies(course, 9, { every: 12, first: 3, jitter: 1 })).toEqual(a);
     let work = 0;
@@ -54,25 +54,12 @@ describe('RIPCORD v8 rules', () => {
 
   it('Strain: one tick to ease, the hold, then ≤ 1.5 %/s, never above the cap', () => {
     const tun = new TuningRegistry({ profileId: 'x', storage: null }).scoped('ripcord');
-    const course = buildCourse({ minutes: 32, rng: makeRng(3), unlocks: [] });
+    const course = buildCourse({ minutes: 32, rng: makeRng(3) });
     const core = createV8(tun.num.bind(tun), { course, seed: 1, ftp: 200, capFtp: () => 1 });
     // A tempo segment long enough to strain, with an opposed quartet (2 pips): 8 notches.
     const stage = course.stages.find((s) => s.segments.some((g) => g.pace === 'tempo' && g.len >= 60))!;
     const seg = stage.segments.find((g) => g.pace === 'tempo')!;
-    const demand = core.demandOf(stage)!;
-    const off: Soul = ({ Maw: 'Siren', Siren: 'Maw', Blood: 'Volt', Volt: 'Blood' } as const)[demand];
-    const hand = (t: number) => ({
-      t,
-      at: { stage, sec: seg.at + (t - stage.start - seg.at), seg, segSec: t - stage.start - seg.at },
-      slots: [off, off, off, off],
-      landed: [true, true, true, true],
-      rank: 'Quartet',
-      aspects: { [off]: 2 },
-      suspended: false,
-      erg: false,
-      ergCap: 1.5,
-      loadFtp: 0.74,
-    });
+    const hand = opposedHand(core, stage, seg, 0.74);
     const t0 = stage.start + seg.at;
     let prev = 0,
       peak = 0;
@@ -93,18 +80,16 @@ describe('RIPCORD v8 rules', () => {
 
 describe('RIPCORD v8 rides', () => {
   it('a no-press, no-aspect ride sends the plan exactly (flag on = flag off); a boosted ride does not', () => {
+    const boost: unknown[] = [];
+    ride({ minutes: 12, autopilot: 'boost' }, (_s, sets) => boost.push(last(sets)));
     for (const minutes of [12, 32] as const) {
       const off: unknown[] = [],
         on: unknown[] = [];
       ride({ minutes, v8: false }, (_s, sets) => off.push(last(sets)));
       ride({ minutes }, (_s, sets) => on.push(last(sets)));
       expect(on).toEqual(off);
+      if (minutes === 12) expect(boost).not.toEqual(off);
     }
-    const off: unknown[] = [],
-      boost: unknown[] = [];
-    ride({ minutes: 12, v8: false }, (_s, sets) => off.push(last(sets)));
-    ride({ minutes: 12, autopilot: 'boost' }, (_s, sets) => boost.push(last(sets)));
-    expect(boost).not.toEqual(off);
   }, LONG);
 
   it('an ease lands in the same tick: Slack drops the trainer to the plan at once (ERG)', () => {
@@ -138,7 +123,7 @@ describe('RIPCORD v8 rides', () => {
       return seen;
     };
     const quiet = foes();
-    const pressed = foes([[30, 'Y'], [31, 'Z'], [32, 'A']]);
+    const pressed = foes([[30, 'y'], [31, 'z'], [32, 'a']]);
     expect(quiet.length).toBeGreaterThan(20);
     // Ids are shared with other fx serials, so compare the kinds in order.
     expect(pressed.map((x) => x.replace(/^\d+/, ''))).toEqual(quiet.map((x) => x.replace(/^\d+/, '')));

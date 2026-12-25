@@ -4,7 +4,9 @@ import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import { trials } from '../sim/trial';
-import { resolve, souls, type Soul } from '../sim/build';
+import { resolve } from '../sim/build';
+import { SOUL_LIST as souls } from '../sim/souls';
+import type { Soul } from '../sim/types';
 import { section } from '../sim/ride';
 import { cathedralCourse } from '../sim/course';
 

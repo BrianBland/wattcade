@@ -3,22 +3,11 @@
 // motion everywhere except the strike itself (which the smear covers).
 import { describe, expect, it } from 'vitest';
 import { BITE_CAP, BITE_HOLD, BITTEN_SIN, HeroAnimator, RIG, heroSkeleton, near, swingTo, type Skeleton } from '../render/rig/heroPose';
-import { ANTICIPATION, FOLLOW, RECOVER, heroHold, heroPhase } from '../render/run/strikes';
-import type { HeroPose, Move, Strike, StrikeKind } from '../render/run/types';
+import { FOLLOW, heroHold, heroPhase } from '../render/run/strikes';
+import { KINDS, MOVES, pose, strike } from './poses';
+import type { Move, Strike } from '../render/run/types';
 
-const MOVES: Move[] = ['run', 'sprint', 'jump', 'flip', 'double', 'fall', 'land', 'roll', 'slide', 'wallrun', 'walljump', 'vault', 'ledge', 'swing', 'grind', 'dive', 'plunge', 'dash'];
-const KINDS: StrikeKind[] = ['cleave', 'uppercut', 'sweep', 'thrust', 'spin', 'plunge', 'aerial', 'execute'];
-const GROUNDED = new Set<Move>(['run', 'sprint', 'land', 'slide', 'grind', 'dash', 'wallrun']);
-
-const pose = (move: Move, t: number, over: Partial<HeroPose> = {}): HeroPose => {
-  const air = !GROUNDED.has(move);
-  return { x: t * 8, y: air ? 1 : 0, vx: 8, vy: air ? 2 : 0, move, moveT: (t % 0.8) / 0.8, moveS: t % 0.8, grounded: !air, lean: 0, spin: 0, ...over };
-};
-const strike = (kind: StrikeKind, weight: 1 | 2 | 3, startAt = 0): Strike => {
-  const contactAt = startAt + ANTICIPATION[weight];
-  return { id: 1, kind, weight, startAt, contactAt, endAt: contactAt + heroHold({ weight }) + FOLLOW[weight] + RECOVER[weight], victims: [1] };
-};
-const points = (sk: Skeleton) => [sk.hip, sk.neck, sk.head, sk.shoulderN, sk.shoulderF, sk.elbowN, sk.elbowF, sk.handN, sk.handF, sk.kneeN, sk.kneeF, sk.ankleN, sk.ankleF, sk.grip, sk.tip, sk.capeRoot, sk.chainRoot, sk.haloAt];
+const points = (sk: Skeleton) => [sk.hip, sk.neck, sk.shoulderN, sk.shoulderF, sk.handF, sk.kneeN, sk.kneeF, sk.ankleN, sk.ankleF, sk.grip, sk.tip, sk.capeRoot, sk.chainRoot];
 const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 function checkLimbs(sk: Skeleton, what: string) {
@@ -26,7 +15,7 @@ function checkLimbs(sk: Skeleton, what: string) {
   expect(Number.isFinite(sk.sword), what).toBe(true);
   const arm = RIG.upper + RIG.fore + 1e-6,
     leg = RIG.thigh + RIG.shin + 1e-6;
-  expect(dist(sk.shoulderN, sk.handN), what).toBeLessThanOrEqual(arm);
+  expect(dist(sk.shoulderN, sk.grip), what).toBeLessThanOrEqual(arm);
   expect(dist(sk.shoulderF, sk.handF), what).toBeLessThanOrEqual(arm);
   expect(dist(sk.hipN, sk.ankleN), what).toBeLessThanOrEqual(leg);
   expect(dist(sk.hipF, sk.ankleF), what).toBeLessThanOrEqual(leg);
@@ -72,7 +61,7 @@ describe('hero skeleton', () => {
 
   it('never sinks a grounded blade below the floor (except a straight-down plunge stab)', () => {
     let checked = 0;
-    for (const move of ['run', 'sprint', 'land', 'slide', 'grind'] as Move[])
+    for (const move of ['run', 'sprint', 'land', 'slide'] as Move[])
       for (const kind of KINDS)
         for (const w of [1, 2, 3] as const) {
           const s = strike(kind, w);
@@ -276,21 +265,20 @@ describe('hero skeleton', () => {
     expect(swingTo(Math.PI - 0.2, Math.PI + 0.8, true)).toBeCloseTo(Math.PI + 0.8, 6);
   });
 
-  it('carries the sword on the shoulder on a run and drags it on a sprint; the halo floats above the neck', () => {
+  it('carries the sword on the shoulder on a run and drags it on a sprint', () => {
     const run = heroSkeleton(pose('run', 0.3), null);
     const sprint = heroSkeleton(pose('sprint', 0.3, { vx: 12 }), null);
     expect(run.tip[1]).toBeLessThan(run.neck[1]); // tip up behind his head
     expect(Math.cos(run.sword)).toBeLessThan(0);
     expect(sprint.tip[1]).toBeGreaterThan(-0.1); // tip at the ground
     expect(sprint.scrape).toBe(true);
-    expect(run.haloAt[1]).toBeLessThan(run.neck[1] - 0.15);
   });
 });
 
 describe('the struck pose (v6, review #4)', () => {
   it('folds him back when struck from the front and pitches him forward from behind, the blade flung low', async () => {
     const { slopPose } = await import('../render/rig/heroPose');
-    const base = { hipX: 0, hipY: 0, lean: 0, head: 0, fnX: 0, fnY: 0, ffX: 0, ffY: 0, gX: 0.1, gY: 0.1, sword: 0, hands: 1, hX: 0, hY: 0, spin: 0, twist: 0, hipTw: 0, knee: 0, billow: 0 };
+    const base = { hipX: 0, hipY: 0, lean: 0, head: 0, fnX: 0, fnY: 0, ffX: 0, ffY: 0, gX: 0.1, gY: 0.1, sword: 0, hands: 1, hX: 0, hY: 0, spin: 0, twist: 0, hipTw: 0, billow: 0 };
     // positive baseline: no hurt, no change
     expect(slopPose(base, 'hurt', 0, 0)).toEqual(base);
     const front = slopPose(base, 'hurt', 1, 0, -1);

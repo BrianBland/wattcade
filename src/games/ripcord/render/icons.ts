@@ -210,12 +210,11 @@ export function drawBadge(
   x: number,
   y: number,
   r: number,
-  o: { family?: Soul; name?: string; rarity?: number; dim?: boolean } = {},
+  o: { family?: Soul; name?: string; rarity?: number } = {},
 ) {
   g.save();
   g.translate(x, y);
   g.scale(r / 20, r / 20);
-  if (o.dim) g.globalAlpha *= 0.45;
   disc(g, 0, 0, 20, dark);
   ring(g, 18.6, rarityRim[Math.max(0, Math.min(3, o.rarity ?? 0))], 2.8);
   const draw = iconDrawer(icon);
@@ -236,21 +235,3 @@ export function drawBadge(
   g.restore();
 }
 
-/** Today's mutations, until build cards carry their own icons. */
-export const modIcons: Record<string, IconId> = {
-  Kennel: 'collar',
-  Copper: 'nail',
-  Spawn: 'dog',
-  Choir: 'siren',
-  Fangs: 'maw',
-  Conductor: 'weathervane',
-  'Black mass': 'censer',
-  Broodmother: 'maw',
-  'Mimic jaw': 'maw',
-  'Thunder god': 'thunderhead',
-  Supercell: 'thunderhead',
-  'Speaker stack': 'siren',
-  Amplifier: 'siren',
-  Dynamo: 'volt',
-  'Red tide': 'wound',
-};

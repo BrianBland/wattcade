@@ -27,8 +27,6 @@ export const FODDER: Record<FodderKind, { gait: Gait; hz: number; fluid: 'blood'
   doll: { gait: 'waddle', hz: 3.2, fluid: 'oil' },
   novice: { gait: 'waddle', hz: 2.6, fluid: 'blood' },
 };
-/** Keyed pieces a prop never throws (its candle flames: they snuff into smoke instead). */
-const NO_PIECE: Partial<Record<PropKind, readonly number[]>> = {};
 /** Props whose flame goes out in smoke, and the one that bursts with relic light. */
 const FLAME = new Set<PropKind>(['candelabra', 'lantern']);
 
@@ -57,7 +55,7 @@ function shadow(g: G, w: number) {
 }
 
 /** Draw a live fodder body or prop at the origin (feet), `u` art px per world unit, y down. False: art not loaded. */
-export function drawFodderRig(g: G, f: FodderBody, frame: RunFrame, u: number, motion: number): boolean {
+export function drawFodderRig(g: G, f: FodderBody, u: number, motion: number): boolean {
   const name = fodderArt(f);
   const spr = artSprite(name, u, 'plain');
   if (!spr) return false;
@@ -131,7 +129,6 @@ type Dying = {
   start: number;
   whiteUntil: number;
   breakAt: number;
-  struck: boolean;
 };
 type Wisp = { x: number; y: number; age: number; life: number; seed: number };
 /** A death pop: short spokes flying out of the body and thinning (sized to it, in its own colours). */
@@ -187,7 +184,6 @@ export class Litter {
       start: frame.t,
       whiteUntil: frame.t + flash,
       breakAt,
-      struck: !!st,
     });
     if (st && m > 0) {
       const h = this.heightOf(fodderArt(f));
@@ -248,21 +244,19 @@ export class Litter {
     if (this.motion > 0 && d.prop !== 'reliquary') this.rays.push({ x: cx, y: cy, age: 0, life: 0.22, r: Math.max(0.3, Math.max(h, w) * 0.7), n: d.prop ? 6 : 7, c: d.prop ? POP.prop : POP[d.fodder!] });
     if (d.prop) {
       const p = d.prop;
-      const skip = NO_PIECE[p] ?? [];
       // its keyed pieces, flung out of its body along the blow and bouncing on the platforms (wood splinters twice)
       const twice = p === 'crate' || p === 'pew' || p === 'urn';
       for (let i = 0; i < 8; i++) {
         const bit = `${p}-p${i}`;
-        if (!hasArt(bit) || skip.includes(i)) continue;
+        if (!hasArt(bit)) continue;
         for (let k = 0; k < (twice ? 2 : 1); k++) {
           const ox = (r() - 0.5) * w * 0.7,
             oy = (0.15 + r() * 0.7) * h;
           G.spawnPiece(bit, d.x + ox, d.y + oy, mx * 0.8 + d.dir * (0.8 + r() * 2) + ox * 3, my * 0.8 + 1.5 + r() * 2.6, (r() - 0.5) * 24, i);
         }
       }
-      // the urn's own shards are small and dark: a few paler chips make the break read on a dark floor
       // the drum bursts its oil; the turret and scrap heap shed gears; terminals and lamps throw boards and glass
-      if (p === 'urn') for (let i = 0; i < 14; i++) G.spawnDrop(cx, cy, mx * 0.5 + d.dir * (1 + r() * 4), 1 + r() * 4, 1, r() < 0.3);
+      if (p === 'urn') for (let i = 0; i < 14; i++) G.addDrop(cx, cy, mx * 0.5 + d.dir * (1 + r() * 4), 1 + r() * 4, 1, r() < 0.3);
       if (p === 'gargoyle' || p === 'skulls') for (let i = 0; i < 4; i++) G.spawnPiece(`gear${i}`, cx + (r() - 0.5) * w * 0.5, cy, mx + d.dir * r() * 3, my + 2 + r() * 3, (r() - 0.5) * 20, i);
       if (p === 'skulls') G.spawnPiece('skull1', cx, cy, mx + (r() - 0.5) * 5, my + 2 + r() * 3, (r() - 0.5) * 30, 0);
       if (p === 'reliquary' || p === 'lantern' || p === 'candelabra') for (let i = 0; i < 3; i++) G.spawnPiece(p === 'reliquary' ? `board${i}` : 'glass', cx, cy, mx + (r() - 0.5) * 6, my + 2 + r() * 4, (r() - 0.5) * 30, i + 1);
@@ -270,12 +264,12 @@ export class Litter {
       // dust out of the break
       const dust = p === 'gargoyle' || p === 'crate' || p === 'pew' || p === 'skulls';
       if (dust) {
-        for (let i = 0; i < 10; i++) G.spawnDrop(cx + (r() - 0.5) * w * 0.5, cy, mx * 0.5 + (r() - 0.5) * 3, 1 + r() * 3, 3);
+        for (let i = 0; i < 10; i++) G.addDrop(cx + (r() - 0.5) * w * 0.5, cy, mx * 0.5 + (r() - 0.5) * 3, 1 + r() * 3, 3);
         G.spawnPuff(p === 'gargoyle' ? 'dust2' : 'dust1', [d.x, d.y], 0.34, 0.3 + w * 0.25, 0, 'b', d.dir < 0);
       }
       if (FLAME.has(p)) {
         // the lamp blows: sparks spit from the socket, a curl of smoke
-        for (let i = 0; i < 8; i++) G.spawnDrop(cx, d.y + h * 0.85, (r() - 0.5) * 5, 2 + r() * 4, 4);
+        for (let i = 0; i < 8; i++) G.addDrop(cx, d.y + h * 0.85, (r() - 0.5) * 5, 2 + r() * 4, 4);
         this.smoke(d.x, d.y + h * 0.9, 5, d.id);
         G.spawnPuff('sparks2', [d.x, d.y + h * 0.8], 0.1, 0.22, 0, 'c', d.dir < 0);
       }
@@ -285,7 +279,7 @@ export class Litter {
         for (let i = 0; i < 22; i++) {
           const a = r() * Math.PI * 2;
           const sp = 1 + r() * 3;
-          G.spawnDrop(cx, cy, Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp + 1.5, MOTES, r() < 0.3);
+          G.addDrop(cx, cy, Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp + 1.5, MOTES, r() < 0.3);
         }
       }
       return;
@@ -321,7 +315,7 @@ export class Litter {
       for (let i = 0; i < n; i++) {
         const a = (r() - 0.5) * 2.4 + 0.5;
         const sp = 1.5 + r() * 4;
-        G.spawnDrop(cx, cy, mx * 0.5 + d.dir * Math.cos(a) * sp, Math.sin(a) * sp + 1.2, fluid, r() < big);
+        G.addDrop(cx, cy, mx * 0.5 + d.dir * Math.cos(a) * sp, Math.sin(a) * sp + 1.2, fluid, r() < big);
       }
     };
     switch (k) {

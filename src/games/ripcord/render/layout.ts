@@ -52,10 +52,24 @@ function cards(W: number, top: number, portrait: boolean) {
   const w = Math.floor(Math.min(portrait ? 232 : 300, (W - 2 * PAD - 2 * gap) / 3)),
     h = portrait ? 128 : 92;
   const y = Math.round(top + 6 + TRAY_HEAD);
-  return (n: number) => {
+  const choicesFor = (n: number) => {
     const total = n * w + (n - 1) * gap,
       x0 = (W - total) / 2;
     return Array.from({ length: n }, (_, i) => rect(x0 + i * (w + gap), y, w, h));
+  };
+  const choices = choicesFor(3);
+  const x0 = choices[0].x,
+    trayW = choices[2].x + w - x0,
+    headY = y - TRAY_HEAD,
+    titleW = Math.round(trayW * 0.56);
+  return {
+    choices,
+    choicesFor,
+    /** The tray's title (left of its head row) and its key hint (right). */
+    offerTitle: rect(x0, headY, titleW, TRAY_HEAD - 4),
+    offerHint: rect(x0 + titleW + 8, headY, trayW - titleW - 8, TRAY_HEAD - 4),
+    /** Everything the open tray covers: its head row and cards (the world shows round it). */
+    tray: rect(x0 - 6, headY - 4, trayW + 12, TRAY_HEAD + h + 10),
   };
 }
 
@@ -124,10 +138,6 @@ export function layout(width: number, height: number, insets: Insets) {
   const ground = worldH - 205 - (worldH - 580) * 0.24;
   const header = rect(0, 0, W, top - STRIP),
     deck = rect(0, deckTop, W, deckH);
-  const choicesFor = cards(W, top, portrait);
-  const choices = choicesFor(3);
-  const trayW = choices[2].x + choices[2].w - choices[0].x,
-    headY = choices[0].y - TRAY_HEAD;
   return {
     W,
     H,
@@ -162,13 +172,7 @@ export function layout(width: number, height: number, insets: Insets) {
     relics,
     cast,
     castLabel,
-    choices,
-    choicesFor,
-    /** The tray's title (left of its head row) and its key hint (right). */
-    offerTitle: rect(choices[0].x, headY, Math.round(trayW * 0.56), TRAY_HEAD - 4),
-    offerHint: rect(choices[0].x + Math.round(trayW * 0.56) + 8, headY, trayW - Math.round(trayW * 0.56) - 8, TRAY_HEAD - 4),
-    /** Everything the open tray covers: its head row and cards (the world shows round it). */
-    tray: rect(choices[0].x - 6, headY - 4, trayW + 12, TRAY_HEAD + choices[0].h + 10),
+    ...cards(W, top, portrait),
     /** Share of the screen above the shell HUD that the game's own chrome covers (both bands). */
     chrome: (top + deckH) / H,
   };
@@ -222,11 +226,6 @@ export function leanLayout(width: number, height: number, insets: Insets) {
   const castLabel = portrait ? rect(W - PAD - 220, cabY - 34, 220, 28) : rect(cast.x + m + 10, cast.y, Math.min(190, W - PAD - (cast.x + m + 10)), m);
   const hand = rect(W / 2 - 150, cabY - (portrait ? 74 : 40), 300, 32);
   const foot = rect(pedal.x, cabY, cast.x + m - pedal.x, cabH);
-  const choicesFor = cards(W, statusY - 4, portrait);
-  const choices = choicesFor(3);
-  const trayW = choices[2].x + choices[2].w - choices[0].x,
-    headY = choices[0].y - TRAY_HEAD,
-    titleW = Math.round(trayW * 0.56);
   return {
     ...base,
     world: { top: 0, bottom: H, H: base.world.H },
@@ -248,11 +247,7 @@ export function leanLayout(width: number, height: number, insets: Insets) {
     hand,
     cast,
     castLabel,
-    choices,
-    choicesFor,
-    offerTitle: rect(choices[0].x, headY, titleW, TRAY_HEAD - 4),
-    offerHint: rect(choices[0].x + titleW + 8, headY, trayW - titleW - 8, TRAY_HEAD - 4),
-    tray: rect(choices[0].x - 6, headY - 4, trayW + 12, TRAY_HEAD + choices[0].h + 10),
+    ...cards(W, statusY - 4, portrait),
     clock,
     gap,
     race,
@@ -281,22 +276,6 @@ export const leanRects = (l: LeanLayout): Record<string, Rect> => ({
 
 /** Every rectangle the HUD paints during play (design units): the two bands. Nothing floats in the world. */
 export const hudRects = (l: Layout): Rect[] => [rect(0, 0, l.W, l.world.top), l.deck];
-
-/** Measured share of the area above the shell HUD that `hudRects` cover (overlaps counted once). */
-export function hudCoverage(l: Layout): number {
-  // The bands are full-width rows: sum their heights inside [0, H], merged.
-  const rows = hudRects(l)
-    .map((r) => [Math.max(0, r.y), Math.min(l.H, r.y + r.h)] as const)
-    .sort((a, b) => a[0] - b[0]);
-  let covered = 0,
-    end = -Infinity;
-  for (const [a, b] of rows) {
-    const from = Math.max(a, end);
-    if (b > from) covered += b - from;
-    end = Math.max(end, b);
-  }
-  return covered / l.H;
-}
 
 /** Offer directions by card position: left / up / right for three options, left / right for two. */
 export const offerDirections = (n: number) =>

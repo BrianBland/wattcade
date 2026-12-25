@@ -1,6 +1,7 @@
-import type { BossId, Pace, Segment, Stage } from './types';
+import { ELITE_NAMES } from './course';
+import type { BossId, Num, Pace, Segment, Stage } from './types';
 
-// Bosses and elites (W2-A). Every phase is keyed to the stage segment the rider is already
+// Bosses and elites. Every phase is keyed to the stage segment the rider is already
 // riding: bosses read the cue and never send trainer commands. Progress needs work on cue
 // (`cue.on`, which ERG checks against cadence), so an idle rider cracks nothing, while phases
 // still follow the clock so a fight can never stall. The Archbishop's death stays in combat
@@ -11,11 +12,11 @@ import type { BossId, Pace, Segment, Stage } from './types';
 // crippled or whole → `fled` (no "slain" or "limps away" line of its own: the ending scene says it). Its view then
 // stays up through daybreak so the renderer can stage that fate on the same giant.
 
-export type BossPhase = 'approach' | 'knees' | 'nave' | 'organ' | 'chase' | 'first' | 'second' | 'slain' | 'fled';
-export type Scar = { boss: BossId; mark: string };
+type BossPhase = 'approach' | 'knees' | 'nave' | 'organ' | 'chase' | 'first' | 'second' | 'slain' | 'fled';
+type Scar = { boss: BossId; mark: string };
 /** A boss attack the renderer stages: wind-up from `at`, the slam at `hit`, a punish window until `end`. */
-export type AttackKind = 'stomp' | 'barrage' | 'sweep' | 'whip' | 'loose' | 'slag' | 'grab' | 'summon';
-export type BossAttack = { kind: AttackKind; n: number; at: number; hit: number; end: number };
+type AttackKind = 'stomp' | 'barrage' | 'sweep' | 'whip' | 'loose' | 'slag' | 'grab' | 'summon';
+type BossAttack = { kind: AttackKind; n: number; at: number; hit: number; end: number };
 export type BossView = {
   id: BossId;
   phase: BossPhase;
@@ -29,18 +30,11 @@ export type BossView = {
   climb: number;
   pipes: number;
   pipesMax: number;
-  /** Afterimage window: sim time it closes, -1 when shut. */
-  window: number;
-  windowMult: number;
   /** 0..1 how exposed the heart is. */
   heart: number;
   /** Sim time the boss fell (-1 alive) or limped away (`fledAt`). */
   slainAt: number;
   fledAt: number;
-  phaseAt: number;
-  sealWon: boolean;
-  verb: string;
-  scars: readonly string[];
   /** The current attack (until its punish window closes), null between attacks. */
   attack?: BossAttack | null;
   /** v6: the ride's ending closed this fight (War Temple only): how, and the view stays up after its stages. */
@@ -59,12 +53,9 @@ export type BossInput = {
   dead: boolean;
   /** The stage surge was earned (game's `qualified`). */
   qualified: boolean;
-  /** v8: the hero's flow (0 held by a heavy … 1 running free); work on cue counts at this rate. Absent = 1. */
-  flow?: number;
 };
 /** `quiet` events stay in the sim (game.ts reads them) and are not emitted to the session. */
 export type BossEvent = { type: string; say?: string; quiet?: boolean; data: Record<string, string | number | boolean> };
-type Num = (k: string, d: number, lo: number, hi: number, step: number) => () => number;
 
 const order: Record<BossPhase, number> = { approach: 0, knees: 1, nave: 2, organ: 3, chase: 4, first: 0, second: 1, slain: 9, fled: 9 };
 const paceToPhase: Partial<Record<Pace, BossPhase>> = {
@@ -77,13 +68,6 @@ const paceToPhase: Partial<Record<Pace, BossPhase>> = {
   vo2on: 'organ',
   vo2off: 'organ',
   sprint: 'chase',
-};
-export const bossNames: Record<BossId, string> = {
-  archbishop: 'War Temple',
-  kennelmaster: 'Kennelmaster',
-  'ossuary-queen': 'The Scrap Queen',
-  'foundry-abbot': 'The Foreman',
-  'market-saint': 'The Broker',
 };
 /** Elite verbs per phase and the scar each leaves if it limps away. */
 const elites: Record<Exclude<BossId, 'archbishop'>, { verbs: [string, string]; scar: [string, string] }> = {
@@ -136,7 +120,6 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     rage = num('bossRageMult', 0.75, 0.4, 1, 0.05);
   let id: BossId | null = null;
   let phase: BossPhase = 'approach',
-    phaseAt = 0,
     knees = 0,
     climb = 0,
     pipes = 0,
@@ -167,12 +150,11 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     if (climb >= 0.5) marks.push('scaled spine');
     return marks;
   };
-  function setPhase(next: BossPhase, t: number, out: BossEvent[]) {
+  function setPhase(next: BossPhase, out: BossEvent[]) {
     if (next === phase) return;
     phase = next;
-    phaseAt = t;
     const verb = verbOf();
-    out.push({ type: 'boss-phase', say: id ? bossNames[id] + ' • ' + verb : verb, data: { boss: id ?? '', phase } });
+    out.push({ type: 'boss-phase', say: id ? ELITE_NAMES[id] + ' • ' + verb : verb, data: { boss: id ?? '', phase } });
   }
   function verbOf() {
     if (!id) return '';
@@ -190,7 +172,7 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     for (const mark of marks) scars.push({ boss: id, mark });
     phase = 'fled';
     fledAt = t;
-    out.push({ type: 'boss-fled', say: bossNames[id] + ' limps away', data: { boss: id, scars: marks.join(', ') } });
+    out.push({ type: 'boss-fled', say: ELITE_NAMES[id] + ' limps away', data: { boss: id, scars: marks.join(', ') } });
   }
   function enter(stage: Stage, t: number, out: BossEvent[]) {
     const next = stage.boss ?? null;
@@ -215,7 +197,7 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
         id = next;
         attack = null;
         nextAttack = t + attackDelayS();
-        out.push({ type: 'boss-enter', say: bossNames[next], data: { boss: next } });
+        out.push({ type: 'boss-enter', say: ELITE_NAMES[next], data: { boss: next } });
         return;
       }
     }
@@ -228,11 +210,10 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     armor = 1;
     sealWon = false;
     phase = id === 'archbishop' ? 'approach' : 'first';
-    phaseAt = t;
     attack = null;
     attacks = 0;
     nextAttack = id ? t + attackDelayS() : Infinity;
-    if (id) out.push({ type: 'boss-enter', say: bossNames[id], data: { boss: id } });
+    if (id) out.push({ type: 'boss-enter', say: ELITE_NAMES[id], data: { boss: id } });
   }
   /** Telegraphed attacks on their own clock, so the boss visibly fights whatever the rider does. */
   function strike(t: number, out: BossEvent[]) {
@@ -279,16 +260,15 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
         return out;
       }
       const target = phaseOf(i.stage, i.seg);
-      if (target && order[target] > order[phase]) setPhase(target, i.t, out);
+      if (target && order[target] > order[phase]) setPhase(target, out);
       if (opts.arena) return out;
       const overs = i.stage.segments.some((s) => s.pace === 'over');
-      const w = i.flow === undefined ? i.dt : i.dt * i.flow;
-      if (working) segOn += w;
+      if (working) segOn += i.dt;
       if (phase === 'knees' && knees < kneesMax()) {
         // Each over half cracks a knee. Courses without overs crack one per kneeS of work.
         const crack = overs
           ? i.seg.pace === 'over' && !segPaid && segOn >= kneeFrac() * i.seg.len
-          : working && (work += w) >= kneeS();
+          : working && (work += i.dt) >= kneeS();
         if (crack) {
           if (overs) segPaid = true;
           else work = 0;
@@ -296,7 +276,7 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
           out.push({ type: 'boss-knee', say: 'Knee cracked ' + knees + '/' + kneesMax(), data: { knees } });
         }
       }
-      if (phase === 'nave' && working) climb = Math.min(1, climb + w / Math.max(10, i.seg.len));
+      if (phase === 'nave' && working) climb = Math.min(1, climb + i.dt / Math.max(10, i.seg.len));
       if (phase === 'organ') {
         if (i.seg.pace === 'vo2on' && !segPaid && segOn >= kneeFrac() * i.seg.len && pipes < pipesMax()) {
           segPaid = true;
@@ -317,22 +297,22 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     if (opts.arena) {
       if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge === 'seal')) {
         sealWon = true;
-        out.push({ type: 'boss-seal', say: bossNames[id] + "'s seal broken", data: { boss: id } });
+        out.push({ type: 'boss-seal', say: ELITE_NAMES[id] + "'s seal broken", data: { boss: id } });
       }
-      if (phase === 'first' && armor <= 0.5) setPhase('second', i.t, out);
+      if (phase === 'first' && armor <= 0.5) setPhase('second', out);
       return out;
     }
-    if (working) armor = Math.max(0, armor - eliteWork() * (i.flow === undefined ? i.dt : i.dt * i.flow));
+    if (working) armor = Math.max(0, armor - eliteWork() * i.dt);
     if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge)) {
       sealWon = true;
-      out.push({ type: 'boss-seal', say: bossNames[id] + "'s seal broken", data: { boss: id } });
+      out.push({ type: 'boss-seal', say: ELITE_NAMES[id] + "'s seal broken", data: { boss: id } });
     }
-    if (phase === 'first' && armor <= 0.5) setPhase('second', i.t, out);
+    if (phase === 'first' && armor <= 0.5) setPhase('second', out);
     if (armor <= 0) {
       phase = 'slain';
       slainAt = i.t;
       slain.add(id);
-      out.push({ type: 'boss-slain', say: bossNames[id] + ' slain', data: { boss: id } });
+      out.push({ type: 'boss-slain', say: ELITE_NAMES[id] + ' slain', data: { boss: id } });
     }
     return out;
   }
@@ -352,7 +332,6 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
       phase = 'fled';
       fledAt = t;
     }
-    phaseAt = t;
   }
   /** v8 arena: an elite dies at its finisher surge, `full` when its plates broke (the lesser reward otherwise). */
   function slay(t: number, full: boolean): BossEvent[] {
@@ -360,9 +339,8 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     armor = 0;
     phase = 'slain';
     slainAt = t;
-    phaseAt = t;
     slain.add(id);
-    return [{ type: 'boss-slain', say: bossNames[id] + ' slain', data: { boss: id, full } }];
+    return [{ type: 'boss-slain', say: ELITE_NAMES[id] + ' slain', data: { boss: id, full } }];
   }
   return {
     tick,
@@ -403,17 +381,11 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
         climb,
         pipes,
         pipesMax: pipesMax(),
-        window,
-        windowMult: windowMult(),
         heart: id === 'archbishop' ? Math.min(1, Math.max(phase === 'chase' ? 0.7 : 0, 1 - armor)) : 1 - armor,
         slainAt,
         fledAt,
-        phaseAt,
-        sealWon,
         attack: attack && phase !== 'slain' && phase !== 'fled' ? { ...attack } : null,
         ...(fate ? { fate } : {}),
-        verb: verbOf(),
-        scars: scars.filter((s) => s.boss === id).map((s) => s.mark),
       };
     },
     get scars(): readonly Scar[] {
@@ -422,7 +394,7 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     get slain(): ReadonlySet<BossId> {
       return slain;
     },
-    /** Compact summary string for meta (W2-D): `boss:mark,mark;boss:mark`, or 'None'. */
+    /** Compact summary string for meta: `boss:mark,mark;boss:mark`, or 'None'. */
     scarLine(): string {
       const by = new Map<BossId, string[]>();
       for (const s of scars) by.set(s.boss, [...(by.get(s.boss) ?? []), s.mark]);

@@ -1,6 +1,7 @@
 import type { Insets } from '../../../contracts';
 import type { LobbyView } from '../sim/lobby';
-import { ink, ivory, poly, red } from './art';
+import { hash, ink, ivory, poly, red } from './art';
+import { font, hazardBand } from './buildCard';
 import { HAZARD, STEEL } from './reelsArt';
 
 type G = CanvasRenderingContext2D;
@@ -33,12 +34,6 @@ export function lobbyLayout(w: number, h: number, insets: Insets, count: number)
   return { bells, plate, meter, title, floor: plate.y - 6 };
 }
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-const font = (weight: number, px: number) => `${weight} ${Math.max(18, Math.round(px))}px ${FONT}`;
-const hash = (n: number) => {
-  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return x - Math.floor(x);
-};
 
 /** A ripcord hanging from a pulley block: steel cable down to a T-grip (hazard-striped when chosen). */
 function pull(g: G, cx: number, top: number, size: number, drop: number, lit: boolean) {
@@ -206,14 +201,7 @@ export function drawLobby(g: G, s: LobbyView, w: number, h: number, insets: Inse
   g.fillRect(p.x - 4, p.y - 4, p.w + 8, p.h + 8);
   g.fillStyle = '#10151c';
   g.fillRect(p.x, p.y, p.w, p.h);
-  g.save();
-  g.beginPath();
-  g.rect(p.x, p.y, p.w, 6);
-  g.clip();
-  g.fillStyle = '#0b0d12';
-  g.fillRect(p.x, p.y, p.w, 6);
-  for (let x = p.x - 6; x < p.x + p.w; x += 12) poly(g, HAZARD, x, p.y + 6, x + 6, p.y, x + 12, p.y, x + 6, p.y + 6);
-  g.restore();
+  hazardBand(g, p.x, p.y, p.w, 6);
   const oath = s.oaths[s.oath];
   g.fillStyle = ivory;
   g.font = font(800, p.h * 0.3);

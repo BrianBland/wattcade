@@ -5,9 +5,8 @@ import { RECOVERY } from '../sim/archetypes';
 import { createArena, planArenas, suitAt, type ArenaPlan } from '../sim/arena';
 import { buildCourse } from '../sim/course';
 import { createV8, INTERVAL, planDemands } from '../sim/v8';
-import type { Soul } from '../sim/types';
 import { arenaLine, v8Lines } from '../render/v8Debug';
-import { last, LONG, ride, type Ride } from './v8Ride';
+import { last, LONG, opposedHand, ride, type Ride } from './v8Ride';
 
 // RIPCORD v8 step 3 (sim/arena.ts, DESIGN §8; interval Strain, §2 as decided 2026-12-21). The flag is off by default;
 // these rides turn it on with simOpts.v8. Each suppression check is paired with a positive baseline.
@@ -22,7 +21,7 @@ describe('RIPCORD v8 arena plans', () => {
     let mids = 0;
     for (const minutes of [20, 32, 45] as const)
       for (let seed = 1; seed <= 12; seed++) {
-        const course = buildCourse({ minutes, rng: makeRng(seed), unlocks: [] });
+        const course = buildCourse({ minutes, rng: makeRng(seed) });
         const demands = planDemands(course, seed);
         const plans = planArenas(course, (s) => demands.suits[s.index] ?? null, seed);
         expect(planArenas(course, (s) => demands.suits[s.index] ?? null, seed)).toEqual(plans); // deterministic
@@ -53,7 +52,7 @@ describe('RIPCORD v8 arena plans', () => {
   });
 
   it('the plate suit lights at the previous bell (a recovery before it is the reroll window)', () => {
-    const course = buildCourse({ minutes: 32, rng: makeRng(4), unlocks: [] });
+    const course = buildCourse({ minutes: 32, rng: makeRng(4) });
     const demands = planDemands(course, 4);
     const temple = planArenas(course, (s) => demands.suits[s.index] ?? null, 4).find((a) => a.kind === 'temple')!;
     const [p0, p1] = temple.plates;
@@ -157,25 +156,12 @@ describe('RIPCORD v8 arena race', () => {
 describe('RIPCORD v8 Strain on intervals', () => {
   it('VO2 ONs and overs strain whatever their length; the cap binds per rep; ramps stay ≤ 1.5 %/s', () => {
     expect([...INTERVAL].sort()).toEqual(['over', 'vo2on']);
-    const course = buildCourse({ minutes: 32, rng: makeRng(3), unlocks: [] });
+    const course = buildCourse({ minutes: 32, rng: makeRng(3) });
     // A ceiling of 1.17 ×FTP at twice the rep (a 1-minute best for a 30 s over): an over at 1.05 FTP may take 11 %.
     const core = createV8(num(), { course, seed: 1, ftp: 200, capFtp: () => 1.17 });
     const stage = course.stages.find((s) => s.segments.some((g) => g.pace === 'over'))!;
     const seg = stage.segments.find((g) => g.pace === 'over')!;
-    const demand = core.demandOf(stage, stage.start + seg.at + 1)!;
-    const off: Soul = ({ Maw: 'Siren', Siren: 'Maw', Blood: 'Volt', Volt: 'Blood' } as const)[demand];
-    const hand = (t: number) => ({
-      t,
-      at: { stage, sec: t - stage.start, seg, segSec: t - stage.start - seg.at },
-      slots: [off, off, off, off],
-      landed: [true, true, true, true],
-      rank: 'Quartet',
-      aspects: { [off]: 2 },
-      suspended: false,
-      erg: false,
-      ergCap: 1.5,
-      loadFtp: 1.05,
-    });
+    const hand = opposedHand(core, stage, seg, 1.05);
     const t0 = stage.start + seg.at;
     let prev = 0,
       peak = 0;

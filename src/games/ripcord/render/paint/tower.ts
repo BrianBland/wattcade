@@ -261,18 +261,15 @@ function window_(c: Ctx, r: Rng, a: number, b: number, y0: number, y1: number, h
     g.fillStyle = rgba(look.fog, 0.16);
     g.fillRect(a, y0, w, h);
   }
-  const cols = Math.max(2, Math.round(w / (uc * 0.72))),
-    rows = 2;
+  const cols = Math.max(2, Math.round(w / (uc * 0.72)));
   for (let i = 1; i < cols; i++) {
     const x = Math.round(a + (w * i) / cols);
     rect(g, frame, x - 1, y0, 3, h);
     rect(g, lit, x - 1, y0, 1, h);
   }
-  for (let j = 1; j < rows; j++) {
-    const y = Math.round(y0 + (h * j * 0.42) / 1);
-    rect(g, frame, a, y - 1, w, 3);
-    rect(g, lit, a, y - 1, w, 1);
-  }
+  const bar = Math.round(y0 + h * 0.42);
+  rect(g, frame, a, bar - 1, w, 3);
+  rect(g, lit, a, bar - 1, w, 1);
   if (!heart) {
     g.save();
     g.beginPath();
@@ -327,7 +324,7 @@ function lived(c: Ctx, r: Rng, a: number, b: number, y0: number, floor: number, 
         gw = Math.min(w, Math.round(uc * 1.4)),
         x = Math.round(mid - gw / 2),
         y = floor - Math.round(uc * 1.7);
-      grate(g, look, x, y, gw, h, seed);
+      grate(g, look, x, y, gw, h);
       lightAt(c, mid, y + h * 0.7, 1.9, look.hot?.[1] ?? col, 0.7, 'window');
       break;
     }
@@ -641,7 +638,7 @@ export function towerFront(c: Ctx, t: Tower) {
   const top = t.y.length - 1;
   for (let k = 0; k < top; k++) {
     const [ex, dir] = endOf(t, k);
-    if (t.climb[k] === 'stairs') stairs(c, ex, dir, t.y[k], t.y[k + 1], t.slab);
+    if (t.climb[k] === 'stairs') stairs(c, ex, dir, t.y[k], t.y[k + 1]);
   }
   for (let k = 1; k <= top; k++) {
     const [ex, dir] = endOf(t, k - 1); // (its way up comes through at this end)
@@ -750,7 +747,7 @@ function ladder(c: Ctx, x: number, y0: number, y1: number) {
 }
 
 /** An open flight from the floor to the landing at the wall. */
-function stairs(c: Ctx, ex: number, dir: 1 | -1, y0: number, y1: number, slab: number) {
+function stairs(c: Ctx, ex: number, dir: 1 | -1, y0: number, y1: number) {
   const { g, look, uc } = c;
   const xa = ex - dir * (STAIR + LANDING - 0.1),
     xb = ex - dir * (LANDING - 0.1);
@@ -778,7 +775,6 @@ function stairs(c: Ctx, ex: number, dir: 1 | -1, y0: number, y1: number, slab: n
     const [px, py] = at(k);
     rect(g, mix(look.trim[0], look.trim[1], 0.4), px, py - h, 1, h);
   }
-  void slab;
 }
 
 function wall(c: Ctx, x: number, w: number, y0: number, y1: number) {

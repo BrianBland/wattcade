@@ -4,7 +4,7 @@ import type { Rune } from '../sim/types';
 import type { CoachChip } from './coach';
 import { gold, ivory, red } from './art';
 import { artOf, dim, gridBand, inked, label, layerRes, mint, outlined, setFloor, textW, unitAfter, unitsOf } from './hudKit';
-import { bannerOf, deathTitle, digits, focus, HAND_NAMES, healthArt, hudTime, medallionArt, offerOf, offerTray, riteFrames, riteOf, stakesOf, stripArt, type HudState, type HudWorld, type LooseCue, type RiteHint } from './hud';
+import { bannerOf, deathTitle, digits, focus, healthArt, hudTime, medallionArt, offerOf, offerTray, riteFrames, riteOf, stripArt, type HudState, type HudWorld, type RiteHint } from './hud';
 import { REEL_ORDER, type LeanLayout, type Rect } from './layout';
 import { DECK_SS, anySpinning, drawCabinet, gemOf, handPunch, reelLook, type SocketState } from './reels';
 import { deckWash, drawReelWorld } from './reelWorld';
@@ -62,7 +62,7 @@ function part(g: G, a: AskPart, x: number, cy: number, slot: number, on: boolean
 /** What the top says once when it changes: the place on arriving, an arena's phase as it turns (renderer state). */
 const said = { key: '', at: -9 };
 function sayOf(s: HudState, verb: string): { text: string; sub: string } | null {
-  const place = (s.stage as { label?: string }).label ?? s.stage.name;
+  const place = s.stage.label;
   const key = s.stage.index + '|' + verb;
   if (key !== said.key || s.t < said.at) {
     said.key = key;
@@ -79,13 +79,13 @@ function top(g: G, s: HudState, l: LeanLayout, power: number, chip: CoachChip | 
   const h = Math.max(l.ask.y + l.ask.h, l.health.y + l.health.h, l.race.y + l.race.h) + 6;
   const band = artOf(b, { x: 0, y: 0, w: l.W, h });
   const p = topLayer.ensure(band.w + band.x, band.h + band.y, layerRes(g, b, 1));
-  const cue = s.cue as unknown as LooseCue;
-  const easy = cue.kind === 'easy' || (s.seg?.pace ?? cue.seg?.pace) === 'easy';
+  const cue = s.cue;
+  const easy = cue.kind === 'easy' || s.seg.pace === 'easy';
   const ask = askParts(v, cue, power, easy),
     tag = strainTagOf(v),
     next = nextSuits(v),
-    stakes = stakesOf(s),
-    race = raceOf(v, stakes?.blind?.state ?? 'open', s.ready);
+    stakes = s.stakes,
+    race = raceOf(v, stakes.blind?.state ?? 'open', s.ready);
 
   // The pill's parts, measured left to right. Its left end stays put: only the target of a number to move, the tag and
   // the next suit change its length.
@@ -115,9 +115,9 @@ function top(g: G, s: HudState, l: LeanLayout, power: number, chip: CoachChip | 
   const x0 = l.portrait ? l.ask.x : Math.max(l.ask.x, Math.min(l.W / 2 - still / 2, l.ask.x + l.ask.w - full));
   const pill: Rect = { x: x0, y: l.ask.y, w: Math.min(full, l.ask.w), h: l.ask.h };
 
-  if (stakes && (stakes.dying || stakes.health < 0.995)) whole.at = s.t;
+  if (stakes.dying || stakes.health < 0.995) whole.at = s.t;
   else if (s.t < whole.at) whole.at = -9;
-  const hurt = !!stakes && s.t - whole.at < WHOLE_S;
+  const hurt = s.t - whole.at < WHOLE_S;
   if (p) {
     stripArt(p, s, l, b);
     const r = artOf(b, pill);
@@ -130,7 +130,7 @@ function top(g: G, s: HudState, l: LeanLayout, power: number, chip: CoachChip | 
     px(p, r.x + 1, r.y + r.h - 2, 1, 1, rim);
     px(p, r.x + r.w - 2, r.y + r.h - 2, 1, 1, rim);
     if (tag) strainArt(p, artOf(b, { x: x0 + at.tag, y: y - 13, w: 66, h: 26 }), tag, s.t, motion);
-    if (hurt) healthArt(p, s, stakes!, artOf(b, l.health), motion);
+    if (hurt) healthArt(p, s, stakes, artOf(b, l.health), motion);
     if (race) {
       raceArt(p, artOf(b, l.race), race, s.t, motion);
       if (race.arena && !race.text) platesArt(p, artOf(b, l.gap), race);
@@ -152,7 +152,7 @@ function top(g: G, s: HudState, l: LeanLayout, power: number, chip: CoachChip | 
   part(g, ask.rpm, x0 + at.rpm, y, rSlot, cue.on, rTail);
   if (tag) inked(g, tag.text, x0 + at.tag + 33, y - (tag.fill > 0 ? 1 : 0), 19, tag.state === 'slack' ? STEEL[3] : ivory, 60);
 
-  outlined(g, digits((s as unknown as { duration: number }).duration - s.t), l.clock.x, l.clock.y + l.clock.h / 2, 20, ivory, l.clock.w, 'left');
+  outlined(g, digits(s.duration - s.t), l.clock.x, l.clock.y + l.clock.h / 2, 20, ivory, l.clock.w, 'left');
   if (race?.text) {
     const c = race.good === false || race.good === null ? HAZARD : mint;
     const uw = race.unit ? textW(g, race.unit, 18) + 2 : 0,
@@ -208,7 +208,7 @@ function foot(g: G, s: HudState, l: LeanLayout, motion: number) {
   const b = gridBand(l, region.x, region.y);
   const band = artOf(b, region);
   const p = footLayer.ensure(band.w + band.x, band.h + band.y, layerRes(g, b, DECK_SS));
-  const jp = (s as { jackpot?: { at: number; fire: number } | null }).jackpot;
+  const jp = s.jackpot;
   const seals = sealsOf(v, s.hand.name),
     pedal = pedalOf(v),
     rite = riteOf(s);
@@ -278,7 +278,7 @@ function foot(g: G, s: HudState, l: LeanLayout, motion: number) {
   if (s.t - landed > HAND_S && tag?.state !== 'ramp') return;
   const punch = handPunch(s, motion),
     pw = powerOf(v);
-  const text = HAND_NAMES[s.hand.name] ?? s.hand.name;
+  const text = s.hand.name;
   const c = s.hand.name === 'Rainbow' ? ivory : colorOf(s.hand.lead);
   const w1 = textW(g, text, 26),
     w2 = textW(g, pw.text, 20),

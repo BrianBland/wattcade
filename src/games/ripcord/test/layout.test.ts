@@ -3,56 +3,21 @@ import { createGameSession, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
+import type { StakesView } from '../sim/stakes';
 import type { BuildView, Card, Objective, Offer, SnapshotV3Extra } from '../sim/types';
+import { CATALOG } from '../sim/cards';
 import { cathedralCourse } from '../sim/course';
-import { hudCoverage, hudRects, layout, tapAction, COVER, MIN_TEXT_PX, REEL_ORDER, type Layout, type Rect } from '../render/layout';
-import { overlay, timelineBlocks, timelineOf, offerOf, objectiveOf, bannerOf, stakesOf, wardText, type HudState, type StakesView } from '../render/hud';
+import { hudRects, layout, tapAction, COVER, MIN_TEXT_PX, REEL_ORDER, type Layout, type Rect } from '../render/layout';
+import { overlay, timelineBlocks, offerOf, objectiveOf, bannerOf, type HudState } from '../render/hud';
 import { createCoach, COACH_MAX, COACH_TEXT } from '../render/coach';
 import { iconDrawer } from '../render/icons';
+import { recorder } from './recorder';
 
 const INSETS = { top: 0, left: 0, right: 0, bottom: 92 };
 const SIZES = [
   [1180, 820],
   [820, 1180],
 ] as const;
-
-/* A recording 2D context: tracks translate/scale and records every fillText with its CSS-px size and position. */
-type Text = { text: string; px: number; x: number; y: number };
-function recorder(base: number) {
-  const texts: Text[] = [];
-  /** Every fillRect in CSS px (to catch a full-screen veil). */
-  const fills: Rect[] = [];
-  let m = { a: base, d: base, e: 0, f: 0 };
-  const stack: (typeof m)[] = [];
-  const state: Record<string, unknown> = { font: '10px sans-serif', globalAlpha: 1 };
-  const api: Record<string, unknown> = {
-    save: () => stack.push({ ...m }),
-    restore: () => (m = stack.pop() ?? m),
-    translate: (x: number, y: number) => {
-      m = { ...m, e: m.e + m.a * x, f: m.f + m.d * y };
-    },
-    scale: (x: number, y: number) => {
-      m = { ...m, a: m.a * x, d: m.d * y };
-    },
-    fillText: (text: string, x: number, y: number) => {
-      const size = Number(/([\d.]+)px/.exec(String(state.font))?.[1] ?? 0);
-      texts.push({ text, px: size * Math.min(m.a, m.d), x: m.e + m.a * x, y: m.f + m.d * y });
-    },
-    fillRect: (x: number, y: number, w: number, h: number) => {
-      if (Number(state.globalAlpha) > 0) fills.push({ x: m.e + m.a * x, y: m.f + m.d * y, w: m.a * w, h: m.d * h });
-    },
-    measureText: (text: string) => ({
-      width: text.length * Number(/([\d.]+)px/.exec(String(state.font))?.[1] ?? 10) * 0.6,
-    }),
-    createLinearGradient: () => ({ addColorStop() {} }),
-    createRadialGradient: () => ({ addColorStop() {} }),
-  };
-  const g = new Proxy(state, {
-    get: (t, k: string) => (k in api ? api[k] : k in t ? t[k] : () => {}),
-    set: (t, k: string, v) => ((t[k] = v), true),
-  }) as unknown as CanvasRenderingContext2D;
-  return { g, texts, fills };
-}
 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 function disjoint(named: Record<string, Rect>) {
@@ -152,15 +117,14 @@ function extra(s: State, o: Partial<SnapshotV3Extra> = {}): HudState {
     build,
     offer: null,
     mixHole: -1,
-    coach: null,
     ...o,
-  } as HudState;
+  } as unknown as HudState;
 }
 const offer3 = (s: State) =>
   extra(s, { offer: { kind: 'relic', options: relics.slice(0, 3), preselect: 1, until: s.t + 12 } satisfies Offer });
 
 describe('RIPCORD HUD layout', () => {
-  for (const [w, h] of SIZES)
+  for (const [w, h] of [...SIZES, [960, 540]] as const)
     describe(w + '×' + h, () => {
       const l = layout(w, h, INSETS);
       it('keeps chrome slim and everything above the shell HUD', () => {
@@ -181,20 +145,6 @@ describe('RIPCORD HUD layout', () => {
         for (const r of [...Object.values(play(l)), l.deck, l.cabinet, ...l.windows])
           expect(r.y >= l.world.bottom - 1e-6 || r.y + r.h <= l.world.top + 1e-6, 'outside the world band').toBe(true);
       });
-      it('gives the reels the deck: four big windows in diamond order, letters legible', () => {
-        // Z, Y, B, A left to right: the controller diamond read across.
-        expect(REEL_ORDER.map((i) => ['y', 'z', 'a', 'b'][i])).toEqual(['z', 'y', 'b', 'a']);
-        const xs = l.windows.map((w) => w.x);
-        expect([...xs].sort((a, b) => a - b)).toEqual(xs);
-        for (const w of l.windows) {
-          // At least 2.5× the v3 iter-1 window (48 × 53 u) in area, and 80 CSS px tall.
-          expect(w.w * w.h).toBeGreaterThan(2.5 * 48 * 53);
-          expect(w.h * l.scale).toBeGreaterThanOrEqual(80);
-          expect(w.y).toBeGreaterThanOrEqual(l.deck.y);
-          expect(w.y + w.h).toBeLessThanOrEqual(l.deck.y + l.deck.h);
-        }
-        REEL_ORDER.forEach((socket, k) => expect(l.reels[socket]).toBe(l.windows[k]));
-      });
       it('never overlaps two HUD parts', () => {
         expect(disjoint(play(l))).toEqual([]);
         for (const n of [2, 3]) {
@@ -210,6 +160,21 @@ describe('RIPCORD HUD layout', () => {
             }),
           ).toEqual([]);
         }
+      });
+      if (h < 600) return; // a small window: only the bounds and the overlaps hold there
+      it('gives the reels the deck: four big windows in diamond order, letters legible', () => {
+        // Z, Y, B, A left to right: the controller diamond read across.
+        expect(REEL_ORDER.map((i) => ['y', 'z', 'a', 'b'][i])).toEqual(['z', 'y', 'b', 'a']);
+        const xs = l.windows.map((w) => w.x);
+        expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+        for (const w of l.windows) {
+          // At least 2.5× the v3 iter-1 window (48 × 53 u) in area, and 80 CSS px tall.
+          expect(w.w * w.h).toBeGreaterThan(2.5 * 48 * 53);
+          expect(w.h * l.scale).toBeGreaterThanOrEqual(80);
+          expect(w.y).toBeGreaterThanOrEqual(l.deck.y);
+          expect(w.y + w.h).toBeLessThanOrEqual(l.deck.y + l.deck.h);
+        }
+        REEL_ORDER.forEach((socket, k) => expect(l.reels[socket]).toBe(l.windows[k]));
       });
       it('docks the card tray over the skyline: the world stays lit and the standing hero clear', () => {
         const band = (l.world.bottom - l.world.top) * l.scale;
@@ -276,7 +241,7 @@ describe('RIPCORD HUD layout', () => {
         overlay(g, snaps[1], l, 200, 1, null);
         const all = texts.map((t) => t.text).join(' | ');
         expect(all).toContain(((snaps[1].stage as { label?: string }).label ?? snaps[1].stage.name).toUpperCase());
-        for (const gone of ['DRAW POOL', 'DISCARDED', 'CHAIN ×0', 'PTS', snaps[1].hand.passive.toUpperCase()])
+        for (const gone of ['DRAW POOL', 'DISCARDED', 'CHAIN ×0', 'PTS'])
           expect(all).not.toContain(gone);
         // One clock: the stage's time left. No live watts or rpm: the shell's bar shows them.
         expect(new Set(texts.filter((t) => /\d:\d\d/.test(t.text)).map((t) => t.text)).size).toBe(1); // (inked text draws twice)
@@ -297,16 +262,15 @@ describe('RIPCORD HUD diet', () => {
   it('covers at most 24 % of the screen in landscape, measured over every painted rectangle', () => {
     for (const [w, h] of sizes) {
       const l = layout(w, h, INSETS);
-      const cover = hudCoverage(l);
+      const cover = l.chrome;
       expect(cover, w + '×' + h).toBeLessThanOrEqual(COVER + 1e-9);
       // The rectangles are the whole story: two bands, nothing in the world between them.
       expect(hudRects(l)).toHaveLength(2);
-      expect(cover).toBeCloseTo((l.world.top + l.deck.h) / l.H, 9);
     }
     // Portrait (iPad 820 × 1180 over the shell bar): at most 26 % (it was 33 % before the v3 iter-3 diet).
-    expect(hudCoverage(layout(820, 1180, INSETS))).toBeLessThanOrEqual(0.26);
+    expect(layout(820, 1180, INSETS).chrome).toBeLessThanOrEqual(0.26);
     // For the record: 1180 × 820 is 23.9 % (iteration 1 covered ~33 % plus floating cards).
-    expect(hudCoverage(layout(1180, 820, INSETS))).toBeGreaterThan(0.2);
+    expect(layout(1180, 820, INSETS).chrome).toBeGreaterThan(0.2);
   });
 });
 
@@ -333,9 +297,8 @@ describe('RIPCORD effort timeline', () => {
   });
   it('falls back to the course window, and the current block is the cue the sim judges', () => {
     for (const s of snaps) {
-      const tl = timelineOf(s);
-      expect(tl).toEqual(cathedralCourse.window(s.t, 120));
-      const now = timelineBlocks(tl, s.t, l.timeline).filter((b) => b.now);
+      expect(s.timeline).toEqual(cathedralCourse.window(s.t, 120));
+      const now = timelineBlocks(s.timeline, s.t, l.timeline).filter((b) => b.now);
       expect(now).toHaveLength(1);
       expect(now[0].label).toBe(s.cue.seg.label);
     }
@@ -348,10 +311,6 @@ describe('RIPCORD HUD fields', () => {
     const live = snaps.find((s) => s.offer)!;
     expect(live).toBeDefined();
     expect(offerOf(live)!.options.map((o) => o.name)).toEqual(live.offer!.options.map((o) => o.name));
-    const draft = { options: ['Kennel', 'Copper'], until: 9, rare: true };
-    const legacy = offerOf({ ...snaps[0], offer: null, draft } as unknown as HudState)!;
-    expect(legacy.options.map((o) => o.name)).toEqual(draft.options);
-    expect(legacy.preselect).toBe(1);
     expect(offerOf(offer3(snaps[0]))!.options).toHaveLength(3);
     expect(objectiveOf(extra(snaps[0]))).toEqual(objective);
     const boss = snaps.find((s) => s.stage.boss && !s.dead)!;
@@ -359,7 +318,7 @@ describe('RIPCORD HUD fields', () => {
     // v6: on a ride with blinds the War Temple is fought through its heart toll, never "Slay in the push"
     const story = { ...boss, stakes: { temple: { layers: 1, max: 6, stripped: [] } } } as unknown as HudState;
     expect(objectiveOf(story)).toBeNull();
-    expect(objectiveOf(snaps[0])?.verb).toBe('Jack the antennas'); // the sim's set-piece objective (W1-C)
+    expect(objectiveOf(snaps[0])?.verb).toBe('Jack the antennas'); // the sim's set-piece objective
     expect(objectiveOf({ ...snaps[0], objective: null })).toBeNull();
     // Elites meter their own armor from the boss view.
     const elite = { ...snaps[0], objective: null, stage: { ...snaps[0].stage, boss: 'kennelmaster' }, boss: { id: 'kennelmaster', armor: 0.25 } } as unknown as HudState;
@@ -368,26 +327,9 @@ describe('RIPCORD HUD fields', () => {
   it('teaches no rules with banners', () => {
     expect(bannerOf({ ...snaps[0], banner: '' } as HudState)).toBeNull();
   });
-  it('draws a badge for every catalog icon from the concept sheet', () => {
-    for (const id of [
-      'rusted-rosary',
-      'bent-halo',
-      'tithe-box',
-      'gravedigger-shovel',
-      'crooked-die',
-      'martyrs-nail',
-      'glass-reliquary',
-      'stray-dog',
-      'censer-chain',
-      'weathervane',
-      'lantern-of-ash',
-      'debt-ledger',
-      'wolf-collar',
-      'ninth-wound',
-      'thunderhead',
-      'hubcap-halo',
-    ])
-      expect(iconDrawer(id), id).not.toBeNull();
+  it('draws a badge for every catalog icon', () => {
+    // (the repeatable thinning cards wear their letter)
+    for (const c of CATALOG) if (!c.repeatable) expect(iconDrawer(c.icon), c.icon).not.toBeNull();
     expect(iconDrawer('zzz')).toBeNull();
   });
 });
@@ -410,8 +352,6 @@ describe('RIPCORD coach', () => {
     expect(c.next({ ...base, lastSlot: 2, pending: true, busy: true })?.text).toBe(COACH_TEXT.rip);
     c.next({ ...base, lastSlot: 2, pending: false });
     expect(c.next({ ...base, lastSlot: 2, pending: true })).toBeNull();
-    // A sim-provided line wins, capped at 24 characters.
-    expect(c.next({ ...base, coach: 'x'.repeat(40) })?.text).toHaveLength(COACH_MAX);
   });
 });
 
@@ -423,11 +363,16 @@ describe('RIPCORD stakes HUD (v4)', () => {
     healAt: -1,
     run: 2,
     deaths: 1,
+    cleared: 0,
+    temple: { layers: 1, max: 6, stripped: [] },
+    last: null,
+    ending: null,
+    endedAt: null,
     dying: null,
-    blind: { district: 1, name: 'Antenna toll', toll: 500, dealt: 340, ward: { soul: 'Siren', rule: 'cancel' }, endsAt: base.t + 40, state: 'open' },
+    blind: { district: 1, name: 'Antenna toll', toll: 500, dealt: 340, ward: { soul: 'Siren', rule: 'cancel' }, endsAt: base.t + 40, state: 'open', layer: '' },
     ...o,
   });
-  const withStakes = (st: StakesView | null, fx: State['fx'] = base.fx) => ({ ...extra(base), stakes: st, fx }) as unknown as HudState;
+  const withStakes = (st: StakesView, fx: State['fx'] = base.fx) => ({ ...extra(base), stakes: st, fx }) as unknown as HudState;
   const draw = (s: HudState, l: Layout) => {
     const { g, texts } = recorder(l.scale);
     overlay(g, s, l, 200, 1, null);
@@ -440,7 +385,7 @@ describe('RIPCORD stakes HUD (v4)', () => {
       expect(inside(l.health, l.status)).toBe(true);
       expect(inside(l.toll, l.objective)).toBe(true);
       for (const r of [l.health, l.toll]) expect(r.y + r.h).toBeLessThanOrEqual(l.world.top);
-      for (const st of [stakes(), stakes({ dying: { at: base.t - 0.3, cause: 'health', until: base.t + 1 }, health: 0 }), stakes({ blind: null })]) {
+      for (const st of [stakes(), stakes({ dying: { at: base.t - 0.3, until: base.t + 1 }, health: 0 }), stakes({ blind: null })]) {
         const texts = draw(withStakes(st), l);
         for (const t of texts) {
           expect(t.px, t.text).toBeGreaterThanOrEqual(MIN_TEXT_PX);
@@ -450,7 +395,7 @@ describe('RIPCORD stakes HUD (v4)', () => {
         }
       }
     });
-  it('names the blind, its toll and its ward; hides everything without the seam', () => {
+  it('names the blind, its toll and its ward', () => {
     const l = layout(1180, 820, INSETS);
     // Without a set-piece objective the blind's name and toll ride the row above the meter (with one, its count does).
     const open = draw({ ...withStakes(stakes()), objective: null } as HudState, l)
@@ -459,17 +404,10 @@ describe('RIPCORD stakes HUD (v4)', () => {
     expect(open).toContain('340/500');
     expect(open).toContain('ANTENNA TOLL');
     expect(draw(withStakes(stakes()), l).map((t) => t.text).join(' | ')).toContain('2/5');
-    expect(wardText(stakes().blind!.ward)).toBe('Siren cancels');
-    expect(wardText({ soul: 'Blood', rule: 'double' })).toBe('Blood ×2');
-    // Without the stakes seam nothing of it shows (the positive case above shows it does draw).
-    expect(stakesOf({ ...base, stakes: undefined } as unknown as HudState)).toBeNull();
-    const none = draw({ ...withStakes(null), objective: null } as HudState, l).map((t) => t.text).join(' | ');
-    expect(none).not.toContain('340/500');
-    expect(none).not.toContain('HANGED');
   });
   it('plays the hanged beat and the new run: banner and title over the world', () => {
     const l = layout(1180, 820, INSETS);
-    const dying = stakes({ health: 0, dying: { at: base.t - 0.4, cause: 'health', until: base.t + 0.6 } });
+    const dying = stakes({ health: 0, dying: { at: base.t - 0.4, until: base.t + 0.6 } });
     expect(bannerOf(withStakes(dying))?.text).toBe('Hanged · run 2 lost');
     const titles = draw(withStakes(dying), l).map((t) => t.text);
     expect(titles).toContain('HANGED');

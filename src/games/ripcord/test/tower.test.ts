@@ -176,16 +176,15 @@ describe('RIPCORD towers: the run folded into floors', () => {
 });
 
 type Seen = { x: number; y: number; dead: boolean; door: boolean; inView: boolean };
-/** Ride [from, to] s with every tick drawn: his place, the shot and the mob as painted. */
-function ride(o: { seed: number; from?: number; to: number; v8?: boolean }) {
-  const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: o.seed, simOpts: { minutes: 32, v8: o.v8 ?? true, ...(o.v8 === false ? {} : { autopilot: 'boost' }) } });
+/** Ride to `to` s on seed 3 with every tick drawn: his place, the shot and the mob as painted. */
+function ride(o: { to: number; v8?: boolean }) {
+  const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 32, v8: o.v8 ?? true, ...(o.v8 === false ? {} : { autopilot: 'boost' }) } });
   const d = createDirector();
-  s.step((o.from ?? 0) * 30);
   const shots: Array<{ t: number; f: DirFrame; hero: { x: number; y: number }; cam: number; run: number; foes: Map<number, Seen>; st: State }> = [];
-  for (let k = 0; k < (o.to - (o.from ?? 0)) * 30; k++) {
+  for (let k = 0; k < o.to * 30; k++) {
     s.step(1);
     const st = s.sim.snapshot() as State;
-    const f = d.frame(st as never, st.t, { dt: 1 / 30, motion: 1, view: WIDE });
+    const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view: WIDE });
     const m = (x: number) => (f.turn?.flip ? 2 * f.turn.cx - x : x);
     const cam = m(f.camera.x),
       half = WIDE.w / 2 / f.camera.zoom;
@@ -198,7 +197,7 @@ function ride(o: { seed: number; from?: number; to: number; v8?: boolean }) {
 }
 
 describe('RIPCORD towers: a ride through them', () => {
-  const { shots, folds } = ride({ seed: 3, to: 470 });
+  const { shots, folds } = ride({ to: 470 });
   const inside = shots.filter((s) => s.f.turn && !s.f.room);
 
   it('spends a good share of the way in them, by every way up and down', () => {
@@ -276,12 +275,12 @@ describe('RIPCORD towers: a ride through them', () => {
     for (const s of inside) {
       expect(s.st.stage.boss ?? null, `a boss at ${s.t.toFixed(1)}`).toBeNull();
     }
-    const [kennelmaster] = shots.filter((s) => (s.st.stage as { nextBoss?: string }).nextBoss);
+    const [kennelmaster] = shots.filter((s) => s.st.stage.nextBoss);
     expect(kennelmaster).toBeTruthy();
   });
 
   it('leaves a ride without the new rules on the ground', () => {
-    const old = ride({ seed: 3, to: 90, v8: false });
+    const old = ride({ to: 90, v8: false });
     expect(old.folds).toHaveLength(0);
     expect(old.shots.every((s) => !s.f.turn && !s.f.ground && !s.f.doors && !s.f.hero.cord)).toBe(true);
   });

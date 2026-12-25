@@ -13,22 +13,15 @@ const MAX = 1600;
 const cache = new Map<string, Sprite | Half>();
 const ROT = 16;
 
-function canvasOf(p: Pix, rgba: Uint8ClampedArray): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = p.w;
-  c.height = p.h;
-  const g = c.getContext('2d')!;
-  g.putImageData(new ImageData(rgba as unknown as Uint8ClampedArray<ArrayBuffer>, p.w, p.h), 0, 0);
-  return c;
+/** Make room in a full cache: the oldest `n` go. */
+function trim(m: Map<string, unknown>, n: number) {
+  for (const k of m.keys()) {
+    m.delete(k);
+    if (--n <= 0) break;
+  }
 }
 function remember<T extends Sprite>(key: string, s: T): T {
-  if (cache.size >= MAX) {
-    let n = 0;
-    for (const k of cache.keys()) {
-      cache.delete(k);
-      if (++n >= 120) break;
-    }
-  }
+  if (cache.size >= MAX) trim(cache, 120);
   cache.set(key, s);
   return s;
 }
@@ -44,7 +37,7 @@ export function foeSprite(look: Look, o: Pose, u: number, flash = false, ally = 
   const hit = cache.get(key);
   if (hit) return hit;
   const p = paintFoe(look, o, r);
-  return remember(key, { c: canvasOf(p, p.finish(flash, ally ? allyMap : undefined)), ax: p.ax, ay: p.ay, w: p.w, h: p.h });
+  return remember(key, { c: canvasRGBA(p.finish(flash, ally ? allyMap : undefined), p.w, p.h), ax: p.ax, ay: p.ay, w: p.w, h: p.h });
 }
 
 /**
@@ -63,7 +56,7 @@ export function foeHalf(look: Look, o: Pose, u: number, angle: number, midY: num
   const nx = Math.sin(a),
     ny = -Math.cos(a);
   const s = p.split(nx, ny, p.ax, p.ay - midY * r, side, face);
-  return remember(key, { c: canvasOf(s.pix, s.pix.finish()), ax: p.ax, ay: p.ay, w: p.w, h: p.h, px: s.px, py: s.py });
+  return remember(key, { c: canvasRGBA(s.pix.finish(), p.w, p.h), ax: p.ax, ay: p.ay, w: p.w, h: p.h, px: s.px, py: s.py });
 }
 
 /** A gore piece pre-rotated to the nearest of 16 angles. */
@@ -76,7 +69,7 @@ export function bitSprite(bit: Bit, u: number, a: number, v = 0): Sprite {
   const half = Math.ceil(BIT_R[bit] * r * 1.45) + 2;
   const p = new Pix(half * 2, half * 2, half, half, r);
   paintBit(p, bit, (q / ROT) * Math.PI * 2, v);
-  return remember(key, { c: canvasOf(p, p.finish()), ax: half, ay: half, w: p.w, h: p.h });
+  return remember(key, { c: canvasRGBA(p.finish(), p.w, p.h), ax: half, ay: half, w: p.w, h: p.h });
 }
 
 export function releaseFoeSprites(): void {
@@ -100,23 +93,15 @@ function resampled(name: string, raw: NonNullable<ReturnType<typeof rawArt>>, u:
   const key = `${Math.round(u)}|${name}|${mode}`;
   let r = rs.get(key);
   if (!r) {
-    if (rs.size > 400) {
-      let n = 0;
-      for (const k of rs.keys()) {
-        rs.delete(k);
-        if (++n >= 60) break;
-      }
-    }
+    if (rs.size > 400) trim(rs, 60);
     r = resample(raw, u / raw.ref, mode, true, name);
     rs.set(key, r);
   }
   return r;
 }
 
-/** A cutout body/part at stage scale (null until the art has loaded). `ax` may be overridden (frame alignment). */
+/** A cutout body/part at stage scale (null until the art has loaded). */
 export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Sprite | null {
-  // v4 commons have one cutout and swing it as a puppet; an old `<look>-attack` name gets the idle art
-  if (name.endsWith('-attack') && !rawArt(name)) name = `${name.slice(0, -7)}-idle`;
   const raw = rawArt(name);
   if (!raw) return null;
   const key = `${check(u)}|A|${name}|${mode}`;
@@ -228,12 +213,10 @@ export function partSprite(name: string, i: number, u: number, mode: ArtMode = '
         for (const j of [k - 1, k + 1, k - W, k + W])
           if (!mine[j] && r.data[j * 4 + 3] === 255) {
             seam[k] = 1;
-            if (r.data[j * 4 + 3] === 255) {
-              o[j * 4] = 60;
-              o[j * 4 + 1] = 4;
-              o[j * 4 + 2] = 20;
-              o[j * 4 + 3] = 254;
-            }
+            o[j * 4] = 60;
+            o[j * 4 + 1] = 4;
+            o[j * 4 + 2] = 20;
+            o[j * 4 + 3] = 254;
           }
       }
     for (let y = 1; y < H - 1; y++)

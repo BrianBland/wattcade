@@ -1,6 +1,6 @@
 import { readAll } from '../../../core/tuning';
-import { isCompound, PARENTS } from './souls';
-import type { Enemy, Rune, Soul, Strike } from './types';
+import { parentsOf } from './souls';
+import type { Enemy, Num, Strike } from './types';
 
 // Strike forms (v4, pure): the hand's rune changes what an attack does, not only its power.
 //   Maw   = lunging jaws: several bites on the closest foes (sustain: its kills devour).
@@ -10,7 +10,7 @@ import type { Enemy, Rune, Soul, Strike } from './types';
 // A compound blends its parents (Frenzy bites that bleed, Grinder bites that arc, Banshee rings
 // that bleed, Feedback arcs that stun and shove). combat.ts applies the hits; armor rules stay there.
 
-export type FormTuning = {
+type FormTuning = {
   /** Screens from the hero the jaws reach; bites per point of power. */
   mawReach: number;
   mawBites: number;
@@ -43,9 +43,7 @@ export const FORM_DEFAULTS: FormTuning = {
 };
 
 /** One foe hit by a form: damage now, a wound, a stun, a shove back (screens). */
-export type FormHit = { e: Enemy; dmg: number; bleed?: boolean; stun?: boolean; push?: number };
-
-const shapes = (form: Rune): readonly Soul[] => (isCompound(form) ? PARENTS[form] : [form]);
+type FormHit = { e: Enemy; dmg: number; bleed?: boolean; stun?: boolean; push?: number };
 
 /**
  * Who a strike hits and how. `foes` are the live hostile, non-prop foes; `heroX` the hero's screen x.
@@ -59,7 +57,7 @@ export function formHits(s: Pick<Strike, 'soul' | 'form' | 'power' | 'tags'>, fo
   // A tag-only strike (no power: a stun, a wound, a thrall) keeps the plain reach: the front 20 (Maw: none), wide +2.
   if (power <= 0)
     return near.slice(0, (s.soul === 'Maw' ? 0 : 20) + (wide ? 2 : 0)).map((e) => ({ e, dmg: 0, bleed: s.soul === 'Blood' }));
-  const parts = shapes(s.form ?? s.soul);
+  const parts = parentsOf(s.form ?? s.soul);
   const blend = parts.length > 1;
   const share = blend ? 0.6 : 1; // a compound's two shapes each carry 60%: a little more than one alone
   const hits = new Map<Enemy, FormHit>();
@@ -110,7 +108,6 @@ export function formHits(s: Pick<Strike, 'soul' | 'form' | 'power' | 'tags'>, fo
   return [...hits.values()];
 }
 
-type Num = (k: string, d: number, lo: number, hi: number, step: number) => () => number;
 /** The form tunables (`ripcord.mawReach`, …), read live each strike. */
 export function readForms(num: Num): () => FormTuning {
   const d = FORM_DEFAULTS;

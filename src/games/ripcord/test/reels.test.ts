@@ -17,7 +17,6 @@ const reel = (over: Partial<Reel> = {}): Reel => ({
   strip: [],
   land: runesFor(0.9),
   stake: 0,
-  decay: 3.2,
   ...over,
 });
 
@@ -266,7 +265,7 @@ describe('RIPCORD reel audio', () => {
   it('ticks per rune (thinned in the blur), clunks on the stop and chords a completed set', async () => {
     const { reelNotes } = await import('../render/reelAudio');
     const land = runesFor(1.45);
-    const r = reel({ stop: 11.45, land, stake: 3, match: 'Maw', decay: 4, strip: stripFor({ id: 3, from: 'Siren', target: 'Maw', land, pool: SOULS, match: 'Maw' }) });
+    const r = reel({ stop: 11.45, land, stake: 3, match: 'Maw', strip: stripFor({ id: 3, from: 'Siren', target: 'Maw', land, pool: SOULS, match: 'Maw' }) });
     const plain = reelNotes({ ...r, stake: 0 }, r.start, 1);
     const ticks = plain.filter((n) => n.wave === 'noise' && n.q === 9).map((n) => n.at!);
     expect(ticks.length).toBeGreaterThan(8);

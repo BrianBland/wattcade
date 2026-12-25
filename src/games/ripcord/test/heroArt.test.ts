@@ -7,7 +7,6 @@ import hero from '../render/rig/art/hero-mj.json';
 import fx from '../render/rig/art/fx.json';
 import { RIG } from '../render/rig/heroPose';
 import ink from '../render/rite/art/ink.json';
-import { POSES } from '../render/rite/inkAtlas';
 
 const ART = join(__dirname, '..', 'render', 'rig', 'art');
 /** PNG width and height from the IHDR chunk. */
@@ -36,9 +35,8 @@ describe('ripcord hero art', () => {
     checkAtlas(fx, 'fx.png');
   });
 
-  it("packs the Rite's ink atlas (tools/ripcord-art/rite.py): every afterimage pose with its feet, every ink FX", () => {
+  it("packs the Rite's ink atlas (tools/ripcord-art/rite.py)", () => {
     checkAtlas(ink, 'ink.png', join(__dirname, '..', 'render', 'rite', 'art'));
-    for (const p of POSES) expect(ink.parts[p].pivots).toHaveProperty('b');
     for (const n of ['slash2', 'slash3', 'splat1', 'splat2', 'feathers', 'ash', 'pillar', 'crescent']) expect(ink.parts).toHaveProperty(n);
   });
 

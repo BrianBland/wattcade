@@ -27,12 +27,14 @@ export type View = {
   cx: number;
   cy: number;
   toScreen: (x: number, y: number) => [number, number];
-  /** World x range visible on the stage (with a margin). */
+  /** World x range visible on the stage, and the world y of its top edge. */
   x0: number;
   x1: number;
-  y0: number;
   y1: number;
 };
+
+const mapping = (s: Stage, u: number, ox: number, oy: number, toScreen: View['toScreen']): View =>
+  ({ u, ox, oy, cx: s.w / 2, cy: playH(s) / 2, toScreen, x0: -ox / u, x1: (s.w - ox) / u, y1: oy / u });
 
 /** Height of the play area in art px (the part of the stage above the HUD inset). */
 export const playH = (s: Stage) => Math.max(8, s.h - Math.round(s.insetBottom / s.px));
@@ -41,23 +43,9 @@ export const playH = (s: Stage) => Math.max(8, s.h - Math.round(s.insetBottom / 
  *  integer offsets (tiles, plates, chunk caches) moves in lockstep with no sub-pixel crawl. */
 export function viewOf(s: Stage, cam: Pick<Camera, 'x' | 'y' | 'zoom'>): View {
   const u = cam.zoom / s.px;
-  const cx = s.w / 2,
-    cy = playH(s) / 2;
-  const ox = Math.round(cx - cam.x * u),
-    oy = Math.round(cy + cam.y * u);
-  const toScreen = (x: number, y: number): [number, number] => [ox + x * u, oy - y * u];
-  return {
-    u,
-    ox,
-    oy,
-    cx,
-    cy,
-    toScreen,
-    x0: (0 - ox) / u,
-    x1: (s.w - ox) / u,
-    y0: (oy - s.h) / u,
-    y1: oy / u,
-  };
+  const ox = Math.round(s.w / 2 - cam.x * u),
+    oy = Math.round(playH(s) / 2 + cam.y * u);
+  return mapping(s, u, ox, oy, (x, y) => [ox + x * u, oy - y * u]);
 }
 
 /** Stage point the final blit zooms about: him. */
@@ -67,22 +55,10 @@ export const pullAt = (f: { hero: { x: number; y: number } }, toScreen: (x: numb
 export function viewFrom(s: Stage, toScreen: (x: number, y: number) => [number, number]): View {
   const [ox, oy] = toScreen(0, 0);
   const [x1] = toScreen(1, 0);
-  const u = x1 - ox;
-  return {
-    u,
-    ox,
-    oy,
-    cx: s.w / 2,
-    cy: playH(s) / 2,
-    toScreen,
-    x0: (0 - ox) / u,
-    x1: (s.w - ox) / u,
-    y0: (oy - s.h) / u,
-    y1: oy / u,
-  };
+  return mapping(s, x1 - ox, ox, oy, toScreen);
 }
 
-export type StageLayers = {
+type StageLayers = {
   under?: (g: CanvasRenderingContext2D) => void;
   /** v6 sprite layer: drawn at the target's full resolution after the stage, in the same shake, roll and zoom, with a
    *  transform mapping 1 unit to 1 stage art px (the actors at 1 CSS px per art px: run/sprites.ts). */
@@ -101,7 +77,7 @@ export interface PixelStage {
   /** Blit the buffer to `target` covering (x, y, w, h) CSS px, nearest-neighbour, with the camera's shake (screen
    *  px) and roll. The caller's transform applies (pass its DPR transform). `layers.under` draws at the target's full
    *  resolution before the stage, with a transform mapping 1 unit to 1 stage art px. */
-  present(target: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, cam?: Partial<Camera>, layers?: StageLayers): void;
+  present(target: CanvasRenderingContext2D, x: number, y: number, cam?: Partial<Camera>, layers?: StageLayers): void;
   dispose(): void;
 }
 
@@ -137,33 +113,25 @@ export function createPixelStage(): PixelStage {
       g.clearRect(0, 0, canvas.width, canvas.height);
       return g;
     },
-    present(target, x, y, w, h, cam, layers) {
+    present(target, x, y, cam, layers) {
       const sx = cam?.shakeX ?? 0,
-        sy = cam?.shakeY ?? 0,
-        roll = cam?.roll ?? 0;
+        sy = cam?.shakeY ?? 0;
       const smooth = target.imageSmoothingEnabled;
       const dw = stage.w * stage.px,
         dh = stage.h * stage.px;
       target.save();
-      let k = 1;
-      if (roll) {
-        target.translate(x + w / 2 + sx, y + h / 2 + sy);
-        target.rotate(roll);
-        // a rolled frame overscans a little so its corners stay covered
-        k = 1 + Math.abs(roll) * 1.2;
-        target.translate((-dw * k) / 2, (-dh * k) / 2);
-      } else target.translate(Math.round(x + sx), Math.round(y + sy));
+      target.translate(Math.round(x + sx), Math.round(y + sy));
       if (layers?.under) {
         target.save();
-        target.scale(stage.px * k, stage.px * k);
+        target.scale(stage.px, stage.px);
         layers.under(target);
         target.restore();
       }
       target.imageSmoothingEnabled = false;
-      target.drawImage(canvas, 0, 0, dw * k, dh * k);
+      target.drawImage(canvas, 0, 0, dw, dh);
       if (layers?.over) {
         target.save();
-        target.scale(stage.px * k, stage.px * k);
+        target.scale(stage.px, stage.px);
         target.imageSmoothingEnabled = false;
         layers.over(target);
         target.restore();

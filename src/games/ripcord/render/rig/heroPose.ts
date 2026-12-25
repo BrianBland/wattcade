@@ -19,8 +19,6 @@ export const RIG = {
   upper: 0.2,
   fore: 0.2,
   torso: 0.23,
-  /** Neck to the hood's peak. */
-  hood: 0.3,
   /** Grip (front hand) to blade tip, and to the pommel hand. */
   blade: 1.452,
   pommel: 0.141,
@@ -87,13 +85,11 @@ export type Pose = {
   twist: number;
   /** The same for the hips (they lead the shoulders: open first, so the body swings the sword). */
   hipTw: number;
-  /** Knee bend direction: +1 knees forward (running), -1 back (kneeling kick). */
-  knee: number;
   /** Cape billow/lift 0..1 (air, speed) for the secondary sim. */
   billow: number;
 };
 const KEYS = Object.keys({
-  hipX: 0, hipY: 0, lean: 0, head: 0, fnX: 0, fnY: 0, ffX: 0, ffY: 0, gX: 0, gY: 0, sword: 0, hands: 0, hX: 0, hY: 0, spin: 0, twist: 0, hipTw: 0, knee: 0, billow: 0,
+  hipX: 0, hipY: 0, lean: 0, head: 0, fnX: 0, fnY: 0, ffX: 0, ffY: 0, gX: 0, gY: 0, sword: 0, hands: 0, hX: 0, hY: 0, spin: 0, twist: 0, hipTw: 0, billow: 0,
 } satisfies Pose) as (keyof Pose)[];
 
 export function blendPose(a: Pose, b: Pose, k: number, out: Pose = { ...a }): Pose {
@@ -103,7 +99,7 @@ export function blendPose(a: Pose, b: Pose, k: number, out: Pose = { ...a }): Po
 
 const STAND: Pose = {
   hipX: 0, hipY: RIG.hipY, lean: 0.05, head: -0.05, fnX: 0.1, fnY: -RIG.sole, ffX: -0.1, ffY: -RIG.sole,
-  gX: -0.12, gY: 0.32, sword: PI - 0.16, hands: 0, hX: 0.06, hY: 0.3, spin: 0, twist: 0, hipTw: 0, knee: 1, billow: 0.1,
+  gX: -0.12, gY: 0.32, sword: PI - 0.16, hands: 0, hX: 0.06, hY: 0.3, spin: 0, twist: 0, hipTw: 0, billow: 0.1,
 };
 
 /** Sword angle pointing back with its tip `h` above the ground from a grip at absolute height `gy` (y down). */
@@ -175,7 +171,7 @@ function runPose(move: Move, dist: number, speed: number): Pose {
     fnX: nx, fnY: ny, ffX: fx, ffY: fy,
     gX, gY, sword, hands: 0,
     // The free arm pumps opposite the near leg.
-    hX: 0.08 + 0.16 * Math.cos(2 * PI * phi), hY: 0.24 - 0.06 * Math.sin(2 * PI * phi), spin: 0, twist: 0, hipTw: 0, knee: 1, billow: sprint ? 0.9 : 0.6,
+    hX: 0.08 + 0.16 * Math.cos(2 * PI * phi), hY: 0.24 - 0.06 * Math.sin(2 * PI * phi), spin: 0, twist: 0, hipTw: 0, billow: sprint ? 0.9 : 0.6,
   };
 }
 
@@ -192,7 +188,7 @@ function airPose(hero: HeroPose): Pose {
         ...base, hipY: RIG.hipY - 0.02, lean: mix(0.35, 0.15, tuck), head: -0.15,
         fnX: mix(0.02, 0.16, tuck), fnY: mix(-0.0, -0.24, tuck), ffX: mix(-0.22, -0.02, tuck), ffY: mix(-0.06, -0.16, tuck),
         gX: mix(-0.1, -0.12, tuck), gY: mix(0.22, -0.18, tuck), sword: mix(trail(-0.2, 0.2), PI + 0.89, tuck), hands: tuck,
-        hX: 0.1, hY: 0.1, knee: 1,
+        hX: 0.1, hY: 0.1,
       };
     }
     case 'flip':
@@ -203,7 +199,7 @@ function airPose(hero: HeroPose): Pose {
         ...base, hipY: mix(RIG.hipY, RIG.hipY + 0.12, t), lean: mix(0.2, 0.9, t), head: mix(-0.1, 0.3, t),
         fnX: mix(0.1, 0.18, t), fnY: mix(-0.1, -0.36, t), ffX: mix(-0.06, 0.1, t), ffY: mix(-0.06, -0.3, t),
         gX: mix(-0.1, 0.06, t), gY: mix(0.2, 0.1, t), sword: mix(trail(-0.2, 0.2), PI + 0.35, t), hands: t,
-        hX: 0.12, hY: 0.1, knee: 1,
+        hX: 0.12, hY: 0.1,
       };
     }
     case 'double': {
@@ -212,7 +208,7 @@ function airPose(hero: HeroPose): Pose {
       return {
         ...base, hipY: RIG.hipY - 0.02, lean: 0.1 - 0.15 * kick, head: -0.2,
         fnX: mix(0.12, 0.06, kick), fnY: mix(-0.2, 0.02, kick), ffX: mix(-0.04, 0.18, kick), ffY: mix(-0.2, -0.34, kick),
-        gX: -0.06, gY: mix(-0.1, -0.3, kick), sword: mix(PI + 0.84, PI + 1.24, kick), hands: 1, hX: 0.1, hY: -0.2, knee: 1,
+        gX: -0.06, gY: mix(-0.1, -0.3, kick), sword: mix(PI + 0.84, PI + 1.24, kick), hands: 1, hX: 0.1, hY: -0.2,
       };
     }
     case 'fall':
@@ -222,7 +218,7 @@ function airPose(hero: HeroPose): Pose {
       const fall: Pose = {
         ...base, hipY: RIG.hipY, lean: mix(0.15, 0.05, reach), head: -0.12,
         fnX: mix(0.14, 0.1, reach), fnY: mix(-0.2, -0.04, reach), ffX: mix(-0.06, -0.14, reach), ffY: mix(-0.24, -0.1, reach),
-        gX: -0.18, gY: mix(0.05, 0.12, reach), sword: mix(PI + 0.54, PI + 0.5, reach), hands: 0, hX: 0.14, hY: -0.12, knee: 1,
+        gX: -0.18, gY: mix(0.05, 0.12, reach), sword: mix(PI + 0.54, PI + 0.5, reach), hands: 0, hX: 0.14, hY: -0.12,
       };
       if (hero.move !== 'walljump' || k > 0.7) return fall;
       // Push off the wall: legs extend back toward it, body arched, the blade swung up over his head; then he
@@ -231,7 +227,7 @@ function airPose(hero: HeroPose): Pose {
       const push: Pose = {
         ...base, hipY: RIG.hipY, lean: mix(-0.3, 0.25, p), head: -0.2,
         fnX: mix(-0.25, -0.05, p), fnY: mix(-0.12, -0.18, p), ffX: mix(-0.3, -0.12, p), ffY: mix(-0.02, -0.1, p),
-        gX: 0.1, gY: 0.0, sword: mix(PI + 2.64, PI + 1.54, p), hands: 1, hX: 0.2, hY: -0.1, knee: 1,
+        gX: 0.1, gY: 0.0, sword: mix(PI + 2.64, PI + 1.54, p), hands: 1, hX: 0.2, hY: -0.1,
       };
       return blendPose(push, fall, smooth((k - 0.45) / 0.25));
     }
@@ -239,13 +235,13 @@ function airPose(hero: HeroPose): Pose {
       // Head-first lance: body stretched toward the target, sword driven ahead, legs trailing.
       return {
         ...base, hipY: RIG.hipY, lean: 1.0, head: 0.25, fnX: -0.22, fnY: -0.12, ffX: -0.3, ffY: -0.02,
-        gX: 0.22, gY: 0.12, sword: 0.85, hands: 1, hX: 0.2, hY: 0.1, knee: 1,
+        gX: 0.22, gY: 0.12, sword: 0.85, hands: 1, hX: 0.2, hY: 0.1,
       };
     }
     case 'plunge': {
       return {
         ...base, hipY: RIG.hipY - 0.04, lean: 0.05, head: 0.1, fnX: 0.12, fnY: -0.3, ffX: -0.06, ffY: -0.26,
-        gX: 0.08, gY: -0.08, sword: PI / 2, hands: 1, hX: 0.06, hY: -0.06, knee: 1,
+        gX: 0.08, gY: -0.08, sword: PI / 2, hands: 1, hX: 0.06, hY: -0.06,
       };
     }
     case 'swing': {
@@ -253,7 +249,7 @@ function airPose(hero: HeroPose): Pose {
       const lag = Math.sin(hero.moveS * 5.5) * 0.15;
       return {
         ...base, hipY: RIG.hipY + 0.02, lean: -0.05, head: -0.1, fnX: 0.08 + lag, fnY: -0.06, ffX: -0.06 + lag * 1.3, ffY: -0.12,
-        gX: -0.14, gY: 0.3, sword: PI + 0.9, hands: 0, hX: 0.04, hY: -0.42, knee: 1,
+        gX: -0.14, gY: 0.3, sword: PI + 0.9, hands: 0, hX: 0.04, hY: -0.42,
       };
     }
     case 'ledge': {
@@ -262,7 +258,7 @@ function airPose(hero: HeroPose): Pose {
       return {
         ...base, hipY: mix(RIG.hipY + 0.05, RIG.hipY + 0.1, pull), lean: mix(-0.1, 0.5, pull), head: 0,
         fnX: mix(0.02, 0.16, pull), fnY: mix(0.05, -0.28, pull), ffX: mix(-0.05, -0.08, pull), ffY: mix(0.02, -0.1, pull),
-        gX: -0.16, gY: 0.32, sword: PI + 0.7, hands: 0, hX: mix(0.06, 0.18, pull), hY: mix(-0.44, -0.05, pull), knee: 1,
+        gX: -0.16, gY: 0.32, sword: PI + 0.7, hands: 0, hX: mix(0.06, 0.18, pull), hY: mix(-0.44, -0.05, pull),
       };
     }
     case 'vault': {
@@ -271,20 +267,14 @@ function airPose(hero: HeroPose): Pose {
       return {
         ...base, hipY: RIG.hipY - 0.02 * over, lean: 0.45 + 0.2 * over, head: -0.1,
         fnX: mix(0.0, 0.25, k), fnY: -0.08 - 0.22 * over, ffX: mix(-0.12, 0.15, k), ffY: -0.06 - 0.18 * over,
-        gX: -0.16, gY: 0.28, sword: trail(-0.3, 0.1 + 0.25 * over), hands: 0, hX: 0.22, hY: 0.5 - 0.1 * over, knee: 1,
+        gX: -0.16, gY: 0.28, sword: trail(-0.3, 0.1 + 0.25 * over), hands: 0, hX: 0.22, hY: 0.5 - 0.1 * over,
       };
     }
     case 'slide': {
       // Low slide: near leg shot forward, far leg folded under, leaning back, sword dragging behind.
       return {
         ...base, hipY: RIG.hipY + 0.24, lean: -0.55, head: 0.35, fnX: 0.36, fnY: -RIG.sole, ffX: 0.02, ffY: -RIG.sole,
-        gX: -0.18, gY: 0.24, sword: trail(-0.16, 0), hands: 0, hX: -0.2, hY: 0.3, knee: 1, billow: 0.8,
-      };
-    }
-    case 'grind': {
-      return {
-        ...base, hipY: RIG.hipY + 0.1, lean: 0.25, head: -0.15, fnX: 0.16, fnY: -RIG.sole, ffX: -0.16, ffY: -RIG.sole,
-        gX: -0.2, gY: 0.2, sword: trail(-0.28, 0.15), hands: 0, hX: 0.26, hY: 0.0, knee: 1, billow: 0.8,
+        gX: -0.18, gY: 0.24, sword: trail(-0.16, 0), hands: 0, hX: -0.2, hY: 0.3, billow: 0.8,
       };
     }
     case 'land': {
@@ -293,7 +283,7 @@ function airPose(hero: HeroPose): Pose {
       return {
         ...base, hipY: RIG.hipY + 0.18 * sq + 0.01, lean: 0.25 + 0.35 * sq, head: -0.1 - 0.15 * sq,
         fnX: 0.16, fnY: -RIG.sole, ffX: -0.14, ffY: -RIG.sole,
-        gX: -0.12, gY: 0.3 + 0.06 * sq, sword: trail(-0.3 + 0.1 * sq, 0), hands: 0, hX: 0.18 + 0.06 * sq, hY: 0.36 + 0.06 * sq, knee: 1,
+        gX: -0.12, gY: 0.3 + 0.06 * sq, sword: trail(-0.3 + 0.1 * sq, 0), hands: 0, hX: 0.18 + 0.06 * sq, hY: 0.36 + 0.06 * sq,
         billow: 0.5,
       };
     }
@@ -302,7 +292,7 @@ function airPose(hero: HeroPose): Pose {
 }
 
 /** The locomotion pose for the current move. */
-export function moveCycle(hero: HeroPose): Pose {
+function moveCycle(hero: HeroPose): Pose {
   const speed = Math.abs(hero.vx);
   if (hero.move === 'run' || hero.move === 'sprint' || hero.move === 'dash' || hero.move === 'wallrun') {
     let p = runPose(hero.move, Math.abs(hero.x) + (hero.move === 'wallrun' ? hero.moveS * 4 : 0), speed);
@@ -404,12 +394,12 @@ const SETS: Record<StrikeKind, Moveset> = {
  *  past the coat while he sits back on a bent standing leg and leans away; the free arm swings back for balance. The
  *  blade channel is the carry (filled from the base). The hips drop so the leg can reach (thigh + shin ≈ 0.42 u). */
 const KICK: { coil: Partial<Pose>; contact: Partial<Pose>; follow: Partial<Pose> } = {
-  coil: { lean: -0.1, head: 0.1, twist: 0.4, hipX: -0.04, hipY: H + 0.04, hipTw: -0.6, fnX: 0.1, fnY: -0.26, ffX: -0.06, ffY: -S, knee: 1, hX: -0.12, hY: 0.2 },
-  contact: { lean: -0.3, head: 0.25, twist: 0.8, hipX: 0.0, hipY: H + 0.09, hipTw: 1, fnX: 0.42, fnY: -0.17, ffX: -0.1, ffY: -S, knee: 1, hX: -0.2, hY: 0.12 },
-  follow: { lean: -0.22, head: 0.18, twist: 0.6, hipX: 0.03, hipY: H + 0.08, hipTw: 0.7, fnX: 0.38, fnY: -0.2, ffX: -0.09, ffY: -S, knee: 1, hX: -0.16, hY: 0.16 },
+  coil: { lean: -0.1, head: 0.1, twist: 0.4, hipX: -0.04, hipY: H + 0.04, hipTw: -0.6, fnX: 0.1, fnY: -0.26, ffX: -0.06, ffY: -S, hX: -0.12, hY: 0.2 },
+  contact: { lean: -0.3, head: 0.25, twist: 0.8, hipX: 0.0, hipY: H + 0.09, hipTw: 1, fnX: 0.42, fnY: -0.17, ffX: -0.1, ffY: -S, hX: -0.2, hY: 0.12 },
+  follow: { lean: -0.22, head: 0.18, twist: 0.6, hipX: 0.03, hipY: H + 0.08, hipTw: 0.7, fnX: 0.38, fnY: -0.2, ffX: -0.09, ffY: -S, hX: -0.16, hY: 0.16 },
 };
 /** Pose channels: the lower body leads, the torso follows, the arms and blade come last. */
-const LOWER = ['hipX', 'hipY', 'hipTw', 'fnX', 'fnY', 'ffX', 'ffY', 'knee'] as const;
+const LOWER = ['hipX', 'hipY', 'hipTw', 'fnX', 'fnY', 'ffX', 'ffY'] as const;
 const TORSO = ['lean', 'head', 'twist', 'spin'] as const;
 const BLADE = ['gX', 'gY', 'sword', 'hands', 'hX', 'hY'] as const;
 type Chan = readonly (keyof Pose)[];
@@ -464,15 +454,11 @@ export type Skeleton = {
   pose: Pose;
   hip: [number, number];
   neck: [number, number];
-  /** Hood neck pivot and rotation (rad from its upright rest). */
-  head: [number, number];
+  /** The hood's rotation (rad from its upright rest). */
   headRot: number;
   torsoRot: number;
   shoulderN: [number, number];
   shoulderF: [number, number];
-  elbowN: [number, number];
-  elbowF: [number, number];
-  handN: [number, number];
   handF: [number, number];
   hipN: [number, number];
   hipF: [number, number];
@@ -486,15 +472,12 @@ export type Skeleton = {
   tip: [number, number];
   /** Smear: the arc swept in the last ~45 ms of strike time (start/end sword angles), its style and the victim's
    *  size (0.3 fodder … 1 heavy: scales the crescent), or null. A kick's smear is the boot's arc. */
-  smear: null | { from: number; to: number; style: Moveset['smear'] | 'kick'; weight: number; kind: StrikeKind; soul?: string; size: number };
+  smear: null | { from: number; to: number; style: Moveset['smear'] | 'kick'; soul?: string; size: number };
   /** Anchors for the secondary sim. */
   capeRoot: [number, number];
   chainRoot: [number, number];
-  haloAt: [number, number];
   /** 1 while both feet should be on the ground (sparks/dust), and whether the blade tip scrapes the ground. */
   scrape: boolean;
-  /** Strike contact happening now (0..1 flash strength) and where. */
-  impact: number;
   /** -1 when the body faces back during a spin. */
   face: 1 | -1;
   /** Body width through a spin turn: cos of the turn angle (1 = facing front, 0 = edge-on, −1 = back). */
@@ -613,7 +596,6 @@ function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: n
   const body = form === 'kick' ? 1 : form === 'flick' ? 0.25 : BODY[s.weight];
   if (body !== 1)
     for (const f of [...TORSO, ...LOWER]) {
-      if (f === 'knee') continue;
       pose[f] = base[f] + (pose[f] - base[f]) * body;
     }
   return { pose, w, smearFrom, baseSword: base.sword, plant };
@@ -637,7 +619,6 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
   // Option C's blunders pose the body under any swing; the hanged beat overrides everything (below).
   if (hero.slop && hero.slop.kind !== 'hanged') pose = slopPose(pose, hero.slop.kind, hero.slop.k, hero.moveS, hero.slop.dir);
   let smear: Skeleton['smear'] = null;
-  let impact = 0;
   let turn = 1;
   let planted = 0;
   if (strike) {
@@ -681,9 +662,8 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
       planted = plant * w;
     }
     pose = blended;
-    if (smearFrom !== null) smear = { from: smearFrom, to: sp.sword, style: form === 'kick' ? 'kick' : SETS[s.kind].smear, weight: s.weight, kind: s.kind, soul: s.soul, size: sizeOf(strike) };
+    if (smearFrom !== null) smear = { from: smearFrom, to: sp.sword, style: form === 'kick' ? 'kick' : SETS[s.kind].smear, soul: s.soul, size: sizeOf(strike) };
     const since = strike.clock - (s.contactAt - s.startAt);
-    if (strike.part !== 'wind' && since < 0.07) impact = 1 - since / 0.07;
     // A spin is a real turn on the spot after contact: the body narrows edge-on, shows its back (mirrored) while
     // the outstretched blade comes round behind, narrows again and faces front. Momentum: fast out of the hit,
     // settling into the recovery. The smear is the flat ellipse the tip traces (parameter = turn angle).
@@ -692,7 +672,7 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
       if (k < 1) {
         const phi = TAU * (1 - (1 - k) ** 2);
         turn = Math.cos(phi);
-        smear = phi > 0.05 ? { from: phi - Math.min(1.8, phi), to: phi, style: 'ellipse', weight: s.weight, kind: s.kind, soul: s.soul, size: sizeOf(strike) } : null;
+        smear = phi > 0.05 ? { from: phi - Math.min(1.8, phi), to: phi, style: 'ellipse', soul: s.soul, size: sizeOf(strike) } : null;
       }
     }
   }
@@ -700,7 +680,7 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
     pose = slopPose(pose, 'hanged', hero.slop.k, hero.moveS);
     smear = null;
   }
-  const sk = solve(hero, pose, smear, impact, turn < 0 ? -1 : 1);
+  const sk = solve(hero, pose, smear, turn < 0 ? -1 : 1);
   sk.turn = turn;
   sk.plant = planted;
   return sk;
@@ -733,7 +713,6 @@ export function slopPose(p: Pose, kind: SlopKind, k: number, t: number, dir = -1
       to('hX', 0.24);
       to('hY', 0.12);
       to('sword', near(PI - 0.55, o.sword));
-      to('knee', 1);
       o.billow = Math.max(o.billow, 0.5 * k);
       break;
     case 'scramble': {
@@ -787,8 +766,7 @@ export function slopPose(p: Pose, kind: SlopKind, k: number, t: number, dir = -1
         to('gX', -0.12);
         to('gY', -0.06);
         to('sword', near(PI + 0.5, o.sword));
-        to('knee', 1);
-        o.fnX += 0.08 * k;
+          o.fnX += 0.08 * k;
         o.ffX -= 0.16 * k;
         o.billow = Math.max(o.billow, k);
         break;
@@ -805,7 +783,6 @@ export function slopPose(p: Pose, kind: SlopKind, k: number, t: number, dir = -1
       to('gX', -0.1);
       to('gY', 0.06);
       to('sword', near(PI - 0.4, o.sword));
-      to('knee', 1);
       o.fnX -= 0.06 * k;
       o.ffX -= 0.12 * k;
       o.billow = Math.max(o.billow, k);
@@ -835,7 +812,6 @@ export function slopPose(p: Pose, kind: SlopKind, k: number, t: number, dir = -1
       to('fnY', o.hipY + RIG.thigh + RIG.shin - 0.01);
       to('ffX', o.hipX - 0.03);
       to('ffY', o.hipY + RIG.thigh + RIG.shin - 0.02);
-      to('knee', 1);
       to('billow', 0);
       break;
   }
@@ -843,12 +819,11 @@ export function slopPose(p: Pose, kind: SlopKind, k: number, t: number, dir = -1
 }
 
 /** Joint positions from a pose. */
-export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = null, impact = 0, face: 1 | -1 = 1): Skeleton {
+export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = null, face: 1 | -1 = 1): Skeleton {
   const hip: [number, number] = [pose.hipX, pose.hipY];
   const lean = pose.lean + hero.lean * 0.6;
   const neck: [number, number] = [hip[0] + Math.sin(lean) * RIG.torso, hip[1] - Math.cos(lean) * RIG.torso];
   const headRot = lean + pose.head;
-  const head: [number, number] = [neck[0] + Math.sin(headRot) * 0.02, neck[1] - Math.cos(headRot) * 0.02];
   // Shoulders sit just under the collar, the near one a touch forward; the twist swings the sword shoulder back
   // behind the neck in a wind-up and drives it forward through the swing (the far one the other way).
   const sh = (dx: number): [number, number] => [neck[0] + Math.cos(lean) * dx + Math.sin(lean) * 0.03, neck[1] + Math.sin(lean) * dx + Math.cos(lean) * 0.03];
@@ -879,19 +854,17 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
   }
   const cs = Math.cos(sword),
     sn = Math.sin(sword);
-  const [enx, eny] = ik(shoulderN[0], shoulderN[1], gx, gy, RIG.upper, RIG.fore, -1);
   // Far hand: on the pommel when two-handed, else its own target.
   const px = gx - cs * RIG.pommel,
     py = gy - sn * RIG.pommel;
   const hx = mix(neck[0] + pose.hX, px, pose.hands),
     hy = mix(neck[1] + pose.hY, py, pose.hands);
-  const [efx, efy, hfx, hfy] = ik(shoulderF[0], shoulderF[1], hx, hy, RIG.upper, RIG.fore, -1);
+  const [, , hfx, hfy] = ik(shoulderF[0], shoulderF[1], hx, hy, RIG.upper, RIG.fore, -1);
   const hp = (dx: number): [number, number] => [hip[0] + Math.cos(lean) * dx, hip[1] + Math.sin(lean) * dx];
   const hipN = hp(0.02 + 0.045 * pose.hipTw),
     hipF = hp(-0.02 - 0.045 * pose.hipTw);
-  const bend = pose.knee >= 0 ? 1 : -1;
-  const [knx, kny, anx, any] = ik(hipN[0], hipN[1], pose.fnX, pose.fnY, RIG.thigh, RIG.shin, -bend);
-  const [kfx, kfy, afx, afy] = ik(hipF[0], hipF[1], pose.ffX, pose.ffY, RIG.thigh, RIG.shin, -bend);
+  const [knx, kny, anx, any] = ik(hipN[0], hipN[1], pose.fnX, pose.fnY, RIG.thigh, RIG.shin, -1);
+  const [kfx, kfy, afx, afy] = ik(hipF[0], hipF[1], pose.ffX, pose.ffY, RIG.thigh, RIG.shin, -1);
   const tip: [number, number] = [gx + cs * RIG.blade, gy + sn * RIG.blade];
   // The smear ends where the blade is actually drawn (after the floor bite).
   if (smear && bite) smear = { ...smear, to: sword, from: Math.abs(smear.from - sword) > Math.abs(smear.to - sword) ? smear.from : sword };
@@ -899,14 +872,10 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
     pose,
     hip,
     neck,
-    head,
     headRot,
     torsoRot: lean,
     shoulderN,
     shoulderF,
-    elbowN: [enx, eny],
-    elbowF: [efx, efy],
-    handN: [gx, gy],
     handF: [hfx, hfy],
     hipN,
     hipF,
@@ -920,10 +889,7 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
     smear,
     capeRoot: [neck[0] - Math.cos(lean) * 0.06 + Math.sin(lean) * 0.03, neck[1] - Math.sin(lean) * 0.06 + Math.cos(lean) * 0.03],
     chainRoot: [neck[0] - Math.cos(lean) * 0.05 + Math.sin(lean) * 0.09, neck[1] - Math.sin(lean) * 0.05 + Math.cos(lean) * 0.09],
-    // The halo floats behind the upper hood: up the head's axis and back from it.
-    haloAt: [head[0] + Math.sin(headRot) * 0.31 - Math.cos(headRot) * 0.12, head[1] - Math.cos(headRot) * 0.31 - Math.sin(headRot) * 0.12],
     scrape: bite || (hero.grounded && tip[1] > -0.03),
-    impact,
     face,
     turn: face,
     plant: 0,
@@ -1011,7 +977,7 @@ export class HeroAnimator {
   }
 }
 
-const POINTS = ['hip', 'neck', 'head', 'shoulderN', 'shoulderF', 'elbowN', 'elbowF', 'handN', 'handF', 'hipN', 'hipF', 'kneeN', 'kneeF', 'ankleN', 'ankleF', 'grip', 'tip', 'capeRoot', 'chainRoot', 'haloAt'] as const;
+const POINTS = ['hip', 'neck', 'shoulderN', 'shoulderF', 'handF', 'hipN', 'hipF', 'kneeN', 'kneeF', 'ankleN', 'ankleF', 'grip', 'tip', 'capeRoot', 'chainRoot'] as const;
 function rotateSkeleton(sk: Skeleton, a: number, cx: number, cy: number) {
   const c = Math.cos(a),
     s = Math.sin(a);
@@ -1032,4 +998,4 @@ function rotateSkeleton(sk: Skeleton, a: number, cx: number, cy: number) {
 }
 
 /** Seconds a spin's full body turn takes after contact (strike clock), inside its follow-through and recovery. */
-export const spinTurnS = (w: number) => Math.min(0.3, FOLLOW[w] + RECOVER[w] * 0.8);
+const spinTurnS = (w: number) => Math.min(0.3, FOLLOW[w] + RECOVER[w] * 0.8);

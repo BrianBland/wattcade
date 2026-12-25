@@ -364,7 +364,7 @@ export function coastWorld(): WorldDef {
       graded: { end: pierGeom().start },
     },
     scatter: coastScatter(),
-    sun: { coarse: { cell: 12, ...BOUNDS }, patches: [{ cell: 2, size: 512, maxVoxel: 4 }, { cell: 0.25, size: 128, maxVoxel: 0.25, apron: 48 }] },
+    sun: { coarse: { cell: 12, ...BOUNDS }, patches: [{ cell: 2, size: 512, maxVoxel: 4, keep: 20 }, { cell: 0.25, size: 128, maxVoxel: 0.25, apron: 48, keep: 20 }] }, // the road never comes back past one
     waterAmp: 0.09, sky: COAST_SKY, look: 'morning',
   };
 }

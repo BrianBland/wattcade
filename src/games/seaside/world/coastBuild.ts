@@ -3,6 +3,7 @@
 // the pier stand. Small ones are route scatter near the rider (signs, the Turnout 1 fence, the bucket on the pier).
 // Pure (runs in tile workers).
 import type { VoxelGrid } from '../voxel/grid';
+import { PIXEL_GLYPHS } from './glyphs';
 import { hash2 } from '../voxel/noise';
 import type { Region, ScatterRule } from './def';
 import { bridge, CH1, COAST, coastRoute, edgeD, pierGeom, roadX, roadY, SEA_LEVEL, sOfZ, zOfS } from './coastLayout';
@@ -11,20 +12,8 @@ const C = COAST.idx;
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
 // ---- a 5×7 pixel font for signs ----------------------------------------------------------------------------------
-const FONT: Record<string, string[]> = {
-  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
-  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'], E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'], K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
-  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'], O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
-  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'], R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
-  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'], T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
-  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'], V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
-  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'], '&': ['01100', '10010', '10100', '01000', '10101', '10010', '01101'],
-  "'": ['00100', '00100', '01000', '00000', '00000', '00000', '00000'], '<': ['00010', '00100', '01000', '11111', '01000', '00100', '00010'],
-  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01110'], F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
-  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
-  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
-};
+// The HUD's letters, with a wide I and a centred apostrophe (every sign letter is five wide) and an arrow with a shaft.
+const FONT: Record<string, string> = { ...PIXEL_GLYPHS, I: '#####/..#../..#../..#../..#../..#../#####', "'": '..#../..#../.#.../...../...../...../.....', '<': '...#./..#../.#.../#####/.#.../..#../...#.' };
 /** Width (m) of `text` at `cell` metres per pixel. */
 export const textWidth = (text: string, cell: number) => (text.length * 6 - 1) * cell;
 /** Is (u, v) on a lit pixel of `text`? u from the left edge, v up from the baseline, `cell` m per pixel. */
@@ -33,7 +22,7 @@ export function textAt(text: string, u: number, v: number, cell: number): boolea
   if (row < 0 || row > 6 || col < 0) return false;
   const ci = Math.floor(col / 6), cx = col % 6;
   if (ci >= text.length || cx === 5) return false;
-  return FONT[text[ci]]?.[row][cx] === '1';
+  return FONT[text[ci]]?.split('/')[row][cx] === '#';
 }
 
 // ---- terrain structures ------------------------------------------------------------------------------------------

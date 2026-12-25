@@ -10,7 +10,7 @@ import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
 import { buildBike, KIT } from '../world/rider';
 import { buildLou, louArm, LOU } from '../world/lou';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import { addGlow } from '../stills/later/kit';
 import { buildWing } from './flight';
 import { ALBATROSS, Flier, glideFlap } from './birds';
@@ -191,5 +191,5 @@ export class EndingSet {
     }
   }
 
-  dispose(): void { disposeSet(this.root); }
+  dispose(): void { disposeTree(this.root); }
 }

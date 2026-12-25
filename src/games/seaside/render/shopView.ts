@@ -2,7 +2,7 @@ import type { Insets } from '../../../contracts';
 import type { ShopId } from '../sim/economy';
 import { stillPierStand, stillShop } from '../stills/shopStill';
 import type { Stage } from '../stills/stage';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 
 /** A locked diorama, rendered only on entry / resize. All interactive paper stays in the foreground canvas. */
 export class ShopDiorama {
@@ -31,7 +31,7 @@ export class ShopDiorama {
   hide(): void { this.canvas.style.display = 'none'; }
   dispose(): void {
     if (!this.stage) return;
-    disposeSet(this.stage.scene);
+    disposeTree(this.stage.scene);
     this.stage.sun.shadow.dispose(); this.stage.renderer.dispose(); this.stage = null; this.kind = null; this.size = '';
   }
 }

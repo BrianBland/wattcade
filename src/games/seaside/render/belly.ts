@@ -5,7 +5,7 @@
 // toward the light (which grows with your power).
 import { ease } from '../voxel/noise';
 import * as THREE from 'three';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import type { SeasideSnapshot } from '../sim/types';
 import { BELLY_LAYERS, PARTS, type PartId } from '../sim/belly';
 import { addGlow, addLit, L, Particles, rnd, setGlow, wob } from '../stills/later/kit';
@@ -215,6 +215,6 @@ export class BellySet {
   dispose(): void {
     const t = this.view.terrain.root;
     t.scale.set(1, 1, 1); t.position.set(0, 0, 0);
-    disposeSet(this.rig, this.root);
+    disposeTree(this.rig, this.root);
   }
 }

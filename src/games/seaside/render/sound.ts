@@ -3,6 +3,8 @@
 import type { BikeState } from '../../../contracts';
 import { play, setAmbient, sfxGraph, stopAmbient, type SfxName } from '../../../audio/sfx';
 import { setVoice, stopVoices } from '../../../audio/voices';
+import { makeRng } from '../../../core/rng';
+import { burst } from '../../kit/burst';
 import type { SeasideSnapshot } from '../sim/types';
 import { SeasideMusic } from './music';
 import { BEDS, bedsFor, musicFor, SoundTicker, voicesFor, type BedId, type Shot, type VoiceId } from './soundMix';
@@ -23,7 +25,7 @@ export class SeasideSound {
   private ticker = new SoundTicker();
   private music = new SeasideMusic();
   private on = false;
-  private seed = 0x5ea51de;
+  private rng = makeRng(0x5ea51de);
 
   update(s: SeasideSnapshot, bike: Readonly<BikeState> | null, dt: number, clock: number): void {
     const b = { cadence3s: bike?.cadence3s ?? 0, power3s: bike?.power3s ?? 0 }, running = dt > 0 || !!s.menu || !!s.shop;
@@ -42,28 +44,16 @@ export class SeasideSound {
       setVoice(`seaside.${id}`, { wave, freq: v?.freq || 100, gain: v?.gain ?? 0, glide: 0.08,
         filter: { type: wave === 'noise' ? 'bandpass' : 'lowpass', freq: v?.filterHz ?? 2000, q: wave === 'noise' ? 1.2 : 0.7 } });
     }
-    for (const shot of this.ticker.step(s, b, running ? dt : 0, () => this.rng())) this.shot(shot);
+    for (const shot of this.ticker.step(s, b, running ? dt : 0, this.rng)) this.shot(shot);
   }
-
-  private rng(): number { this.seed = (this.seed * 1664525 + 1013904223) >>> 0; return this.seed / 2 ** 32; }
 
   private shot(name: Shot): void {
     const stock = STOCK[name];
     if (stock) { play(stock[0], { vol: stock[1], pitch: (stock[2] ?? 1) * (0.92 + 0.16 * this.rng()) }); return; }
     const g = sfxGraph(); if (!g) return;
-    const c = g.ctx, t = c.currentTime;
-    const tone = (wave: OscillatorType, f0: number, f1: number, dur: number, vol: number, at = 0) => {
-      const o = c.createOscillator(), e = c.createGain(); o.type = wave;
-      o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
-      e.gain.setValueAtTime(0.0001, t + at); e.gain.exponentialRampToValueAtTime(vol, t + at + 0.01); e.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
-      o.connect(e); e.connect(g.out); o.start(t + at); o.stop(t + at + dur + 0.02);
-    };
-    const hiss = (freq: number, q: number, dur: number, vol: number, at = 0) => {
-      const n = c.createBufferSource(), f = c.createBiquadFilter(), e = c.createGain(); n.buffer = g.noise;
-      f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
-      e.gain.setValueAtTime(0.0001, t + at); e.gain.exponentialRampToValueAtTime(vol, t + at + 0.005); e.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
-      n.connect(f); f.connect(e); e.connect(g.out); n.start(t + at); n.stop(t + at + dur + 0.02);
-    };
+    const t = g.ctx.currentTime;
+    const tone = (wave: OscillatorType, freq: number, to: number, dur: number, vol: number, at = 0) => burst(g.ctx, g.out, wave, { at: t + at, freq, to, dur, vol, atk: 0.01 });
+    const hiss = (freq: number, q: number, dur: number, vol: number) => burst(g.ctx, g.out, g.noise, { at: t, freq, q, dur, vol, atk: 0.005 });
     switch (name) {
       case 'heartbeat': tone('sine', 62, 40, 0.16, 0.32); tone('sine', 55, 38, 0.14, 0.22, 0.24); break; // lub-dub, wet and low
       case 'plank': tone('triangle', 140 + 30 * this.rng(), 90, 0.07, 0.12); hiss(900, 2, 0.05, 0.05); break;

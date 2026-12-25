@@ -13,7 +13,7 @@ import { buildBit, buildDrillRig, CHUCK } from '../world/bellyProps';
 import { BRIDGE_Y, cx, GATE, GATE_TUNNEL_R, GATE_U, gateAxis, glyphPanel, GLYPH_STONES } from '../world/cavernLayout';
 import { buildGateCracks, buildGateFace, buildGateTunnel, FLOOR_HOLE } from '../world/gateProps';
 import type { CavernShot } from './cavernShots';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import type { V3 } from './morningShots';
 import type { WorldView } from './worldView';
 import { clamp01 } from '../voxel/noise';
@@ -205,5 +205,5 @@ export class GateSet {
     return { x: wob(t * 9.1, 4) * q, y: wob(t * 11.3, 5) * q, z: 0 };
   }
 
-  dispose(): void { disposeSet(this.rig, this.earth, this.dot, this.root); }
+  dispose(): void { disposeTree(this.rig, this.earth, this.dot, this.root); }
 }

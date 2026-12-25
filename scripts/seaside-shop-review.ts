@@ -1,7 +1,7 @@
 // Reproducible browser checks and uncommitted PR stills: npx tsx scripts/seaside-shop-review.ts
 // OUT defaults to /tmp/seaside-shop-review. CHROMIUM_PATH selects a local browser when needed.
-import { createServer } from 'vite';
-import { chromium, type Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
+import { launch, serve, SOFT_GL } from './browser';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -9,15 +9,13 @@ import { shopLayout } from '../src/games/seaside/render/shopLayout';
 import type { SeasideSnapshot } from '../src/games/seaside/sim/types';
 
 const out = process.env.OUT ?? '/tmp/seaside-shop-review'; mkdirSync(out, { recursive: true });
-const server = await createServer({ server: { port: 5286, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
-await server.listen();
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const { base, close } = await serve();
+const browser = await launch(SOFT_GL);
 const errors: string[] = [], results: string[] = [];
 const snap = (p: Page): Promise<SeasideSnapshot> => p.evaluate(() => (window as any).__session.sim.snapshot());
 const step = (p: Page, n = 1) => p.evaluate((n) => (window as any).__session.step(n), n);
 const painted = (p: Page) => p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 try {
-  const base = server.resolvedUrls!.local[0].replace(/\/$/, '');
   for (const [width, height, bottom] of [[1180, 820, 140], [390, 844, 120], [320, 568, 100], [844, 390, 76]]) {
     const page = await browser.newPage({ viewport: { width, height } });
     page.on('pageerror', (e) => errors.push(e.message));
@@ -61,4 +59,4 @@ try {
   assert.deepEqual(errors, []);
   writeFileSync(join(out, 'checks.txt'), results.join('\n') + '\n');
   console.log(results.join('\n'));
-} finally { await browser.close(); await server.close(); }
+} finally { await browser.close(); await close(); }

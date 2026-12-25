@@ -3,8 +3,9 @@
 // white bird over the water, the gulls on the pier, the Big One's shadow, the splash, bubbles, the ring of teeth, the
 // far lighthouse, the title fog and the water going glassy, then dark.
 import * as THREE from 'three';
+import { softDot } from '../../kit/canvasTexture';
 import { finish, type Work } from '../../kit/sliced';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import type { SeasideSnapshot } from '../sim/types';
 import { addGrid, addGridWork } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
@@ -83,16 +84,6 @@ function buildGoneFishing(): VoxelGrid {
 
 interface Pose { eye: V3; target: V3; heading: V3 }
 
-/** A soft-edged ellipse (alpha map) for the Big One's shadow. */
-function softEllipse(): THREE.Texture {
-  if (typeof document === 'undefined') return new THREE.Texture();
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d')!, grad = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-  grad.addColorStop(0, '#fff'); grad.addColorStop(0.55, '#ddd'); grad.addColorStop(1, '#000');
-  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
-
 export class MorningSet {
   rig!: FishingRig;
   /** The set's build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
@@ -149,7 +140,7 @@ export class MorningSet {
       this.gulls.push({ g, sit: s, fly: f, at, dir: new THREE.Vector3(Math.cos(a) * 0.6 + 0.7, 0, Math.sin(a) * 0.8).normalize(), lag: hash2(i, 9, 2) * 0.35 });
       this.root.add(g); yield;
     }
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x05202c, transparent: true, opacity: 0, depthWrite: false, alphaMap: softEllipse() }));
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x05202c, transparent: true, opacity: 0, depthWrite: false, alphaMap: softDot([[0.125, '#fff'], [0.606, '#ddd'], [1, '#000']]) }));
     this.shadow.rotation.x = -Math.PI / 2; this.shadow.scale.set(170, 34, 1); this.shadow.renderOrder = 2;
     this.shadowG.add(this.shadow);
     // the lighthouse on the point past the harbour
@@ -349,7 +340,6 @@ export class MorningSet {
 
   dispose(): void {
     this.rig.dispose();
-    disposeSet(this.mouth, this.root, ...this.carTemplates.values());
+    disposeTree(this.mouth, this.root, ...this.carTemplates.values());
   }
 }
-

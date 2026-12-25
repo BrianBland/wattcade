@@ -1,17 +1,14 @@
 // Headless perf bench for the Seaside engine: render a fixed set of frames of a world's ride, report cost + save frames.
 //   npx tsx scripts/seaside-bench.ts "world=coast" ["world=belly&look=belly" ...]   (each arg is a query string for
 //   /dev/seaside-ride.html; frames → /tmp/seaside-bench/<label>/). Swiftshader timings are relative, not iPad fps.
-import { createServer } from 'vite';
-import { chromium } from 'playwright-core';
+import { launch, serve, SOFT_GL } from './browser';
 import { mkdirSync } from 'node:fs';
 
 const W = Number(process.env.BENCH_W ?? 1280), Hh = Math.round(W * 9 / 16);
 const variants = process.argv.slice(2).length ? process.argv.slice(2) : ['world=coast'];
 const TIMES = (process.env.BENCH_T ?? '2,6,9.5,13,17.7,21.2,23').split(',').map(Number);
-const server = await createServer({ server: { port: 5294, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
-await server.listen();
-const base = server.resolvedUrls!.local[0].replace(/\/$/, '');
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const { base, close } = await serve();
+const browser = await launch(SOFT_GL);
 const finish = (w: any) => { const c = w.__view.stage.renderer.getContext(); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, new Uint8Array(4)); }; // forces the GPU work to finish
 try {
   for (const v of variants) {
@@ -47,4 +44,4 @@ try {
     console.log(`${label.padEnd(28)} build ${String(ready.buildMs).padStart(6)} ms · first frame ${firstMs} ms · faces ${(lod.faces / 1e6).toFixed(2)} M · max tris ${(tris / 1e6).toFixed(2)} M · calls ${calls} · render avg ${(rows.reduce((a, b) => a + b, 0) / rows.length).toFixed(0)} ms (${rows.map((x) => x.toFixed(0)).join(' ')})`);
     await page.close();
   }
-} finally { await browser.close(); await server.close(); }
+} finally { await browser.close(); await close(); }

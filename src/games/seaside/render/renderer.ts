@@ -34,17 +34,13 @@ import { SeasideSound } from './sound';
 import { DUSK, FONT_DESC, FONT_H, PAPER, PAPER_DIM, pixelBubble, pixelChevron, pixelLabel, pixelPanel, pixelText, SIGN, textCells, unitFor, wrapCells, type PanelStyle } from './pixelHud';
 import { withoutDrawing } from '../../kit/warmScene';
 import { finish, nextFrame, sliced } from '../../kit/sliced';
+import { loadFace } from '../../kit/fonts';
 import titleFontUrl from './fonts/bodoni-moda-800-italic.woff2?url';
 
 const PARTS_PLAN_S = STORY.find((x) => x.id === 'spareParts')!.planS;
 
 /** The end title's face (Bodoni Moda 800 italic, OFL), fetched once when a title comes up; until then it falls back. */
-let titleFont: Promise<unknown> | null = null;
-function loadTitleFont(): void {
-  if (titleFont || typeof FontFace === 'undefined') return;
-  titleFont = new FontFace('Seaside Title', `url(${titleFontUrl})`, { weight: '800', style: 'italic' }).load()
-    .then((f) => document.fonts.add(f)).catch(() => undefined);
-}
+const loadTitleFont = () => loadFace('Seaside Title', titleFontUrl, { weight: '800', style: 'italic' });
 
 export class SeasideRenderer implements GameRenderer {
   private canvas: HTMLCanvasElement | null = null;
@@ -57,7 +53,6 @@ export class SeasideRenderer implements GameRenderer {
   private diorama: ShopDiorama | null = null;
   private shopCanvas: HTMLCanvasElement | null = null;
   private send?: (a: unknown) => void;
-  private ro: ResizeObserver | null = null;
   private offTap: (() => void) | null = null;
   private worldCanvas: HTMLCanvasElement | null = null;
   private view: WorldView | null = null;
@@ -103,10 +98,6 @@ export class SeasideRenderer implements GameRenderer {
     };
     c.addEventListener('pointerdown', onDown);
     this.offTap = () => c.removeEventListener('pointerdown', onDown);
-    if (typeof ResizeObserver !== 'undefined') {
-      this.ro = new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight));
-      this.ro.observe(container);
-    }
     this.resize(container.clientWidth, container.clientHeight);
   }
 
@@ -514,7 +505,7 @@ export class SeasideRenderer implements GameRenderer {
 
   unmount(): void {
     this.sound.dispose();
-    this.ro?.disconnect(); this.offTap?.();
+    this.offTap?.();
     this.dropSets(); this.view?.dispose(); this.view = null;
     this.worldCanvas?.remove(); this.worldCanvas = null; this.overlayEl?.remove(); this.overlayEl = null;
     this.diorama?.dispose(); this.diorama = null; this.shopCanvas?.remove(); this.shopCanvas = null;

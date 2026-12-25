@@ -1,15 +1,12 @@
 // Main-thread cost of streaming during a real-time ride (30 fps, no rendering): how long each frame's pose + stream +
 // swap blocks while tiles build on the worker pool. Acceptance (#185): no frame over 33 ms in a 10 min ride.
 //   npx tsx scripts/seaside-hitch.ts ["world=coast" …] [--minutes 10]
-import { createServer } from 'vite';
-import { chromium } from 'playwright-core';
+import { launch, serve, SOFT_GL } from './browser';
 
 const mi = process.argv.indexOf('--minutes'), minutes = mi > 0 ? Number(process.argv[mi + 1]) : 10;
 const variants = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
-const server = await createServer({ server: { port: 5292, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
-await server.listen();
-const base = server.resolvedUrls!.local[0].replace(/\/$/, '');
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const { base, close } = await serve();
+const browser = await launch(SOFT_GL);
 let failed = false;
 try {
   for (const v of variants.length ? variants : ['world=coast']) {
@@ -34,5 +31,5 @@ try {
     console.log(`${v.padEnd(32)} ${(r.n / 1800).toFixed(1)} min · pose max ${r.max.toFixed(0)} ms · p95 ${r.p95.toFixed(1)} ms · >16 ms ${r.over16} · >33 ms ${r.over33}/${r.n} · swap max ${r.apply.toFixed(0)} ms · worker-result handler max ${r.onBuilt.toFixed(0)} ms · ${r.built} tiles built, ${r.tiles} cached, ${r.pending} pending${worst > 33 ? '  ✗ FAIL' : '  ✓'}`);
     await page.close();
   }
-} finally { await browser.close(); await server.close(); }
+} finally { await browser.close(); await close(); }
 process.exit(failed ? 1 : 0);

@@ -2,15 +2,12 @@
 // how many terrain clusters changed level, and how large their cubes were on screen when they did.
 // Acceptance (#185): cube size at a level change ≤ 8 px.
 //   npx tsx scripts/seaside-pops.ts ["world=coast" …] [--seconds 10]
-import { createServer } from 'vite';
-import { chromium } from 'playwright-core';
+import { launch, serve, SOFT_GL } from './browser';
 
 const si = process.argv.indexOf('--seconds'), seconds = si > 0 ? Number(process.argv[si + 1]) : 10;
 const variants = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
-const server = await createServer({ server: { port: 5288, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
-await server.listen();
-const base = server.resolvedUrls!.local[0].replace(/\/$/, '');
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const { base, close } = await serve();
+const browser = await launch(SOFT_GL);
 let failed = false;
 try {
   for (const v of variants.length ? variants : ['world=coast']) {
@@ -28,5 +25,5 @@ try {
     console.log(`${v.padEnd(40)} changes ${String(r.changes).padStart(4)} · cube px at change: avg ${(r.changePxSum / Math.max(1, r.changes)).toFixed(1)} max ${r.changePxMax.toFixed(1)} · faces ${(r.faces / 1e6).toFixed(2)} M · leaves ${r.leaves}${r.changePxMax > 8 ? '  ✗ FAIL' : '  ✓'}`);
     await page.close();
   }
-} finally { await browser.close(); await server.close(); }
+} finally { await browser.close(); await close(); }
 process.exit(failed ? 1 : 0);

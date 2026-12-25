@@ -197,7 +197,6 @@ function build() {
 export const coastRoute = () => (built ??= build()).route;
 export const pierGeom = () => (built ??= build()).pier;
 /** Route distance of a point on the highway at z (before the junction). */
-export const sAtZ = (z: number) => coastRoute().nearest(roadX(z), z, 40)!.s;
 
 /** Route metres where the road crosses the gorge on the bridge (the deck spans the void). */
 let bridgeSpan: { s0: number; s1: number } | null = null;

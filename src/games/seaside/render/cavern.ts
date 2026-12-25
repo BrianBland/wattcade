@@ -5,7 +5,7 @@
 // with your cadence, the eel on its stick cooling from molten orange through red to a plain grey-green, then eaten.
 // The gate, Drill II and the fall (#193) are the gate set's (render/gate.ts), built as you near the gate.
 import * as THREE from 'three';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import type { SeasideSnapshot } from '../sim/types';
 import { addGrid } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
@@ -268,6 +268,6 @@ export class CavernSet {
   dispose(): void {
     this.gate?.dispose(); this.gate = null; this.view.terrain.root.visible = true;
     this.rig.dispose();
-    disposeSet(this.fanRoot, this.stick, this.root);
+    disposeTree(this.fanRoot, this.stick, this.root);
   }
 }

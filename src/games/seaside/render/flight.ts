@@ -9,7 +9,7 @@ import type { SeasideSnapshot } from '../sim/types';
 import { ribbonAt } from '../sim/flight';
 import { addGlow, addLit, L, Particles, rnd, wob } from '../stills/later/kit';
 import { VoxelGrid } from '../voxel/grid';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import { earthTextures } from './gate';
 import { cypressAt, EVENING, FLIGHT_S0, flightShot, glideAt, WINGS_LEN, type FlightShot } from './flightShots';
 import type { WorldView } from './worldView';
@@ -184,6 +184,6 @@ export class FlightSet {
 
   dispose(): void {
     this.view.showWorld(true);
-    disposeSet(this.fx, this.root);
+    disposeTree(this.fx, this.root);
   }
 }

@@ -1,5 +1,5 @@
 // Seaside production engine: ride any world along its route with streaming, looks and the perf fallback.
-//   Live / iPad perf:  /dev/seaside-ride.html?world=coast|belly &speed=8.5 &s=0 (start m) &look=morning &dream=0.2
+//   Live / iPad perf:  /dev/seaside-ride.html?world=coast|belly|island|cavern &speed=8.5 &s=0 (start m) &look=morning &dream=0.2
 //                      &pixel=auto|on|off &res=1 (resolution scale) &workers=3 &inset=140 (fake HUD height, CSS px)
 //   Capture (scripts): &capture=1&w=1280&h=720 → window.__frame(t) renders the frame at time t once its tiles are in;
 //                      window.__pose(t) poses + streams without rendering; window.__view is the WorldView.

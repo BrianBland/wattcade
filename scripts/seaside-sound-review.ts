@@ -2,8 +2,7 @@
 // game with audio unlocked and checks the mix comes up without errors.
 //   npx tsx scripts/seaside-sound-review.ts [--cue-s 40]
 // WAVs go to $OUT (default /tmp/seaside-sound; never committed). CHROMIUM_PATH selects a local browser.
-import { createServer } from 'vite';
-import { chromium } from 'playwright-core';
+import { launch, serve, SOFT_GL } from './browser';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -11,10 +10,8 @@ const flag = (k: string, d: number) => { const i = process.argv.indexOf(`--${k}`
 const CUE_S = flag('cue-s', 40);
 const out = process.env.OUT ?? '/tmp/seaside-sound'; mkdirSync(out, { recursive: true });
 const SCENES: Array<[string, number]> = [['highway', 0.2], ['pier', 0.3], ['belly', 0.4], ['drill1', 0.3], ['boardwalk', 0.5], ['bridge', 0.5], ['fan', 0.2], ['wings', 0.4], ['angel', 0.3]];
-const server = await createServer({ server: { port: 5316, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
-await server.listen();
-const base = server.resolvedUrls!.local[0].replace(/\/$/, '');
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+const { base, close } = await serve();
+const browser = await launch([...SOFT_GL, '--autoplay-policy=no-user-gesture-required']);
 const errors: string[] = [];
 try {
   const page = await browser.newPage();
@@ -57,5 +54,5 @@ try {
     if (!live.running) errors.push(`${scene}: audio did not start`);
     await p.close();
   }
-} finally { await browser.close(); await server.close(); }
+} finally { await browser.close(); await close(); }
 if (errors.length) { console.error(errors.join('\n')); process.exit(1); }

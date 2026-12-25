@@ -3,7 +3,7 @@
 // dangling. Everything is posed from `fishPose(view, t)`, so the rig holds no animation state of its own.
 import * as THREE from 'three';
 import { finish, type Work } from '../../kit/sliced';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import type { FishId } from '../sim/catalogue';
 import type { FishingView } from '../sim/fishing';
 import { addGrid, addGridWork, type Stage } from '../stills/stage';
@@ -167,6 +167,6 @@ export class FishingRig {
   }
 
   dispose(): void {
-    disposeSet(this.rod, this.root);
+    disposeTree(this.rod, this.root);
   }
 }

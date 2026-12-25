@@ -4,7 +4,7 @@
 // coming down through the canopy, the head's eyes catching the light, the dark of the hall with its sun shafts and
 // dust, and the statue on its plinth (Lou, in stone; nobody says so).
 import * as THREE from 'three';
-import { disposeSet } from './dispose';
+import { disposeTree } from '../../kit/dispose';
 import type { SeasideSnapshot } from '../sim/types';
 import { addGrid } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
@@ -208,6 +208,6 @@ export class IslandSet {
 
   dispose(): void {
     this.rig.dispose();
-    disposeSet(this.wheelRoot, this.root);
+    disposeTree(this.wheelRoot, this.root);
   }
 }

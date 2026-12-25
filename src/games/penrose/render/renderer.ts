@@ -23,6 +23,7 @@ import {
   createHazeUniforms,
   createSharedTextures,
   FACE_COLORS,
+  MaterialBin,
   type SharedTextures,
   skyCss,
   THEMES,
@@ -129,6 +130,7 @@ export class PenroseRenderer implements GameRenderer {
   private haze = createHazeUniforms();
   private audio = new PenroseAudio();
   private built: BuiltScene | null = null;
+  private bin?: MaterialBin;
 
   private send: (a: PenroseAction) => void = () => {};
   private riderColor: string | undefined;
@@ -174,6 +176,7 @@ export class PenroseRenderer implements GameRenderer {
     R3.setClearColor(0x000000, 0);
     R3.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.R3 = R3;
+    this.bin = new MaterialBin(R3);
     this.stageEl.appendChild(R3.domElement);
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
@@ -291,7 +294,7 @@ export class PenroseRenderer implements GameRenderer {
   }
 
   private rebuildForSnapshot(snap: PenroseSnapshot): void {
-    this.built?.dispose();
+    this.built?.dispose(this.bin);
     this.built = null;
     this.clearBadges();
     if (!this.textures) return;
@@ -516,6 +519,7 @@ export class PenroseRenderer implements GameRenderer {
   unmount(): void {
     this.audio.dispose();
     this.built?.dispose();
+    this.bin?.dispose();
     this.built = null;
     this.textures?.dispose();
     this.textures = null;

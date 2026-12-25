@@ -327,6 +327,24 @@ export function setTri(mat: THREE.ShaderMaterial, p: TriPalette): void {
   (mat.uniforms.cr.value as THREE.Color).set(p.r);
 }
 
+/** Frees materials, but the last one using a compiled shader is kept until dispose(): three.js throws a shader away with
+ *  its last material, and the next level would compile the same ones again. One material per kind of shader stays. */
+export class MaterialBin {
+  private readonly kept = new Set<THREE.Material>();
+  constructor(private readonly renderer: THREE.WebGLRenderer) {}
+
+  free(m: THREE.Material): void {
+    const { programs } = this.renderer.properties.get(m) as { programs?: Map<string, THREE.WebGLProgram> };
+    if (programs && [...programs.values()].some((p) => p.usedTimes === 1)) this.kept.add(m);
+    else m.dispose();
+  }
+
+  dispose(): void {
+    for (const m of this.kept) m.dispose();
+    this.kept.clear();
+  }
+}
+
 /** Tracks geometries, materials, textures, and render targets for leak-free per-level disposal. */
 export class LevelDisposer {
   private readonly geos = new Set<THREE.BufferGeometry>();
@@ -428,9 +446,9 @@ export class LevelDisposer {
     return s;
   }
 
-  dispose(): void {
+  dispose(bin?: MaterialBin): void {
     for (const g of this.geos) g.dispose();
-    for (const m of this.mats) m.dispose();
+    for (const m of this.mats) if (bin) bin.free(m); else m.dispose();
     for (const r of this.rts) r.dispose();
     this.geos.clear();
     this.mats.clear();

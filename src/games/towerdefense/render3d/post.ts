@@ -8,7 +8,8 @@ import { V } from './util';
 
 /** only HDR-bright pixels (arcs, plasma, eye pits, glowing seams) spill light; the caller sizes the targets and sets strength and threshold */
 export function glowComposer(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(800, 600, { type: THREE.HalfFloatType, samples: 4 }));
+  // nothing reads the scene's depth afterwards, so it is not copied out of the smoothed target (an effect that wants it must turn this on)
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(800, 600, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false }));
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25);
   // the bright-pass drops any NaN pixel (the transmission + dispersion shader can emit one at a glancing facet), so the
@@ -23,6 +24,9 @@ export function glowComposer(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   // bright-pass is still reading made the phone's GPU (Apple, via Metal) wait for it, ~5 ms a frame. Same sum: the
   // blend was additive (one, one: premultiplied) into the half-float target, then tone-mapped
   const output = new OutputPass();
+  // it draws to the screen, so the next frame can use the same target again and the composer's second one is never made
+  // (over 100 MB at iPad size). Only right for the last pass
+  output.needsSwap = false;
   {
     const bp = bloom as unknown as { renderTargetsHorizontal: THREE.WebGLRenderTarget[]; blendMaterial: THREE.ShaderMaterial; _fsQuad: { material: THREE.Material; render(r: THREE.WebGLRenderer): void } };
     // run the pass up to its composite, then skip its final draw (the blend into readBuffer)

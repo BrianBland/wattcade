@@ -4,7 +4,7 @@
 // motion stays smooth at any frame rate. Forest, clouds, sea swell, the salmon run, cue-driven sound and popups.
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
-import { createTrauma, damp, motionScale } from '../../../core/feel';
+import { createTrauma, damp, ease, motionScale } from '../../../core/feel';
 import { play, setAmbient, stopAmbient } from '../../../audio/sfx';
 import type { Cue, WatershedSnapshot } from '../sim/sim';
 import { SEA, sample } from '../sim/terrain';
@@ -25,6 +25,7 @@ import { JobsLayer } from './jobsLayer';
 import { EventsLayer } from './eventsLayer';
 import { WaterView } from './waterView';
 import { CurrentLayer } from './currentLayer';
+import { disposeTree } from '../../kit/dispose';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
@@ -80,7 +81,6 @@ export class WatershedRenderer implements GameRenderer {
   private drops?: THREE.InstancedMesh; private spring = new THREE.Group(); private extraSprings: THREE.Group[] = []; private springRing?: THREE.Mesh;
   private forest?: Forest; private bank?: Riverbank; private skyLayer?: SkyLayer; private jobs?: JobsLayer; private geo?: EventsLayer; private clouds?: Clouds; private sea?: SeaView; private salmon?: SalmonLayer; private current?: CurrentLayer; private fields?: CropFields;
   private hud?: Hud;
-  private ro?: ResizeObserver;
   private size: [number, number] = [800, 600]; private insetB = 0;
   private nx = 0; private ny = 0; private lastVersion = -1; private versionAt = 0; private lastFrame = 0; private lastCue = -1;
   private color = '#d64545';
@@ -139,10 +139,6 @@ export class WatershedRenderer implements GameRenderer {
     if (ctx.insets) this.hud.setInsets(ctx.insets);
     this.hud.onResetView(() => { this.homing = true; this.focus = null; });
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
-    if (typeof ResizeObserver !== 'undefined') {
-      this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600));
-      this.ro.observe(container);
-    }
   }
 
   /** Grid (i across, j downstream) → world: X downstream (screen right), Z across (toward the camera), Y up. */
@@ -401,7 +397,6 @@ export class WatershedRenderer implements GameRenderer {
         this.introFrom.pos.copy(this.camera.position); this.introFrom.tgt.copy(this.camTgt);
       }
       const u = 1 - f.intro / Math.max(0.01, f.introTotal);
-      const ease = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
       const pos = this.cA, tgt = this.cB;
       if (f.run === 1) {
         const leadY = f.y;
@@ -685,17 +680,11 @@ export class WatershedRenderer implements GameRenderer {
   }
 
   unmount() {
-    this.ro?.disconnect();
     this.detachGestures?.();
     stopAmbient();
     this.terrainView?.dispose();
     this.hud?.unmount();
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose();
-    });
+    disposeTree(this.scene);
     if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose();
     this.renderer?.dispose();
     this.renderer?.domElement.remove();

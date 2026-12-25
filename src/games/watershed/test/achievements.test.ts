@@ -1,10 +1,9 @@
 import { expect, it } from 'vitest';
-import type { SessionRecord } from '../../../contracts';
+import { testRecord, testSamples } from '../../../core/testProfile';
 import { achievements } from '../achievements';
 import { awardSession, defaultProfile } from '../../../progression';
-const rec = (gameSummary = {}, done = true, active = 1200): SessionRecord => ({ gameId: 'watershed', durationS: 2700,
-  samples: Array.from({ length: active }, (_, t) => ({ t, power: 130, cadence: 90 })),
-  events: done ? [{ t: 2700, type: 'rideDone' }] : [], gameSummary, stats: { zoneSeconds: [], sprints: 0, kj: 15 } }) as unknown as SessionRecord;
+const rec = (gameSummary = {}, done = true, active = 1200) => testRecord({ gameId: 'watershed', durationS: 2700,
+  samples: testSamples(active, 130, 90), events: done ? [{ t: 2700, type: 'rideDone' }] : [], gameSummary }, { kj: 15 });
 const a = (id: string) => achievements.find(a => a.id === id)!;
 it('production goals accumulate across rides without unlocking on the first ordinary ride', () => {
   let p = defaultProfile();

@@ -5,19 +5,11 @@ import type { WatershedSnapshot } from '../sim/sim';
 import { puffRadius } from '../sim/sky';
 import { SEA } from '../sim/terrain';
 import { cloudAltitude } from './layout';
+import { softDot } from '../../kit/canvasTexture';
 
 const MAX_WISPS = 260, MAX_RAIN = 420, MAX_PUFFS = 40;
 /** Cloudlet lobes: offset (x, y, z) and radius, as in the big cloud. */
 const LOBES = [[0, 0, 0, 1], [0.7, 0.15, 0.55, 0.75], [-0.75, 0.05, 0.45, 0.78], [0.2, 0.45, -0.2, 0.8], [-0.4, -0.05, -0.65, 0.7], [0.65, -0.1, -0.55, 0.68], [-0.1, 0.65, 0.35, 0.6]];
-
-function glowTexture(): THREE.Texture | null {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'); if (!g) return null;
-  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255,250,220,1)'); grad.addColorStop(0.25, 'rgba(255,230,150,0.8)'); grad.addColorStop(1, 'rgba(255,200,100,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
 
 /** A fluffy cluster of spheres with googly eyes and a smile on the +X side. */
 function cloudModel(): THREE.Group {
@@ -64,7 +56,7 @@ export class SkyLayer {
 
   constructor(private wx: (j: number) => number, private wz: (i: number) => number, sunDir: THREE.Vector3) {
     // the sun: a bright disc with a soft additive glow, along the light direction
-    const tex = glowTexture();
+    const tex = softDot([[0, 'rgb(255,250,220)'], [0.25, 'rgba(255,230,150,0.8)'], [1, 'rgba(255,200,100,0)']], 128, true);
     const disc = new THREE.Mesh(new THREE.SphereGeometry(9, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false }));
     this.sun.add(disc);
     if (tex) {

@@ -1,5 +1,5 @@
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
-import { damp, fastCadence } from '../../../core/feel';
+import { clamp, damp, fastCadence } from '../../../core/feel';
 import { bandMid, makePlan, planAt, planMinutes, RIDE_BLURB, RIDE_LENGTHS, type Block, type Phase, type Style } from './plan';
 import { DEFAULT_SKY, Sky, type Puff, type SunSpot } from './sky';
 import type { WatershedSave } from '../card';
@@ -84,8 +84,6 @@ export interface SalmonView {
   /** x = bear's bank / eagle's target (grid x). */
   predators: Array<Predator & { x: number }>;
 }
-
-const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 const DEG = Math.PI / 180;
 

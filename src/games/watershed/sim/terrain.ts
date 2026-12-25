@@ -1,5 +1,7 @@
 // Watershed valley heightfield. Grid x = across the valley, y = downstream (y = 0 is the spring, high y is the sea).
 // Units: 1 cell = 1 unit horizontally, heights in the same units. Sea level is 0.
+import { valueNoise } from '../../../core/noise';
+import { clamp01, ease as smooth } from '../../../core/feel';
 
 export const NX = 96;
 export const NY = 144;
@@ -21,10 +23,6 @@ export interface Terrain {
   side: { x: number; y: number; r: number };
 }
 
-const fract = (v: number) => v - Math.floor(v);
-const smooth = (t: number) => t * t * (3 - 2 * t);
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-
 /** Deterministic integer hash → [0,1). */
 export function hash2(ix: number, iy: number, seed: number): number {
   let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(seed | 0, 2147483647);
@@ -33,17 +31,10 @@ export function hash2(ix: number, iy: number, seed: number): number {
   return (h >>> 0) / 4294967296;
 }
 
-function valueNoise(x: number, y: number, seed: number): number {
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = smooth(fract(x)), fy = smooth(fract(y));
-  const a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed), c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
-  return (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy) * 2 - 1;
-}
-
 /** Fractal value noise in about [-1, 1]. */
 export function fbm(x: number, y: number, seed: number, octaves = 4): number {
   let s = 0, amp = 0.5, f = 1, norm = 0;
-  for (let o = 0; o < octaves; o++) { s += amp * valueNoise(x * f, y * f, seed + o * 101); norm += amp; amp *= 0.5; f *= 2; }
+  for (let o = 0; o < octaves; o++) { s += amp * (valueNoise(hash2, x * f, y * f, seed + o * 101) * 2 - 1); norm += amp; amp *= 0.5; f *= 2; }
   return s / norm;
 }
 

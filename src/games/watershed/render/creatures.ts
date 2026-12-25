@@ -6,6 +6,7 @@ import { SEA, sample } from '../sim/terrain';
 import type { SalmonView, WatershedSnapshot } from '../sim/sim';
 import { salmonGeometry, swimMaterial } from './models';
 import { wrapPi } from './freeCam';
+import { softDot } from '../../kit/canvasTexture';
 import { bearModel, eagleModel, poseBear, poseEagle } from './wildlife';
 
 const MAX_FISH = 24;
@@ -51,15 +52,6 @@ class Splash {
   }
 }
 
-function shadowTexture(): THREE.Texture | null {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'); if (!g) return null;
-  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
-
 export class SalmonLayer {
   readonly group = new THREE.Group();
   private fish: THREE.InstancedMesh;
@@ -70,7 +62,7 @@ export class SalmonLayer {
   private hop = 0;
   private swim = { value: 0 };
   private splash = new Splash();
-  private shadowTex = shadowTexture();
+  private shadowTex = softDot([[0, '#fff'], [0.5, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']]);
   private cA = new THREE.Vector3(); private cB = new THREE.Vector3();
 
   constructor(color: string, private wx: (j: number) => number, private wz: (i: number) => number) {

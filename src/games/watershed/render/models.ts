@@ -2,11 +2,8 @@
 // shader patches for wind sway (trees) and swimming undulation (salmon). No textures; everything is procedural.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sinHash as h3 } from '../../kit/sinHash';
 
-const h3 = (x: number, y: number, z: number) => {
-  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
-  return s - Math.floor(s);
-};
 /** Smooth-ish 3D value noise in [−1, 1] for displacing vertices. */
 export function noise3(x: number, y: number, z: number): number {
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);

@@ -12,6 +12,9 @@ the saved watch pool retains other household watches, with the last-used first.
 2. Restore HR first, then trainer, then both controller sides. When available,
    `watchAdvertisements()` waits up to 10 seconds for fresh discovery before saved
    GATT setup; scanning is aborted and listeners removed on success/failure/cancel.
+   The first look for each saved watch is only 3 seconds, so one that is off does not hold
+   up the trainer. A watch not heard by then gets a full look after the controller sides,
+   and stays queued (it can be skipped) until then.
 3. A shared queue coordinates discovery and complete setup transactions across roles,
    including manual connections and recovery. The Connect screen distinguishes queued
    devices from active work. Skip removes a queued role from this startup. A new picker

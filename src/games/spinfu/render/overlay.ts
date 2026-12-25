@@ -3,8 +3,9 @@
 // cartoon wind-gust curls, water splashes, pink glove slaps, and selective tasteful comic bangs),
 // plus a Sprint Cut Counter during continuous Conveyor-Belt Sprint waves.
 import { drawBackstage } from './backstage';
-import type { CueFix, CueState, ImpactStyle, SpinFuSnapshot, WeightClass } from '../sim/types';
+import type { CueFix, CueState, ImpactStyle, SpinFuSnapshot } from '../sim/types';
 import { sfFont } from './fonts';
+import { comicText, WEIGHT_TAG } from './studioWall';
 import { CUE_POWER_W, CUE_POWER_X, type SpinFuLayout } from './layout';
 
 export interface ProjectedImpact {
@@ -19,54 +20,29 @@ export interface ProjectedImpact {
   u: number;
 }
 
-const WEIGHT_TAG: Record<WeightClass, { label: string; color: string }> = {
-  feather: { label: 'LIGHT', color: '#2de2a6' },
-  swarm: { label: 'FAST!', color: '#ffef3d' },
-  cruise: { label: 'STEADY', color: '#4bc6ff' },
-  heavy: { label: 'HEAVY!', color: '#ff5c33' },
-  sprint: { label: 'SPRINT!', color: '#ff9500' },
-  boss: { label: 'BOSS!!', color: '#ff1f5a' },
-};
+/** Outline of the show's slanted bar, centred on the origin (`sk` = how far the ends lean). */
+function skewQuad(g: CanvasRenderingContext2D, w: number, h: number, sk: number): void {
+  g.beginPath();
+  g.moveTo(-w / 2 + sk, -h / 2);
+  g.lineTo(w / 2 + sk, -h / 2);
+  g.lineTo(w / 2 - sk, h / 2);
+  g.lineTo(-w / 2 - sk, h / 2);
+  g.closePath();
+}
 
-function comicText(
-  g: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  px: number,
-  fill: string | CanvasGradient,
-  opts: { align?: CanvasTextAlign; ink?: number; shadow?: number; sticker?: boolean } = {},
-): void {
-  const align = opts.align ?? 'center';
-  const ink = opts.ink ?? Math.max(5, Math.round(px * 0.14));
-  const sh = opts.shadow ?? Math.max(4, Math.round(px * 0.1));
-
+/** A slanted bar filled to `pct`, with a 4 px rim. */
+function skewGauge(g: CanvasRenderingContext2D, w: number, h: number, sk: number, pct: number, bg: string, fill: string, rim: string): void {
+  skewQuad(g, w, h, sk);
+  g.fillStyle = bg;
+  g.fill();
   g.save();
-  g.font = sfFont(px);
-  g.textAlign = align;
-  g.textBaseline = 'middle';
-  g.lineJoin = 'round';
-  g.miterLimit = 2;
-
-  g.fillStyle = '#120821';
-  g.strokeStyle = '#120821';
-  g.lineWidth = ink + (opts.sticker ? 6 : 0);
-  g.strokeText(text, x + sh, y + sh);
-  g.fillText(text, x + sh, y + sh);
-
-  if (opts.sticker) {
-    g.strokeStyle = '#ffffff';
-    g.lineWidth = ink + 6;
-    g.strokeText(text, x, y);
-  }
-
-  g.strokeStyle = '#120821';
-  g.lineWidth = ink;
-  g.strokeText(text, x, y);
-
+  g.clip();
   g.fillStyle = fill;
-  g.fillText(text, x, y);
+  g.fillRect(-w / 2 - sk, -h / 2, (w + sk * 2) * pct, h);
   g.restore();
+  g.lineWidth = 4;
+  g.strokeStyle = rim;
+  g.stroke();
 }
 
 function drawStarburst(
@@ -136,7 +112,7 @@ export function drawOverlay(
   }
 
   drawTimerTape(g, lay, snap);
-  if (snap.cue?.active && snap.phase === 'wave') drawCueDial(g, lay, snap.cue, snap.t, motion);
+  if (snap.cue.active && snap.phase === 'wave') drawCueDial(g, lay, snap.cue, snap.t, motion);
 }
 
 const CUE_COL: Record<CueState['state'], string> = { on: '#39ff7a', grace: '#ffd23b', off: '#ff3b7d' };
@@ -199,8 +175,7 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   const col = CUE_COL[cue.state];
   // Each gauge judges its own half of the cue (the sim's `fix` names only the first one off), so both can go pink.
   const { rpmOff, powerOff } = cueHalves(cue);
-  const offCol = cue.state === 'on' ? CUE_COL.on : col;
-  const rpmCol = rpmOff ? offCol : CUE_COL.on;
+  const rpmCol = rpmOff ? col : CUE_COL.on;
   const u = (rpm: number) => Math.max(0, Math.min(1, (rpm - DIAL_MIN) / (DIAL_MAX - DIAL_MIN)));
   const ang = (rpm: number) => Math.PI + u(rpm) * Math.PI;
   g.save();
@@ -284,12 +259,7 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   const sw = 220 * k;
   const sh = 46 * k;
   const skew = 10 * k;
-  g.beginPath();
-  g.moveTo(-sw / 2 + skew, -sh / 2);
-  g.lineTo(sw / 2 + skew, -sh / 2);
-  g.lineTo(sw / 2 - skew, sh / 2);
-  g.lineTo(-sw / 2 - skew, sh / 2);
-  g.closePath();
+  skewQuad(g, sw, sh, skew);
   g.fillStyle = col;
   g.fill();
   g.lineWidth = 4 * k;
@@ -300,7 +270,7 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   comicText(g, fix === 'none' && cue.call && cue.callJudged !== false ? cue.call : CUE_WORD[fix], 14 * k, 0, 32 * k, '#ffffff', { ink: 6 * k, shadow: 3 * k });
   g.restore();
   comicText(g, `WAVE ON CUE ${Math.round(cue.pct * 100)}%`, cx, cy + 84 * k, 22 * k, '#fff599', { ink: 4 * k, shadow: 2 * k });
-  drawCuePower(g, lay.cue.x + CUE_POWER_X * k, cy - (R + 14 * k), CUE_POWER_W * k, R + 14 * k, k, cue, powerOff ? offCol : null, t, motion);
+  drawCuePower(g, lay.cue.x + CUE_POWER_X * k, cy - (R + 14 * k), CUE_POWER_W * k, R + 14 * k, k, cue, powerOff ? col : null, t, motion);
   g.restore();
 }
 
@@ -316,7 +286,7 @@ export function cueHalves(cue: Pick<CueState, 'rpm' | 'lo' | 'hi' | 'ftp' | 'pow
  *  Its rim goes pink (and pulses) only when power is the half that's off, i.e. when the sticker says PUSH! / EASE OFF!. */
 function drawCuePower(
   g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number, cue: CueState,
-  offCol: string | null, t: number, motion: number,
+  col: string | null, t: number, motion: number,
 ): void {
   const judged = cue.powerMin !== undefined || cue.powerMax !== undefined;
   // Scale: the target sits at ~60 % of the tube so there's visible headroom to surge into.
@@ -340,12 +310,12 @@ function drawCuePower(
     // Zone the cue counts.
     const zTop = v(cue.powerMax ?? top * 2);
     const zBot = v(cue.powerMin ?? 0);
-    g.fillStyle = offCol ? 'rgba(57,255,122,0.4)' : 'rgba(57,255,122,0.7)';
+    g.fillStyle = col ? 'rgba(57,255,122,0.4)' : 'rgba(57,255,122,0.7)';
     g.fillRect(x, zTop, w, zBot - zTop);
   }
   const f = cue.ftp ?? 0;
   const fy = v(f);
-  g.fillStyle = offCol ?? '#ffd23b';
+  g.fillStyle = col ?? '#ffd23b';
   g.fillRect(x + w * 0.22, fy, w * 0.56, y + h - fy);
   g.restore();
   // Target tick (the edge of the zone that matters).
@@ -379,12 +349,12 @@ function drawCuePower(
     comicText(g, cue.call!, x + w / 2, y - 14 * k, 18 * k, '#ffd23b', { ink: 4 * k, shadow: 2 * k });
     g.globalAlpha = 1;
   }
-  const pulse = offCol ? 1 + 0.5 * motion * (0.5 + 0.5 * Math.sin(t * Math.PI * 6)) : 1;
+  const pulse = col ? 1 + 0.5 * motion * (0.5 + 0.5 * Math.sin(t * Math.PI * 6)) : 1;
   tube();
   g.lineWidth = Math.max(3, 5 * k) * pulse;
-  g.strokeStyle = offCol ?? (judged ? '#39ff7a' : '#ffffff');
+  g.strokeStyle = col ?? (judged ? '#39ff7a' : '#ffffff');
   g.stroke();
-  comicText(g, cue.watts !== undefined ? `${cue.watts}` : '—', x + w / 2, y + h + 22 * k, 28 * k, offCol ?? '#ffffff', { ink: 5 * k, shadow: 3 * k });
+  comicText(g, cue.watts !== undefined ? `${cue.watts}` : '—', x + w / 2, y + h + 22 * k, 28 * k, col ?? '#ffffff', { ink: 5 * k, shadow: 3 * k });
   comicText(g, 'WATTS', x + w / 2, y + h + 44 * k, 14 * k, '#ffffff', { ink: 3 * k, shadow: 2 * k });
   g.restore();
 }
@@ -630,12 +600,7 @@ function drawMinimalHud(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Sp
     const rw = isTelegraph ? 264 : 236;
     const rh = isTelegraph ? 42 : 34;
     const sk = 12;
-    g.beginPath();
-    g.moveTo(-rw / 2 + sk, -rh / 2);
-    g.lineTo(rw / 2 + sk, -rh / 2);
-    g.lineTo(rw / 2 - sk, rh / 2);
-    g.lineTo(-rw / 2 - sk, rh / 2);
-    g.closePath();
+    skewQuad(g, rw, rh, sk);
     g.fillStyle = isTelegraph ? '#ff8c00' : '#ff2442';
     g.fill();
     g.lineWidth = 4;
@@ -748,22 +713,7 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.save();
     g.translate(jx, jy);
     g.scale(pulse, pulse);
-    g.beginPath();
-    g.moveTo(-jw / 2 + sk, -jh / 2);
-    g.lineTo(jw / 2 + sk, -jh / 2);
-    g.lineTo(jw / 2 - sk, jh / 2);
-    g.lineTo(-jw / 2 - sk, jh / 2);
-    g.closePath();
-    g.fillStyle = '#1b0a24';
-    g.fill();
-    g.save();
-    g.clip();
-    g.fillStyle = pct > 0.7 ? '#ff1f4b' : '#ff7b1c';
-    g.fillRect(-jw / 2 - sk, -jh / 2, (jw + sk * 2) * pct, jh);
-    g.restore();
-    g.lineWidth = 4;
-    g.strokeStyle = '#ffd836';
-    g.stroke();
+    skewGauge(g, jw, jh, sk, pct, '#1b0a24', pct > 0.7 ? '#ff1f4b' : '#ff7b1c', '#ffd836');
     comicText(g, 'SPIN!! JAM!', 0, 1, 20, '#ffffff', { ink: 4, shadow: 2 });
     g.restore();
   }
@@ -775,7 +725,7 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const fw = 236;
     const fh = 22;
     const sk = 10;
-    const pct = Math.max(0, Math.min(1, snap.conveyor.factoryCharge ?? 0));
+    const pct = Math.max(0, Math.min(1, snap.conveyor.factoryCharge));
     const isBoss = snap.weightClass === 'boss';
     const isHeavy = snap.weightClass === 'heavy' || isBoss;
     const isLaneWar = snap.pairingId === 'duck_lanewar';
@@ -791,26 +741,11 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.save();
     g.translate(fx, fy);
     comicText(g, factoryLabel, 0, -23, 19, '#ffd836', { ink: 4, shadow: 3 });
-    g.beginPath();
-    g.moveTo(-fw / 2 + sk, -fh / 2);
-    g.lineTo(fw / 2 + sk, -fh / 2);
-    g.lineTo(fw / 2 - sk, fh / 2);
-    g.lineTo(-fw / 2 - sk, fh / 2);
-    g.closePath();
-    g.fillStyle = '#18102e';
-    g.fill();
-    g.save();
-    g.clip();
-    g.fillStyle = isHeavy ? '#ff5c26' : '#00f0ff';
-    g.fillRect(-fw / 2 - sk, -fh / 2, (fw + sk * 2) * pct, fh);
-    g.restore();
-    g.lineWidth = 4;
-    g.strokeStyle = '#ffd836';
-    g.stroke();
+    skewGauge(g, fw, fh, sk, pct, '#18102e', isHeavy ? '#ff5c26' : '#00f0ff', '#ffd836');
 
     // Rival guard (tug-of-war: tower HP) — what you're wearing down. Sits on the rival's side of the screen.
-    const guard = Math.max(0, Math.min(1, snap.conveyor.rivalGuard ?? 1));
-    const stunned = (snap.conveyor.rivalBonkedS ?? 0) > 0.02;
+    const guard = Math.max(0, Math.min(1, snap.conveyor.rivalGuard));
+    const stunned = snap.conveyor.rivalBonkedS > 0.02;
     const gw = 150;
     const gh = 14;
     const gx = Math.min(lay.safe.w / 2 - gw / 2 - 16, fw / 2 + gw / 2 + 36);
@@ -833,10 +768,10 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const by = lay.header.y + lay.header.h + 24;
     const bw = 260;
     const bh = 22;
-    const tilt = Math.max(-1, Math.min(1, snap.conveyor.balanceTilt ?? 0));
-    const sweet = Math.max(0.1, Math.min(0.6, snap.conveyor.balanceSweet ?? 0.48));
+    const tilt = Math.max(-1, Math.min(1, snap.conveyor.balanceTilt));
+    const sweet = Math.max(0.1, Math.min(0.6, snap.conveyor.balanceSweet));
     const inSweet = Math.abs(tilt) <= sweet;
-    const encore = !!snap.conveyor.balanceEncore;
+    const encore = snap.conveyor.balanceEncore;
     g.save();
     g.translate(bx, by);
     if (encore) {
@@ -844,7 +779,7 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
       g.save();
       g.translate(0, 36);
       g.scale(pulse, pulse);
-      comicText(g, `ENCORE! ${snap.conveyor.balanceStack ?? 0} PLATES UP`, 0, 0, 18, '#ffd836', { ink: 4, shadow: 3 });
+      comicText(g, `ENCORE! ${snap.conveyor.balanceStack} PLATES UP`, 0, 0, 18, '#ffd836', { ink: 4, shadow: 3 });
       g.restore();
     }
     comicText(
@@ -874,7 +809,7 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.strokeStyle = '#120821';
     g.stroke();
     // Telegraphed Circus Crosswind Gust indicator!
-    const windDir = snap.conveyor.windDir ?? 0;
+    const windDir = snap.conveyor.windDir;
     if (windDir !== 0) {
       const gustPulse = 1 + Math.sin(snap.t * 14) * 0.08;
       g.save();
@@ -893,30 +828,15 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const lw = 236;
     const lh = 22;
     const sk = 10;
-    const flying = (snap.conveyor.launchFlight ?? 0) > 0;
-    const pct = flying ? 1 : Math.max(0, Math.min(1, snap.conveyor.launchCharge ?? 0));
+    const flying = snap.conveyor.launchFlight > 0;
+    const pct = flying ? 1 : Math.max(0, Math.min(1, snap.conveyor.launchCharge));
     g.save();
     g.translate(lx, ly);
     comicText(g, flying ? 'LAUNCHING!!' : 'SLINGSHOT TENSION', 0, -23, 19, flying ? '#39ff7a' : '#ffd836', {
       ink: 4,
       shadow: 3,
     });
-    g.beginPath();
-    g.moveTo(-lw / 2 + sk, -lh / 2);
-    g.lineTo(lw / 2 + sk, -lh / 2);
-    g.lineTo(lw / 2 - sk, lh / 2);
-    g.lineTo(-lw / 2 - sk, lh / 2);
-    g.closePath();
-    g.fillStyle = '#18102e';
-    g.fill();
-    g.save();
-    g.clip();
-    g.fillStyle = flying ? '#39ff7a' : pct > 0.78 ? '#ff2442' : '#ffd836';
-    g.fillRect(-lw / 2 - sk, -lh / 2, (lw + sk * 2) * pct, lh);
-    g.restore();
-    g.lineWidth = 4;
-    g.strokeStyle = '#ffd836';
-    g.stroke();
+    skewGauge(g, lw, lh, sk, pct, '#18102e', flying ? '#39ff7a' : pct > 0.78 ? '#ff2442' : '#ffd836', '#ffd836');
     g.restore();
   }
 
@@ -927,8 +847,8 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const cw = 236;
     const ch = 22;
     const sk = 10;
-    const pct = Math.max(0, Math.min(1, snap.conveyor.climbHeight ?? 0));
-    const slip = Boolean(snap.conveyor.climbSlipping);
+    const pct = Math.max(0, Math.min(1, snap.conveyor.climbHeight));
+    const slip = snap.conveyor.climbSlipping;
     g.save();
     g.translate(cx2, cy2);
     comicText(
@@ -944,22 +864,7 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
       slip ? '#ff5c26' : '#7ceeff',
       { ink: 4, shadow: 3 },
     );
-    g.beginPath();
-    g.moveTo(-cw / 2 + sk, -ch / 2);
-    g.lineTo(cw / 2 + sk, -ch / 2);
-    g.lineTo(cw / 2 - sk, ch / 2);
-    g.lineTo(-cw / 2 - sk, ch / 2);
-    g.closePath();
-    g.fillStyle = '#18102e';
-    g.fill();
-    g.save();
-    g.clip();
-    g.fillStyle = slip ? '#ff3b5c' : '#ffd836';
-    g.fillRect(-cw / 2 - sk, -ch / 2, (cw + sk * 2) * pct, ch);
-    g.restore();
-    g.lineWidth = 4;
-    g.strokeStyle = slip ? '#ff5c26' : '#ffd836';
-    g.stroke();
+    skewGauge(g, cw, ch, sk, pct, '#18102e', slip ? '#ff3b5c' : '#ffd836', slip ? '#ff5c26' : '#ffd836');
     g.restore();
   }
 
@@ -969,10 +874,10 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const ty = lay.header.y + lay.header.h + 24;
     const tw = 280;
     const th = 22;
-    const pos = Math.max(-1, Math.min(1, snap.conveyor.tugPos ?? 0));
-    const heave = snap.conveyor.tugHeave ?? 0;
-    const splash = snap.conveyor.tugSplash ?? null;
-    const gaining = (snap.conveyor.tugRiderForce ?? 0) > (snap.conveyor.tugRivalForce ?? 0) + 0.02;
+    const pos = Math.max(-1, Math.min(1, snap.conveyor.tugPos));
+    const heave = snap.conveyor.tugHeave;
+    const splash = snap.conveyor.tugSplash;
+    const gaining = snap.conveyor.tugRiderForce > snap.conveyor.tugRivalForce + 0.02;
     const label = splash === 'rival'
       ? 'SPLAT! INTO THE MUD THEY GO!'
       : splash === 'rider'
@@ -1014,7 +919,7 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.stroke();
     comicText(g, 'YOU', -tw / 2 - 26, 2, 16, '#7ceeff', { ink: 3, shadow: 2 });
     comicText(g, 'THEM', tw / 2 + 30, 2, 16, '#ff8fa3', { ink: 3, shadow: 2 });
-    comicText(g, `ROUNDS ${snap.conveyor.cuts} – ${snap.conveyor.tugLosses ?? 0}`, 0, 36, 16, '#ffffff', { ink: 3, shadow: 2 });
+    comicText(g, `ROUNDS ${snap.conveyor.cuts} – ${snap.conveyor.tugLosses}`, 0, 36, 16, '#ffffff', { ink: 3, shadow: 2 });
     g.restore();
   }
 
@@ -1044,22 +949,7 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     } else {
       comicText(g, snap.conveyor.winchCatchLabel, 0, -24, 22, labelColor, { ink: 5, shadow: 3 });
     }
-    g.beginPath();
-    g.moveTo(-ww / 2 + sk, -wh / 2);
-    g.lineTo(ww / 2 + sk, -wh / 2);
-    g.lineTo(ww / 2 - sk, wh / 2);
-    g.lineTo(-ww / 2 - sk, wh / 2);
-    g.closePath();
-    g.fillStyle = '#18102e';
-    g.fill();
-    g.save();
-    g.clip();
-    g.fillStyle = barColor;
-    g.fillRect(-ww / 2 - sk, -wh / 2, (ww + sk * 2) * pct, wh);
-    g.restore();
-    g.lineWidth = 4;
-    g.strokeStyle = isRare ? '#ffd836' : isUncommon ? '#ffaa00' : '#120821';
-    g.stroke();
+    skewGauge(g, ww, wh, sk, pct, '#18102e', barColor, isRare ? '#ffd836' : isUncommon ? '#ffaa00' : '#120821');
     g.restore();
   }
 }
@@ -1224,14 +1114,6 @@ function drawWhyRibbon(
   const good = (st.cuePct ?? 0) >= 0.8;
   const slide = motion < 0.5 ? 0 : (1 - e) * -260 * k;
   const skew = 16 * k;
-  const quad = (w: number, h: number, sk: number) => {
-    g.beginPath();
-    g.moveTo(-w / 2 + sk, -h / 2);
-    g.lineTo(w / 2 + sk, -h / 2);
-    g.lineTo(w / 2 - sk, h / 2);
-    g.lineTo(-w / 2 - sk, h / 2);
-    g.closePath();
-  };
 
   g.save();
   g.globalAlpha = alpha * e;
@@ -1239,11 +1121,11 @@ function drawWhyRibbon(
   g.rotate(-0.04);
   g.save();
   g.translate(6, 6);
-  quad(rw, rh, skew);
+  skewQuad(g, rw, rh, skew);
   g.fillStyle = '#120821';
   g.fill();
   g.restore();
-  quad(rw, rh, skew);
+  skewQuad(g, rw, rh, skew);
   g.fillStyle = cueLine ? (good ? '#22c266' : '#ff2f8e') : '#ff9500';
   g.fill();
   g.lineWidth = 5;
@@ -1259,7 +1141,7 @@ function drawWhyRibbon(
   if (sub) {
     g.translate(rw / 2 - 120 * k, rh / 2 + 22 * k);
     g.rotate(0.04);
-    quad(250 * k, tagH, 8 * k);
+    skewQuad(g, 250 * k, tagH, 8 * k);
     g.fillStyle = '#120821';
     g.fill();
     g.font = sfFont(Math.round(20 * k));
@@ -1359,7 +1241,7 @@ function drawTimerTape(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Spi
   g.fill();
   g.restore();
 
-  comicText(g, tag.label, x + 44, y + h / 2, Math.max(16, h * 0.72), exColor, {
+  comicText(g, tag.shout, x + 44, y + h / 2, Math.max(16, h * 0.72), exColor, {
     align: 'left',
     ink: 4,
     shadow: 2,

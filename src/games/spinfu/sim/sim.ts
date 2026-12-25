@@ -1,10 +1,10 @@
-// Spin-Fu deterministic simulation supporting both 360° Orbit Defense waves
-// and Continuous Conveyor-Belt Sprint waves (Buzzsaw Logs, Office Shredder, Cheese Grater).
+// Spin-Fu deterministic simulation: 360° Orbit Defense waves and the linear-stage modes (GameplayMode, types.ts).
 // Pure TypeScript: no DOM, no Three.js, no Preact, no Math.random/Date.now.
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
 import { fastCadence, motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
-import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
+import { canObserve, DEFAULT_CALIB, observeK, priorK } from '../../../core/resistanceCal';
+import { levelForWave } from './resistance';
 import {
   BALANCE_MAX_STACK,
   TUG_PIT_HALF,
@@ -72,6 +72,12 @@ const RANK_ORDER: Record<WaveRank, number> = { S: 3, A: 2, B: 1, C: 0 };
 function worseRank(a: WaveRank, b: WaveRank): WaveRank {
   return RANK_ORDER[a] <= RANK_ORDER[b] ? a : b;
 }
+/** What a linear stage must reach for S / A / B (cuts, or % loaded); conveyor and chomp use the default. */
+const MODE_RANKS: Partial<Record<WavePairing['mode'], readonly [number, number, number]>> = {
+  loading: [99.5, 80, 50], tug: [4, 3, 1], winch: [5, 3, 2],
+  factory: [6, 4, 2], balance: [6, 4, 2], launcher: [6, 4, 2], climb: [6, 4, 2],
+};
+const rankBy = (v: number, [s, a, b]: readonly [number, number, number]): WaveRank => (v >= s ? 'S' : v >= a ? 'A' : v >= b ? 'B' : 'C');
 
 const CONFETTI_COLORS = ['#ff3b6b', '#ffd836', '#2de2a6', '#4bc6ff', '#c75bff', '#ff8a2b'];
 const BALLOON_COLORS = ['#ff3b6b', '#00d9ff', '#b4ff39', '#ff9900', '#c75bff'];
@@ -110,6 +116,11 @@ const CLIMB_FLOOR_WORDS: Readonly<Record<number, string>> = {
   12: 'CLOUD LEVEL!!',
   21: 'PENTHOUSE!!',
 };
+const HIT_COLORS: Partial<Record<HitStyle, string>> = { slap: '#ff4da6', strike: '#38e8ff', fish: '#5cd6ff', clang: '#ffbf36', smash: '#ff5a2b' };
+/** Fall speed of light debris (everything else: 16). */
+const DEBRIS_GRAVITY: Partial<Record<DebrisKind, number>> = {
+  data_bit: 0.6, dust_puff: 1.8, bubble: 3.8, feather: 3.8, paper_strip: 3.8, paper_sheet: 3.8, juice_drop: 11.5, bark_chip: 12.5, kelp: 12.5,
+};
 
 const CABLECAR_QUIPS = [
   'GLIDING UP PINE RIDGE...',
@@ -141,7 +152,6 @@ function moveStyleFor(kind: EnemyId, isBoss: boolean): MoveStyle {
 }
 
 function messKindFor(p: WavePairing): MessKind {
-  if (p.messKind) return p.messKind;
   switch (p.enemy.id) {
     case 'logs':
       return 'sawdust';
@@ -290,7 +300,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         actIndex: resume.actIndex,
         actStep: resume.actStep,
         recentIds: [...resume.recentIds],
-        recentModes: [],
         playCounts: resume.playCounts ? { ...resume.playCounts } : {},
       }
     : createDirectorState();
@@ -326,24 +335,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let phase: ShowPhase = 'intro';
   let phaseT = 0;
   let phaseDuration = INTRO_DUR_S;
-  let waveDuration = 45;
-  let waveKos = 0;
-  let waveBonks = 0;
-  let lastSpurtAnnounced = false;
+  let waveDuration: number, waveKos: number, waveBonks: number, lastSpurtAnnounced: boolean;
   let feverWasOn = false;
-  let midRushTriggered = false;
-  let midRushRemainingS = 0;
-  let midRushLabel = '';
-  let subPhase: 'main' | 'telegraph' | 'frenzy' = 'main';
-  let telegraphRemainingS = 0;
-  let countInBeat = 0;
-  let megaTargetSpawned = false;
-  let goldenSpawnTimer = 8.5;
+  let midRushTriggered: boolean, midRushRemainingS: number, midRushLabel: string, subPhase: 'main' | 'telegraph' | 'frenzy';
+  let telegraphRemainingS: number, countInBeat: number, megaTargetSpawned: boolean, goldenSpawnTimer: number;
   let conveyorSpawnCount = 0;
-  let cleanStreak = 0;
-  let pendingStreakGold = 0;
-  let pendingBigCatch = false;
-  let surgeReach = 0;
+  let cleanStreak: number, pendingStreakGold: number, pendingBigCatch: boolean, surgeReach: number;
 
   let currentPairing: WavePairing = ROSTER[0]!;
   let forcedFirstPairing = opts?.pairing && PAIRING_BY_ID[opts.pairing] ? opts.pairing : undefined;
@@ -361,13 +358,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let weaponAngle = 0;
   let weaponRecoil = 0;
   let weaponHeat = 0;
-  let weaponVisible = false;
-  let riderDropY = 14;
-  let riderLanded = false;
-  let landSquash = 1;
-  let landSquashVel = 0;
-  let faceSplatterS = 0;
-  let faceSplatterKind: FaceSplatterKind = 'none';
+  let weaponVisible: boolean, riderDropY: number, riderLanded: boolean, landSquash: number, landSquashVel: number;
+  let faceSplatterS: number, faceSplatterKind: FaceSplatterKind;
   let spinSpeedRpm = 0;
 
   let bonkedS = 0;
@@ -378,77 +370,24 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
   // Continuous Linear Mode state (Conveyor Front-Wheel Sprint, Gator Chomp, Harbor Winch, 4th-Wall Loading!)
   let beltOffset = 0;
-  let beltSpeed = 0;
-  let conveyorCuts = 0;
-  let conveyorJamPct = 0;
-  let jawOpen = 0.25;
-  let jawSnapTimer = 0;
-  let jawChatter = false;
-  let winchProgress = 0.12;
-  let winchTension = 0;
-  let loadingPct = 0;
-  let loadingStatus: string = LOADING_QUIPS[0];
-  let loadingStalled = false;
-  let loadingPacketAccum = 0;
-  let rivalAngle = 0;
-  let rivalBonkedS = 0;
-  let rivalFlinchS = 0;
-  let rivalGuard = 1;
-  let rivalSpawnCd = 0;
-  let rivalSpawnCount = 0;
-  let factoryWordCd = 0;
-  let laneFront = 0;
+  let beltSpeed: number, conveyorCuts: number, conveyorJamPct: number, jawOpen: number, jawSnapTimer: number;
+  let jawChatter: boolean, winchProgress: number, winchTension: number, loadingPct: number, loadingStatus: string;
+  let loadingStalled: boolean, loadingPacketAccum: number, rivalAngle: number, rivalBonkedS: number, rivalFlinchS: number, rivalGuard: number;
+  let rivalSpawnCd: number, rivalSpawnCount: number, factoryWordCd: number;
+  let laneFront: number;
   // Rope tug-of-war state (see updateRopeTug).
-  let tugPos = 0;
-  let tugVel = 0;
-  let tugHeave: 0 | 1 | 2 = 0;
-  let tugHeaveT = 0;
-  let tugHeaveCd = 0;
-  let tugSplash: 'rival' | 'rider' | null = null;
-  let tugResetS = 0;
-  let tugRiderForce = 0;
-  let tugRivalForce = 0;
-  let tugLosses = 0;
-  let tugCreakAccum = 0;
-  let tugSlipWordCd = 0;
+  let tugPos: number, tugVel: number, tugHeave: 0 | 1 | 2, tugHeaveT: number, tugHeaveCd: number, tugSplash: 'rival' | 'rider' | null;
+  let tugResetS: number, tugRiderForce: number, tugRivalForce: number, tugLosses: number, tugCreakAccum: number, tugSlipWordCd: number;
   // Duck tug-of-war PUSH!! calls (megas only stamp during one).
-  let lanePushLeftS = 0;
-  let lanePushCd = 0;
-  let factoryCharge = 0;
-  let factoryPowerAccum = 0;
-  let factoryPowerSamples = 0;
-  let balanceTilt = 0;
-  let balanceHoldS = 0;
-  let balanceStack = 1;
-  let balanceWobbleCd = 0;
-  let balanceEncore = false;
-  let balanceBaseS = 45;
-  let balanceSweet = 0.48;
-  let balanceJitter = 0;
-  let balanceJitterTarget = 0;
-  let balanceJitterT = 0;
+  let lanePushLeftS: number, lanePushCd: number, factoryCharge: number, factoryPowerAccum: number, factoryPowerSamples: number, balanceTilt: number;
+  let balanceHoldS: number, balanceStack: number, balanceWobbleCd: number, balanceEncore: boolean, balanceBaseS: number, balanceSweet: number;
+  let balanceJitter: number, balanceJitterTarget: number, balanceJitterT: number;
   /** The part of the platter sway a rider can see coming (sine sway + gusts); the lean cue counters it. */
-  let balanceVisibleSway = 0;
-  let windDir: -1 | 0 | 1 = 0;
-  let windTimer = 7.5;
-  let windFlip = 1;
-  let grooveLocked = false;
-  let grooveAnnounced = false;
-  let laundryPhase: 'wash' | 'rinse' | 'spin_dry' = 'wash';
-  let launchCharge = 0;
-  let launchFlight = 0;
-  let launchReloadS = 0;
-  let launchShotIndex = 0;
-  let bossBombTimer = 6.5;
-  let climbHeight = 0.08;
-  let climbSlipping = false;
-  let climbPulleyAccum = 0;
-  let climbSlipCueCd = 0;
+  let balanceVisibleSway: number, windDir: -1 | 0 | 1, windTimer: number, windFlip: number, grooveLocked: boolean, grooveAnnounced: boolean;
+  let laundryPhase: 'wash' | 'rinse' | 'spin_dry', launchCharge: number, launchFlight: number, launchReloadS: number, launchShotIndex: number;
+  let bossBombTimer: number, climbHeight: number, climbSlipping: boolean, climbPulleyAccum: number, climbSlipCueCd: number;
   let sawdustEmitAccum = 0;
-  let paperShedAccum = 0;
-  let facePeltAccum = 0;
-  let dustTrailAccum = 0;
-  let beatRecordThisWave = false;
+  let paperShedAccum: number, facePeltAccum: number, dustTrailAccum: number, beatRecordThisWave: boolean;
   interface WinchCatchDef {
     id: string;
     label: string;
@@ -778,10 +717,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let debris: DebrisState[] = [];
   let impacts: ImpactEvent[] = [];
   let mess: FloorMessItem[] = [];
-  let spawnTimer = 0.5;
-  let congaAngle = 0;
-  let bossSpawned = false;
-  let bossDefeatedThisWave = false;
+  let spawnTimer: number, congaAngle: number, bossSpawned: boolean, bossDefeatedThisWave: boolean;
 
   let cueSeq = 0;
   const audioCues: AudioCue[] = [];
@@ -802,6 +738,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   const CONVEYOR_Z = 1.45;
+
+  /** A new enemy with every field at rest; callers pass only what differs. */
+  function newEnemy(e: Partial<EnemyState> & Pick<EnemyState, 'kind' | 'x' | 'r' | 'deathMode'>): EnemyState {
+    const hp = e.hp ?? 1;
+    return {
+      id: nextEntityId++, variant: 0, z: CONVEYOR_Z, y: 0, hp, maxHp: hp, wobble: 0, state: 'approach', moveStyle: 'march', isGolden: false,
+      orbitAngle: 0, orbitLife: 0, vx: 0, vy: 0, vz: 0, spinV: 0, rotY: Math.PI / 2, rotX: 0, scale: 1, squash: 1, blush: 0,
+      hitFlash: 0, hitCooldown: 0, armorStage: 1, scrubbed: false, knockLife: 0, clingAngle: 0, isBoss: false, clusterId: 0, ...e,
+    };
+  }
 
   function spawnFloorMess(x: number, z: number, color: string, radiusScale = 1): void {
     if (Math.hypot(x, z) > 10.6) return;
@@ -888,9 +834,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   function applyTrainerCommand(levelPct: number, p: WavePairing): void {
-    const caps = ctx.trainerCapabilities?.();
-    const useErgFallback = caps && caps.resistance === false && caps.erg === true;
-    if (useErgFallback) {
+    if (ergOnlyTrainer()) {
       const ftpF = Math.max(0.4, Math.min(1.45, p.targetFtp * tun.intensityScale()));
       ctx.resistance.set({ id: 'spinfu', mode: 'erg', ftpFraction: +ftpF.toFixed(3) });
     } else {
@@ -909,41 +853,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     conveyorSpawnCount = 0;
     for (let i = 0; i < 4; i++) {
       conveyorSpawnCount++;
-      enemies.push({
-        id: nextEntityId++,
+      enemies.push(newEnemy({
         kind: def.id,
         variant: Math.floor(ctx.rng() * Math.max(1, def.variants)),
         x: -2.0 - i * spacing,
-        z: CONVEYOR_Z,
         y: 0.52,
         r: def.radius,
         hp: def.hp,
-        maxHp: def.hp,
         wobble: ctx.rng() * TWO_PI,
-        state: 'approach',
         deathMode: def.deathMode,
-        moveStyle: 'march',
-        isGolden: false,
-        orbitAngle: 0,
-        orbitLife: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        spinV: 0,
-        rotY: Math.PI / 2,
-        rotX: 0,
         scale: 0.94 + ctx.rng() * 0.14,
-        squash: 1,
-        blush: 0,
-        hitFlash: 0,
-        hitCooldown: 0,
-        armorStage: 1,
-        scrubbed: false,
-        knockLife: 0,
-        clingAngle: 0,
-        isBoss: false,
-        clusterId: 0,
-      });
+      }));
     }
   }
 
@@ -952,41 +872,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     conveyorSpawnCount = 0;
     for (let i = 0; i < 4; i++) {
       conveyorSpawnCount++;
-      enemies.push({
-        id: nextEntityId++,
+      enemies.push(newEnemy({
         kind: 'piranhas',
         variant: i % Math.max(1, def.variants),
         x: -3.2 - i * 2.9,
-        z: CONVEYOR_Z,
         y: 0.55,
         r: def.radius,
-        hp: 1,
-        maxHp: 1,
         wobble: ctx.rng() * TWO_PI,
-        state: 'approach',
         deathMode: 'pop',
         moveStyle: 'hop',
-        isGolden: false,
-        orbitAngle: 0,
-        orbitLife: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        spinV: 0,
-        rotY: Math.PI / 2,
-        rotX: 0,
         scale: 0.95 + ctx.rng() * 0.16,
-        squash: 1,
-        blush: 0,
-        hitFlash: 0,
-        hitCooldown: 0,
-        armorStage: 1,
-        scrubbed: false,
-        knockLife: 0,
-        clingAngle: 0,
-        isBoss: false,
-        clusterId: 0,
-      });
+      }));
     }
   }
 
@@ -1029,41 +925,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const isRare = def.tier === 'rare';
     const gold = isBigOne || isRare;
     winchProgress = 0.14;
-    enemies.push({
-      id: nextEntityId++,
+    enemies.push(newEnemy({
       kind: 'sea_catch',
       variant,
       x: -8.2,
-      z: CONVEYOR_Z,
       y: 0.32,
       r: 1.15,
-      hp: 1,
-      maxHp: 1,
       wobble: ctx.rng() * TWO_PI,
-      state: 'approach',
       deathMode: 'launch',
-      moveStyle: 'march',
       isGolden: gold,
-      orbitAngle: 0,
-      orbitLife: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      spinV: 0,
       rotY: def.rotY,
-      rotX: 0,
       scale: isBigOne ? def.scale * 1.16 : def.scale,
-      squash: 1,
-      blush: 0,
-      hitFlash: 0,
-      hitCooldown: 0,
-      armorStage: 1,
-      scrubbed: false,
-      knockLife: 0,
-      clingAngle: 0,
-      isBoss: false,
-      clusterId: 0,
-    });
+    }));
   }
 
   function checkLinearRecordMilestone(x: number, y: number, z: number): void {
@@ -1083,6 +956,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       pushCue('announce', { text: 'NEW RECORD!', intensity: 0.95 });
       pushCrowd('cheer', 1.0);
     }
+  }
+
+  function countHit(kos = 1): void {
+    waveKos += kos;
+    totalKos += kos;
+    combo++;
+    if (combo > bestCombo) bestCombo = combo;
   }
 
   function applyWaveState(pick: { pairing: WavePairing; durationS: number; episodeNumber: number }): void {
@@ -1302,8 +1182,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     const sx = Math.cos(angle) * rSpawn;
     const sz = Math.sin(angle) * rSpawn;
-    enemies.push({
-      id: nextEntityId++,
+    enemies.push(newEnemy({
       kind,
       variant,
       x: sx,
@@ -1311,32 +1190,20 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       y: kind === 'airplanes' ? 1.05 + ctx.rng() * 0.45 : isGolden ? 0.55 : 0,
       r: isBoss ? def.radius : isBossMinion ? 0.56 : isGolden ? def.radius * 1.18 : def.radius,
       hp,
-      maxHp: hp,
       wobble: ctx.rng() * TWO_PI,
-      state: 'approach',
       deathMode: isBossMinion ? 'launch' : def.deathMode,
-      moveStyle: def.moveStyle ?? moveStyleFor(kind, isBoss),
+      moveStyle: moveStyleFor(kind, isBoss),
       isGolden,
       orbitAngle: angle,
       orbitLife: isGolden ? 9.5 : 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      spinV: 0,
       rotY: Math.atan2(-Math.cos(angle), -Math.sin(angle)),
-      rotX: 0,
       scale: isBoss ? 1.0 : isGolden ? 1.18 : 0.92 + ctx.rng() * 0.18,
-      squash: 1,
-      blush: 0,
-      hitFlash: 0,
       hitCooldown: isGolden ? 0.65 : 0,
       armorStage: isBoss ? 3 : hp > 1 ? 2 : 1,
-      scrubbed: false,
-      knockLife: 0,
       clingAngle: angle,
       isBoss,
       clusterId,
-    });
+    }));
     if (isGolden) {
       spawnDebrisBurst(sx * 0.85, 1.1, sz * 0.85, 8, 'sparkle', ['#ffd836', '#fff599', '#ffffff'], 4.5, 1.1);
     }
@@ -1431,10 +1298,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (ctx.rng() < 0.5) spawnEnemyAt(base - 0.24, 1.3);
         break;
       }
-      default:
-        spawnTimer = 1.1;
-        spawnEnemyAt(ctx.rng() * TWO_PI, 0);
-        break;
     }
   }
 
@@ -1456,41 +1319,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       conveyorSpawnCount++;
       const isGolden = pendingStreakGold > 0;
       if (isGolden) pendingStreakGold--;
-      enemies.push({
-        id: nextEntityId++,
+      enemies.push(newEnemy({
         kind: def.id,
         variant: Math.floor(ctx.rng() * Math.max(1, def.variants)),
         x: Math.min(-10.8, tailX - 2.65),
-        z: CONVEYOR_Z,
         y: 0.52,
         r: def.radius,
         hp: def.hp,
-        maxHp: def.hp,
         wobble: ctx.rng() * TWO_PI,
-        state: 'approach',
         deathMode: def.deathMode,
-        moveStyle: 'march',
         isGolden,
-        orbitAngle: 0,
-        orbitLife: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        spinV: 0,
-        rotY: Math.PI / 2,
-        rotX: 0,
         scale: isGolden ? 1.14 : 0.94 + ctx.rng() * 0.14,
-        squash: 1,
-        blush: 0,
-        hitFlash: 0,
-        hitCooldown: 0,
-        armorStage: 1,
-        scrubbed: false,
-        knockLife: 0,
-        clingAngle: 0,
-        isBoss: false,
-        clusterId: 0,
-      });
+      }));
     }
 
     // Paper stacks riding the Office Shredder belt periodically shed loose fluttering sheets off the belt!
@@ -1645,15 +1485,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             conveyorJamPct = 0;
             conveyorCuts += isMega ? 3 : e.isGolden ? 2 : 1;
             checkLinearRecordMilestone(0.5, 1.65, CONVEYOR_Z);
-            waveKos++;
-            totalKos++;
-            combo++;
+            countHit();
             cleanStreak++;
             const streakInterval = Math.max(3, Math.round(tun.streakGoldInterval()));
             if (cleanStreak % streakInterval === 0) {
               pendingStreakGold++;
             }
-            if (combo > bestCombo) bestCombo = combo;
             const mult = 1 + Math.min(3, Math.floor(combo / 8) * 0.5);
             score += Math.round((isMega ? 360 : e.isGolden ? 180 : 60) * mult);
             happyS = Math.max(happyS, isMega ? 0.95 : e.isGolden ? 0.75 : 0.4);
@@ -1723,7 +1560,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
    * - Act 1 (80–98 RPM): every bite requires a real 1:1 jaw snap! Inside the band, approaching fish subtly
    *   phase-assist onto your downstroke snap; too slow (< 80 RPM) lets fish slip past the open jaws;
    *   too fast (> 98 RPM) chatters the jaws shut early so fish BONK off the closed snout ("TOO FAST!").
-   * - 2s Telegraph Breath Gap: stops spawning so Act 1 clears cleanly, lifts upper RPM cap IMMEDIATELY,
+   * - Telegraph Breath Gap (TELEGRAPH_DUR_S): stops spawning so Act 1 clears cleanly, lifts upper RPM cap IMMEDIATELY,
    *   and counts in 1-2-3-4 to the uncapped Act 2 FEEDING FRENZY!! (102+ RPM).
    */
   function updateChompSprint(
@@ -1780,7 +1617,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       facePeltAccum = Math.max(0, facePeltAccum - dt * 1.2);
     }
 
-    // Keep river rapids fed with rhythmic leaping piranhas — PAUSE spawning during the 2s telegraph breath gap!
+    // Keep river rapids fed with rhythmic leaping piranhas — PAUSE spawning during the telegraph breath gap!
     const approaching = enemies.filter((e) => e.state === 'approach').sort((a, b) => b.x - a.x);
     const tailX = approaching.length > 0 ? approaching[approaching.length - 1]!.x : -12;
     const desiredSpacing = inFrenzy ? 2.15 : 3.05;
@@ -1788,41 +1625,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       conveyorSpawnCount++;
       const isGolden = pendingStreakGold > 0;
       if (isGolden) pendingStreakGold--;
-      enemies.push({
-        id: nextEntityId++,
+      enemies.push(newEnemy({
         kind: 'piranhas',
         variant: conveyorSpawnCount % Math.max(1, def.variants),
         x: Math.min(-10.8, tailX - desiredSpacing),
-        z: CONVEYOR_Z,
         y: 0.55,
         r: def.radius,
-        hp: 1,
-        maxHp: 1,
         wobble: ctx.rng() * TWO_PI,
-        state: 'approach',
         deathMode: 'pop',
         moveStyle: 'hop',
         isGolden,
-        orbitAngle: 0,
-        orbitLife: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        spinV: 0,
-        rotY: Math.PI / 2,
-        rotX: 0,
         scale: isGolden ? 1.2 : 0.94 + ctx.rng() * 0.16,
-        squash: 1,
-        blush: 0,
-        hitFlash: 0,
-        hitCooldown: 0,
-        armorStage: 1,
-        scrubbed: false,
-        knockLife: 0,
-        clingAngle: 0,
-        isBoss: false,
-        clusterId: 0,
-      });
+      }));
     }
 
     const angVel = Math.max(1, (cadence / 60) * TWO_PI * tun.spinRatio());
@@ -1887,15 +1701,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       if (snappedInMouth) {
         conveyorCuts += e.isGolden ? 2 : 1;
         checkLinearRecordMilestone(0.15, 1.9, CONVEYOR_Z);
-        waveKos++;
-        totalKos++;
-        combo++;
+        countHit();
         cleanStreak++;
         const streakInterval = Math.max(3, Math.round(tun.streakGoldInterval()));
         if (cleanStreak % streakInterval === 0) {
           pendingStreakGold++;
         }
-        if (combo > bestCombo) bestCombo = combo;
         const mult = (inFrenzy ? 1.5 : 1) * (1 + Math.min(3, Math.floor(combo / 8) * 0.5));
         score += Math.round((e.isGolden ? 200 : 65) * mult);
         happyS = Math.max(happyS, e.isGolden ? 0.8 : 0.45);
@@ -2023,10 +1834,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       ctx.emit({ type: 'winch-catch', data: { species: catchDef.id, tier: catchDef.tier, wave: waveNumber, first: isNewSpecies } });
       conveyorCuts++;
       checkLinearRecordMilestone(-0.4, 2.0, CONVEYOR_Z);
-      waveKos++;
-      totalKos++;
-      combo++;
-      if (combo > bestCombo) bestCombo = combo;
+      countHit();
       score += isRare ? 900 : isUncommon ? 520 : 320;
       if (isNewSpecies) score += 150;
       happyS = Math.max(happyS, isRare ? 1.2 : 0.95);
@@ -2084,7 +1892,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   /**
-   * Chill Recovery Break rides (`loading_buffer`, `laundry_spin`, `vinyl_dj`):
+   * Chill Recovery Break rides (`loading_buffer`, `laundry_spin`, `vinyl_dj`, `sky_cablecar`):
    * Gentle, zero-bonk recovery pedaling spins the 3D Dynamo / Washing Drum / Vinyl Deck & fills progress 0 -> 100%!
    */
   function updateLoadingBreak(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
@@ -2213,10 +2021,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     const nextBucket = Math.floor(loadingPct / 10);
     if (nextBucket > prevBucket && nextBucket < 10) {
-      waveKos++;
-      totalKos++;
-      combo++;
-      if (combo > bestCombo) bestCombo = combo;
+      countHit();
       score += 80;
       spawnImpact(-2.2, 2.5, CONVEYOR_Z, isLaundry ? 'splash' : 'sparkle', accentCol, {
         word: `${nextBucket * 10}%`,
@@ -2253,8 +2058,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const inFrenzy = subPhase === 'frenzy' || midRushRemainingS > 0;
     // Tug-of-war units brawl over several bumps so the front line is visible; siege units die to one swat.
     const hp = currentPairing.id === 'duck_lanewar' ? (isMega ? 5 : 3) : isMega ? 2 : 1;
-    return {
-      id: nextEntityId++,
+    return newEnemy({
       kind: def.id,
       variant: conveyorSpawnCount % Math.max(1, def.variants),
       x,
@@ -2262,33 +2066,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       y: 0.48,
       r: def.radius * (isMega ? 1.25 : 0.9),
       hp,
-      maxHp: hp,
       wobble: ctx.rng() * TWO_PI,
-      state: 'approach',
       deathMode: def.deathMode,
       moveStyle: isHeavy ? 'stomp' : 'hop',
       isGolden: side === 'player' && isMega,
-      orbitAngle: 0,
-      orbitLife: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      spinV: 0,
       rotY: side === 'rival' ? -Math.PI / 2 : Math.PI / 2,
-      rotX: 0,
       scale: isHeavy ? (isMega ? 1.32 : 0.78) : inFrenzy ? 1.02 : 0.92,
       squash: 0.65, // snappy factory stamp-out pop!
-      blush: 0,
-      hitFlash: 0,
-      hitCooldown: 0,
-      armorStage: 1,
-      scrubbed: false,
-      knockLife: 0,
-      clingAngle: 0,
-      isBoss: false,
-      clusterId: 0,
       side,
-    };
+    });
   }
 
   function knockFactoryUnit(e: EnemyState, dir: -1 | 1): void {
@@ -2298,6 +2084,30 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     e.vy = 7.2 + ctx.rng() * 1.6;
     e.vz = (ctx.rng() - 0.5) * 5.0;
     e.spinV = dir * 14;
+  }
+
+  /** Guard broken: the big payoff. In the tug-of-war the guard is the rival's tower, so that also wins the act. */
+  function breakRivalGuard(): void {
+    const isLaneWar = currentPairing.id === 'duck_lanewar';
+    const word = isLaneWar ? 'OVERPOWERED!!' : 'GUARD BROKEN!!';
+    rivalBonkedS = isLaneWar ? 3 : tun.factoryGuardBreakS();
+    score += 600;
+    happyS = Math.max(happyS, 1);
+    cameraShake = Math.max(cameraShake, 0.55);
+    cameraZoomPunch = Math.max(cameraZoomPunch, 0.9);
+    hitstopS = Math.max(hitstopS, 0.06);
+    triggerImpactFrame(0.07, '#ffd836');
+    spawnDebrisBurst(FACTORY_RIVAL_X, 1.8, CONVEYOR_Z, 22, 'confetti', CONFETTI_COLORS, 8.4, 1.3);
+    spawnImpact(FACTORY_RIVAL_X, 2.8, CONVEYOR_Z, 'crash', '#ffd836', { word, accent: '#ff3b5c', ringRadius: 3.4, size: 1.5 });
+    pushCue('announce', { text: word, intensity: 1 });
+    pushCrowd('cheer', 0.5);
+    if (!isLaneWar) {
+      guardBreaks++;
+      return;
+    }
+    // The rival's tower is down: clear its units off the belt and bank the win.
+    for (const o of enemies) if (o.state === 'approach' && o.side === 'rival') knockFactoryUnit(o, 1);
+    finishWave();
   }
 
   /**
@@ -2409,19 +2219,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       if (rivalBonkedS <= 0 && pressure > 0) {
         rivalGuard = Math.max(0, rivalGuard - dt * tun.factoryLanePressureDps() * pressure);
         if (rivalGuard <= 0) {
-          rivalBonkedS = 3;
-          score += 600;
-          happyS = Math.max(happyS, 1);
-          cameraShake = Math.max(cameraShake, 0.55);
-          cameraZoomPunch = Math.max(cameraZoomPunch, 0.9);
-          hitstopS = Math.max(hitstopS, 0.06);
-          triggerImpactFrame(0.07, '#ffd836');
-          spawnDebrisBurst(FACTORY_RIVAL_X, 1.8, CONVEYOR_Z, 22, 'confetti', CONFETTI_COLORS, 8.4, 1.3);
-          spawnImpact(FACTORY_RIVAL_X, 2.8, CONVEYOR_Z, 'crash', '#ffd836', { word: 'OVERPOWERED!!', accent: '#ff3b5c', ringRadius: 3.4, size: 1.5 });
-          pushCue('announce', { text: 'OVERPOWERED!!', intensity: 1 });
-          pushCrowd('cheer', 0.5);
-          for (const o of enemies) if (o.state === 'approach' && o.side === 'rival') knockFactoryUnit(o, 1);
-          finishWave();
+          breakRivalGuard();
           return;
         }
       }
@@ -2537,10 +2335,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         knockFactoryUnit(e, 1);
         conveyorCuts++;
         checkLinearRecordMilestone(FACTORY_RIVAL_X, 2.2, CONVEYOR_Z);
-        waveKos++;
-        totalKos++;
-        combo++;
-        if (combo > bestCombo) bestCombo = combo;
+        countHit();
         const stunned = rivalBonkedS > 0;
         score += (e.isGolden ? 420 : 240) + (stunned ? 120 : 0);
         happyS = Math.max(happyS, 0.6);
@@ -2579,25 +2374,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
         // Guard (or tower) broken: the big payoff moment.
         if (!stunned && rivalGuard <= 0) {
-          rivalBonkedS = isLaneWar ? 3 : tun.factoryGuardBreakS();
-          score += 600;
-          happyS = Math.max(happyS, 1);
-          cameraShake = Math.max(cameraShake, 0.55);
-          cameraZoomPunch = Math.max(cameraZoomPunch, 0.9);
-          hitstopS = Math.max(hitstopS, 0.06);
-          triggerImpactFrame(0.07, '#ffd836');
-          spawnDebrisBurst(FACTORY_RIVAL_X, 1.8, CONVEYOR_Z, 22, 'confetti', CONFETTI_COLORS, 8.4, 1.3);
-          const word = isLaneWar ? 'OVERPOWERED!!' : 'GUARD BROKEN!!';
-          if (!isLaneWar) guardBreaks++;
-          spawnImpact(FACTORY_RIVAL_X, 2.8, CONVEYOR_Z, 'crash', '#ffd836', { word, accent: '#ff3b5c', ringRadius: 3.4, size: 1.5 });
-          pushCue('announce', { text: word, intensity: 1 });
-          pushCrowd('cheer', 0.5);
-          if (isLaneWar) {
-            // The rival's tower is down: clear its units off the belt and bank the win.
-            for (const o of enemies) if (o.state === 'approach' && o.side === 'rival') knockFactoryUnit(o, 1);
-            finishWave();
-            return;
-          }
+          breakRivalGuard();
+          if (isLaneWar) return;
         }
         if (isBossSiege && conveyorCuts * bossEffortMean() >= 8 && !bossDefeatedThisWave) {
           markBossDefeated();
@@ -2617,40 +2395,19 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       dz: number,
       scale: number,
       variant: number,
-    ): EnemyState => ({
-      id: nextEntityId++,
+    ): EnemyState => newEnemy({
       kind,
       variant,
       x: px,
       z: CONVEYOR_Z + dz,
       y: 0.35,
       r: 0.55 * scale,
-      hp: 1,
-      maxHp: 1,
       wobble: ctx.rng() * TWO_PI,
-      state: 'approach',
       deathMode: 'launch',
-      moveStyle: 'march',
       isGolden: midRushRemainingS > 0,
-      orbitAngle: 0,
-      orbitLife: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      spinV: 0,
       rotY: -Math.PI / 2,
-      rotX: 0,
       scale,
       squash: 0.72,
-      blush: 0,
-      hitFlash: 0,
-      hitCooldown: 0,
-      armorStage: 1,
-      scrubbed: false,
-      knockLife: 0,
-      clingAngle: 0,
-      isBoss: false,
-      clusterId: 0,
     });
 
     if (currentPairing.id === 'slingshot_balloons') {
@@ -2665,7 +2422,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         [5.45, 0, 1],
       ] as const;
       for (const [px, dz, v] of coords) {
-        if (enemies.length >= MAX_ENEMIES) break;
         enemies.push(makeTarget('balloon_animals', px, dz, 1.0, (v + launchShotIndex) % 5));
       }
       return;
@@ -2679,7 +2435,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         [5.05, 0.82, 2],
       ] as const;
       for (const [px, dz, v] of coords) {
-        if (enemies.length >= MAX_ENEMIES) break;
         enemies.push(makeTarget('vending', px, dz, 0.78, v));
       }
       return;
@@ -2689,7 +2444,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       // Setup 3: Cardboard Duckzilla Target flanked by rubber ducks!
       if (enemies.length < MAX_ENEMIES) enemies.push(makeTarget('duckzilla', 4.75, 0, 0.68, 0));
       for (const [px, dz, v] of [[4.05, -0.85, 0], [4.05, 0.85, 1]] as const) {
-        if (enemies.length >= MAX_ENEMIES) break;
         enemies.push(makeTarget('ducks', px, dz, 1.0, v));
       }
       return;
@@ -2705,7 +2459,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       [5.2, 1.12],
     ] as const;
     for (const [px, dz] of coords) {
-      if (enemies.length >= MAX_ENEMIES) break;
       enemies.push(makeTarget('pins', px, dz, 1.05, 0));
     }
   }
@@ -2715,41 +2468,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     // Hoist the detailed 3D Grand Piano (piano_hoist) or gleaming Cafe Espresso Cart (espresso_press)!
     const pianoVariant = WINCH_CATCH_CATALOG.findIndex((c) => c.id === 'grand_piano');
     enemies = enemies.filter((e) => e.state === 'knocked');
-    enemies.push({
-      id: nextEntityId++,
+    enemies.push(newEnemy({
       kind: isEspresso ? 'vending' : 'sea_catch',
       variant: isEspresso ? 2 : pianoVariant >= 0 ? pianoVariant : 7,
       x: -2.35,
-      z: CONVEYOR_Z,
       y: 0.45,
       r: isEspresso ? 0.92 : 1.05,
-      hp: 1,
-      maxHp: 1,
-      wobble: 0,
-      state: 'approach',
       deathMode: 'launch',
       moveStyle: 'stomp',
-      isGolden: false,
-      orbitAngle: 0,
-      orbitLife: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      spinV: 0,
       rotY: isEspresso ? 0.45 : 0.28,
-      rotX: 0,
       scale: isEspresso ? 0.95 : 1.15,
-      squash: 1,
-      blush: 0,
-      hitFlash: 0,
-      hitCooldown: 0,
-      armorStage: 1,
-      scrubbed: false,
-      knockLife: 0,
-      clingAngle: 0,
-      isBoss: false,
-      clusterId: 0,
-    });
+    }));
   }
 
   /**
@@ -2835,10 +2564,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         balanceStack = Math.min(balanceEncore ? BALANCE_MAX_STACK : 6, balanceStack + 1);
         conveyorCuts++;
         checkLinearRecordMilestone(0, 3.3, CONVEYOR_Z);
-        waveKos++;
-        totalKos++;
-        combo++;
-        if (combo > bestCombo) bestCombo = combo;
+        countHit();
         score += 240 + balanceStack * 40;
         happyS = Math.max(happyS, 0.85);
         cameraZoomPunch = Math.max(cameraZoomPunch, 0.38);
@@ -2920,10 +2646,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         launchShotIndex++;
         conveyorCuts++;
         checkLinearRecordMilestone(4.6, 2.1, CONVEYOR_Z);
-        waveKos += 6;
-        totalKos += 6;
-        combo++;
-        if (combo > bestCombo) bestCombo = combo;
+        countHit(6);
         score += midRushRemainingS > 0 ? 640 : 420;
         happyS = Math.max(happyS, 0.95);
         cameraShake = Math.max(cameraShake, 0.52);
@@ -2982,10 +2705,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
   }
 
-  /**
-   * Bike-Powered Piano Hoist Climb (`piano_hoist`):
-   * Heavy torque grind hauling a dangling Grand Piano vertically up a cartoon apartment tower!
-   */
   /** Rope tug foes, one bigger per round you win (the last one repeats). */
   const TUG_FOES = [
     { heave: 'QUACK-HEAVE!!', splash: 'DUCK PILE-UP!!', next: 'NEXT UP: PIGGY BANKS!' },
@@ -3109,10 +2828,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       tugBestFoe = Math.max(tugBestFoe, foe + 1);
       conveyorCuts++;
       checkLinearRecordMilestone(TUG_PIT_HALF * 0.3, 2.4, CONVEYOR_Z);
-      waveKos++;
-      totalKos++;
-      combo++;
-      if (combo > bestCombo) bestCombo = combo;
+      countHit();
       score += 420 + conveyorCuts * 80;
       happyS = Math.max(happyS, 1.1);
       cameraShake = Math.max(cameraShake, 0.4);
@@ -3151,6 +2867,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
   }
 
+  /**
+   * Bike-Powered Piano Hoist Climb (`piano_hoist`):
+   * Heavy torque grind hauling a dangling Grand Piano vertically up a cartoon apartment tower!
+   */
   function updatePianoHoist(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
     const piano = enemies.find((e) => e.state === 'approach');
     if (!piano) {
@@ -3197,10 +2917,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const py = climbLoadY(conveyorCuts, 0);
       const floorWord = CLIMB_FLOOR_WORDS[conveyorCuts] ?? `FLOOR ${conveyorCuts}!!`;
       checkLinearRecordMilestone(-2.2, py + 1.2, CONVEYOR_Z);
-      waveKos++;
-      totalKos++;
-      combo++;
-      if (combo > bestCombo) bestCombo = combo;
+      countHit();
       score += 360 + conveyorCuts * 60;
       happyS = Math.max(happyS, 0.9);
       cameraShake = Math.max(cameraShake, 0.38);
@@ -3263,34 +2980,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       e.vy = hitStyle === 'strike' || hitStyle === 'boss_blast' ? 7.8 : hitStyle === 'boing' ? 9.2 : 6.0;
     }
 
-    waveKos++;
-    totalKos++;
+    countHit();
     if (e.isGolden && e.orbitLife > 0) surgeKos++;
-    combo++;
-    if (combo > bestCombo) bestCombo = combo;
     const mult = 1 + Math.min(3, Math.floor(combo / 10) * 0.5);
     const goldPts = e.orbitLife > 0 ? 350 : e.maxHp > 1 ? 320 : 250;
     score += Math.round((e.isBoss ? 1200 : e.isGolden ? goldPts : 25) * mult);
     happyS = Math.max(happyS, e.isGolden ? 0.9 : 0.5);
 
     const w = currentPairing.weapon;
-    const impactColor = e.isGolden
-      ? '#ffd836'
-      : hitStyle === 'slap'
-        ? '#ff4da6'
-        : hitStyle === 'pop'
-          ? BALLOON_COLORS[e.variant % BALLOON_COLORS.length]!
-          : hitStyle === 'slice'
-            ? VEGGIE_COLORS[e.variant % VEGGIE_COLORS.length]!
-            : hitStyle === 'strike'
-              ? '#38e8ff'
-              : hitStyle === 'fish'
-                ? '#5cd6ff'
-                : hitStyle === 'clang'
-                  ? '#ffbf36'
-                  : hitStyle === 'smash'
-                    ? '#ff5a2b'
-                    : w.accent;
+    const impactColor = e.isGolden ? '#ffd836'
+      : hitStyle === 'pop' ? BALLOON_COLORS[e.variant % BALLOON_COLORS.length]!
+      : hitStyle === 'slice' ? VEGGIE_COLORS[e.variant % VEGGIE_COLORS.length]!
+      : HIT_COLORS[hitStyle] ?? w.accent;
 
     let clusterWord: string | undefined;
     if (e.clusterId > 0) {
@@ -3481,59 +3182,14 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       pairingBests[currentPairing.id] = waveMetric;
     }
 
-    const modeRank: WaveRank =
-      currentPairing.mode === 'loading'
-        ? loadingPct >= 99.5
-          ? 'S'
-          : loadingPct >= 80
-            ? 'A'
-            : loadingPct >= 50
-              ? 'B'
-              : 'C'
-        : currentPairing.mode === 'tug'
-          ? conveyorCuts >= 4 && tugLosses === 0
-            ? 'S'
-            : conveyorCuts >= 3
-              ? 'A'
-              : conveyorCuts >= 1
-                ? 'B'
-                : 'C'
-        : currentPairing.mode === 'winch'
-          ? conveyorCuts >= 5
-            ? 'S'
-            : conveyorCuts >= 3
-              ? 'A'
-              : conveyorCuts >= 2
-                ? 'B'
-                : 'C'
-          : currentPairing.mode === 'factory' || currentPairing.mode === 'balance' || currentPairing.mode === 'launcher' || currentPairing.mode === 'climb'
-            ? conveyorCuts >= 6
-              ? 'S'
-              : conveyorCuts >= 4
-                ? 'A'
-                : conveyorCuts >= 2
-                  ? 'B'
-                  : 'C'
-            : isLinear
-              ? conveyorCuts >= 14
-                ? 'S'
-                : conveyorCuts >= 9
-                  ? 'A'
-                  : conveyorCuts >= 4
-                    ? 'B'
-                    : 'C'
-              : waveBonks === 0 && (waveKos >= 8 || bossDefeatedThisWave)
-                ? 'S'
-                : waveBonks <= 2
-                  ? 'A'
-                  : waveBonks <= 5
-                    ? 'B'
-                    : 'C';
+    let modeRank: WaveRank = isLinear
+      ? rankBy(currentPairing.mode === 'loading' ? loadingPct : conveyorCuts, MODE_RANKS[currentPairing.mode] ?? [14, 9, 4])
+      : waveBonks === 0 && (waveKos >= 8 || bossDefeatedThisWave) ? 'S' : waveBonks <= 2 ? 'A' : waveBonks <= 5 ? 'B' : 'C';
+    if (currentPairing.mode === 'tug' && tugLosses > 0) modeRank = worseRank(modeRank, 'A');
 
     // Rank = min(mode rank, cue rank): S needs the rider on cue for rankCueS of the judged time.
     const cuePct = waveCuePct();
-    const cueRank: WaveRank =
-      cuePct >= tun.rankCueS() ? 'S' : cuePct >= tun.rankCueA() ? 'A' : cuePct >= tun.rankCueB() ? 'B' : 'C';
+    const cueRank = rankBy(cuePct, [tun.rankCueS(), tun.rankCueA(), tun.rankCueB()]);
     // A boss still standing at the buzzer bows out: the wave clears, no KO, at most an A.
     const bossBowed = currentPairing.weightClass === 'boss' && !bossDefeatedThisWave;
     let rank = worseRank(modeRank, cueRank);
@@ -3756,6 +3412,29 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const riderX = linearRiderX(currentPairing.mode);
     const riderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
 
+    /** The rider falls in from the flies (`dropU` 0..1), stretching with speed, and squashes on landing. */
+    const dropRider = (dropU: number, stretch: number): void => {
+      const prevY = riderDropY;
+      riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
+      if (dropU < 1) {
+        landSquash = 1 + Math.min(0.38, (Math.max(0, prevY - riderDropY) / Math.max(1e-4, dt)) * stretch);
+        landSquashVel = 0;
+      } else if (!riderLanded) {
+        riderLanded = true;
+        landSquash = 0.56;
+        landSquashVel = 1.4;
+        cameraShake = Math.max(cameraShake, 0.32);
+        spawnDebrisBurst(riderX, 0.28, riderZ, 12, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.6, 1.2);
+        pushCue('weapon_drop');
+      }
+    };
+    const announceAct = (): void => {
+      if (announcedThisWave) return;
+      announcedThisWave = true;
+      pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
+      pushCue('crowd', { crowd: currentPairing.crowdIntro });
+    };
+
     if (phase === 'transition') {
       const u = Math.min(1, phaseT / Math.max(0.1, phaseDuration));
 
@@ -3791,32 +3470,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       } else {
         // Right as the curtains sweep open on the fresh stage, drop the rider + bike + mounted weapon into center!
         weaponVisible = true;
-        const dropU = Math.max(0, Math.min(1, (u - 0.50) / 0.24));
-        const prevY = riderDropY;
-        const dropRiderX = linearRiderX(currentPairing.mode);
-        const dropRiderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
-        riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
-        if (dropU < 1) {
-          const fallSpeed = Math.max(0, (prevY - riderDropY) / Math.max(1e-4, dt));
-          landSquash = 1 + Math.min(0.38, fallSpeed * 0.011);
-          landSquashVel = 0;
-        }
-        if (dropU >= 1 && !riderLanded) {
-          riderLanded = true;
-          landSquash = 0.56;
-          landSquashVel = 1.4;
-          cameraShake = Math.max(cameraShake, 0.32);
-          spawnDebrisBurst(dropRiderX, 0.28, dropRiderZ, 12, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.6, 1.2);
-          pushCue('weapon_drop');
-        }
+        dropRider(Math.max(0, Math.min(1, (u - 0.50) / 0.24)), 0.011);
       }
 
       // Announce the new action AFTER curtains finish reopening and the rider has landed!
-      if (transitionSwapped && !announcedThisWave && u >= 0.74) {
-        announcedThisWave = true;
-        pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
-        pushCue('crowd', { crowd: currentPairing.crowdIntro });
-      }
+      if (transitionSwapped && u >= 0.74) announceAct();
 
       if (phaseT >= phaseDuration) {
         currentLevelPct = targetLevelPct;
@@ -3837,29 +3495,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         landSquashVel = 0;
       } else {
         weaponVisible = true;
-        const dropU = Math.max(0, Math.min(1, (u - 0.14) / 0.42));
-        const prevY = riderDropY;
-        riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
-        if (dropU < 1) {
-          const fallSpeed = Math.max(0, (prevY - riderDropY) / Math.max(1e-4, dt));
-          landSquash = 1 + Math.min(0.38, fallSpeed * 0.012);
-          landSquashVel = 0;
-        }
-        if (dropU >= 1 && !riderLanded) {
-          riderLanded = true;
-          landSquash = 0.56;
-          landSquashVel = 1.4;
-          cameraShake = Math.max(cameraShake, 0.32);
-          spawnDebrisBurst(riderX, 0.28, riderZ, 12, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.6, 1.2);
-          pushCue('weapon_drop');
-        }
+        dropRider(Math.max(0, Math.min(1, (u - 0.14) / 0.42)), 0.012);
       }
       // Announce the opening stage action right after curtains open & rider drops!
-      if (!announcedThisWave && u >= 0.56) {
-        announcedThisWave = true;
-        pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
-        pushCue('crowd', { crowd: currentPairing.crowdIntro });
-      }
+      if (u >= 0.56) announceAct();
       applyTrainerCommand(currentLevelPct, currentPairing);
       if (phaseT >= phaseDuration) {
         phase = 'wave';
@@ -3877,11 +3516,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         levelSteadyS = 0;
       } else {
         levelSteadyS += dt;
-        const caps = ctx.trainerCapabilities?.();
-        const inResistance = !(caps && caps.resistance === false && caps.erg === true);
         // Learn the trainer at difficulty 1: the mixer scales our level by the rider's difficulty, so divide it back out
         // (otherwise calibration "corrects" the difficulty away and the cue judges unscaled watts).
-        if (inResistance && canObserve(currentLevelPct, bike.cadence3s, effortFtp(bike), levelSteadyS)) {
+        if (!ergOnlyTrainer() && canObserve(currentLevelPct, bike.cadence3s, effortFtp(bike), levelSteadyS)) {
           calK = observeK(calK, k0, currentLevelPct, bike.cadence3s, effortFtp(bike), dt, calibTuning());
         }
       }
@@ -3934,41 +3571,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
               for (let k = 0; k < 3; k++) {
                 conveyorSpawnCount++;
                 const isGoldFish = earnedAct1Gold && k === 2;
-                enemies.push({
-                  id: nextEntityId++,
+                enemies.push(newEnemy({
                   kind: 'piranhas',
                   variant: conveyorSpawnCount % Math.max(1, def.variants),
                   x: -8.8 - k * 2.1,
-                  z: CONVEYOR_Z,
                   y: 0.55,
                   r: def.radius,
-                  hp: 1,
-                  maxHp: 1,
                   wobble: ctx.rng() * TWO_PI,
-                  state: 'approach',
                   deathMode: 'pop',
                   moveStyle: 'hop',
                   isGolden: isGoldFish,
-                  orbitAngle: 0,
-                  orbitLife: 0,
-                  vx: 0,
-                  vy: 0,
-                  vz: 0,
-                  spinV: 0,
-                  rotY: Math.PI / 2,
-                  rotX: 0,
                   scale: isGoldFish ? 1.22 : 1.0,
-                  squash: 1,
-                  blush: 0,
-                  hitFlash: 0,
-                  hitCooldown: 0,
-                  armorStage: 1,
-                  scrubbed: false,
-                  knockLife: 0,
-                  clingAngle: 0,
-                  isBoss: false,
-                  clusterId: 0,
-                });
+                }));
               }
             }
           }
@@ -3991,82 +3605,36 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             const def = currentPairing.enemy;
             const approaching = enemies.filter((e) => e.state === 'approach').sort((a, b) => a.x - b.x);
             const tailX = approaching.length > 0 ? approaching[0]!.x : -6.5;
-            enemies.push({
-              id: nextEntityId++,
+            enemies.push(newEnemy({
               kind: def.id,
-              variant: 0,
               x: Math.min(-8.4, tailX - 2.65),
-              z: CONVEYOR_Z,
               y: 0.52,
               r: def.radius * 1.28,
               hp: def.hp * 2.5,
-              maxHp: def.hp * 2.5,
-              wobble: 0,
-              state: 'approach',
               deathMode: def.deathMode,
-              moveStyle: 'march',
               isGolden: true,
-              orbitAngle: 0,
-              orbitLife: 0,
-              vx: 0,
-              vy: 0,
-              vz: 0,
-              spinV: 0,
-              rotY: Math.PI / 2,
-              rotX: 0,
               scale: 1.46,
-              squash: 1,
-              blush: 0,
-              hitFlash: 0,
-              hitCooldown: 0,
-              armorStage: 1,
-              scrubbed: false,
-              knockLife: 0,
-              clingAngle: 0,
-              isBoss: false,
-              clusterId: 0,
-            });
+            }));
           } else if (currentPairing.mode === 'winch') {
             // Queue THE BIG ONE!! so the next fresh catch hooked from the deep is a gleaming golden showpiece (no mid-haul morph!)
             pendingBigCatch = true;
           } else if (currentPairing.mode === 'orbit') {
             const def = currentPairing.enemy;
             const a = wrapAngle(weaponAngle + Math.PI);
-            enemies.push({
-              id: nextEntityId++,
+            enemies.push(newEnemy({
               kind: def.id,
-              variant: 0,
               x: Math.cos(a) * ARENA_SPAWN_R,
               z: Math.sin(a) * ARENA_SPAWN_R,
-              y: 0,
               r: def.radius * 1.35,
               hp: Math.max(3, def.hp * 2),
-              maxHp: Math.max(3, def.hp * 2),
-              wobble: 0,
-              state: 'approach',
               deathMode: def.deathMode,
               moveStyle: 'stomp',
               isGolden: true,
-              orbitAngle: 0,
-              orbitLife: 0,
-              vx: 0,
-              vy: 0,
-              vz: 0,
-              spinV: 0,
               rotY: Math.atan2(-Math.cos(a), -Math.sin(a)),
-              rotX: 0,
               scale: 1.48,
-              squash: 1,
-              blush: 0,
-              hitFlash: 0,
-              hitCooldown: 0,
               armorStage: 2,
-              scrubbed: false,
-              knockLife: 0,
               clingAngle: a,
-              isBoss: false,
-              clusterId: 0,
-            });
+            }));
           }
         }
       } else if (struct === 'gold_rush') {
@@ -4289,41 +3857,20 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           const bx = Math.cos(lobAngle) * lobR;
           const bz = Math.sin(lobAngle) * lobR;
           const bombKind: EnemyId = e.kind === 'duckzilla' ? 'ducks' : 'clocks';
-          enemies.push({
-            id: nextEntityId++,
+          enemies.push(newEnemy({
             kind: bombKind,
-            variant: 0,
             x: bx,
             z: bz,
             y: 2.4,
             r: 0.72,
-            hp: 1,
-            maxHp: 1,
-            wobble: 0,
-            state: 'approach',
             deathMode: 'launch',
             moveStyle: 'hop',
             isGolden: true,
-            orbitAngle: 0,
-            orbitLife: 0,
-            vx: 0,
-            vy: 0,
-            vz: 0,
-            spinV: 0,
             rotY: Math.atan2(-Math.cos(lobAngle), -Math.sin(lobAngle)),
-            rotX: 0,
             scale: 1.28,
             squash: 0.75,
-            blush: 0,
-            hitFlash: 0,
             hitCooldown: 0.75,
-            armorStage: 1,
-            scrubbed: false,
-            knockLife: 0,
-            clingAngle: 0,
-            isBoss: false,
-            clusterId: 0,
-          });
+          }));
           spawnDebrisBurst(bx, 2.2, bz, 8, 'sparkle', ['#ffd836', '#ff3b7d', '#ffffff'], 5.2, 1.15);
           spawnImpact(e.x, 2.5, e.z, 'wind', '#ffd836', {
             word: 'SWAT IT BACK!!',
@@ -4385,16 +3932,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (newDist + e.r * 0.72 >= hitMinR && newDist - e.r * 0.72 <= hitMaxR) {
           const enemyAng = wrapAngle(Math.atan2(e.z, e.x));
           const pad = Math.atan2(w.headRadius * 0.92 + e.r * 0.72, Math.max(1.4, newDist));
-          let hit = false;
-          for (let h = 0; h < w.headCount; h++) {
-            const headStart = wrapAngle(prevAngle + (h * TWO_PI) / w.headCount);
-            if (inSweptArc(headStart, angularSweep, enemyAng, pad)) {
-              hit = true;
-              break;
-            }
-          }
-
-          if (hit) {
+          if (inSweptArc(prevAngle, angularSweep, enemyAng, pad)) {
             handleWeaponImpact(e, newDist, ftpFraction);
             continue;
           }
@@ -4605,19 +4143,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.z += d.vz * dt;
-      const g =
-        d.kind === 'data_bit'
-          ? 0.6
-          : d.kind === 'dust_puff'
-            ? 1.8
-            : d.kind === 'bubble' || d.kind === 'feather' || d.kind === 'paper_strip' || d.kind === 'paper_sheet'
-              ? 3.8
-              : d.kind === 'juice_drop'
-                ? 11.5
-                : d.kind === 'bark_chip' || d.kind === 'kelp'
-                  ? 12.5
-                  : 16;
-      d.vy -= g * dt;
+      d.vy -= (DEBRIS_GRAVITY[d.kind] ?? 16) * dt;
       if (d.kind === 'paper_sheet') {
         // Gentle lateral flutter as loose office sheets drift to the floor!
         d.x += Math.sin(d.life * 8 + d.id) * 0.85 * dt;
@@ -4732,7 +4258,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         angle: weaponAngle,
         recoil: weaponRecoil,
         reach,
-        headCount: w.headCount,
         headRadius: w.headRadius,
         heat: weaponHeat,
         fever: weaponHeat >= 0.78,

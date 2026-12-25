@@ -49,7 +49,7 @@ export const module: GameModule & { summaryDisplay: SummaryDisplay; detail: Game
   blurb:
     'Wacky Japanese game-show workout! Your bike wheel spins absurd weapons 1:1 with your pedals—light gear to slice fast, heavy gear to smash big. Zero buttons, endless show.',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 19,
+  snapshotFormat: 20, // 20: weapons have one head (weapon.headCount is gone)
   // The cue meter (rpm dial + power tube + sticker) guides every effort, so the shell's instrument bar would only
   // duplicate it: keep a show-styled corner Menu button instead (font loaded by render/fonts.ts).
   chrome: {

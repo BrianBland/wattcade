@@ -192,6 +192,7 @@ export function buildTugRig(mats: MatFactory): TugRig {
     sway: number;
   }
   const foes: Foe[] = [];
+  const ropeMat = mats.toon('#c8a063');
   const makeFoe = (kind: EnemyId, count: number, spacing: number, scale: number, golden: boolean, hitchY: number, sway: number): Foe => {
     const group = new THREE.Group();
     const members: THREE.Group[] = [];
@@ -199,8 +200,6 @@ export function buildTugRig(mats: MatFactory): TugRig {
       const m = buildEnemyMesh(kind, i, mats, golden, kind === 'ducks' ? 'rival' : 'player');
       const halo = m.getObjectByName('goldHalo');
       if (halo) halo.visible = false;
-      const shadow = m.getObjectByName('shadow');
-      if (shadow) shadow.visible = false;
       m.rotation.y = Math.PI / 2;
       m.scale.setScalar(scale);
       m.position.copy(LINE_DIR).multiplyScalar(i * spacing);
@@ -209,7 +208,7 @@ export function buildTugRig(mats: MatFactory): TugRig {
     }
     // The rope carries on down the line so every member visibly has hold of it.
     if (count > 1) {
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, (count - 1) * spacing + 0.4, 6), ropeMatFoe);
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, (count - 1) * spacing + 0.4, 6), ropeMat);
       tail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), LINE_DIR);
       tail.position.copy(LINE_DIR).multiplyScalar(((count - 1) * spacing) / 2);
       tail.position.y = hitchY;
@@ -219,7 +218,6 @@ export function buildTugRig(mats: MatFactory): TugRig {
     root.add(group);
     return { group, members, hitchX: -0.45 * scale, hitchY, spacing, sway };
   };
-  const ropeMatFoe = mats.toon('#c8a063');
   foes.push(makeFoe('ducks', 5, 0.95, 1, false, 0.62, 1));
   foes.push(makeFoe('piggy_banks', 3, 1.35, 1.05, false, 0.7, 0.8));
   foes.push(makeFoe('duckzilla', 1, 0, 0.85, false, 1.2, 0.45));
@@ -246,7 +244,6 @@ export function buildTugRig(mats: MatFactory): TugRig {
   root.add(alert);
 
   // --- Rope (segmented so it can sag and twang) + the red center ribbon --------------------------------
-  const ropeMat = mats.toon('#c8a063');
   const segs: THREE.Mesh[] = [];
   const segGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 6);
   for (let i = 0; i < ROPE_SEGS; i++) {
@@ -287,7 +284,6 @@ export function buildTugRig(mats: MatFactory): TugRig {
     // Crown: a ring of mud thrown up around the landing spot, rising then slumping back in.
     const cu = e / 0.6;
     crown.visible = e >= 0 && cu < 1;
-    const lipOn = crown.visible;
     if (crown.visible) {
       const rad = 0.45 + 0.85 * cu;
       const h = Math.max(0.02, Math.sin(cu * Math.PI) * 0.95);
@@ -299,7 +295,7 @@ export function buildTugRig(mats: MatFactory): TugRig {
         crownLip[i]!.scale.setScalar(1 - cu * 0.5);
       }
     }
-    for (const d of crownLip) d.visible = lipOn;
+    for (const d of crownLip) d.visible = crown.visible;
     // Droplets: ballistic arcs out of the crown; each vanishes once it lands.
     for (let i = 0; i < drops.length; i++) {
       const d = drops[i]!;
@@ -399,12 +395,10 @@ export function buildTugRig(mats: MatFactory): TugRig {
           // Pile-up: tumble over each other in the mud.
           const k = sink(resetS);
           m.rotation.set(Math.sin(i * 2.1) * 0.6 * k, Math.PI / 2 + Math.sin(i * 1.7) * 0.8 * k, 0.9 * k + Math.sin(t * 7 + i) * 0.08 * k);
-          m.position.y = 0.05 * Math.sin(t * 5 + i) * k;
           m.position.copy(LINE_DIR).multiplyScalar(i * f.spacing * (1 - 0.6 * k));
           m.position.y = 0.05 * Math.sin(t * 5 + i) * k;
         } else {
           m.rotation.set(0, Math.PI / 2, (brace + Math.sin(ph) * 0.06) * f.sway);
-          m.position.y = Math.max(0, Math.sin(ph * 2)) * 0.06 * f.sway;
           m.position.copy(LINE_DIR).multiplyScalar(i * f.spacing);
           m.position.y = Math.max(0, Math.sin(ph * 2)) * 0.06 * f.sway;
         }
@@ -450,8 +444,7 @@ export function buildTugRig(mats: MatFactory): TugRig {
       }
     },
     dispose() {
-      disposeObject(root, false);
-      segGeo.dispose();
+      disposeObject(root);
       for (const m of ownMats) m.dispose();
     },
   };

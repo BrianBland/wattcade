@@ -1,18 +1,7 @@
 // Spin-Fu calibrated trainer resistance wrapper over Wattcade's shared core/resistanceCal.
 // Pure math; no DOM, no RNG.
-import {
-  canObserve,
-  DEFAULT_CALIB,
-  levelForTarget,
-  observeK,
-  priorK,
-  REF_FTP,
-  REF_RPM,
-  type CalibTuning,
-} from '../../../core/resistanceCal';
+import { DEFAULT_CALIB, levelForTarget, type CalibTuning } from '../../../core/resistanceCal';
 import type { WeightClass } from './types';
-
-export { canObserve, DEFAULT_CALIB, observeK, priorK, REF_FTP, REF_RPM, type CalibTuning };
 
 /** Per-class clamps so weight classes always remain physically distinct even mid-calibration. */
 const CLASS_BOUNDS: Record<WeightClass, readonly [number, number]> = {

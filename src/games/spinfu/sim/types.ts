@@ -81,7 +81,7 @@ export type HitStyle =
 /** Tailored visual hit effect so cartoon bangs are used selectively, never spammed on pops/slices/gusts! */
 export type ImpactStyle = 'pop_ring' | 'slash' | 'wind' | 'sparkle' | 'splash' | 'slap' | 'crash';
 
-export type DeathMode = 'pop' | 'slice' | 'spank' | 'flatten' | 'launch' | 'vortex' | 'scrub';
+type DeathMode = 'pop' | 'slice' | 'spank' | 'flatten' | 'launch' | 'vortex' | 'scrub';
 
 export type MoveStyle = 'hop' | 'swoop' | 'waddle' | 'stomp' | 'march' | 'boss';
 
@@ -89,7 +89,7 @@ export type MessKind = 'confetti' | 'juice' | 'chalk' | 'sawdust' | 'paper' | 'c
 
 export type ExertionState = 'under' | 'sweet' | 'fever';
 
-export type FormationKind = 'drift' | 'swarm_ring' | 'conga' | 'march' | 'wedge' | 'phalanx' | 'boss' | 'conveyor';
+type FormationKind = 'drift' | 'swarm_ring' | 'conga' | 'march' | 'wedge' | 'phalanx' | 'boss' | 'conveyor';
 
 export type LocaleId =
   | 'courtyard'
@@ -136,7 +136,7 @@ export type WaveRank = 'S' | 'A' | 'B' | 'C';
 
 export type CrowdReaction = 'ooh' | 'ah' | 'cheer' | 'boo' | 'oof' | 'gasp' | 'applause';
 
-export type WaveStructure = 'steady' | 'gold_rush' | 'double_time' | 'mega_target' | 'boss';
+type WaveStructure = 'steady' | 'gold_rush' | 'double_time' | 'mega_target' | 'boss';
 
 export type AudioCueKind =
   | 'announce'
@@ -172,7 +172,6 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   weightClass: WeightClass;
-  headCount: number;
   orbitRadius: number;
   headRadius: number;
   centrifugalReach: number;
@@ -183,7 +182,7 @@ export interface WeaponDef {
   accent: string;
 }
 
-export interface EnemyDef {
+interface EnemyDef {
   id: EnemyId;
   name: string;
   hp: number;
@@ -192,7 +191,6 @@ export interface EnemyDef {
   formation: FormationKind;
   variants: number;
   deathMode: DeathMode;
-  moveStyle?: MoveStyle;
   isBoss?: boolean;
   armorThreshold?: number;
 }
@@ -211,10 +209,10 @@ export interface WavePairing {
   cueRpm: number;
   rpmMin: number;
   rpmMax?: number;
-  /** Act-2 target cadence for 'double_time' waves (uncapped high-cadence final sprint after a 2s telegraph gap). */
+  /** Act-2 target cadence for 'double_time' waves (uncapped high-cadence final sprint after a telegraph gap). */
   sprintCueRpm?: number;
   sprintRpmMin?: number;
-  /** Custom ribbon callout when this wave's structural twist activates (e.g. "FEEDING FRENZY!!", "AUDIT STACK!!"). */
+  /** Custom ribbon callout when this wave's structural twist activates (e.g. "FEEDING FRENZY!!", "BOSS AUDIT!!"). */
   twistLabel?: string;
   zoneMin: 1 | 2 | 3 | 4 | 5;
   zoneMax: 1 | 2 | 3 | 4 | 5;
@@ -222,7 +220,6 @@ export interface WavePairing {
   callout: string;
   /** Short unit label for continuous sprints/chomp/winch (e.g. "LOGS", "STACKS", "FISH", "CATCHES"). */
   sprintUnit?: string;
-  messKind?: MessKind;
   locale: LocaleId;
   crowdIntro: CrowdReaction;
 }
@@ -275,7 +272,7 @@ export interface FloorMessItem {
   color: string;
 }
 
-export interface MidRushState {
+interface MidRushState {
   active: boolean;
   telegraph: boolean;
   beat: number;
@@ -349,7 +346,7 @@ export interface ImpactEvent {
   seed: number;
 }
 
-export interface BannerState {
+interface BannerState {
   visible: boolean;
   callout: string;
   accent: string;
@@ -405,7 +402,7 @@ export interface CueState {
   callFtp?: number;
 }
 
-export interface ConveyorState {
+interface ConveyorState {
   active: boolean;
   mode: WaveMode;
   beltOffset: number;
@@ -433,57 +430,57 @@ export interface ConveyorState {
   loadingPct: number;
   /** Cheeky rotating status quip during the 4th-wall loading stage. */
   loadingStatus: string;
-  /** True when pedaling stalls during a chill break stage ("BUFFERING... PEDAL!"). */
+  /** True when pedaling stalls during a chill break stage ("STALLED!"). */
   loadingStalled: boolean;
   /** Inverted Factory Siege: rival cyclist's spinning defensive weapon angle (rad). */
-  rivalAngle?: number;
+  rivalAngle: number;
   /** Inverted Factory Siege: seconds remaining on rival cyclist's bonk stars/squash. */
-  rivalBonkedS?: number;
+  rivalBonkedS: number;
   /** Inverted Factory Siege: 0..1 rival guard (tug-of-war: tower HP); breaking it stuns the rival. */
-  rivalGuard?: number;
+  rivalGuard: number;
   /** Duck tug-of-war: world X of your foremost duck (the front line). */
   laneFront?: number;
   /** Rope tug-of-war: rope offset -1 (rival dragged into the mud, you win the round) .. +1 (you're in the mud). */
-  tugPos?: number;
+  tugPos: number;
   /** Rope tug-of-war: 0 calm, 1 rival winding up a heave (telegraph), 2 rival heaving. */
-  tugHeave?: 0 | 1 | 2;
+  tugHeave: 0 | 1 | 2;
   /** Rope tug-of-war: who is in the mud during the between-rounds reset. */
-  tugSplash?: 'rival' | 'rider' | null;
+  tugSplash: 'rival' | 'rider' | null;
   /** Rope tug-of-war: seconds left in the between-rounds reset (0 while pulling). */
-  tugResetS?: number;
+  tugResetS: number;
   /** Rope tug-of-war: your pull vs. the rival's (same units; whoever is bigger gains rope). */
-  tugRiderForce?: number;
-  tugRivalForce?: number;
+  tugRiderForce: number;
+  tugRivalForce: number;
   /** Rope tug-of-war: who's on the other end (0 rubber-duck conga, 1 piggy-bank team, 2 Duckzilla, 3 golden Duckzilla). */
-  tugFoe?: number;
+  tugFoe: number;
   /** Rope tug-of-war: rounds lost (rounds won are `cuts`). */
-  tugLosses?: number;
+  tugLosses: number;
   /** Inverted Factory Siege: 0..1 factory stamping press charge progress. */
-  factoryCharge?: number;
+  factoryCharge: number;
   /** Waiter Tightrope Balance: -1 (too slow/left) .. 0 (level) .. +1 (too fast/right) tray tilt. */
-  balanceTilt?: number;
+  balanceTilt: number;
   /** Waiter Tightrope Balance: number of stacked dinner courses currently balanced on the platter. */
-  balanceStack?: number;
+  balanceStack: number;
   /** Waiter Tightrope Balance: current sweet-spot half-width on the -1..1 tilt scale (narrows as the act goes on). */
-  balanceSweet?: number;
+  balanceSweet: number;
   /** Waiter Tightrope Balance: overtime encore — runs until the last plate falls (or the encore cap). */
-  balanceEncore?: boolean;
+  balanceEncore: boolean;
   /** Waiter Tightrope Balance: active circus crosswind gust (-1 left, 0 calm, +1 right). */
-  windDir?: -1 | 0 | 1;
+  windDir: -1 | 0 | 1;
   /** Vinyl DJ Chill Break: true when pedaling inside the golden 33⅓ RPM Groove-Lock sweet spot. */
   grooveLocked?: boolean;
   /** Laundry Spin Cycle: current 3-stage wash phase. */
   laundryPhase?: 'wash' | 'rinse' | 'spin_dry';
   /** Bike Slingshot Launcher: 0..1 elastic draw charge progress. */
-  launchCharge?: number;
+  launchCharge: number;
   /** Bike Slingshot Launcher: 0 when charging, 0..1 flight arc progress toward the target pins. */
-  launchFlight?: number;
+  launchFlight: number;
   /** Bike Slingshot Launcher: shot counter cycling 5 projectiles & 3 target setups. */
   launchShotIndex?: number;
   /** Bike Piano Hoist: 0..1 vertical climb progress toward the next floor. */
-  climbHeight?: number;
+  climbHeight: number;
   /** Bike Piano Hoist: true when gravity is pulling the grand piano downward on low effort. */
-  climbSlipping?: boolean;
+  climbSlipping: boolean;
   unitLabel: string;
 }
 
@@ -509,7 +506,6 @@ export interface SpinFuSnapshot {
     angle: number;
     recoil: number;
     reach: number;
-    headCount: number;
     headRadius: number;
     heat: number;
     fever: boolean;
@@ -561,7 +557,7 @@ export interface SpinFuSnapshot {
   mess: FloorMessItem[];
   audioCues: AudioCue[];
   /** Live on-cue meter; absent in older sims. */
-  cue?: CueState;
+  cue: CueState;
   hooks: {
     cadence: number;
     powerFtp: number;
@@ -626,7 +622,6 @@ export interface SpinFuCheckpoint {
 }
 
 export interface SpinFuOpts {
-  seed?: number;
   pairing?: string;
   winchCatch?: string;
   /** Resume from a live checkpoint (skips the backstage lobby). */

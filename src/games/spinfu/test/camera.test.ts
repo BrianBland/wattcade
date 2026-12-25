@@ -5,7 +5,6 @@ import { computeLayout } from '../render/layout';
 
 function input(mode: string, extra: Partial<FramingInput['conveyor']> = {}): FramingInput {
   return {
-    waveMode: mode,
     pairingId: 'test',
     conveyor: { active: mode !== 'orbit', mode, ...extra },
     weapon: { reach: 3 },
@@ -17,7 +16,7 @@ function input(mode: string, extra: Partial<FramingInput['conveyor']> = {}): Fra
 function projectBox(W: number, H: number, top: number, bottom: number, f: ReturnType<typeof stageFraming>) {
   const vo = hudViewOffset(W, H, top, bottom);
   const cam = new THREE.PerspectiveCamera(vo.fovDeg, vo.fullW / vo.fullH, 0.5, 400);
-  cam.setViewOffset(vo.fullW, vo.fullH, vo.offX, vo.offY, vo.w, vo.h);
+  cam.setViewOffset(vo.fullW, vo.fullH, 0, vo.offY, vo.w, vo.h);
   cam.updateProjectionMatrix();
   const pose = fitCamera(f, vo.safeAspect);
   cam.position.set(pose.x, pose.y, pose.z);

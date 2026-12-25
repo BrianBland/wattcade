@@ -92,7 +92,7 @@ function assertSnapshotInvariants(snap: SpinFuSnapshot): void {
 }
 
 describe('Spin-Fu property-based & fuzz invariants (P2)', () => {
-  it('director pickNextWave honors FTUE warmup, avoids immediate repeats, and visits all 9 gameplay modes across 80 seeds', () => {
+  it('director pickNextWave honors FTUE warmup, avoids immediate repeats, and visits all 10 gameplay modes across 80 seeds', () => {
     const seenModes = new Set<string>();
     const seenPairings = new Set<string>();
 
@@ -131,7 +131,7 @@ describe('Spin-Fu property-based & fuzz invariants (P2)', () => {
         input: new InputHub(),
         fake: { script },
         seed: 200 + i * 17,
-        simOpts: { pairing: pairing.id },
+        simOpts: { pairing: pairing.id, backstage: false },
       });
 
       // Step 22 seconds per pairing, checking invariants every 0.5s

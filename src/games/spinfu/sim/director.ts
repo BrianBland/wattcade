@@ -1,6 +1,6 @@
 // Endless game-show workout director: paces warm-up, contrasting intensity Acts, bosses, and recovery waves.
 // Pure deterministic logic (uses provided rng); zero DOM/Three imports.
-import { PAIRING_BY_ID, pairingsForClass, ROSTER } from './roster';
+import { PAIRING_BY_ID, pairingsForClass } from './roster';
 import type { WavePairing, WeightClass } from './types';
 
 export interface DirectorState {
@@ -9,7 +9,6 @@ export interface DirectorState {
   actIndex: number;
   actStep: number;
   recentIds: string[];
-  recentModes: string[];
   playCounts: Record<string, number>;
 }
 
@@ -34,12 +33,11 @@ export function createDirectorState(): DirectorState {
     actIndex: 0,
     actStep: 0,
     recentIds: [],
-    recentModes: [],
     playCounts: {},
   };
 }
 
-export interface NextWavePick {
+interface NextWavePick {
   pairing: WavePairing;
   durationS: number;
   episodeNumber: number;
@@ -78,15 +76,13 @@ export function pickNextWave(
     const pool = pairingsForClass(wantClass);
     // Progressive FTUE disclosure: warmup waves stick to classic orbit steady/gold_rush acts
     // before Episode 1+ weaves in chill recovery breaks, twists, factory siege, tightrope, slingshot, & piano hoist!
-    const pacedPool = isWarmupPick
+    const activePool = isWarmupPick
       ? pool.filter((p) => p.mode === 'orbit' && (p.structure === 'steady' || p.structure === 'gold_rush'))
       : pool;
-    const activePool = pacedPool.length > 0 ? pacedPool : pool.length > 0 ? pool : [...ROSTER];
 
     // True per-class least-played shuffle bag: every stage in a class plays before any repeats!
     const lastId = state.recentIds[state.recentIds.length - 1];
-    const nonImmediate = activePool.filter((p) => p.id !== lastId);
-    const eligible = nonImmediate.length > 0 ? nonImmediate : activePool;
+    const eligible = activePool.filter((p) => p.id !== lastId);
     let minPlays = Infinity;
     for (const p of eligible) {
       const c = state.playCounts[p.id] ?? 0;
@@ -97,8 +93,8 @@ export function pickNextWave(
     const bag = notRecent.length > 0 ? notRecent : leastPlayed;
 
     // Break ties within the least-played bag by contrasting against the previous mode (never skews repeat counts!).
-    const lastMode = state.recentModes[state.recentModes.length - 1];
-    const modeFresh = lastMode ? bag.filter((p) => (p.mode ?? 'orbit') !== lastMode) : bag;
+    const lastMode = lastId && PAIRING_BY_ID[lastId]?.mode;
+    const modeFresh = lastMode ? bag.filter((p) => p.mode !== lastMode) : bag;
     const candidates = modeFresh.length > 0 ? modeFresh : bag;
     pairing = candidates[Math.floor(rng() * candidates.length) % candidates.length]!;
   }
@@ -106,9 +102,6 @@ export function pickNextWave(
   state.playCounts[pairing.id] = (state.playCounts[pairing.id] ?? 0) + 1;
   state.recentIds.push(pairing.id);
   if (state.recentIds.length > 12) state.recentIds.shift();
-  const pickedMode = pairing.mode ?? 'orbit';
-  state.recentModes.push(pickedMode);
-  if (state.recentModes.length > 2) state.recentModes.shift();
 
   // Slightly shorter first warm-up wave so the show gets into the action fast, then natural mixed lengths.
   const baseDur =

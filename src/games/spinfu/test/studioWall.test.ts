@@ -81,8 +81,8 @@ describe('Studio Wall layout', () => {
 
   it('uses the study arrangement: 8×2 tank on phones, a tall 2×8 tank on iPad', () => {
     const phone = studioWallLayout(382, 470), ipad = studioWallLayout(1140, 600);
-    expect([phone.portrait, phone.tankCols, phone.compact]).toEqual([true, 8, true]);
-    expect([ipad.portrait, ipad.tankCols, ipad.compact]).toEqual([false, 2, false]);
+    expect([phone.portrait, new Set(phone.cells.map((c) => c.x)).size, phone.compact]).toEqual([true, 8, true]);
+    expect([ipad.portrait, new Set(ipad.cells.map((c) => c.x)).size, ipad.compact]).toEqual([false, 2, false]);
     expect(ipad.tank.h).toBeGreaterThan(ipad.tank.w);
     // posters on the phone stay tappable-size readable
     expect(phone.rows[0]!.posters[0]!.h).toBeGreaterThanOrEqual(26);

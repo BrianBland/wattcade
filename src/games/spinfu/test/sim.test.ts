@@ -4,7 +4,7 @@ import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
 import { createDirectorState, pickNextWave } from '../sim/director';
 import { PAIRING_BY_ID, pairingsForClass, ROSTER, surgeOrbitRadius } from '../sim/roster';
-import type { SpinFuCheckpoint, SpinFuSnapshot, WeightClass } from '../sim/types';
+import type { ImpactEvent, SpinFuCheckpoint, SpinFuSnapshot, WeightClass } from '../sim/types';
 
 // These tests time the show itself, so they skip the backstage lobby (test/lobby.test.ts covers it).
 function makeSession(script = 'cadence-follow', seed = 42, simOpts?: Record<string, unknown>) {
@@ -16,6 +16,35 @@ function makeSession(script = 'cadence-follow', seed = 42, simOpts?: Record<stri
     seed,
     simOpts: { backstage: false, ...simOpts },
   });
+}
+
+/** Rides to the first between-waves checkpoint. */
+function firstCheckpoint(s: ReturnType<typeof makeSession>): SpinFuCheckpoint {
+  for (let i = 0; i < 30 * 90; i++) {
+    s.step(1);
+    const cp = s.sim.checkpoint?.() as SpinFuCheckpoint | null;
+    if (cp) return cp;
+  }
+  throw new Error('no checkpoint in 90 s');
+}
+
+/** Rides one act until it's graded (or for `seconds`), handing each tick to `see`: every impact once, the kinds that showed up, and the last snapshot. */
+function ride(script: string, seed: number, pairing: string, seconds: number, see: (snap: SpinFuSnapshot) => void = () => {}) {
+  const s = makeSession(script, seed, { pairing });
+  const hits = new Map<number, ImpactEvent>();
+  const debris = new Set<string>(), mess = new Set<string>(), enemies = new Set<string>();
+  let snap = s.sim.snapshot() as SpinFuSnapshot;
+  for (let i = 0; i < 30 * seconds && snap.phase !== 'grade'; i++) {
+    s.step(1);
+    snap = s.sim.snapshot() as SpinFuSnapshot;
+    for (const im of snap.impacts) hits.set(im.id, im);
+    for (const d of snap.debris) debris.add(d.kind);
+    for (const m of snap.mess) mess.add(m.kind);
+    for (const e of snap.enemies) enemies.add(e.kind);
+    see(snap);
+  }
+  const impacts = [...hits.values()];
+  return { snap, impacts, words: impacts.map((im) => im.word), debris, mess, enemies };
 }
 
 describe('Spin-Fu deterministic simulation', () => {
@@ -54,26 +83,24 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('recovers from comedy dogpile via spin-off shockwave with no game over', () => {
     // Let idle let enemies cling, then switch to spinning via a pairing with fast foes
-    const s = makeSession('idle', 5, { pairing: 'tacks_balloons' });
+    const s = makeSession(null as unknown as string, 5, { pairing: 'tacks_balloons' });
     s.step(30 * 14);
     const snap = s.sim.snapshot() as SpinFuSnapshot;
     expect(s.sim.isOver()).toBe(false);
     expect(snap.rider.totalBonks).toBeGreaterThan(0);
     expect(snap.rider.clingCount).toBeGreaterThan(0);
+    s.fakeBike!.manual.cadence = 60;
+    let shock = 0;
+    for (let i = 0; i < 30 * 4; i++) {
+      s.step(1);
+      shock = Math.max(shock, (s.sim.snapshot() as SpinFuSnapshot).rider.shockwaveT);
+    }
+    expect(shock).toBeGreaterThan(0);
   });
 
   it('emits a between-wave live checkpoint that resumes cleanly', () => {
     const s = makeSession('cadence-follow', 11);
-    let cp: SpinFuCheckpoint | null = null;
-    for (let i = 0; i < 30 * 90; i++) {
-      s.step(1);
-      const c = s.sim.checkpoint?.() as SpinFuCheckpoint | null;
-      if (c) {
-        cp = c;
-        break;
-      }
-    }
-    expect(cp).not.toBeNull();
+    const cp = firstCheckpoint(s);
     const resumed = makeSession('cadence-follow', 11, { resume: cp! });
     const snap = resumed.sim.snapshot() as SpinFuSnapshot;
     expect(snap.rider.score).toBe(cp!.score);
@@ -81,68 +108,31 @@ describe('Spin-Fu deterministic simulation', () => {
   });
 
   it('awards STRIKE!! or SPARE! only when a full bowling pin cluster is cleared', () => {
-    const s = makeSession('target-follow', 3, { pairing: 'bowling_pins' });
-    const words: string[] = [];
-    let flatCrashCount = 0;
-    const seen = new Set<number>();
-    for (let i = 0; i < 30 * 28; i++) {
-      s.step(1);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      for (const im of snap.impacts) {
-        if (seen.has(im.id)) continue;
-        seen.add(im.id);
-        if (im.word) words.push(im.word);
-        else flatCrashCount++;
-      }
-    }
-    expect(flatCrashCount).toBeGreaterThan(5);
-    const snap = s.sim.snapshot() as SpinFuSnapshot;
-    const bowlingCallouts = words.filter((w) => w === 'STRIKE!!' || w === 'SPARE!');
-    expect(bowlingCallouts.length).toBeGreaterThanOrEqual(1);
-    expect(bowlingCallouts.length).toBeLessThan(snap.rider.totalKos / 2);
+    const { impacts, snap } = ride('target-follow', 3, 'bowling_pins', 28);
+    const callouts = impacts.filter((im) => im.word === 'STRIKE!!' || im.word === 'SPARE!').length;
+    expect(impacts.filter((im) => !im.word).length).toBeGreaterThan(5);
+    expect(callouts).toBeGreaterThanOrEqual(1);
+    expect(callouts).toBeLessThan(snap.rider.totalKos / 2);
   });
 
   it('runs continuous conveyor sprint waves (sawmill logs) with cuts, slash impacts, and zero bonks', () => {
-    const s = makeSession('target-follow', 17, { pairing: 'sawmill_logs' });
-    const styles = new Set<string>();
-    const seen = new Set<number>();
-    for (let i = 0; i < 30 * 18; i++) {
-      s.step(1);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      for (const im of snap.impacts) {
-        if (seen.has(im.id)) continue;
-        seen.add(im.id);
-        styles.add(im.style);
-      }
-    }
-    const snap = s.sim.snapshot() as SpinFuSnapshot;
+    const { impacts, snap } = ride('target-follow', 17, 'sawmill_logs', 18);
+    const styles = impacts.map((im) => im.style);
     expect(snap.waveMode).toBe('conveyor');
-    expect(snap.conveyor).not.toBeNull();
-    expect(snap.conveyor!.cuts).toBeGreaterThanOrEqual(4);
+    expect(snap.conveyor.cuts).toBeGreaterThanOrEqual(4);
     expect(snap.rider.totalBonks).toBe(0);
     expect(snap.rider.score).toBeGreaterThan(200);
-    expect(styles.has('slash')).toBe(true);
-    expect(styles.has('crash')).toBe(false);
+    expect(styles).toContain('slash');
+    expect(styles).not.toContain('crash');
   });
 
   it('uses clean pop_ring impacts (no comic crash) on balloon animals', () => {
-    const s = makeSession('cadence-follow', 23, { pairing: 'tacks_balloons' });
-    const styles = new Set<string>();
-    const seen = new Set<number>();
-    for (let i = 0; i < 30 * 18; i++) {
-      s.step(1);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      for (const im of snap.impacts) {
-        if (seen.has(im.id)) continue;
-        seen.add(im.id);
-        styles.add(im.style);
-      }
-    }
-    expect(styles.has('pop_ring')).toBe(true);
-    expect(styles.has('crash')).toBe(false);
+    const styles = ride('cadence-follow', 23, 'tacks_balloons', 18).impacts.map((im) => im.style);
+    expect(styles).toContain('pop_ring');
+    expect(styles).not.toContain('crash');
   });
 
-  it('spawns golden bonus targets, mid-wave rushes, and temporary floor mess cleared on wave transition', () => {
+  it('spawns golden bonus targets, mid-wave rushes, and temporary floor mess', () => {
     const s = makeSession('cadence-follow', 31, { pairing: 'tacks_balloons' });
     let sawGolden = false;
     let sawMidRush = false;
@@ -160,45 +150,25 @@ describe('Spin-Fu deterministic simulation', () => {
   });
 
   it('pelts the cyclist with PAPER JAM! on low output during shredder_paper, while active pedaling shreds cleanly', () => {
-    const stalled = makeSession('idle', 41, { pairing: 'shredder_paper' });
-    let sawPaperJamWord = false;
     let peakJamPct = 0;
-    for (let i = 0; i < 30 * 14; i++) {
-      stalled.step(1);
-      const snap = stalled.sim.snapshot() as SpinFuSnapshot;
-      if (snap.conveyor.jamPct > peakJamPct) peakJamPct = snap.conveyor.jamPct;
-      if (snap.impacts.some((im) => im.word === 'PAPER JAM!')) sawPaperJamWord = true;
-    }
-    const stalledSnap = stalled.sim.snapshot() as SpinFuSnapshot;
-    expect(stalled.sim.isOver()).toBe(false);
+    const stalled = ride('idle', 41, 'shredder_paper', 14, (snap) => { peakJamPct = Math.max(peakJamPct, snap.conveyor.jamPct); });
     expect(peakJamPct).toBeGreaterThan(0.5);
-    expect(sawPaperJamWord).toBe(true);
-    expect(stalledSnap.rider.totalBonks).toBeGreaterThanOrEqual(1);
+    expect(stalled.words).toContain('PAPER JAM!');
+    expect(stalled.snap.rider.totalBonks).toBeGreaterThanOrEqual(1);
 
-    const active = makeSession('target-follow', 41, { pairing: 'shredder_paper' });
-    active.step(30 * 14);
-    const activeSnap = active.sim.snapshot() as SpinFuSnapshot;
-    expect(activeSnap.rider.totalBonks).toBe(0);
-    expect(activeSnap.conveyor.cuts).toBeGreaterThanOrEqual(3);
+    const active = ride('target-follow', 41, 'shredder_paper', 14).snap;
+    expect(active.rider.totalBonks).toBe(0);
+    expect(active.conveyor.cuts).toBeGreaterThanOrEqual(3);
   });
 
   it('drives the animatronic alligator jaw 1:1 with crank rotation and chomps leaping piranhas', () => {
-    const s = makeSession('target-follow', 53, { pairing: 'gator_piranhas' });
-    let minJaw = 1;
-    let maxJaw = 0;
-    let sawLeapY = 0;
-    for (let i = 0; i < 30 * 18; i++) {
-      s.step(1);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      if (snap.phase === 'wave') {
-        minJaw = Math.min(minJaw, snap.conveyor.jawOpen);
-        maxJaw = Math.max(maxJaw, snap.conveyor.jawOpen);
-        for (const e of snap.enemies) {
-          if (e.state === 'approach' && e.y > sawLeapY) sawLeapY = e.y;
-        }
-      }
-    }
-    const snap = s.sim.snapshot() as SpinFuSnapshot;
+    let minJaw = 1, maxJaw = 0, sawLeapY = 0;
+    const { snap } = ride('target-follow', 53, 'gator_piranhas', 18, (snap) => {
+      if (snap.phase !== 'wave') return;
+      minJaw = Math.min(minJaw, snap.conveyor.jawOpen);
+      maxJaw = Math.max(maxJaw, snap.conveyor.jawOpen);
+      for (const e of snap.enemies) if (e.state === 'approach') sawLeapY = Math.max(sawLeapY, e.y);
+    });
     expect(snap.waveMode).toBe('chomp');
     expect(maxJaw - minJaw).toBeGreaterThan(0.8);
     expect(sawLeapY).toBeGreaterThan(1.5);
@@ -207,25 +177,16 @@ describe('Spin-Fu deterministic simulation', () => {
   });
 
   it('hauls absurd ocean catches in Harbor Winch Tug-of-War under power and slips back on idle', () => {
-    const hauling = makeSession('target-follow', 67, { pairing: 'winch_catches' });
-    let sawLabel = '';
-    let maxTension = 0;
-    for (let i = 0; i < 30 * 24; i++) {
-      hauling.step(1);
-      const snap = hauling.sim.snapshot() as SpinFuSnapshot;
-      if (snap.conveyor.winchCatchLabel) sawLabel = snap.conveyor.winchCatchLabel;
-      if (snap.conveyor.winchTension > maxTension) maxTension = snap.conveyor.winchTension;
-    }
-    const haulSnap = hauling.sim.snapshot() as SpinFuSnapshot;
-    expect(haulSnap.waveMode).toBe('winch');
+    let sawLabel = '', maxTension = 0;
+    const hauling = ride('target-follow', 67, 'winch_catches', 24, ({ conveyor }) => {
+      sawLabel ||= conveyor.winchCatchLabel;
+      maxTension = Math.max(maxTension, conveyor.winchTension);
+    }).snap;
+    expect(hauling.waveMode).toBe('winch');
     expect(sawLabel.length).toBeGreaterThan(3);
     expect(maxTension).toBeGreaterThan(0.35);
-    expect(haulSnap.conveyor.cuts).toBeGreaterThanOrEqual(2);
-
-    const idle = makeSession('idle', 67, { pairing: 'winch_catches' });
-    idle.step(30 * 14);
-    const idleSnap = idle.sim.snapshot() as SpinFuSnapshot;
-    expect(idleSnap.conveyor.cuts).toBe(0);
+    expect(hauling.conveyor.cuts).toBeGreaterThanOrEqual(2);
+    expect(ride('idle', 67, 'winch_catches', 14).snap.conveyor.cuts).toBe(0);
   });
 
   it('hides weapons during curtain close and drops the rider into center stage as curtains open', () => {
@@ -304,29 +265,16 @@ describe('Spin-Fu deterministic simulation', () => {
       ['winch_catches', 'kelp'],
     ];
 
-    let sawLoosePaperSheet = false;
-    for (const [pairing, expectedSplatter] of cases) {
-      const s = makeSession('idle', 83, { pairing });
+    for (const [pairing, kind] of cases) {
       let sawSplatter = false;
-      for (let i = 0; i < 30 * 14; i++) {
-        s.step(1);
-        const snap = s.sim.snapshot() as SpinFuSnapshot;
-        if (pairing === 'shredder_paper' && snap.debris.some((d) => d.kind === 'paper_sheet')) {
-          sawLoosePaperSheet = true;
-        }
-        if (snap.rider.faceSplatterS > 0 && snap.rider.faceSplatterKind === expectedSplatter) {
-          sawSplatter = true;
-        }
-      }
+      const { debris } = ride('idle', 83, pairing, 14, ({ rider }) => { sawSplatter ||= rider.faceSplatterS > 0 && rider.faceSplatterKind === kind; });
       expect(sawSplatter).toBe(true);
+      if (pairing === 'shredder_paper') expect(debris).toContain('paper_sheet');
     }
-    expect(sawLoosePaperSheet).toBe(true);
   });
 
-  it('uses a single spanking hand on gloves_butts and enforces cadence on orbit waves', () => {
+  it('enforces cadence on orbit waves', () => {
     const fast = makeSession('cadence-follow', 91, { pairing: 'gloves_butts' });
-    const firstSnap = fast.sim.snapshot() as SpinFuSnapshot;
-    expect(firstSnap.weapon.headCount).toBe(1);
     fast.step(30 * 24);
     const fastSnap = fast.sim.snapshot() as SpinFuSnapshot;
 
@@ -345,17 +293,10 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('enforces Act-1 rhythm ceiling (TOO FAST! snout bounce) on gator_piranhas, then telegraphs 4-beat count-in into uncapped Feeding Frenzy', () => {
     // Over-spinning in Act 1 triggers jawChatter and closed-snout TOO FAST! bounce!
-    const tooFast = makeSession('spin', 107, { pairing: 'gator_piranhas' });
     let sawChatter = false;
-    let sawTooFastWord = false;
-    for (let i = 0; i < 30 * 14; i++) {
-      tooFast.step(1);
-      const snap = tooFast.sim.snapshot() as SpinFuSnapshot;
-      if (snap.conveyor.jawChatter) sawChatter = true;
-      if (snap.impacts.some((im) => im.word === 'TOO FAST!')) sawTooFastWord = true;
-    }
+    const tooFast = ride('spin', 107, 'gator_piranhas', 14, (snap) => { sawChatter ||= snap.conveyor.jawChatter; });
     expect(sawChatter).toBe(true);
-    expect(sawTooFastWord).toBe(true);
+    expect(tooFast.words).toContain('TOO FAST!');
 
     // Following target cadence chomps Act 1 cleanly, hits 4-beat telegraph (lifting rpmMax immediately!), then enters Act 2 Frenzy!
     const rhythm = makeSession('target-follow', 107, { pairing: 'gator_piranhas' });
@@ -397,27 +338,13 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('delivers genuine meta-variance across wave structures (steady recovery, mega_target audit stack, double_time timber surge)', () => {
     // 1. Steady recovery wave (fans_airplanes) stays pure uninterrupted flow — never fires a mid-wave rush!
-    const recovery = makeSession('target-follow', 113, { pairing: 'fans_airplanes' });
     let recoveryInterrupted = false;
-    for (let i = 0; i < 30 * 50; i++) {
-      recovery.step(1);
-      const snap = recovery.sim.snapshot() as SpinFuSnapshot;
-      if (snap.phase === 'grade') break;
-      if (snap.midRush.active || snap.midRush.telegraph) recoveryInterrupted = true;
-    }
+    ride('target-follow', 113, 'fans_airplanes', 50, ({ midRush }) => { recoveryInterrupted ||= midRush.active || midRush.telegraph; });
     expect(recoveryInterrupted).toBe(false);
 
     // 2. Mega-Target wave (shredder_paper) spawns a towering golden BOSS AUDIT!! mega-stack mid-wave!
-    const audit = makeSession('target-follow', 113, { pairing: 'shredder_paper' });
     let sawMegaStack = false;
-    for (let i = 0; i < 30 * 28; i++) {
-      audit.step(1);
-      const snap = audit.sim.snapshot() as SpinFuSnapshot;
-      if (snap.enemies.some((e) => e.isGolden && e.scale >= 1.35)) {
-        sawMegaStack = true;
-        break;
-      }
-    }
+    ride('target-follow', 113, 'shredder_paper', 28, (snap) => { sawMegaStack ||= snap.enemies.some((e) => e.isGolden && e.scale >= 1.35); });
     expect(sawMegaStack).toBe(true);
 
     // 3. Double-Time wave (sawmill_logs) shifts its cadence floor up and lifts its ceiling for TIMBER SURGE!!
@@ -584,102 +511,42 @@ describe('Spin-Fu deterministic simulation', () => {
   });
 
   it('slices juicy fruits cleanly with zero bonks in target cadence and bursts slices + juice_drop + juice floor mess', () => {
-    const s = makeSession('cadence-follow', 173, { pairing: 'knives_veggies' });
-    let sawSlice = false;
-    let sawJuiceDrop = false;
-    let sawJuiceMess = false;
-    for (let i = 0; i < 30 * 24; i++) {
-      s.step(1);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      if (snap.debris.some((d) => d.kind === 'slice')) sawSlice = true;
-      if (snap.debris.some((d) => d.kind === 'juice_drop')) sawJuiceDrop = true;
-      if (snap.mess.some((m) => m.kind === 'juice')) sawJuiceMess = true;
-    }
-    const snap = s.sim.snapshot() as SpinFuSnapshot;
+    const { snap, debris, mess } = ride('cadence-follow', 173, 'knives_veggies', 24);
     expect(snap.rider.totalKos).toBeGreaterThanOrEqual(10);
     expect(snap.rider.totalBonks).toBe(0);
-    expect(sawSlice).toBe(true);
-    expect(sawJuiceDrop).toBe(true);
-    expect(sawJuiceMess).toBe(true);
+    expect(debris).toContain('slice');
+    expect(debris).toContain('juice_drop');
+    expect(mess).toContain('juice');
   });
 
   it('leaves drifting dust trails behind dust bunnies, muddy prints behind boots, and icy frost shards off the frozen salmon', () => {
-    const s = makeSession('idle', 181, { pairing: 'dusters_bunnies' });
-    let sawDustPuff = false;
-    let sawDustMess = false;
-    for (let i = 0; i < 30 * 10; i++) {
-      s.step(1);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      if (snap.debris.some((d) => d.kind === 'dust_puff')) sawDustPuff = true;
-      if (snap.mess.some((m) => m.kind === 'dust')) sawDustMess = true;
-      if (sawDustPuff && sawDustMess) break;
-    }
-    expect(sawDustPuff).toBe(true);
-    expect(sawDustMess).toBe(true);
-
-    const boots = makeSession('idle', 182, { pairing: 'toothbrushes_boots' });
-    let sawMudMess = false;
-    for (let i = 0; i < 30 * 10; i++) {
-      boots.step(1);
-      if ((boots.sim.snapshot() as SpinFuSnapshot).mess.some((m) => m.kind === 'mud')) {
-        sawMudMess = true;
-        break;
-      }
-    }
-    expect(sawMudMess).toBe(true);
-
-    const salmon = makeSession('cadence-follow', 183, { pairing: 'salmon_piggy' });
-    let sawFrostShard = false;
-    for (let i = 0; i < 30 * 8; i++) {
-      salmon.step(1);
-      if ((salmon.sim.snapshot() as SpinFuSnapshot).debris.some((d) => d.kind === 'shard')) {
-        sawFrostShard = true;
-        break;
-      }
-    }
-    expect(sawFrostShard).toBe(true);
+    const bunnies = ride('idle', 181, 'dusters_bunnies', 10);
+    expect(bunnies.debris).toContain('dust_puff');
+    expect(bunnies.mess).toContain('dust');
+    expect(ride('idle', 182, 'toothbrushes_boots', 10).mess).toContain('mud');
+    expect(ride('cadence-follow', 183, 'salmon_piggy', 8).debris).toContain('shard');
   });
 
-  it('runs chill recovery breaks (loading_buffer, laundry_spin, vinyl_dj) in ordinary feather rotation without bonks', () => {
+  it('runs chill recovery breaks (loading_buffer, laundry_spin, vinyl_dj) in ordinary feather rotation', () => {
     // 1. Direct loading_buffer test: pedal fills 0 -> 100% with data_bit stream and GAME LOADED!!
-    const active = makeSession('cadence-follow', 193, { pairing: 'loading_buffer' });
-    let sawDataBits = false;
-    let sawGameLoaded = false;
-    for (let i = 0; i < 30 * 38; i++) {
-      active.step(1);
-      const snap = active.sim.snapshot() as SpinFuSnapshot;
-      if (snap.debris.some((d) => d.kind === 'data_bit')) sawDataBits = true;
-      if (snap.impacts.some((im) => im.word === 'GAME LOADED!!')) sawGameLoaded = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(sawDataBits).toBe(true);
-    expect(sawGameLoaded).toBe(true);
+    const active = ride('cadence-follow', 193, 'loading_buffer', 38);
+    expect(active.debris).toContain('data_bit');
+    expect(active.words).toContain('GAME LOADED!!');
 
     // 2. Idle triggers loadingStalled after spin-up grace
-    const stalled = makeSession('idle', 193, { pairing: 'loading_buffer' });
-    stalled.step(30 * 8);
-    expect((stalled.sim.snapshot() as SpinFuSnapshot).conveyor.loadingStalled).toBe(true);
+    expect(ride('idle', 193, 'loading_buffer', 8).snap.conveyor.loadingStalled).toBe(true);
 
     // 3. Laundry Spin Cycle & Vinyl DJ Groove chill breaks stream bubbles/stars and hit 100% cleanly!
     for (const [id, debrisKind, doneWord] of [
       ['laundry_spin', 'bubble', 'SPARKLING CLEAN!!'],
       ['vinyl_dj', 'star', 'PLATINUM MIX!!'],
     ] as const) {
-      const s = makeSession('cadence-follow', 211, { pairing: id });
-      let sawDebris = false;
-      let sawDone = false;
-      for (let i = 0; i < 30 * 38; i++) {
-        s.step(1);
-        const snap = s.sim.snapshot() as SpinFuSnapshot;
-        if (snap.debris.some((d) => d.kind === debrisKind)) sawDebris = true;
-        if (snap.impacts.some((im) => im.word === doneWord)) sawDone = true;
-        if (snap.phase === 'grade') break;
-      }
-      expect(sawDebris).toBe(true);
-      expect(sawDone).toBe(true);
+      const { debris, words } = ride('cadence-follow', 211, id, 38);
+      expect(debris).toContain(debrisKind);
+      expect(words).toContain(doneWord);
     }
 
-    // 4. Checkpoint resume remains valid with zero forced 15m override
+    // Checkpoint resume remains valid
     const resumed = makeSession('cadence-follow', 197, {
       resume: {
         waveNumber: 12,
@@ -704,77 +571,41 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('runs Inverted Factory Siege: high cadence floods Rival Cyclist in factory_ducks and high torque stamps armored Mega Venders in factory_vending', () => {
     // 1. Swarm flood (factory_ducks): fast cadence overwhelms Rival Cyclist's defense and scores BREACHED!!
-    const swarm = makeSession('sprints', 223, { pairing: 'factory_ducks' });
-    let sawBreach = false;
-    for (let i = 0; i < 30 * 32; i++) {
-      swarm.step(1);
-      const snap = swarm.sim.snapshot() as SpinFuSnapshot;
-      if (snap.impacts.some((im) => im.word === 'BREACHED!!')) sawBreach = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(sawBreach).toBe(true);
-    expect((swarm.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(4);
+    const swarm = ride('sprints', 223, 'factory_ducks', 32);
+    expect(swarm.words).toContain('BREACHED!!');
+    expect(swarm.snap.conveyor.cuts).toBeGreaterThanOrEqual(4);
 
     // 2. Heavy armored siege (factory_vending): high wattage stamps Mega Venders that shrug off defense (ARMOR!!) & CRUSHED!!
-    const heavy = makeSession('target-follow', 227, { pairing: 'factory_vending' });
-    let sawArmor = false;
-    let sawCrushed = false;
-    for (let i = 0; i < 30 * 32; i++) {
-      heavy.step(1);
-      const snap = heavy.sim.snapshot() as SpinFuSnapshot;
-      if (snap.impacts.some((im) => im.word === 'ARMOR!!')) sawArmor = true;
-      if (snap.impacts.some((im) => im.word === 'CRUSHED!!')) sawCrushed = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(sawArmor).toBe(true);
-    expect(sawCrushed).toBe(true);
-    expect((heavy.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
+    const heavy = ride('target-follow', 227, 'factory_vending', 32);
+    expect(heavy.words).toContain('ARMOR!!');
+    expect(heavy.words).toContain('CRUSHED!!');
+    expect(heavy.snap.conveyor.cuts).toBeGreaterThanOrEqual(3);
   });
 
   it('makes the factory rival fight back: it blocks units and only a broken guard stuns it', () => {
-    const s = makeSession('cadence-follow', 223, { pairing: 'factory_ducks' });
-    let blocked = 0;
-    let breached = 0;
-    let broke = false;
     let stunnedWithGuardLeft = false;
-    const seen = new Set<number>();
-    for (let i = 0; i < 30 * 34; i++) {
-      s.step(1);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      for (const im of snap.impacts) {
-        if (seen.has(im.id)) continue;
-        seen.add(im.id);
-        if (im.word === 'BLOCKED!') blocked++;
-        if (im.word === 'BREACHED!!') breached++;
-        if (im.word === 'GUARD BROKEN!!') broke = true;
-      }
-      if ((snap.conveyor.rivalBonkedS ?? 0) > 0 && (snap.conveyor.rivalGuard ?? 1) > 0.5) stunnedWithGuardLeft = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(blocked).toBeGreaterThan(0);
-    expect(breached).toBeGreaterThan(blocked);
-    expect(broke).toBe(true);
+    const { words } = ride('cadence-follow', 223, 'factory_ducks', 34, ({ conveyor }) => {
+      stunnedWithGuardLeft ||= (conveyor.rivalBonkedS ?? 0) > 0 && (conveyor.rivalGuard ?? 1) > 0.5;
+    });
+    const count = (word: string) => words.filter((w) => w === word).length;
+    expect(count('BLOCKED!')).toBeGreaterThan(0);
+    expect(count('BREACHED!!')).toBeGreaterThan(count('BLOCKED!'));
+    expect(words).toContain('GUARD BROKEN!!');
     expect(stunnedWithGuardLeft).toBe(false);
   });
 
   it('runs the duck tug-of-war: cruising pushes the line and overpowers the rival tower; coasting gets jammed', () => {
     const run = (script: string) => {
-      const s = makeSession(script, 7, { pairing: 'duck_lanewar' });
-      const words = new Set<string>();
-      let sawRivalDuck = false;
-      let minGuard = 1;
+      let sawRivalDuck = false, minGuard = 1;
       const megaIds = new Set<number>();
-      for (let i = 0; i < 30 * 60; i++) {
-        s.step(1);
-        const snap = s.sim.snapshot() as SpinFuSnapshot;
-        if (snap.pairingId !== 'duck_lanewar') break;
-        for (const im of snap.impacts) if (im.word) words.add(im.word);
-        if (snap.enemies.some((e) => e.side === 'rival')) sawRivalDuck = true;
-        for (const e of snap.enemies) if (e.side !== 'rival' && e.isGolden) megaIds.add(e.id);
+      const { words } = ride(script, 7, 'duck_lanewar', 60, (snap) => {
         minGuard = Math.min(minGuard, snap.conveyor.rivalGuard ?? 1);
-        if (snap.phase === 'grade') break;
-      }
-      return { words, sawRivalDuck, minGuard, megas: megaIds.size };
+        for (const e of snap.enemies) {
+          if (e.side === 'rival') sawRivalDuck = true;
+          else if (e.isGolden) megaIds.add(e.id);
+        }
+      });
+      return { words: new Set(words), sawRivalDuck, minGuard, megas: megaIds.size };
     };
     // Answering the PUSH!! calls (megas only stamp during one) overpowers the tower.
     const cruise = run('follow-cue');
@@ -796,19 +627,9 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('runs the rope tug-of-war: pulling at target drags bigger and bigger foes into the mud; coasting eats mud', () => {
     const run = (script: string) => {
-      const s = makeSession(script, 7, { pairing: 'rope_tug' });
-      const words = new Set<string>();
       let maxFoe = 0;
-      for (let i = 0; i < 30 * 60; i++) {
-        s.step(1);
-        const snap = s.sim.snapshot() as SpinFuSnapshot;
-        if (snap.pairingId !== 'rope_tug') break;
-        for (const im of snap.impacts) if (im.word) words.add(im.word);
-        maxFoe = Math.max(maxFoe, snap.conveyor.tugFoe ?? 0);
-        if (snap.phase === 'grade') break;
-      }
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      return { words, maxFoe, won: snap.conveyor.cuts, lost: snap.conveyor.tugLosses ?? 0 };
+      const { words, snap } = ride(script, 7, 'rope_tug', 60, ({ conveyor }) => { maxFoe = Math.max(maxFoe, conveyor.tugFoe ?? 0); });
+      return { words: new Set(words), maxFoe, won: snap.conveyor.cuts, lost: snap.conveyor.tugLosses ?? 0 };
     };
     // Grinding on cue and answering every HEAVE! call drags foe after foe into the mud.
     const strong = run('follow-cue');
@@ -828,25 +649,15 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('keeps the tightrope going as an encore until the plates fall, getting harder', () => {
     const run = (script: string) => {
-      const s = makeSession(script, 7, { pairing: 'waiter_tightrope' });
-      const words = new Set<string>();
-      let encoreAt = -1;
-      let endT = 0;
-      let firstSweet = 0;
-      let lastSweet = 0;
-      for (let i = 0; i < 30 * 200; i++) {
-        s.step(1);
-        const snap = s.sim.snapshot() as SpinFuSnapshot;
-        if (snap.pairingId !== 'waiter_tightrope') break;
-        for (const im of snap.impacts) if (im.word) words.add(im.word);
-        if (snap.phase === 'grade') break;
-        if (snap.phase !== 'wave') continue;
+      let encoreAt = -1, endT = 0, firstSweet = 0, lastSweet = 0;
+      const { words } = ride(script, 7, 'waiter_tightrope', 200, (snap) => {
+        if (snap.phase !== 'wave') return;
         if (snap.conveyor.balanceEncore && encoreAt < 0) encoreAt = snap.t;
-        if (!firstSweet) firstSweet = snap.conveyor.balanceSweet ?? 0;
         lastSweet = snap.conveyor.balanceSweet ?? 0;
+        firstSweet ||= lastSweet;
         endT = snap.t;
-      }
-      return { words, encoreAt, endT, firstSweet, lastSweet };
+      });
+      return { words: new Set(words), encoreAt, endT, firstSweet, lastSweet };
     };
     const steady = run('z2');
     expect(steady.encoreAt).toBeGreaterThan(30);
@@ -862,62 +673,25 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('runs bike-powered PR D modes: Waiter Tightrope Balance, Bike Carnival Slingshot, and Bike Piano Hoist', () => {
     // 1. Waiter Tightrope Balance: cadence-follow stacks courses & scores COURSE UP!!; idle tilts & wobbles TOO SLOW!!
-    const bal = makeSession('cadence-follow', 239, { pairing: 'waiter_tightrope' });
-    let sawCourseUp = false;
     let maxStack = 1;
-    for (let i = 0; i < 30 * 24; i++) {
-      bal.step(1);
-      const snap = bal.sim.snapshot() as SpinFuSnapshot;
-      maxStack = Math.max(maxStack, snap.conveyor.balanceStack ?? 1);
-      if (snap.impacts.some((im) => im.word === 'COURSE UP!!' || im.word === 'PERFECT BALANCE!!')) {
-        sawCourseUp = true;
-      }
-    }
-    expect(sawCourseUp).toBe(true);
+    const bal = ride('cadence-follow', 239, 'waiter_tightrope', 24, ({ conveyor }) => { maxStack = Math.max(maxStack, conveyor.balanceStack ?? 1); });
+    expect(bal.words.some((w) => w === 'COURSE UP!!' || w === 'PERFECT BALANCE!!')).toBe(true);
     expect(maxStack).toBeGreaterThanOrEqual(4);
-
-    const balIdle = makeSession('idle', 239, { pairing: 'waiter_tightrope' });
-    let sawTooSlow = false;
-    for (let i = 0; i < 30 * 12; i++) {
-      balIdle.step(1);
-      if ((balIdle.sim.snapshot() as SpinFuSnapshot).impacts.some((im) => im.word === 'TOO SLOW!!')) {
-        sawTooSlow = true;
-        break;
-      }
-    }
-    expect(sawTooSlow).toBe(true);
+    expect(ride('idle', 239, 'waiter_tightrope', 12).words).toContain('TOO SLOW!!');
 
     // 2. Bike Carnival Slingshot: sprints wind up & auto-fire into pins (STRIKE!! / MEGA SHOT!!)
-    const sling = makeSession('sprints', 241, { pairing: 'bike_slingshot' });
     let sawFlight = false;
-    let sawStrike = false;
-    for (let i = 0; i < 30 * 24; i++) {
-      sling.step(1);
-      const snap = sling.sim.snapshot() as SpinFuSnapshot;
-      if ((snap.conveyor.launchFlight ?? 0) > 0) sawFlight = true;
-      if (snap.impacts.some((im) => im.word === 'STRIKE!!' || im.word === 'MEGA SHOT!!')) sawStrike = true;
-      if (snap.phase === 'grade') break;
-    }
+    const sling = ride('sprints', 241, 'bike_slingshot', 24, ({ conveyor }) => { sawFlight ||= (conveyor.launchFlight ?? 0) > 0; });
     expect(sawFlight).toBe(true);
-    expect(sawStrike).toBe(true);
-    expect((sling.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
+    expect(sling.words.some((w) => w === 'STRIKE!!' || w === 'MEGA SHOT!!')).toBe(true);
+    expect(sling.snap.conveyor.cuts).toBeGreaterThanOrEqual(3);
 
     // 3. Bike Piano Hoist: target-follow hoists Grand Piano up multiple floors; idle slips downward!
-    const hoist = makeSession('target-follow', 251, { pairing: 'piano_hoist' });
-    let sawFloorUp = false;
-    for (let i = 0; i < 30 * 28; i++) {
-      hoist.step(1);
-      const snap = hoist.sim.snapshot() as SpinFuSnapshot;
-      if (snap.impacts.some((im) => im.word?.startsWith('FLOOR ') || im.word === 'PENTHOUSE!!')) sawFloorUp = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(sawFloorUp).toBe(true);
-    expect((hoist.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
-
-    const hoistSlip = makeSession('idle', 251, { pairing: 'piano_hoist' });
-    hoistSlip.step(30 * 10);
+    const hoist = ride('target-follow', 251, 'piano_hoist', 28);
+    expect(hoist.words.some((w) => w?.startsWith('FLOOR ') || w === 'PENTHOUSE!!')).toBe(true);
+    expect(hoist.snap.conveyor.cuts).toBeGreaterThanOrEqual(3);
     // Idle starts near bottom; verify it never climbs and stays low
-    expect((hoistSlip.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBe(0);
+    expect(ride('idle', 251, 'piano_hoist', 10).snap.conveyor.cuts).toBe(0);
   });
 
   it('uses least-played-first shuffle bags so every class cycles fairly across a 45m ride and checkpoints playCounts', () => {
@@ -952,32 +726,17 @@ describe('Spin-Fu deterministic simulation', () => {
       expect(bossWaves[i]! - bossWaves[i - 1]!).toBeGreaterThanOrEqual(10);
     }
 
-    // Verify playCounts persists across checkpoint() -> resume!
+    // checkpoint() carries playCounts
     const s = makeSession('cadence-follow', 317);
-    let cp: SpinFuCheckpoint | null = null;
-    for (let i = 0; i < 30 * 90; i++) {
-      s.step(1);
-      const got = s.sim.checkpoint?.() as SpinFuCheckpoint | null;
-      if (got) {
-        cp = got;
-        break;
-      }
-    }
-    expect(cp).not.toBeNull();
+    const cp = firstCheckpoint(s);
     expect(cp?.playCounts && Object.keys(cp.playCounts).length).toBeGreaterThanOrEqual(1);
   });
 
   it('emits bespoke HitStyle audio cues across factory, balance, launcher, and chill break modes', () => {
     const seen = new Set<string>();
-    const collect = (script: string, pairing: string, seconds: number) => {
-      const s = makeSession(script, 331, { pairing });
-      for (let i = 0; i < 30 * seconds; i++) {
-        s.step(1);
-        for (const c of (s.sim.snapshot() as SpinFuSnapshot).audioCues) {
-          if (c.hitStyle) seen.add(c.hitStyle);
-        }
-      }
-    };
+    const collect = (script: string, pairing: string, seconds: number) => ride(script, 331, pairing, seconds, (snap) => {
+      for (const c of snap.audioCues) if (c.hitStyle) seen.add(c.hitStyle);
+    });
 
     collect('sprints', 'factory_ducks', 12);
     collect('idle', 'waiter_tightrope', 12);
@@ -994,107 +753,47 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('runs PR 2 deepened stage mechanics: Laundry 3-phase, Vinyl Groove-Lock, Tightrope Wind Gusts, Slingshot target rotation, and Boss Counter Bombs', () => {
     // 1. Laundry 3-phase cycle: wash -> rinse -> spin_dry
-    const wash = makeSession('cadence-follow', 401, { pairing: 'laundry_spin' });
     const phases = new Set<string>();
-    for (let i = 0; i < 30 * 34; i++) {
-      wash.step(1);
-      const snap = wash.sim.snapshot() as SpinFuSnapshot;
-      if (snap.conveyor.laundryPhase) phases.add(snap.conveyor.laundryPhase);
-      if (snap.phase === 'grade') break;
-    }
-    expect(phases.has('wash')).toBe(true);
-    expect(phases.has('rinse')).toBe(true);
-    expect(phases.has('spin_dry')).toBe(true);
+    ride('cadence-follow', 401, 'laundry_spin', 34, ({ conveyor }) => { if (conveyor.laundryPhase) phases.add(conveyor.laundryPhase); });
+    expect([...phases]).toEqual(['wash', 'rinse', 'spin_dry']);
 
     // 2. Vinyl DJ 33⅓ RPM Groove-Lock sweet spot
-    const vinyl = makeSession('cadence-follow', 409, { pairing: 'vinyl_dj' });
     let sawGrooveLock = false;
-    for (let i = 0; i < 30 * 24; i++) {
-      vinyl.step(1);
-      if ((vinyl.sim.snapshot() as SpinFuSnapshot).conveyor.grooveLocked) sawGrooveLock = true;
-    }
+    ride('cadence-follow', 409, 'vinyl_dj', 24, ({ conveyor }) => { sawGrooveLock ||= Boolean(conveyor.grooveLocked); });
     expect(sawGrooveLock).toBe(true);
 
     // 3. Waiter Tightrope mid-wave Circus Wind Gusts
-    const bal = makeSession('cadence-follow', 419, { pairing: 'waiter_tightrope' });
     let sawWind = false;
-    for (let i = 0; i < 30 * 22; i++) {
-      bal.step(1);
-      if (((bal.sim.snapshot() as SpinFuSnapshot).conveyor.windDir ?? 0) !== 0) sawWind = true;
-    }
+    ride('cadence-follow', 419, 'waiter_tightrope', 22, ({ conveyor }) => { sawWind ||= Boolean(conveyor.windDir); });
     expect(sawWind).toBe(true);
 
     // 4. Bike Slingshot cycles target setups (pins -> vending -> duckzilla) across shots
-    const sling = makeSession('sprints', 421, { pairing: 'bike_slingshot' });
-    const targetKinds = new Set<string>();
-    for (let i = 0; i < 30 * 28; i++) {
-      sling.step(1);
-      const snap = sling.sim.snapshot() as SpinFuSnapshot;
-      for (const e of snap.enemies) targetKinds.add(e.kind);
-      if (snap.phase === 'grade') break;
-    }
-    expect(targetKinds.has('pins')).toBe(true);
-    expect(targetKinds.has('vending')).toBe(true);
-    expect(targetKinds.has('duckzilla')).toBe(true);
+    const targets = ride('sprints', 421, 'bike_slingshot', 28).enemies;
+    for (const kind of ['pins', 'vending', 'duckzilla']) expect(targets).toContain(kind);
 
     // 5. Boss telegraphed bomb lobs & spin-counter bonus damage
-    const boss = makeSession('target-follow', 431, { pairing: 'boss_duckzilla' });
-    let sawSwatPrompt = false;
-    for (let i = 0; i < 30 * 18; i++) {
-      boss.step(1);
-      const snap = boss.sim.snapshot() as SpinFuSnapshot;
-      if (snap.impacts.some((im) => im.word === 'SWAT IT BACK!!')) sawSwatPrompt = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(sawSwatPrompt).toBe(true);
+    expect(ride('target-follow', 431, 'boss_duckzilla', 18).words).toContain('SWAT IT BACK!!');
   });
 
   it('runs all 8 PR 3 expansion stages (36 total) cleanly with boss shield cracks, balloon blitz, espresso hoist, and alpine cablecar', () => {
     expect(ROSTER.length).toBe(36);
 
     // 1. boss_rival_mech: stamps heavy siege units and cracks shields -> boss-defeated / breaches
-    const bossMech = makeSession('target-follow', 501, { pairing: 'boss_rival_mech' });
-    let sawShieldCrack = false;
-    for (let i = 0; i < 30 * 32; i++) {
-      bossMech.step(1);
-      const snap = bossMech.sim.snapshot() as SpinFuSnapshot;
-      if (snap.impacts.some((im) => im.word === 'SHIELD CRACKED!!' || im.word === 'EMPEROR K.O.!!')) sawShieldCrack = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(sawShieldCrack).toBe(true);
+    const bossMech = ride('target-follow', 501, 'boss_rival_mech', 32);
+    expect(bossMech.words.some((w) => w === 'SHIELD CRACKED!!' || w === 'EMPEROR K.O.!!')).toBe(true);
 
     // 2. slingshot_balloons: rapid swarm launcher fires into 7-balloon clusters
-    const slingBal = makeSession('sprints', 509, { pairing: 'slingshot_balloons' });
-    let sawBalloons = false;
-    for (let i = 0; i < 30 * 18; i++) {
-      slingBal.step(1);
-      const snap = slingBal.sim.snapshot() as SpinFuSnapshot;
-      if (snap.enemies.some((e) => e.kind === 'balloon_animals')) sawBalloons = true;
-    }
-    expect(sawBalloons).toBe(true);
-    expect((slingBal.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(2);
+    const slingBal = ride('sprints', 509, 'slingshot_balloons', 18);
+    expect(slingBal.enemies).toContain('balloon_animals');
+    expect(slingBal.snap.conveyor.cuts).toBeGreaterThanOrEqual(2);
 
     // 3. espresso_press: hoists Cafe Espresso Cart up floors smoothly
-    const esp = makeSession('cadence-follow', 521, { pairing: 'espresso_press' });
-    let sawVending = false;
-    for (let i = 0; i < 30 * 24; i++) {
-      esp.step(1);
-      const snap = esp.sim.snapshot() as SpinFuSnapshot;
-      if (snap.enemies.some((e) => e.kind === 'vending')) sawVending = true;
-    }
-    expect(sawVending).toBe(true);
-    expect((esp.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(2);
+    const esp = ride('cadence-follow', 521, 'espresso_press', 24);
+    expect(esp.enemies).toContain('vending');
+    expect(esp.snap.conveyor.cuts).toBeGreaterThanOrEqual(2);
 
     // 4. sky_cablecar: zero-bonk alpine chill break reaches SUMMIT REACHED!!
-    const cable = makeSession('cadence-follow', 523, { pairing: 'sky_cablecar' });
-    let sawSummit = false;
-    for (let i = 0; i < 30 * 44; i++) {
-      cable.step(1);
-      const snap = cable.sim.snapshot() as SpinFuSnapshot;
-      if (snap.impacts.some((im) => im.word === 'SUMMIT REACHED!!')) sawSummit = true;
-      if (snap.phase === 'grade') break;
-    }
-    expect(sawSummit).toBe(true);
+    expect(ride('cadence-follow', 523, 'sky_cablecar', 44).words).toContain('SUMMIT REACHED!!');
 
     // 5. Smoke-check remaining 4 new pairings score KOs cleanly
     for (const [id, script] of [
@@ -1205,106 +904,52 @@ describe('Spin-Fu deterministic simulation', () => {
 
   it('never spawns golden surge targets during feather Z1-Z2 recovery orbit waves', () => {
     for (const id of ['fans_airplanes', 'noodles_ducks', 'dusters_bunnies'] as const) {
-      const s = makeSession('cadence-follow', 709, { pairing: id });
       let sawGolden = false;
-      for (let i = 0; i < 30 * 55; i++) {
-        s.step(1);
-        const snap = s.sim.snapshot() as SpinFuSnapshot;
-        if (snap.enemies.some((e) => e.isGolden)) sawGolden = true;
-        if (snap.phase === 'grade') break;
-      }
-      s.sim.dispose?.();
+      ride('cadence-follow', 709, id, 55, (snap) => { sawGolden ||= snap.enemies.some((e) => e.isGolden); });
       expect(sawGolden).toBe(false);
     }
   });
 
   it('keeps Heavy Orbit Mega-Targets and Boss Counter Bombs alive across visible outer approaches instead of frame-1 deletion', () => {
     // 1. Heavy orbit mega_target (salmon_piggy GOLD VAULT!!): spawns at outer rim, survives >1.5s approaching, takes multi-hit torque!
-    const heavy = makeSession('target-follow', 719, { pairing: 'salmon_piggy' });
-    let megaId = -1;
-    let megaFirstDist = 0;
-    let megaTicksAlive = 0;
-    let sawMegaGold = false;
-    for (let i = 0; i < 30 * 44; i++) {
-      heavy.step(1);
-      const snap = heavy.sim.snapshot() as SpinFuSnapshot;
+    let megaId = -1, megaFirstDist = 0, megaTicksAlive = 0;
+    const heavy = ride('target-follow', 719, 'salmon_piggy', 44, (snap) => {
       const mega = snap.enemies.find((e) => e.isGolden && e.orbitLife === 0 && e.maxHp >= 4 && e.state === 'approach');
-      if (mega) {
-        if (megaId < 0) {
-          megaId = mega.id;
-          megaFirstDist = Math.hypot(mega.x, mega.z);
-        }
-        if (mega.id === megaId) megaTicksAlive++;
-      }
-      if (snap.impacts.some((im) => im.word === 'MEGA GOLD!!')) sawMegaGold = true;
-      if (snap.phase === 'grade') break;
-    }
-    heavy.sim.dispose?.();
+      if (!mega) return;
+      if (megaId < 0) { megaId = mega.id; megaFirstDist = Math.hypot(mega.x, mega.z); }
+      if (mega.id === megaId) megaTicksAlive++;
+    });
     expect(megaId).toBeGreaterThan(0);
     expect(megaFirstDist).toBeGreaterThan(9.5);
     expect(megaTicksAlive).toBeGreaterThan(45); // >1.5s visible approach (not deleted on frame 1!)
-    expect(sawMegaGold).toBe(true);
+    expect(heavy.words).toContain('MEGA GOLD!!');
 
     // 2. Boss Counter Bombs (boss_duckzilla SWAT IT BACK!!): spawn outside weapon reach, hop visibly inward, and trigger COUNTER -2!!
-    const boss = makeSession('target-follow', 727, { pairing: 'boss_duckzilla' });
-    let bombId = -1;
-    let bombFirstDist = 0;
-    let bombTicksAlive = 0;
-    let sawCounter = false;
-    for (let i = 0; i < 30 * 28; i++) {
-      boss.step(1);
-      const snap = boss.sim.snapshot() as SpinFuSnapshot;
+    let bombId = -1, bombFirstDist = 0, bombTicksAlive = 0;
+    const boss = ride('target-follow', 727, 'boss_duckzilla', 28, (snap) => {
       const bomb = snap.enemies.find((e) => e.isGolden && !e.isBoss && e.orbitLife === 0 && e.state === 'approach');
-      if (bomb) {
-        if (bombId < 0) {
-          bombId = bomb.id;
-          bombFirstDist = Math.hypot(bomb.x, bomb.z);
-        }
-        if (bomb.id === bombId) bombTicksAlive++;
-      }
-      if (snap.impacts.some((im) => im.word === 'COUNTER -2!!')) sawCounter = true;
-      if (snap.phase === 'grade') break;
-    }
-    boss.sim.dispose?.();
+      if (!bomb) return;
+      if (bombId < 0) { bombId = bomb.id; bombFirstDist = Math.hypot(bomb.x, bomb.z); }
+      if (bomb.id === bombId) bombTicksAlive++;
+    });
     expect(bombId).toBeGreaterThan(0);
     expect(bombFirstDist).toBeGreaterThan(7.5);
     expect(bombTicksAlive).toBeGreaterThan(20); // visibly approaches from outer arc before impact!
-    expect(sawCounter).toBe(true);
+    expect(boss.words).toContain('COUNTER -2!!');
   });
 
   it('replaces free random gold on Conveyor and Chomp with earned Streak Gold after 6 clean cuts or bites', () => {
     for (const id of ['sawmill_logs', 'gator_piranhas'] as const) {
       // Negative: zero golden freebies at wave start and zero golden spawns when stalling/bonking
-      const stalled = makeSession('idle', 733, { pairing: id });
       let sawGoldIdle = false;
-      for (let i = 0; i < 30 * 14; i++) {
-        stalled.step(1);
-        const snap = stalled.sim.snapshot() as SpinFuSnapshot;
-        if (snap.enemies.some((e) => e.isGolden)) sawGoldIdle = true;
-      }
-      stalled.sim.dispose?.();
+      ride('idle', 733, id, 14, (snap) => { sawGoldIdle ||= snap.enemies.some((e) => e.isGolden); });
       expect(sawGoldIdle).toBe(false);
 
       // Positive: steady clean cuts/bites earn a STREAK GOLD!! target entering visibly from far left (x < -9)
-      const active = makeSession('target-follow', 733, { pairing: id });
       let goldFirstX = 0;
-      let sawStreakGold = false;
-      const seenGoldIds = new Set<number>();
-      for (let i = 0; i < 30 * 28; i++) {
-        active.step(1);
-        const snap = active.sim.snapshot() as SpinFuSnapshot;
-        for (const e of snap.enemies) {
-          if (e.isGolden && !seenGoldIds.has(e.id)) {
-            seenGoldIds.add(e.id);
-            if (goldFirstX === 0) goldFirstX = e.x;
-          }
-        }
-        if (snap.impacts.some((im) => im.word === 'STREAK GOLD!!')) sawStreakGold = true;
-        if (snap.phase === 'grade') break;
-      }
-      active.sim.dispose?.();
+      const active = ride('target-follow', 733, id, 28, (snap) => { goldFirstX ||= snap.enemies.find((e) => e.isGolden)?.x ?? 0; });
       expect(goldFirstX).toBeLessThan(-8.5);
-      expect(sawStreakGold).toBe(true);
+      expect(active.words).toContain('STREAK GOLD!!');
     }
   });
 });

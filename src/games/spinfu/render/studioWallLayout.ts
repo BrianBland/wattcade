@@ -6,9 +6,9 @@ import type { SpinFuSave, WeightClass } from '../sim/types';
 import type { Box } from './layout';
 
 /** unseen: never cleared · cleared: played, no S · S1: S on one show · S2: S on two different shows (Showstopper). */
-export type ActState = 'unseen' | 'cleared' | 'S1' | 'S2';
+type ActState = 'unseen' | 'cleared' | 'S1' | 'S2';
 export interface WallAct { id: string; wc: WeightClass; callout: string; locale: string; state: ActState }
-export interface WallCatch { id: string; rare: boolean; caught: boolean }
+interface WallCatch { id: string; rare: boolean; caught: boolean }
 export interface WallState { acts: WallAct[]; catches: WallCatch[]; s2: number; s1: number; caught: number }
 
 /** Row order on the wall: the recovery classes first, the boss row last. */
@@ -55,7 +55,7 @@ export function rideHighlights(ride: unknown): WallHighlight {
 }
 
 /** Backstage (the lobby before a show): a title strip, the wall, and the pedal-to-start bar, all inside `safe`. */
-export interface BackstageLayout { title: Box; wall: Box; prompt: Box; u: number }
+interface BackstageLayout { title: Box; wall: Box; prompt: Box; u: number }
 
 /** `safe` is the render surface minus the shell HUD insets; nothing is laid out outside it. */
 export function backstageLayout(safe: Box): BackstageLayout {
@@ -71,8 +71,8 @@ export function backstageLayout(safe: Box): BackstageLayout {
   return { title, wall, prompt, u };
 }
 
-export interface WallRow { wc: WeightClass; label: Box; posters: Box[] }
-export interface WallLayout {
+interface WallRow { wc: WeightClass; label: Box; posters: Box[] }
+interface WallLayout {
   portrait: boolean;
   /** Posters too small for the locale line and full seals (phone): callout only, seal pips. */
   compact: boolean;
@@ -82,18 +82,18 @@ export interface WallLayout {
   aquarium: Box;
   rows: WallRow[];
   tank: Box;
-  tankCols: number;
   /** One cell per AQUARIUM catch, in order, inside the tank. */
   cells: Box[];
 }
 
+const ROW_SIZES = WALL_CLASSES.map((wc) => ROSTER.filter((p) => p.weightClass === wc).length);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** Every box inside (0,0,w,h); the host already keeps the box above the riding HUD. */
-export function studioWallLayout(w: number, h: number, rowSizes: readonly number[] = WALL_CLASSES.map((wc) => ROSTER.filter((p) => p.weightClass === wc).length)): WallLayout {
+export function studioWallLayout(w: number, h: number): WallLayout {
   const W = Math.max(240, w), H = Math.max(240, h);
-  const perRow = Math.max(1, ...rowSizes);
-  const n = rowSizes.length;
+  const perRow = Math.max(...ROW_SIZES);
+  const n = WALL_CLASSES.length;
   const portrait = H > W * 0.9;
   if (portrait) {
     // chips on top, rows by class (label line over 8 posters), an 8×2 tank across the bottom
@@ -112,15 +112,15 @@ export function studioWallLayout(w: number, h: number, rowSizes: readonly number
     const labelH = Math.round(19 * u);
     const tw = (W - pad * 2 - gap * (perRow - 1)) / perRow;
     const ph = Math.max(12, rowH - labelH - Math.round(6 * u));
-    const rows = rowSizes.map((count, r): WallRow => {
+    const rows = WALL_CLASSES.map((wc, r): WallRow => {
       const y = rowsTop + r * rowH;
       return {
-        wc: WALL_CLASSES[r] ?? 'feather',
+        wc,
         label: { x: pad, y, w: W - pad * 2, h: labelH },
-        posters: Array.from({ length: count }, (_, i) => ({ x: pad + i * (tw + gap), y: y + labelH, w: tw, h: ph })),
+        posters: Array.from({ length: ROW_SIZES[r]! }, (_, i) => ({ x: pad + i * (tw + gap), y: y + labelH, w: tw, h: ph })),
       };
     });
-    return { portrait, compact: tw < 64 || ph < 48, u, showstopper, aquarium, rows, tank, tankCols, cells: tankCells(tank, tankCols, true) };
+    return { portrait, compact: tw < 64 || ph < 48, u, showstopper, aquarium, rows, tank, cells: tankCells(tank, tankCols, true) };
   }
   // landscape: chips on top, class label column + posters on the left, a tall 2×8 tank on the right
   const u = clamp(Math.min(W / 1180, H / 732), 0.5, 1.4);
@@ -134,16 +134,16 @@ export function studioWallLayout(w: number, h: number, rowSizes: readonly number
   const gap = Math.round(10 * u), rowGap = Math.round(10 * u);
   const rowH = (H - top - pad - rowGap * (n - 1)) / n;
   const tw = (tankX - pad * 2 - labelW - gap * perRow) / perRow;
-  const rows = rowSizes.map((count, r): WallRow => {
+  const rows = WALL_CLASSES.map((wc, r): WallRow => {
     const y = top + r * (rowH + rowGap);
     return {
-      wc: WALL_CLASSES[r] ?? 'feather',
+      wc,
       label: { x: pad, y, w: labelW, h: rowH },
-      posters: Array.from({ length: count }, (_, i) => ({ x: pad + labelW + i * (tw + gap), y, w: tw, h: rowH })),
+      posters: Array.from({ length: ROW_SIZES[r]! }, (_, i) => ({ x: pad + labelW + i * (tw + gap), y, w: tw, h: rowH })),
     };
   });
   const tank = { x: tankX, y: top, w: tankW, h: H - top - pad };
-  return { portrait, compact: tw < 64 || rowH < 48, u, showstopper, aquarium, rows, tank, tankCols: 2, cells: tankCells(tank, 2, false) };
+  return { portrait, compact: tw < 64 || rowH < 48, u, showstopper, aquarium, rows, tank, cells: tankCells(tank, 2, false) };
 }
 
 /** Catch cells inside the tank: below a small top margin, above the sand. */

@@ -33,7 +33,6 @@ export interface MatFactory {
   glintMat(color: string, opacity?: number): THREE.MeshBasicMaterial;
   swooshTex: THREE.CanvasTexture | null;
   texBank: TexBank;
-  shadowMat: THREE.MeshBasicMaterial;
   disposeAll(): void;
 }
 
@@ -91,17 +90,10 @@ export function createMatFactory(): MatFactory {
   const cache = new Map<string, THREE.MeshToonMaterial>();
   const outlineCache = new Map<string, THREE.ShaderMaterial>();
   const basicCache = new Map<string, THREE.Material>();
-  const shadowMat = new THREE.MeshBasicMaterial({
-    color: '#160d2b',
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-  });
 
   return {
     texBank,
     swooshTex,
-    shadowMat,
     toon(color, opts = {}) {
       const key = `${color}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.transparent ? 1 : 0}|${opts.opacity ?? 1}|${opts.tex ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}`;
       let m = cache.get(key);
@@ -196,32 +188,35 @@ export function createMatFactory(): MatFactory {
       outlineCache.clear();
       texBank.disposeAll();
       swooshTex?.dispose();
-      shadowMat.dispose();
       grad.dispose();
     },
   };
 }
 
-export function disposeObject(obj: THREE.Object3D, disposeMaterials = false): void {
+export function disposeObject(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (mesh.name === '__outline') return; // outline shares parent geometry & cached material
     if (mesh.geometry) mesh.geometry.dispose();
-    if (disposeMaterials && mesh.material) {
-      if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
-      else mesh.material.dispose();
-    }
   });
 }
 
 function enableShadows(obj: THREE.Object3D): void {
   obj.traverse((c) => {
     const m = c as THREE.Mesh;
-    if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline' && !m.userData.noShadow) {
+    if (m.isMesh && m.name !== '__outline' && !m.userData.noShadow) {
       m.castShadow = true;
       m.receiveShadow = true;
     }
   });
+}
+
+/** Add a box, ball or cylinder to `parent` at x, y, z. */
+export function part(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
 }
 
 /** Add crisp inverted-hull Japanese arcade cel outlines to opaque hero/weapon/enemy/locale meshes! */
@@ -230,7 +225,7 @@ export function addToonOutlines(obj: THREE.Object3D, mats: MatFactory, thickness
   const targets: THREE.Mesh[] = [];
   obj.traverse((c) => {
     const m = c as THREE.Mesh;
-    if (!m.isMesh || m.name === 'shadow' || m.name === '__outline' || m.name === 'trail') return;
+    if (!m.isMesh || m.name === '__outline' || m.name === 'trail') return;
     const baseMat = Array.isArray(m.material) ? m.material[0] : m.material;
     if (!baseMat || (baseMat as THREE.MeshToonMaterial).transparent) return;
     if ((baseMat as THREE.MeshToonMaterial).side === THREE.DoubleSide) return;
@@ -401,11 +396,11 @@ const SALMON_GLAZE_PROFILE: ReadonlyArray<readonly [number, number]> = [
   [1.0, -0.3], [0.6, -0.52], [0.05, -0.6], [-0.45, -0.46], [-0.82, -0.14],
 ];
 
-/** Fish-group lift over the shipped pose (head space), so the belly and its icicles clear the deck. */
+/** Raises the fish (head space) so its belly and icicles clear the deck; the clamp sits that much lower, on the hub bracket. */
 const SALMON_LIFT = 0.12;
 
 /** Lowest y of the glaze (fish-group space) at x, from its profile's belly points (unjittered). */
-export function salmonGlazeBottom(x: number): number {
+function salmonGlazeBottom(x: number): number {
   const belly = SALMON_GLAZE_PROFILE.slice(5).map(([px, py]) => [px * 1.08, py * 1.12] as const).sort((p, q) => p[0] - q[0]);
   if (x <= belly[0]![0]) return belly[0]![1];
   for (let i = 1; i < belly.length; i++) {
@@ -819,8 +814,6 @@ function buildWeaponHead(id: WeaponId, mats: MatFactory): THREE.Group {
       // warm salmon flank, pink stripe), a thin faceted ice glaze hugging it, icicles dripping off the glaze's lower
       // edge (they point down: the arm only turns about Y, so fish-local -Y is the ground), two twinkles, held by its
       // tail in the small steel cylinder clamp.
-      // The fish rides SALMON_LIFT higher than it used to (its belly skimmed the deck, so the icicles had no room);
-      // the clamp stays put on the hub bracket and grips the lower half of the tail wrist.
       const fishGroup = new THREE.Group();
       fishGroup.position.set(0.32, 0.12 + SALMON_LIFT, 0);
 
@@ -1282,25 +1275,17 @@ function buildWeaponMount(id: WeaponId, mats: MatFactory): { mount: THREE.Group;
 
 export interface WeaponRig {
   root: THREE.Group;
-  arms: Array<{
-    arm: THREE.Group;
-    mount: THREE.Group;
     links: THREE.Mesh[];
     isChain: boolean;
     head: THREE.Group;
     flexJoints: THREE.Object3D[];
     trail: THREE.Mesh;
-  }>;
   weaponId: WeaponId;
 }
 
-export function buildWeaponRig(id: WeaponId, headCount: number, accent: string, mats: MatFactory): WeaponRig {
+export function buildWeaponRig(id: WeaponId, accent: string, mats: MatFactory): WeaponRig {
   const root = new THREE.Group();
-  const arms: WeaponRig['arms'] = [];
-
-  for (let i = 0; i < headCount; i++) {
     const arm = new THREE.Group();
-    arm.rotation.y = -(i * Math.PI * 2) / headCount;
 
     const { mount, links, isChain } = buildWeaponMount(id, mats);
     arm.add(mount);
@@ -1329,10 +1314,7 @@ export function buildWeaponRig(id: WeaponId, headCount: number, accent: string, 
     arm.add(trail);
 
     root.add(arm);
-    arms.push({ arm, mount, links, isChain, head, flexJoints, trail });
-  }
-
-  return { root, arms, weaponId: id };
+    return { root, links, isChain, head, flexJoints, trail, weaponId: id };
 }
 
 /** Salmon head-space geometry: tail clamp at -0.66 (fishGroup x 0.32 + clamp -0.98), nose ≈ +1.22. */
@@ -1362,7 +1344,7 @@ export function updateWeaponRig(
   const recoilGain = isHeavy ? 0.72 : 0.45;
   const hitWobble = recoil > 0.01 ? Math.sin(recoil * 26) * recoil * recoilGain - recoil * (isHeavy ? 0.52 : 0.36) : 0;
 
-  for (const a of rig.arms) {
+  const a = rig;
     if (isNoodle) {
       // Mount pool noodle root right at hub bracket & scale smoothly to match current centrifugal reach!
       a.head.position.set(1.12, 0, 0);
@@ -1450,7 +1432,6 @@ export function updateWeaponRig(
     const speedGlow = Math.max(0, Math.min(1, (spinRpm - 32) / 70));
     trailMat.opacity = speedGlow * (fever ? 0.78 : 0.52);
     trailMat.color.set(fever ? '#ffe033' : accent);
-  }
 }
 
 /** Build a high-craft Katamari 3D enemy mesh (with optional Golden Surge Halo & cel outlines)! */
@@ -1961,7 +1942,6 @@ export function buildEnemyMesh(
       const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.038, 6, 12, Math.PI * 1.6), mats.toon('#ff5999'));
       tail.position.set(0, 0.66, -0.76);
       body.add(tail);
-      // Gleaming gold coin slot
       const slot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.34), mats.toon('#221826'));
       slot.position.set(0, 1.1, -0.06);
       body.add(slot);
@@ -2068,12 +2048,11 @@ export function buildEnemyMesh(
         foot.position.set(sx, 0.12, 0.12);
         body.add(foot);
       }
-      // Retro Pop-Soda Vending Machine Chest Core (front textured with keepCustomMat!)
+      // Retro Pop-Soda Vending Machine Chest Core
       const chest = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.75, 1.24), [
         vendSide, vendSide, vendSide, vendSide, vendFront, vendSide,
       ]);
       chest.position.y = 1.6;
-      chest.userData.keepCustomMat = true;
       body.add(chest);
 
       // Armor Stage 2: Giant Porcelain Piggy-Bank Belly Bumper + Twin Piggy-Bank Shoulder Pauldrons!
@@ -2965,7 +2944,7 @@ export function buildEnemyMesh(
       const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.45 });
       body.traverse((c) => {
         const m = c as THREE.Mesh;
-        if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline') {
+        if (m.isMesh) {
           m.material = goldMat;
         }
       });
@@ -3028,18 +3007,14 @@ function createBuzzsawGeometry(): THREE.BufferGeometry {
 
 export interface ConveyorRig {
   root: THREE.Group;
-  beltMat: THREE.MeshToonMaterial;
-  cutterHub: THREE.Group;
   setWeapon(id: WeaponId, mode: WaveMode): void;
   update(opts: {
-    active: boolean;
     visible?: boolean;
     mode: WaveMode;
     beltOffset: number;
     angle: number;
     dropY: number;
     landSquash?: number;
-    fever: boolean;
     jamPct?: number;
     jawOpen?: number;
     jawChatter?: boolean;
@@ -3064,14 +3039,6 @@ export interface ConveyorRig {
   dispose(): void;
 }
 
-/**
- * Build the Front-Wheel Battle-Bike Linear Contraption!
- * The cyclist rides DIRECTLY ON THE CONVEYOR / DOCK PATH at local x = +2.65 facing LEFT (-X),
- * and their bike's front fork extends directly into:
- *  - conveyor: Giant Front-Wheel Circular Saw Blade / Office Shredder Drum / Cheese Grater Drum!
- *  - chomp: Giant Articulated Animatronic Alligator Head snapping 1:1 with every pedal stroke over River Rapids!
- *  - winch: Giant Brass Ship-Winch Drum & taut 3D braided rope hauling absurd catches out of the Harbor!
- */
 const LAUNDRY_DRUM_R = 1.3;
 const LAUNDRY_DRUM_Y = 1.98;
 const LAUNDRY_WATER_SEGS = 28;
@@ -3292,6 +3259,7 @@ function updateLaundryTumble(
   }
 }
 
+/** Every linear-stage contraption (saw, chomp, winch, press, laundry, ...); `setWeapon` shows the one in play. */
 export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   const root = new THREE.Group();
   root.position.set(0, 0, 1.45);
@@ -3755,7 +3723,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     fRail.position.set((beltX0 + beltX1) / 2, 0.38, sz);
     factoryProps.add(fRail);
   }
-  // Bike-powered drive conduit from player bike on the LEFT (x = -4.35) into the Stamping Press (x = -2.1)
+  // Bike-powered drive conduit from the player's bike into the Stamping Press
   const factoryDriveShaft = new THREE.Mesh(
     new THREE.CylinderGeometry(0.11, 0.11, 2.2, 10),
     mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.35 }),
@@ -3764,7 +3732,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   factoryDriveShaft.position.set(FACTORY_PRESS_X - 1.1, 0.95, 0);
   factoryProps.add(factoryDriveShaft);
 
-  // Heavy Cartoon Industrial Stamping Press Arch at x = -2.05!
+  // Heavy Cartoon Industrial Stamping Press Arch!
   const pressArch = new THREE.Group();
   pressArch.position.set(FACTORY_PRESS_X, 0, 0);
   for (const sz of [-1.45, 1.45]) {
@@ -3789,7 +3757,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   pressArch.add(factoryRam);
   factoryProps.add(pressArch);
 
-  // Rival Cyclist Mini-Turntable Arena on the RIGHT at x = +4.65!
+  // Rival Cyclist Mini-Turntable Arena on the right!
   const rivalArena = new THREE.Group();
   rivalArena.position.set(FACTORY_RIVAL_X, 0, 0);
   const rivalPad = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.48, 0.42, 24), mats.toon('#2b1540'));
@@ -3971,7 +3939,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   trayRim.rotation.x = Math.PI / 2;
   trayRim.position.y = 0.05;
   platterPivot.add(trayRim);
-  // 6 Stackable Fancy Courses (porcelain plates, clinking glasses & crowning silver cloche dome!)
+  // Stackable Fancy Courses (porcelain plates, clinking glasses & crowning silver cloche dome!)
   const platterCourses: THREE.Group[] = [];
   for (let i = 0; i < BALANCE_MAX_STACK; i++) {
     const c = new THREE.Group();
@@ -4087,7 +4055,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   {
     const g = new THREE.Group();
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 14), mats.toon('#ffffff', { tex: 'bowlingBall' }));
-    ball.userData.keepCustomMat = true;
     g.add(ball);
     for (const [hx, hy, hz] of [[0.52, 0.24, 0.12], [0.52, 0.24, -0.12], [0.56, 0.04, 0]] as const) {
       const hole = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mats.toon('#100a1f'));
@@ -4123,7 +4090,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     g.add(bodyC);
     const face = new THREE.Mesh(new THREE.CircleGeometry(0.46, 16), mats.toon('#ffffff', { tex: 'clockFace' }));
     face.position.z = 0.2;
-    face.userData.keepCustomMat = true;
     g.add(face);
     for (const sx of [-0.36, 0.36]) {
       const bell = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mats.toon('#ffd836'));
@@ -4172,7 +4138,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
     if (cutterMesh) {
       cutterHub.remove(cutterMesh);
-      disposeObject(cutterMesh, false);
+      disposeObject(cutterMesh);
       cutterMesh = null;
     }
 
@@ -4532,14 +4498,18 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   const ropeP1 = new THREE.Vector3();
   const ropeDir = new THREE.Vector3();
   const upVec = new THREE.Vector3(0, 1, 0);
+  /** Stretch a unit-tall cylinder from ropeP0 to ropeP1. */
+  const layRope = (mesh: THREE.Mesh, minLen: number, thick = 1): void => {
+    ropeDir.subVectors(ropeP1, ropeP0);
+    mesh.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
+    mesh.scale.set(thick, Math.max(minLen, ropeDir.length()), thick);
+    mesh.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+  };
 
   return {
     root,
-    beltMat,
-    cutterHub,
     setWeapon,
     update({
-      active,
       visible = true,
       mode,
       beltOffset,
@@ -4567,8 +4537,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       laundryPhase = 'wash',
       t = 0,
     }) {
-      root.visible = active;
-      if (!active) return;
+      root.visible = true;
       if (beltMat.map) {
         beltMat.map.offset.x = -beltOffset * 2;
       }
@@ -4660,11 +4629,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
           rodTipMarker.getWorldPosition(ropeP0);
           root.worldToLocal(ropeP0);
           ropeP1.set(catchPos.x + 0.65, catchPos.y + 0.75, 0);
-          ropeDir.subVectors(ropeP1, ropeP0);
-          const len = Math.max(0.15, ropeDir.length());
-          winchRope.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
-          winchRope.scale.set(1 + winchTension * 0.35, len, 1 + winchTension * 0.35);
-          winchRope.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+          layRope(winchRope, 0.15, 1 + winchTension * 0.35);
           ropeMat.emissiveIntensity = 0.15 + winchTension * 0.75;
           winchHook.position.copy(ropeP1);
           winchHook.rotation.z = Math.sin(t * 10) * 0.14;
@@ -4731,11 +4696,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         const placeWire = (mesh: THREE.Mesh, endX: number) => {
           ropeP0.set(endX, TIGHTROPE_END_Y, 0);
           ropeP1.set(0, sagY, 0);
-          ropeDir.subVectors(ropeP1, ropeP0);
-          const len = Math.max(0.2, ropeDir.length());
-          mesh.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
-          mesh.scale.set(1, len, 1);
-          mesh.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+          layRope(mesh, 0.2);
         };
         placeWire(tightropeL, -9.4);
         placeWire(tightropeR, 9.4);
@@ -4752,10 +4713,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         ropeP0.set(WAITER_SHOULDER.x, tightropeRiderY(angle) + dropY + WAITER_SHOULDER.y, WAITER_SHOULDER.z);
         ropeP1.set(platterPivot.position.x + Math.sin(rz) * 0.16, platterPivot.position.y - Math.cos(rz) * 0.16, 0);
         waiterGlove.position.copy(ropeP1);
-        ropeDir.subVectors(ropeP1, ropeP0);
-        waiterArm.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
-        waiterArm.scale.set(1, Math.max(0.2, ropeDir.length()), 1);
-        waiterArm.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+        layRope(waiterArm, 0.2);
         waiterArm.visible = waiterGlove.visible = showPlatter;
         for (let i = 0; i < platterCourses.length; i++) {
           const c = platterCourses[i]!;
@@ -4777,11 +4735,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         const placeBand = (band: THREE.Mesh, tipZ: number) => {
           ropeP0.set(-1.65, 2.62, tipZ);
           ropeP1.set(pouchX, pouchY, tipZ * 0.25);
-          ropeDir.subVectors(ropeP1, ropeP0);
-          const len = Math.max(0.1, ropeDir.length());
-          band.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
-          band.scale.set(1 - drawBack * 0.25, len, 1 - drawBack * 0.25);
-          band.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+          layRope(band, 0.1, 1 - drawBack * 0.25);
         };
         placeBand(bandL, -0.94);
         placeBand(bandR, 0.94);
@@ -4792,11 +4746,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         if (winchStrap.visible) {
           ropeP0.set(-3.8, 0.95, 0);
           ropeP1.set(pouchX - 0.14, pouchY, 0);
-          ropeDir.subVectors(ropeP1, ropeP0);
-          const sLen = Math.max(0.1, ropeDir.length());
-          winchStrap.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
-          winchStrap.scale.set(1, sLen, 1);
-          winchStrap.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+          layRope(winchStrap, 0.1);
         }
 
         // Toggle active comic projectile variant (cycles Duck -> Bowling -> Piggy -> Clock -> Cheese!)
@@ -4820,10 +4770,10 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     dispose() {
       if (cutterMesh) {
         cutterHub.remove(cutterMesh);
-        disposeObject(cutterMesh, false);
+        disposeObject(cutterMesh);
         cutterMesh = null;
       }
-      disposeObject(root, false);
+      disposeObject(root);
       beltMat.dispose();
       gatorEyeMat.dispose();
       barFillMat.dispose();

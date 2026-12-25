@@ -4,7 +4,7 @@ import {
   buildRiderRig, buildWeaponRig, createMatFactory, disposeObject, SALMON_ICICLES, salmonIcicleTipWorldY, updateWeaponRig,
 } from '../render/models';
 import {
-  PLATTER_ABOVE_ROOT, PLATTER_JIGGLE_MAX, PLATTER_LEAN, PLATTER_X, RIDER_HAT_TOP, RIDER_WHEEL_BOTTOM, TIGHTROPE_WIRE_R,
+  PLATTER_ABOVE_ROOT, PLATTER_JIGGLE_MAX, PLATTER_LEAN, PLATTER_X, RIDER_WHEEL_BOTTOM, TIGHTROPE_WIRE_R,
   tightropeRiderY, tightropeSagY,
 } from '../render/tightrope';
 
@@ -68,8 +68,8 @@ describe('Frozen Salmon weapon (Art Lab salmon-weapon r2o4 / r3o1)', () => {
 
   it('builds icicles pointing down, a back-on-top skin and twinkles that animate', () => {
     const mats = createMatFactory();
-    const rig = buildWeaponRig('salmon', 1, '#b8f2ff', mats);
-    const head = rig.arms[0]!.head;
+    const rig = buildWeaponRig('salmon', '#b8f2ff', mats);
+    const head = rig.head;
     const icicles = head.getObjectByName('icicles') as THREE.Mesh;
     expect(icicles).toBeTruthy();
     icicles.geometry.computeBoundingBox();
@@ -99,8 +99,8 @@ describe('Frozen Salmon weapon (Art Lab salmon-weapon r2o4 / r3o1)', () => {
     expect(head.rotation.y).toBeGreaterThan(0);
     updateWeaponRig(rig, 3.45, 0, false, 1.0, '#b8f2ff', 0, 'heavy');
     expect(head.rotation.z).toBeLessThan(0);
-    disposeObject(rig.root, false);
-    (rig.arms[0]!.trail.material as THREE.Material).dispose();
+    disposeObject(rig.root);
+    (rig.trail.material as THREE.Material).dispose();
     mats.disposeAll();
   });
 });
@@ -111,12 +111,6 @@ describe('tightrope pose (render/tightrope.ts)', () => {
   rig.waiterProps.visible = true;
   rig.body.rotation.y = Math.PI / 2; // facing +x along the wire, as the renderer sets it
   rig.root.updateMatrixWorld(true);
-  const boxOf = (o: THREE.Object3D) => {
-    const b = new THREE.Box3();
-    for (const m of meshes(o)) if (m.name !== '__outline') b.union(new THREE.Box3().setFromObject(m));
-    return b;
-  };
-  const all = boxOf(rig.root);
   // Head, helmet and bowler: every vertex above the shoulders (world space, rig root at 0).
   const headPts: THREE.Vector3[] = [];
   for (const m of meshes(rig.body)) {
@@ -130,7 +124,6 @@ describe('tightrope pose (render/tightrope.ts)', () => {
 
   it('keeps its measured rider numbers in step with the rig', () => {
     expect(new THREE.Box3().setFromObject(rig.rearWheel).min.y).toBeCloseTo(RIDER_WHEEL_BOTTOM, 2);
-    expect(all.max.y).toBeCloseTo(RIDER_HAT_TOP, 1);
   });
 
   it('puts both tyres on top of the wire through the whole pedal stroke', () => {

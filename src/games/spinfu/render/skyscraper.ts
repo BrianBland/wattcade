@@ -1,9 +1,9 @@
 // Piano Hoist skyscraper (`climb` mode: `piano_hoist`, `espresso_press`). The load climbs storey after
 // storey up one tall tower instead of resetting to the street, and the camera steps out a little per floor
 // (camera.ts), so the higher windows only come into view as a reward. A ~43 s wave climbs 6-11 floors, so
-// every gag sits on floors 1-11 (one per storey); above that it's clouds, a blimp and the roof: a cat, a fish tank, a rider on a
-// stationary bike, a chef on fire, a disco, a bubble bath, a window washer, a party dog, King Kong swatting
-// at biplanes, clouds, a blimp and a rooftop hot tub under the hoist crane.
+// every gag sits on floors 1-11, one per storey: a cat, a fish tank, a rider on a stationary bike, a chef on fire,
+// a disco, a bubble bath, a window washer, a party dog, King Kong swatting at biplanes. Above that it's clouds, a
+// blimp and a rooftop hot tub under the hoist crane.
 import * as THREE from 'three';
 import { buildPerson, lookFor, setArms, type Person, type PersonLook } from './people';
 import { CLIMB_BASE_Y, CLIMB_FLOOR_H, CLIMB_TOWER_FLOORS } from '../sim/roster';
@@ -59,19 +59,18 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   const tmp = new THREE.Vector3();
   const win = new THREE.Vector3();
 
+  const at = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  };
+
   // --- Tower body with lobby, storey ledges and a cornice ---
-  const body = new THREE.Mesh(new THREE.BoxGeometry(TW, ROOF_Y + 0.2, TD), mats.toon('#ffcf96'));
-  body.position.set(TX, (ROOF_Y + 0.2) / 2, TZ);
-  outlined.add(body);
-  const lobby = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.3, 2.2, TD + 0.3), mats.toon('#e8684a'));
-  lobby.position.set(TX, 1.1, TZ);
-  outlined.add(lobby);
-  const doors = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.7, 0.1), mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.3 }));
-  doors.position.set(TX, 0.9, FRONT + 0.2);
-  outlined.add(doors);
-  const cornice = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.7, 0.6, TD + 0.7), mats.toon('#e8684a'));
-  cornice.position.set(TX, ROOF_Y + 0.3, TZ);
-  outlined.add(cornice);
+  at(new THREE.BoxGeometry(TW, ROOF_Y + 0.2, TD), mats.toon('#ffcf96'), outlined, TX, (ROOF_Y + 0.2) / 2, TZ);
+  at(new THREE.BoxGeometry(TW + 0.3, 2.2, TD + 0.3), mats.toon('#e8684a'), outlined, TX, 1.1, TZ);
+  at(new THREE.BoxGeometry(1.8, 1.7, 0.1), mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.3 }), outlined, TX, 0.9, FRONT + 0.2);
+  at(new THREE.BoxGeometry(TW + 0.7, 0.6, TD + 0.7), mats.toon('#e8684a'), outlined, TX, ROOF_Y + 0.3, TZ);
 
   // --- Gag rooms (built before outlines). Each lights one front window. ---
   const roomMat = (c: string) => mats.toon(c, { emissive: c, emissiveIntensity: 0.25 });
@@ -102,21 +101,12 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   // Floor 1: orange cat loafing on the sill, tail swishing.
   {
     const g = room(1, 1, '#ffe9b8');
-    const cat = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mats.toon('#ff9933'));
-    cat.scale.set(1.3, 0.8, 0.9);
-    cat.position.set(0, -0.42, 0.2);
-    g.add(cat);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), mats.toon('#ff9933'));
-    head.position.set(0.3, -0.26, 0.26);
-    g.add(head);
+    at(new THREE.SphereGeometry(0.28, 10, 8), mats.toon('#ff9933'), g, 0, -0.42, 0.2).scale.set(1.3, 0.8, 0.9);
+    at(new THREE.SphereGeometry(0.18, 10, 8), mats.toon('#ff9933'), g, 0.3, -0.26, 0.26);
     for (const ex of [0.22, 0.38]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.14, 4), mats.toon('#ff9933'));
-      ear.position.set(ex, -0.1, 0.26);
-      g.add(ear);
+      at(new THREE.ConeGeometry(0.06, 0.14, 4), mats.toon('#ff9933'), g, ex, -0.1, 0.26);
     }
-    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.4, 3, 6), mats.toon('#ff9933'));
-    tail.position.set(-0.4, -0.3, 0.2);
-    g.add(tail);
+    const tail = at(new THREE.CapsuleGeometry(0.04, 0.4, 3, 6), mats.toon('#ff9933'), g, -0.4, -0.3, 0.2);
     anim.push((t) => (tail.rotation.z = 0.6 + Math.sin(t * 3) * 0.5));
   }
   // Floor 2: fish tank with a goldfish doing laps.
@@ -146,10 +136,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
       const frame = mats.toon('#2c82ff');
       const dark = mats.toon('#1c1b29');
       const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        m.rotation.set(rx, 0, rz);
-        bk.add(m);
+        at(geo, mat, bk, x, y, z).rotation.set(rx, 0, rz);
       };
       part(new THREE.BoxGeometry(0.3, 0.07, 1.15), frame, 0, 0.035, 0.22); // floor rail
       part(new THREE.CylinderGeometry(0.045, 0.045, 0.58, 6), frame, 0, 0.32, -0.02); // seat post
@@ -175,12 +162,8 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     g.add(chef);
     const chefP = chef.userData.person as Person;
     anim.push((t) => setArms(chefP, { ax: -0.3, az: 0.3 }, { ax: -1.2 + Math.sin(t * 13) * 0.25, az: 0.2 }));
-    const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.06, 10), mats.toon('#1c1b29'));
-    pan.position.set(0.15, -0.05, 0.35);
-    g.add(pan);
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.45, 7), mats.toon('#ff5c26', { emissive: '#ff8800', emissiveIntensity: 0.8 }));
-    flame.position.set(0.15, 0.2, 0.37);
-    g.add(flame);
+    at(new THREE.CylinderGeometry(0.18, 0.15, 0.06, 10), mats.toon('#1c1b29'), g, 0.15, -0.05, 0.35);
+    const flame = at(new THREE.ConeGeometry(0.16, 0.45, 7), mats.toon('#ff5c26', { emissive: '#ff8800', emissiveIntensity: 0.8 }), g, 0.15, 0.2, 0.37);
     anim.push((t) => {
       const fl = 0.8 + Math.abs(Math.sin(t * 13)) * 0.6;
       flame.scale.set(1 / Math.sqrt(fl), fl, 1 / Math.sqrt(fl));
@@ -193,9 +176,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const discoMat = new THREE.MeshToonMaterial({ color: '#c75bff', emissive: '#c75bff', emissiveIntensity: 0.6 });
     back.material = discoMat;
     disposables.push(discoMat);
-    const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 0), mats.toon('#eef6ff', { emissive: '#ffffff', emissiveIntensity: 0.4 }));
-    ball.position.set(0, 0.42, 0.15);
-    g.add(ball);
+    const ball = at(new THREE.IcosahedronGeometry(0.14, 0), mats.toon('#eef6ff', { emissive: '#ffffff', emissiveIntensity: 0.4 }), g, 0, 0.42, 0.15);
     const d1 = figure('#ffd836');
     const d2 = figure('#39d98a', '#c68d5f');
     d1.position.set(-0.3, -0.6, 0.18);
@@ -222,11 +203,9 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   // Floor 6: bubble bath with a rubber duck.
   {
     const g = room(6, 0, '#bff4ff');
-    const tub = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.6, 4, 8), mats.toon('#ffffff'));
+    const tub = at(new THREE.CapsuleGeometry(0.2, 0.6, 4, 8), mats.toon('#ffffff'), g, 0, -0.38, 0.2);
     tub.rotation.z = Math.PI / 2;
-    tub.position.set(0, -0.38, 0.2);
     tub.scale.set(1.25, 1, 1.25); // deeper, not wider (rotated: local y is its length)
-    g.add(tub);
     const bather = figure('#ffdfc4', '#ffdfc4', { pants: '#ffdfc4', hat: null }, true);
     bather.position.set(-0.2, -0.62, 0.1);
     g.add(bather);
@@ -254,12 +233,6 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const fur = mats.toon('#c98b4a');
     const muzzle = mats.toon('#f0c48e');
     const ink = mats.toon('#1a1020');
-    const at = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number) => {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      parent.add(m);
-      return m;
-    };
     at(new THREE.SphereGeometry(0.3, 12, 10), fur, g, 0, -0.4, 0.16).scale.set(1, 0.8, 1.05);
     for (const px of [-0.15, 0.15]) at(new THREE.SphereGeometry(0.085, 8, 6), muzzle, g, px, -0.56, 0.44).scale.set(1, 0.7, 1.3);
     const tail = new THREE.Group();
@@ -296,9 +269,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const cradle = new THREE.Group();
     const deck = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.14, 0.6), mats.toon('#ffd836'));
     cradle.add(deck);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.08, 0.08), mats.toon('#ffd836'));
-    rail.position.set(0, 0.5, 0.28);
-    cradle.add(rail);
+    at(new THREE.BoxGeometry(2.0, 0.08, 0.08), mats.toon('#ffd836'), cradle, 0, 0.5, 0.28);
     const washer = figure('#2c82ff', '#d99a6c', { hat: 'cap', hatColor: '#ffd836' }, false, 0.57);
     const washerP = washer.userData.person as Person;
     washer.position.set(-0.3, 0.07, 0); // feet on the deck
@@ -311,9 +282,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const ropeLen = (ROOF_Y - cradleY) / CRADLE_S;
     // Centered on the left window column, ropes down the pillars either side so they never cross a gag window.
     for (const sx of [-0.885, 0.885]) {
-      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, ropeLen, 4), mats.toon('#eef6ff'));
-      rope.position.set(sx, ropeLen / 2, 0);
-      cradle.add(rope);
+      at(new THREE.CylinderGeometry(0.02, 0.02, ropeLen, 4), mats.toon('#eef6ff'), cradle, sx, ropeLen / 2, 0);
     }
     cradle.scale.setScalar(CRADLE_S);
     cradle.position.set(TX - 1.45, cradleY, FRONT + 0.4);
@@ -332,40 +301,19 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const torso = new THREE.Mesh(new THREE.SphereGeometry(1.1, 14, 12), fur);
     torso.scale.set(1, 1.2, 0.85);
     kong.add(torso);
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 10), mats.toon('#7a5a45'));
-    chest.scale.set(1, 1.1, 0.5);
-    chest.position.set(0, 0, 0.6);
-    kong.add(chest);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), fur);
-    head.position.set(0, 1.45, 0.2);
-    kong.add(head);
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), mats.toon('#8c6a55'));
-    face.scale.set(1.1, 0.9, 0.6);
-    face.position.set(0, 1.35, 0.6);
-    kong.add(face);
+    at(new THREE.SphereGeometry(0.75, 12, 10), mats.toon('#7a5a45'), kong, 0, 0, 0.6).scale.set(1, 1.1, 0.5);
+    const head = at(new THREE.SphereGeometry(0.62, 12, 10), fur, kong, 0, 1.45, 0.2);
+    at(new THREE.SphereGeometry(0.42, 12, 10), mats.toon('#8c6a55'), kong, 0, 1.35, 0.6).scale.set(1.1, 0.9, 0.6);
     for (const sx of [-0.17, 0.17]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mats.toon('#ffffff'));
-      eye.position.set(sx, 1.55, 0.82);
-      kong.add(eye);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), mats.toon('#1a1020'));
-      pupil.position.set(sx * 0.85, 1.54, 0.89);
-      kong.add(pupil);
+      at(new THREE.SphereGeometry(0.08, 6, 6), mats.toon('#ffffff'), kong, sx, 1.55, 0.82);
+      at(new THREE.SphereGeometry(0.042, 6, 6), mats.toon('#1a1020'), kong, sx * 0.85, 1.54, 0.89);
     }
     {
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 0.16), fur);
-      brow.position.set(0, 1.68, 0.76);
-      brow.rotation.x = 0.3;
-      kong.add(brow);
-      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mats.toon('#2a1712'));
-      mouth.scale.set(1.2, 0.45, 0.4);
-      mouth.position.set(0, 1.18, 0.82);
-      kong.add(mouth);
+      at(new THREE.BoxGeometry(0.62, 0.1, 0.16), fur, kong, 0, 1.68, 0.76).rotation.x = 0.3;
+      at(new THREE.SphereGeometry(0.16, 10, 8), mats.toon('#2a1712'), kong, 0, 1.18, 0.82).scale.set(1.2, 0.45, 0.4);
     }
     // Left arm grips the building; right arm swats.
-    const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.4, 4, 8), fur);
-    grip.position.set(0.95, 0.5, -0.2);
-    grip.rotation.z = -1.0;
-    kong.add(grip);
+    at(new THREE.CapsuleGeometry(0.3, 1.4, 4, 8), fur, kong, 0.95, 0.5, -0.2).rotation.z = -1.0;
     const swat = new THREE.Group();
     swat.position.set(-0.9, 0.7, 0.1);
     const swatArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.5, 4, 8), fur);
@@ -384,9 +332,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     swat.add(fore);
     kong.add(swat);
     for (const sx of [-0.5, 0.5]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.9, 4, 8), fur);
-      leg.position.set(sx, -1.4, 0);
-      kong.add(leg);
+      at(new THREE.CapsuleGeometry(0.32, 0.9, 4, 8), fur, kong, sx, -1.4, 0);
     }
     kong.position.set(TX - TW / 2 - 0.4, CLIMB_BASE_Y + 10 * H, FRONT - 0.6);
     kong.rotation.y = 0.35;
@@ -427,33 +373,17 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   {
     const roof = new THREE.Group();
     roof.position.set(TX, ROOF_Y + 0.6, TZ);
-    const tub = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.5, 16), mats.toon('#e8f2ff'));
-    tub.position.set(-1.2, 0.25, 0.8);
-    roof.add(tub);
-    const water = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.06, 16), mats.toon('#4de6ff', { emissive: '#38c8ff', emissiveIntensity: 0.3 }));
-    water.position.set(-1.2, 0.48, 0.8);
-    roof.add(water);
-    const flamingo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.12, 8, 14), mats.toon('#ff82b8'));
+    at(new THREE.CylinderGeometry(1.0, 1.0, 0.5, 16), mats.toon('#e8f2ff'), roof, -1.2, 0.25, 0.8);
+    at(new THREE.CylinderGeometry(0.88, 0.88, 0.06, 16), mats.toon('#4de6ff', { emissive: '#38c8ff', emissiveIntensity: 0.3 }), roof, -1.2, 0.48, 0.8);
+    const flamingo = at(new THREE.TorusGeometry(0.32, 0.12, 8, 14), mats.toon('#ff82b8'), roof, -1.2, 0.56, 0.8);
     flamingo.rotation.x = Math.PI / 2;
-    flamingo.position.set(-1.2, 0.56, 0.8);
-    roof.add(flamingo);
-    const towerT = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.4, 12), mats.toon('#a0663a'));
-    towerT.position.set(1.4, 1.6, -1.2);
-    roof.add(towerT);
-    const towerCap = new THREE.Mesh(new THREE.ConeGeometry(0.8, 0.6, 12), mats.toon('#6b3f20'));
-    towerCap.position.set(1.4, 2.6, -1.2);
-    roof.add(towerCap);
+    at(new THREE.CylinderGeometry(0.7, 0.7, 1.4, 12), mats.toon('#a0663a'), roof, 1.4, 1.6, -1.2);
+    at(new THREE.ConeGeometry(0.8, 0.6, 12), mats.toon('#6b3f20'), roof, 1.4, 2.6, -1.2);
     for (const lx of [0.9, 1.9]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), mats.toon('#6b3f20'));
-      leg.position.set(lx, 0.45, -1.2);
-      roof.add(leg);
+      at(new THREE.BoxGeometry(0.1, 0.9, 0.1), mats.toon('#6b3f20'), roof, lx, 0.45, -1.2);
     }
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 4.5, 6), mats.toon('#c9d3e3'));
-    antenna.position.set(-2.2, 2.25, -1.6);
-    roof.add(antenna);
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#ff2442', { emissive: '#ff0000', emissiveIntensity: 0.8 }));
-    beacon.position.set(-2.2, 4.6, -1.6);
-    roof.add(beacon);
+    at(new THREE.CylinderGeometry(0.06, 0.1, 4.5, 6), mats.toon('#c9d3e3'), roof, -2.2, 2.25, -1.6);
+    const beacon = at(new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#ff2442', { emissive: '#ff0000', emissiveIntensity: 0.8 }), roof, -2.2, 4.6, -1.6);
     anim.push((t) => {
       flamingo.position.x = -1.2 + Math.sin(t * 0.7) * 0.3;
       beacon.visible = Math.sin(t * 4) > 0;
@@ -461,12 +391,8 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     outlined.add(roof);
 
     // Crane: base on the roof edge, jib out over the hoist line, wheel right above the load.
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.4, 0.4), mats.toon('#e82038'));
-    mast.position.set(RIGHT - 0.4, ROOF_Y + 1.8, LOAD_Z);
-    crane.add(mast);
-    const jib = new THREE.Mesh(new THREE.BoxGeometry(LOAD_X - RIGHT + 1.4, 0.36, 0.4), mats.toon('#e82038'));
-    jib.position.set((RIGHT - 0.6 + LOAD_X + 0.4) / 2, ROOF_Y + 3.0, LOAD_Z);
-    crane.add(jib);
+    at(new THREE.BoxGeometry(0.4, 2.4, 0.4), mats.toon('#e82038'), crane, RIGHT - 0.4, ROOF_Y + 1.8, LOAD_Z);
+    at(new THREE.BoxGeometry(LOAD_X - RIGHT + 1.4, 0.36, 0.4), mats.toon('#e82038'), crane, (RIGHT - 0.6 + LOAD_X + 0.4) / 2, ROOF_Y + 3.0, LOAD_Z);
     outlined.add(crane);
   }
   const craneWheel = new THREE.Group();
@@ -481,10 +407,8 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
 
   // Pigeons along a few ledges, bobbing.
   for (const [f, x] of [[2, 1.6], [4, 2.2], [7, -2.4], [9, 1.6], [12, -0.6]] as const) {
-    const pg = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#8a9ab3'));
+    const pg = at(new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#8a9ab3'), outlined, TX + x, CLIMB_BASE_Y + f * H + 0.28, FRONT + 0.35);
     pg.scale.set(1.3, 1, 1);
-    pg.position.set(TX + x, CLIMB_BASE_Y + f * H + 0.28, FRONT + 0.35);
-    outlined.add(pg);
     anim.push((t) => (pg.rotation.z = Math.max(0, Math.sin(t * 3 + f)) * 0.5));
   }
 
@@ -496,9 +420,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   for (const [y, z, sc, speed] of [[29, -6, 1.6, 0.6], [33, 5, 1.2, 0.9], [40, -10, 2.0, 0.4], [46, 3, 1.4, 0.7], [26, -14, 2.4, 0.3]] as const) {
     const c = new THREE.Group();
     for (const [dx, dy, r] of [[0, 0, 1.2], [1.2, 0.2, 0.9], [-1.1, 0.1, 0.95], [0.4, 0.6, 0.8]] as const) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), cloudMat);
-      puff.position.set(dx, dy, 0);
-      c.add(puff);
+      at(new THREE.SphereGeometry(r, 10, 8), cloudMat, c, dx, dy, 0);
     }
     c.scale.set(sc * 1.4, sc, sc);
     c.position.set(0, y, z);
@@ -518,10 +440,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     gondolaB.position.y = -1.7;
     blimp.add(gondolaB);
     for (const fy of [-1, 1]) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 1.4), mats.toon('#ffd836'));
-      fin.position.set(-3.4, fy * 0.5, 0);
-      fin.rotation.z = fy * 0.4;
-      blimp.add(fin);
+      at(new THREE.BoxGeometry(0.9, 0.08, 1.4), mats.toon('#ffd836'), blimp, -3.4, fy * 0.5, 0).rotation.z = fy * 0.4;
     }
     blimp.position.set(0, ROOF_Y + 6, -18);
     outlined.add(blimp);
@@ -629,7 +548,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
       }
     },
     dispose() {
-      disposeObject(root, false);
+      disposeObject(root);
       for (const d of disposables) d.dispose();
       for (const im of [frames, glass, ledges, sides]) im.dispose();
     },

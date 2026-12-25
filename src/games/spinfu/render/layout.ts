@@ -27,7 +27,7 @@ export interface SpinFuLayout {
 
 /** On-cue dial size from its radius: dial body (R + 14) above the hub, sticker + wave share (96) below, at R = 112;
  *  the power thermometer and its watts readout sit to the right of the dial (`CUE_POWER_X`..+`CUE_POWER_W`). */
-export function cueBoxSize(r: number): { w: number; h: number } {
+function cueBoxSize(r: number): { w: number; h: number } {
   const s = r / 112;
   return { w: Math.ceil(330 * s), h: Math.ceil(222 * s) };
 }

@@ -1,17 +1,13 @@
-// 9 lush Katamari-style 3D diorama locales for Spin-Fu!
-// Features illustrated CanvasTexture arena floors (no bowling-alley black-zone bug!),
-// textured outer terrain/carpet/ocean aprons, denser on-theme 3D perimeter landmarks,
-// and real-time shadow receiving on the stage floor.
+// Stage scenery for every LocaleId: round and linear floors, landmarks, crowds.
 import * as THREE from 'three';
 import type { LocaleId } from '../sim/types';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addToonOutlines, disposeObject, type MatFactory } from './models';
+import { addToonOutlines, disposeObject, part, type MatFactory } from './models';
 import { buildCrowd, type Crowd, type CrowdMood, type CrowdSeat } from './people';
 import type { TexId } from './textures';
 
 export interface LocaleRig {
   root: THREE.Group;
-  turntable: THREE.Group;
   update(opts: {
     locale: LocaleId;
     isLinear?: boolean;
@@ -238,7 +234,7 @@ function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
     }
 
     case 'alley': {
-      // FULL 360° polished honey-maple bowling alley lanes (ZERO unexplained black zone!)
+      // FULL 360° polished honey-maple bowling alley lanes
       const plank = 20;
       for (let x = 0; x < size; x += plank) {
         const idx = (x / plank) | 0;
@@ -376,14 +372,6 @@ function tileUV<G extends THREE.BufferGeometry>(geo: G, sx: number, sy: number):
   return geo;
 }
 
-/** A flat, unshadowed backdrop mesh (added after the ink pass, so it carries no outline hull). */
-function backdropMesh(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
-  const m = new THREE.Mesh(geo, mat);
-  m.castShadow = false;
-  m.receiveShadow = false;
-  return m;
-}
-
 /**
  * Interior walls tall enough that no zoom (portrait, a growing plate stack, minimal shell chrome) shows the sky colour
  * over them. Orbit rooms get a round wall (BackSide, so its near arc never hides the stage); linear stages get an upper
@@ -393,10 +381,8 @@ function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boo
   const back = new THREE.Group();
   back.name = 'backdrop';
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, ry = 0) => {
-    const m = backdropMesh(geo, mat);
-    m.position.set(x, y, z);
+    const m = part(back, geo, mat, x, y, z);
     m.rotation.y = ry;
-    back.add(m);
     return m;
   };
   if (!isLinear && (locale === 'living_room' || locale === 'kitchen')) {
@@ -419,22 +405,14 @@ function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boo
     };
     const windowAt = (deg: number, y: number, w: number, h: number) => {
       const g = new THREE.Group();
-      g.add(backdropMesh(new THREE.BoxGeometry(w + 0.5, h + 0.5, 0.2), mats.toon('#ffffff')));
-      const pane = backdropMesh(new THREE.PlaneGeometry(w, h), mats.toon('#9fdcff', { emissive: '#bfe9ff', emissiveIntensity: 0.35 }));
-      pane.position.z = 0.12;
-      g.add(pane);
-      const cloud = backdropMesh(new THREE.CircleGeometry(w * 0.16, 12), mats.toon('#ffffff'));
-      cloud.position.set(-w * 0.18, h * 0.18, 0.14);
-      g.add(cloud);
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, h + 0.5, 0.2), mats.toon('#ffffff')));
+      part(g, new THREE.PlaneGeometry(w, h), mats.toon('#9fdcff', { emissive: '#bfe9ff', emissiveIntensity: 0.35 }), 0, 0, 0.12);
+      part(g, new THREE.CircleGeometry(w * 0.16, 12), mats.toon('#ffffff'), -w * 0.18, h * 0.18, 0.14);
       for (const [bw, bh] of [[0.18, h], [w, 0.18]] as const) {
-        const bar = backdropMesh(new THREE.BoxGeometry(bw, bh, 0.1), mats.toon('#ffffff'));
-        bar.position.z = 0.16;
-        g.add(bar);
+        part(g, new THREE.BoxGeometry(bw, bh, 0.1), mats.toon('#ffffff'), 0, 0, 0.16);
       }
       for (const sx of [-1, 1]) {
-        const curtain = backdropMesh(new THREE.BoxGeometry(w * 0.26, h + 1.2, 0.16), mats.toon(kitchen ? '#ff6b6b' : '#ff7eb3'));
-        curtain.position.set(sx * (w / 2 + 0.2), -0.2, 0.24);
-        g.add(curtain);
+        part(g, new THREE.BoxGeometry(w * 0.26, h + 1.2, 0.16), mats.toon(kitchen ? '#ff6b6b' : '#ff7eb3'), sx * (w / 2 + 0.2), -0.2, 0.24);
       }
       onWall(g, deg, y);
     };
@@ -442,18 +420,14 @@ function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boo
       windowAt(180, 8.6, 5.2, 3.6);
       for (const deg of [140, 156, 204, 220]) {
         const cab = new THREE.Group();
-        cab.add(backdropMesh(new THREE.BoxGeometry(4.6, 2.8, 1.2), mats.toon('#7fd1b9')));
+        cab.add(new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.8, 1.2), mats.toon('#7fd1b9')));
         for (const kx of [-1.1, 1.1]) {
-          const door = backdropMesh(new THREE.BoxGeometry(2.0, 2.4, 0.1), mats.toon('#a6e3d0'));
-          door.position.set(kx, 0, 0.62);
-          cab.add(door);
-          const knob = backdropMesh(new THREE.SphereGeometry(0.12, 8, 6), mats.toon('#ffd836'));
-          knob.position.set(kx > 0 ? kx - 0.7 : kx + 0.7, -0.6, 0.72);
-          cab.add(knob);
+          part(cab, new THREE.BoxGeometry(2.0, 2.4, 0.1), mats.toon('#a6e3d0'), kx, 0, 0.62);
+          part(cab, new THREE.SphereGeometry(0.12, 8, 6), mats.toon('#ffd836'), kx > 0 ? kx - 0.7 : kx + 0.7, -0.6, 0.72);
         }
         onWall(cab, deg, 9.2);
       }
-      const clock = backdropMesh(new THREE.CylinderGeometry(1.1, 1.1, 0.2, 20), mats.toon('#ffffff', { tex: 'clockFace' }));
+      const clock = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.2, 20), mats.toon('#ffffff', { tex: 'clockFace' }));
       clock.rotation.x = Math.PI / 2;
       const clockG = new THREE.Group();
       clockG.add(clock);
@@ -464,13 +438,9 @@ function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boo
       const frameCols = ['#4cc9f0', '#ffd166', '#ff4d6d', '#80ed99'];
       [[138, 6.4, 2.6, 3.2], [180, 8.0, 3.4, 2.4], [222, 6.4, 2.6, 3.2], [180, 5.2, 1.6, 1.6]].forEach(([deg, y, w, h], i) => {
         const g = new THREE.Group();
-        g.add(backdropMesh(new THREE.BoxGeometry(w + 0.4, h + 0.4, 0.18), mats.toon('#d9a441')));
-        const art = backdropMesh(new THREE.PlaneGeometry(w, h), mats.toon(frameCols[i % frameCols.length]!));
-        art.position.z = 0.1;
-        g.add(art);
-        const blob = backdropMesh(new THREE.CircleGeometry(Math.min(w, h) * 0.28, 14), mats.toon('#fff5e6'));
-        blob.position.set(w * 0.12, -h * 0.08, 0.12);
-        g.add(blob);
+        g.add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, h + 0.4, 0.18), mats.toon('#d9a441')));
+        part(g, new THREE.PlaneGeometry(w, h), mats.toon(frameCols[i % frameCols.length]!), 0, 0, 0.1);
+        part(g, new THREE.CircleGeometry(Math.min(w, h) * 0.28, 14), mats.toon('#fff5e6'), w * 0.12, -h * 0.08, 0.12);
         onWall(g, deg, y);
       });
     }
@@ -658,10 +628,7 @@ function arcRiser(r0: number, r1: number, a0: number, a1: number, top: number, m
   return new THREE.Mesh(geo, mat);
 }
 
-function buildLocaleScenery(
-  locale: LocaleId,
-  mats: MatFactory,
-): {
+interface Scenery {
   group: THREE.Group;
   spinParts: THREE.Object3D[];
   swayParts: Array<{ obj: THREE.Object3D; phase: number }>;
@@ -669,17 +636,30 @@ function buildLocaleScenery(
   drifters: DrifterVignette[];
   caustics: THREE.Mesh[];
   alertMats: THREE.MeshToonMaterial[];
-  crowds: Crowd[];
-} {
-  const group = new THREE.Group();
-  const spinParts: THREE.Object3D[] = [];
-  const swayParts: Array<{ obj: THREE.Object3D; phase: number }> = [];
-  const hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
-  const drifters: DrifterVignette[] = [];
-  const caustics: THREE.Mesh[] = [];
-  const alertMats: THREE.MeshToonMaterial[] = [];
   /** Instanced crowds (people.ts) ink themselves, so they join after the ink pass. */
-  const crowds: Crowd[] = [];
+  crowds: Crowd[];
+}
+const emptyScenery = (): Scenery => ({ group: new THREE.Group(), spinParts: [], swayParts: [], hopParts: [], drifters: [], caustics: [], alertMats: [], crowds: [] });
+
+/** Shadows, the bold comic outline shared with the hero and enemies, then everything that goes without ink. */
+function finishScenery(s: Scenery, locale: LocaleId, isLinear: boolean, mats: MatFactory, uninked: THREE.Object3D[] = []): Scenery {
+  s.group.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (m.isMesh && m.name !== 'trail') {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+  });
+  addToonOutlines(s.group, mats, 0.044, '#1b162e');
+  for (const o of uninked) s.group.add(o);
+  addInteriorBackdrop(s.group, locale, isLinear, mats);
+  for (const c of s.crowds) s.group.add(c.group);
+  return s;
+}
+
+function buildLocaleScenery(locale: LocaleId, mats: MatFactory): Scenery {
+  const s = emptyScenery();
+  const { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds } = s;
 
   const placeRing = (
     count: number,
@@ -702,39 +682,17 @@ function buildLocaleScenery(
       placeRing(12, 14.6, (i) => {
         const g = new THREE.Group();
         if (i % 3 === 0) {
-          const wall = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.9, 2.2, 14), mats.toon('#fff6e0'));
-          wall.position.y = 1.1;
-          g.add(wall);
-          const roof = new THREE.Mesh(
-            new THREE.ConeGeometry(2.25, 2.2, 14),
-            mats.toon('#ffffff', { tex: 'carnivalTent' }),
-          );
-          roof.position.y = 3.25;
-          g.add(roof);
-          const flag = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.36, 0.08), mats.toon('#ffd836'));
-          flag.position.set(0.35, 4.5, 0);
-          g.add(flag);
+          part(g, new THREE.CylinderGeometry(1.75, 1.9, 2.2, 14), mats.toon('#fff6e0'), 0, 1.1);
+          part(g, new THREE.ConeGeometry(2.25, 2.2, 14), mats.toon('#ffffff', { tex: 'carnivalTent' }), 0, 3.25);
+          part(g, new THREE.BoxGeometry(0.75, 0.36, 0.08), mats.toon('#ffd836'), 0.35, 4.5, 0);
         } else if (i % 3 === 1) {
-          const stall = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.95, 1.6), mats.toon('#ff9500'));
-          stall.position.y = 0.98;
-          g.add(stall);
-          const windowOpen = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 0.12), mats.toon('#2d1b4e'));
-          windowOpen.position.set(0, 1.25, 0.8);
-          g.add(windowOpen);
-          const awning = new THREE.Mesh(
-            new THREE.BoxGeometry(2.4, 0.52, 1.95),
-            mats.toon('#ffffff', { tex: 'carnivalTent' }),
-          );
-          awning.position.y = 2.2;
-          g.add(awning);
+          part(g, new THREE.BoxGeometry(2.1, 1.95, 1.6), mats.toon('#ff9500'), 0, 0.98);
+          part(g, new THREE.BoxGeometry(1.5, 0.8, 0.12), mats.toon('#2d1b4e'), 0, 1.25, 0.8);
+          part(g, new THREE.BoxGeometry(2.4, 0.52, 1.95), mats.toon('#ffffff', { tex: 'carnivalTent' }), 0, 2.2);
         } else {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.8, 8), mats.toon('#ffffff'));
-          pole.position.y = 1.9;
-          g.add(pole);
+          part(g, new THREE.CylinderGeometry(0.11, 0.14, 3.8, 8), mats.toon('#ffffff'), 0, 1.9);
           ['#ff3b6b', '#00d9ff', '#ffd836'].forEach((col, bi) => {
-            const bl = new THREE.Mesh(new THREE.SphereGeometry(0.44, 10, 8), mats.toon(col));
-            bl.position.set((bi - 1) * 0.48, 4.0 + (bi === 1 ? 0.35 : 0), 0);
-            g.add(bl);
+            part(g, new THREE.SphereGeometry(0.44, 10, 8), mats.toon(col), (bi - 1) * 0.48, 4.0 + (bi === 1 ? 0.35 : 0), 0);
           });
           swayParts.push({ obj: g, phase: i });
         }
@@ -745,24 +703,16 @@ function buildLocaleScenery(
       ferris.position.set(0, 0, -17.5);
       const legMat = mats.toon('#ffffff');
       for (const sx of [-1, 1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 9.6, 8), legMat);
-        leg.position.set(sx * 2.4, 4.4, 0);
-        leg.rotation.z = sx * 0.25;
-        ferris.add(leg);
+        part(ferris, new THREE.CylinderGeometry(0.24, 0.34, 9.6, 8), legMat, sx * 2.4, 4.4, 0).rotation.z = sx * 0.25;
       }
       const wheel = new THREE.Group();
       wheel.position.set(0, 8.2, 0.5);
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.26, 8, 28), mats.toon('#ffd836'));
-      wheel.add(rim);
+      part(wheel, new THREE.TorusGeometry(5.6, 0.26, 8, 28), mats.toon('#ffd836'));
       const gCols = ['#ff3b6b', '#00e5ff', '#b4ff39', '#ff9500', '#c75bff', '#ff49d1'];
       for (let i = 0; i < 12; i++) {
         const a = (i * Math.PI * 2) / 12;
-        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 11.2, 6), legMat);
-        spoke.rotation.z = a;
-        wheel.add(spoke);
-        const car = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), mats.toon(gCols[i % gCols.length]!));
-        car.position.set(Math.cos(a) * 5.6, Math.sin(a) * 5.6, 0.35);
-        wheel.add(car);
+        part(wheel, new THREE.CylinderGeometry(0.06, 0.06, 11.2, 6), legMat).rotation.z = a;
+        part(wheel, new THREE.BoxGeometry(1.0, 1.0, 1.0), mats.toon(gCols[i % gCols.length]!), Math.cos(a) * 5.6, Math.sin(a) * 5.6, 0.35);
       }
       ferris.add(wheel);
       spinParts.push(wheel);
@@ -776,53 +726,30 @@ function buildLocaleScenery(
       placeRing(16, 14.8, (i) => {
         const g = new THREE.Group();
         if (i % 4 === 2) {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 3.8, 8), mats.toon('#394257'));
-          pole.position.y = 1.9;
-          g.add(pole);
-          const box = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.5, 0.52), mats.toon('#232836'));
-          box.position.y = 3.6;
-          g.add(box);
+          part(g, new THREE.CylinderGeometry(0.12, 0.15, 3.8, 8), mats.toon('#394257'), 0, 1.9);
+          part(g, new THREE.BoxGeometry(0.68, 1.5, 0.52), mats.toon('#232836'), 0, 3.6);
           ['#ff2e44', '#ffd836', '#2de2a6'].forEach((col, li) => {
-            const light = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), mats.toon(col, { emissive: col, emissiveIntensity: 0.7 }));
-            light.position.set(0, 4.02 - li * 0.42, 0.27);
-            g.add(light);
+            part(g, new THREE.SphereGeometry(0.17, 8, 8), mats.toon(col, { emissive: col, emissiveIntensity: 0.7 }), 0, 4.02 - li * 0.42, 0.27);
           });
         } else if (i % 4 === 3) {
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 2.0, 8), mats.toon('#8c532b'));
-          trunk.position.y = 1.0;
-          g.add(trunk);
-          const crown = new THREE.Mesh(new THREE.SphereGeometry(1.4, 12, 10), mats.toon('#35cc5c'));
-          crown.position.y = 2.95;
-          g.add(crown);
+          part(g, new THREE.CylinderGeometry(0.24, 0.32, 2.0, 8), mats.toon('#8c532b'), 0, 1.0);
+          const crown = part(g, new THREE.SphereGeometry(1.4, 12, 10), mats.toon('#35cc5c'), 0, 2.95);
           swayParts.push({ obj: crown, phase: i * 0.8 });
         } else {
           const h = 4.0 + (i % 4) * 1.4;
           const w = 2.5 + (i % 2) * 0.7;
-          const bldg = new THREE.Mesh(new THREE.BoxGeometry(w, h, 2.4), mats.toon(bColors[i % bColors.length]!));
-          bldg.position.y = h / 2;
-          g.add(bldg);
-          const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, 0.3, 2.6), mats.toon('#ffffff'));
-          roof.position.y = h + 0.15;
-          g.add(roof);
+          part(g, new THREE.BoxGeometry(w, h, 2.4), mats.toon(bColors[i % bColors.length]!), 0, h / 2);
+          part(g, new THREE.BoxGeometry(w + 0.22, 0.3, 2.6), mats.toon('#ffffff'), 0, h + 0.15);
           // Storefront awning on ground floor!
-          const awning = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.35, 0.7), mats.toon(i % 2 === 0 ? '#ff3b5c' : '#2b9eff'));
-          awning.position.set(0, 1.25, 1.4);
-          g.add(awning);
+          part(g, new THREE.BoxGeometry(w * 0.82, 0.35, 0.7), mats.toon(i % 2 === 0 ? '#ff3b5c' : '#2b9eff'), 0, 1.25, 1.4);
           const rows = Math.floor((h - 1.2) / 1.1);
           for (let r = 0; r < rows; r++) {
             for (const wx of [-0.58, 0.58]) {
-              const win = new THREE.Mesh(
-                new THREE.BoxGeometry(0.56, 0.56, 0.08),
-                mats.toon('#fff9c4', { emissive: '#ffdf6b', emissiveIntensity: 0.32 }),
-              );
-              win.position.set(wx, 2.0 + r * 1.1, 1.22);
-              g.add(win);
+              part(g, new THREE.BoxGeometry(0.56, 0.56, 0.08), mats.toon('#fff9c4', { emissive: '#ffdf6b', emissiveIntensity: 0.32 }), wx, 2.0 + r * 1.1, 1.22);
             }
           }
           if (i % 3 === 0) {
-            const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.92, 10), mats.toon('#c48c58'));
-            tank.position.set(0.4, h + 0.86, 0);
-            g.add(tank);
+            part(g, new THREE.CylinderGeometry(0.46, 0.46, 0.92, 10), mats.toon('#c48c58'), 0.4, h + 0.86, 0);
           }
         }
         return g;
@@ -833,15 +760,8 @@ function buildLocaleScenery(
         const train = new THREE.Group();
         const coachCols = ['#00d9ff', '#ffffff', '#ff4da6'];
         for (let c = 0; c < 3; c++) {
-          const car = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.92, 2.2), mats.toon(coachCols[c]!));
-          car.position.set(0, 0, (c - 1) * 2.45);
-          train.add(car);
-          const win = new THREE.Mesh(
-            new THREE.BoxGeometry(1.0, 0.36, 1.75),
-            mats.toon('#fff599', { emissive: '#ffdf6b', emissiveIntensity: 0.6 }),
-          );
-          win.position.set(0, 0.14, (c - 1) * 2.45);
-          train.add(win);
+          part(train, new THREE.BoxGeometry(0.95, 0.92, 2.2), mats.toon(coachCols[c]!), 0, 0, (c - 1) * 2.45);
+          part(train, new THREE.BoxGeometry(1.0, 0.36, 1.75), mats.toon('#fff599', { emissive: '#ffdf6b', emissiveIntensity: 0.6 }), 0, 0.14, (c - 1) * 2.45);
         }
         train.userData.baseY = 4.6;
         group.add(train);
@@ -873,35 +793,16 @@ function buildLocaleScenery(
         const g = new THREE.Group();
         if (i % 3 === 0) {
           const col = i % 2 === 0 ? '#ff6b8b' : '#4cc9f0';
-          const mug = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.08, 2.35, 16), mats.toon(col));
-          mug.position.y = 1.18;
-          g.add(mug);
-          const coffee = new THREE.Mesh(new THREE.CircleGeometry(1.06, 16), mats.toon('#4a2810'));
-          coffee.rotation.x = -Math.PI / 2;
-          coffee.position.y = 2.36;
-          g.add(coffee);
-          const handle = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.19, 8, 14, Math.PI), mats.toon(col));
-          handle.position.set(1.14, 1.22, 0);
-          handle.rotation.z = -Math.PI / 2;
-          g.add(handle);
+          part(g, new THREE.CylinderGeometry(1.18, 1.08, 2.35, 16), mats.toon(col), 0, 1.18);
+          part(g, new THREE.CircleGeometry(1.06, 16), mats.toon('#4a2810'), 0, 2.36).rotation.x = -Math.PI / 2;
+          part(g, new THREE.TorusGeometry(0.64, 0.19, 8, 14, Math.PI), mats.toon(col), 1.14, 1.22, 0).rotation.z = -Math.PI / 2;
         } else if (i % 3 === 1) {
-          const box = new THREE.Mesh(new THREE.BoxGeometry(1.65, 3.05, 1.65), mats.toon('#ffffff'));
-          box.position.y = 1.52;
-          g.add(box);
-          const band = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.98, 1.7), mats.toon('#2b9eff'));
-          band.position.y = 1.65;
-          g.add(band);
-          const gable = new THREE.Mesh(new THREE.ConeGeometry(1.18, 0.98, 4), mats.toon('#2b9eff'));
-          gable.rotation.y = Math.PI / 4;
-          gable.position.y = 3.5;
-          g.add(gable);
+          part(g, new THREE.BoxGeometry(1.65, 3.05, 1.65), mats.toon('#ffffff'), 0, 1.52);
+          part(g, new THREE.BoxGeometry(1.7, 0.98, 1.7), mats.toon('#2b9eff'), 0, 1.65);
+          part(g, new THREE.ConeGeometry(1.18, 0.98, 4), mats.toon('#2b9eff'), 0, 3.5).rotation.y = Math.PI / 4;
         } else {
-          const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 2.45, 14), mats.toon('#ffd166'));
-          jar.position.y = 1.22;
-          g.add(jar);
-          const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.96, 0.56, 14), mats.toon('#ff4a4a'));
-          lid.position.y = 2.65;
-          g.add(lid);
+          part(g, new THREE.CylinderGeometry(0.88, 0.88, 2.45, 14), mats.toon('#ffd166'), 0, 1.22);
+          part(g, new THREE.CylinderGeometry(0.96, 0.96, 0.56, 14), mats.toon('#ff4a4a'), 0, 2.65);
         }
         return g;
       });
@@ -910,13 +811,8 @@ function buildLocaleScenery(
       {
         const cauldron = new THREE.Group();
         cauldron.position.set(-7.6, 0, -13.2);
-        const pot = new THREE.Mesh(new THREE.SphereGeometry(1.75, 16, 12, 0, Math.PI * 2, Math.PI * 0.25, Math.PI * 0.75), mats.toon('#d96b27'));
-        pot.position.y = 1.45;
-        cauldron.add(pot);
-        const rim = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.16, 8, 18), mats.toon('#ffd836'));
-        rim.rotation.x = Math.PI / 2;
-        rim.position.y = 2.65;
-        cauldron.add(rim);
+        part(cauldron, new THREE.SphereGeometry(1.75, 16, 12, 0, Math.PI * 2, Math.PI * 0.25, Math.PI * 0.75), mats.toon('#d96b27'), 0, 1.45);
+        part(cauldron, new THREE.TorusGeometry(1.42, 0.16, 8, 18), mats.toon('#ffd836'), 0, 2.65).rotation.x = Math.PI / 2;
         const soup = new THREE.Mesh(new THREE.CircleGeometry(1.36, 16), mats.toon('#ffbe1a', { emissive: '#ff8800', emissiveIntensity: 0.35 }));
         soup.rotation.x = -Math.PI / 2;
         soup.position.y = 2.62;
@@ -933,21 +829,13 @@ function buildLocaleScenery(
         const mw = new THREE.Group();
         mw.position.set(7.6, 0, -13.2);
         mw.rotation.y = -0.45;
-        const body = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.5, 2.2), mats.toon('#f5f7ff'));
-        body.position.y = 1.25;
-        mw.add(body);
-        const doorWin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.75, 0.14), mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.45 }));
-        doorWin.position.set(-0.4, 1.3, 1.08);
-        mw.add(doorWin);
+        part(mw, new THREE.BoxGeometry(3.8, 2.5, 2.2), mats.toon('#f5f7ff'), 0, 1.25);
+        part(mw, new THREE.BoxGeometry(2.3, 1.75, 0.14), mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.45 }), -0.4, 1.3, 1.08);
         const turnPivot = new THREE.Group();
         turnPivot.position.set(-0.4, 0.72, 1.35);
         turnPivot.userData.spinAxis = 'y';
-        const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.1, 14), mats.toon('#c8ecff'));
-        turnPivot.add(platter);
-        const roast = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), mats.toon('#d97a2b'));
-        roast.scale.set(1.25, 0.85, 0.9);
-        roast.position.y = 0.36;
-        turnPivot.add(roast);
+        part(turnPivot, new THREE.CylinderGeometry(0.82, 0.82, 0.1, 14), mats.toon('#c8ecff'));
+        part(turnPivot, new THREE.SphereGeometry(0.46, 10, 8), mats.toon('#d97a2b'), 0, 0.36).scale.set(1.25, 0.85, 0.9);
         mw.add(turnPivot);
         spinParts.push(turnPivot);
         group.add(mw);
@@ -962,45 +850,26 @@ function buildLocaleScenery(
           const red = mats.toon('#e82c3e');
           const dark = mats.toon('#1f222e');
           for (const sx of [-1.25, 1.25]) {
-            const p = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 3.9, 10), red);
-            p.position.set(sx, 1.95, 0);
-            g.add(p);
+            part(g, new THREE.CylinderGeometry(0.22, 0.26, 3.9, 10), red, sx, 1.95, 0);
           }
-          const top = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.38, 0.52), dark);
-          top.position.y = 4.0;
-          g.add(top);
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.28, 0.36), red);
-          bar.position.y = 3.25;
-          g.add(bar);
+          part(g, new THREE.BoxGeometry(3.9, 0.38, 0.52), dark, 0, 4.0);
+          part(g, new THREE.BoxGeometry(3.2, 0.28, 0.36), red, 0, 3.25);
         } else if (i % 3 === 1) {
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 2.5, 8), mats.toon('#6e4429'));
-          trunk.position.y = 1.25;
-          g.add(trunk);
+          part(g, new THREE.CylinderGeometry(0.3, 0.45, 2.5, 8), mats.toon('#6e4429'), 0, 1.25);
           const pinkA = mats.toon('#ff9ec4');
           const pinkB = mats.toon('#ffc4dc');
           const canopy = new THREE.Group();
           canopy.position.y = 3.3;
           for (const [px, py, pz, r] of [[0, 0.25, 0, 1.5], [-1.1, -0.2, 0.4, 1.1], [1.1, -0.1, -0.3, 1.15]] as const) {
-            const b = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), px === 0 ? pinkA : pinkB);
-            b.position.set(px, py, pz);
-            canopy.add(b);
+            part(canopy, new THREE.SphereGeometry(r, 12, 10), px === 0 ? pinkA : pinkB, px, py, pz);
           }
           g.add(canopy);
           swayParts.push({ obj: canopy, phase: i });
         } else {
           // Traditional stone garden lantern (Toro) + warm glowing window!
-          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 1.4, 6), mats.toon('#b0b5bf'));
-          base.position.y = 0.7;
-          g.add(base);
-          const glow = new THREE.Mesh(
-            new THREE.BoxGeometry(0.68, 0.68, 0.68),
-            mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.6 }),
-          );
-          glow.position.y = 1.75;
-          g.add(glow);
-          const roof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.65, 6), mats.toon('#939aa8'));
-          roof.position.y = 2.4;
-          g.add(roof);
+          part(g, new THREE.CylinderGeometry(0.45, 0.65, 1.4, 6), mats.toon('#b0b5bf'), 0, 0.7);
+          part(g, new THREE.BoxGeometry(0.68, 0.68, 0.68), mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.6 }), 0, 1.75);
+          part(g, new THREE.ConeGeometry(0.95, 0.65, 6), mats.toon('#939aa8'), 0, 2.4);
         }
         return g;
       });
@@ -1009,49 +878,27 @@ function buildLocaleScenery(
       {
         const pond = new THREE.Group();
         pond.position.set(-10.4, 0.08, -10.8);
-        const rim = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.34, 8, 18), mats.toon('#8c929e'));
-        rim.rotation.x = Math.PI / 2;
-        pond.add(rim);
-        const water = new THREE.Mesh(
-          new THREE.CircleGeometry(2.25, 18),
-          mats.toon('#29c8e6', { emissive: '#0088aa', emissiveIntensity: 0.2 }),
-        );
-        water.rotation.x = -Math.PI / 2;
-        water.position.y = 0.06;
-        pond.add(water);
+        part(pond, new THREE.TorusGeometry(2.35, 0.34, 8, 18), mats.toon('#8c929e')).rotation.x = Math.PI / 2;
+        part(pond, new THREE.CircleGeometry(2.25, 18), mats.toon('#29c8e6', { emissive: '#0088aa', emissiveIntensity: 0.2 }), 0, 0.06).rotation.x = -Math.PI / 2;
         const koiPivot = new THREE.Group();
         koiPivot.userData.spinAxis = 'y';
         for (const [ang, col] of [[0, '#ff6a1a'], [Math.PI, '#ffffff']] as const) {
-          const koi = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.56, 6, 8), mats.toon(col));
+          const koi = part(koiPivot, new THREE.CapsuleGeometry(0.18, 0.56, 6, 8), mats.toon(col), Math.cos(ang) * 1.15, 0.14, Math.sin(ang) * 1.15);
           koi.rotation.x = Math.PI / 2;
-          koi.position.set(Math.cos(ang) * 1.15, 0.14, Math.sin(ang) * 1.15);
           koi.rotation.y = -ang;
-          koiPivot.add(koi);
         }
         pond.add(koiPivot);
         spinParts.push(koiPivot);
 
         const cat = new THREE.Group();
         cat.position.set(2.55, 0.15, 0.9);
-        const cBody = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), mats.toon('#fff5e6'));
-        cBody.scale.set(0.95, 1.15, 0.95);
-        cBody.position.y = 0.65;
-        cat.add(cBody);
-        const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), mats.toon('#fff5e6'));
-        cHead.position.y = 1.48;
-        cat.add(cHead);
+        part(cat, new THREE.SphereGeometry(0.62, 12, 10), mats.toon('#fff5e6'), 0, 0.65).scale.set(0.95, 1.15, 0.95);
+        part(cat, new THREE.SphereGeometry(0.5, 12, 10), mats.toon('#fff5e6'), 0, 1.48);
         for (const sx of [-0.28, 0.28]) {
-          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.36, 4), mats.toon(sx < 0 ? '#ff7b2b' : '#262028'));
-          ear.position.set(sx, 1.96, 0);
-          cat.add(ear);
+          part(cat, new THREE.ConeGeometry(0.18, 0.36, 4), mats.toon(sx < 0 ? '#ff7b2b' : '#262028'), sx, 1.96, 0);
         }
-        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.08, 6, 12), mats.toon('#ff2442'));
-        collar.rotation.x = Math.PI / 2;
-        collar.position.y = 1.12;
-        cat.add(collar);
-        const paw = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.36, 6, 8), mats.toon('#ff7b2b'));
-        paw.position.set(0.45, 1.38, 0.32);
-        cat.add(paw);
+        part(cat, new THREE.TorusGeometry(0.38, 0.08, 6, 12), mats.toon('#ff2442'), 0, 1.12).rotation.x = Math.PI / 2;
+        const paw = part(cat, new THREE.CapsuleGeometry(0.14, 0.36, 6, 8), mats.toon('#ff7b2b'), 0.45, 1.38, 0.32);
         swayParts.push({ obj: paw, phase: 0.4 });
         pond.add(cat);
         group.add(pond);
@@ -1066,21 +913,11 @@ function buildLocaleScenery(
         for (let tier = 0; tier < 5; tier++) {
           const w = 3.4 - tier * 0.45;
           const y0 = tier * 1.75;
-          const body = new THREE.Mesh(new THREE.BoxGeometry(w, 1.3, w), wall);
-          body.position.y = y0 + 0.65;
-          pagoda.add(body);
-          const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.22, w + 0.08), trim);
-          band.position.y = y0 + 1.2;
-          pagoda.add(band);
-          const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.95, 0.7, 4, 1), roofMat);
-          roof.rotation.y = Math.PI / 4;
-          roof.scale.set(1, 1, 1);
-          roof.position.y = y0 + 1.6;
-          pagoda.add(roof);
+          part(pagoda, new THREE.BoxGeometry(w, 1.3, w), wall, 0, y0 + 0.65);
+          part(pagoda, new THREE.BoxGeometry(w + 0.08, 0.22, w + 0.08), trim, 0, y0 + 1.2);
+          part(pagoda, new THREE.ConeGeometry(w * 0.95, 0.7, 4, 1), roofMat, 0, y0 + 1.6).rotation.y = Math.PI / 4;
         }
-        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 1.6, 6), mats.toon('#ffd836'));
-        spire.position.y = 5 * 1.75 + 0.6;
-        pagoda.add(spire);
+        part(pagoda, new THREE.CylinderGeometry(0.06, 0.12, 1.6, 6), mats.toon('#ffd836'), 0, 5 * 1.75 + 0.6);
         group.add(pagoda);
         const stalks: THREE.BufferGeometry[] = [];
         const leaves: THREE.BufferGeometry[] = [];
@@ -1138,17 +975,11 @@ function buildLocaleScenery(
       // Floating red-and-white swim-lane divider buoys circling the outer pool water!
       for (let b = 0; b < 24; b++) {
         const a = (b * Math.PI * 2) / 24;
-        const buoy = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.24, 0.24, 0.65, 10),
-          mats.toon(b % 2 === 0 ? '#ff3355' : '#ffffff'),
-        );
+        const buoy = part(group, new THREE.CylinderGeometry(0.24, 0.24, 0.65, 10), mats.toon(b % 2 === 0 ? '#ff3355' : '#ffffff'), Math.cos(a) * 12.6, 0.14, Math.sin(a) * 12.6);
         buoy.rotation.z = Math.PI / 2;
         buoy.rotation.y = -a;
-        buoy.position.set(Math.cos(a) * 12.6, 0.14, Math.sin(a) * 12.6);
-        group.add(buoy);
       }
 
-      // Solid poolside deck structures (lifeguard tower, striped cabanas, diving board — NO jittery wiggling!)
       // Sand islands under the lifeguard chair, palms and parasols so nothing stands on open water.
       {
         const isles: THREE.BufferGeometry[] = [];
@@ -1167,43 +998,20 @@ function buildLocaleScenery(
         if (i === 0) {
           // Classic Elevated Lifeguard Chair Tower + red rescue buoy!
           for (const [lx, lz] of [[-0.65, -0.65], [0.65, -0.65], [-0.65, 0.65], [0.65, 0.65]] as const) {
-            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 8), mats.toon('#ffffff'));
-            leg.position.set(lx, 1.6, lz);
-            g.add(leg);
+            part(g, new THREE.CylinderGeometry(0.1, 0.12, 3.2, 8), mats.toon('#ffffff'), lx, 1.6, lz);
           }
-          const deck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.25, 2.1), mats.toon('#fff5e6'));
-          deck.position.y = 3.1;
-          g.add(deck);
-          const chairBack = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.25, 0.18), mats.toon('#ff2e44'));
-          chairBack.position.set(0, 3.85, -0.75);
-          g.add(chairBack);
-          const lifeRing = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.16, 8, 16), mats.toon('#ff2e44'));
-          lifeRing.position.set(1.12, 2.5, 0);
-          lifeRing.rotation.y = Math.PI / 2;
-          g.add(lifeRing);
+          part(g, new THREE.BoxGeometry(2.1, 0.25, 2.1), mats.toon('#fff5e6'), 0, 3.1);
+          part(g, new THREE.BoxGeometry(1.4, 1.25, 0.18), mats.toon('#ff2e44'), 0, 3.85, -0.75);
+          part(g, new THREE.TorusGeometry(0.55, 0.16, 8, 16), mats.toon('#ff2e44'), 1.12, 2.5, 0).rotation.y = Math.PI / 2;
         } else if (i % 2 === 0) {
           // Crisp Striped Poolside Cabana Umbrella + Lounge Chair
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.4, 8), mats.toon('#fff5d6'));
-          pole.position.y = 1.7;
-          g.add(pole);
-          const top = new THREE.Mesh(
-            new THREE.ConeGeometry(2.2, 0.95, 10),
-            mats.toon(i % 4 === 0 ? '#ff3b6b' : '#ffd836'),
-          );
-          top.position.y = 3.4;
-          g.add(top);
-          const lounger = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 2.2), mats.toon('#ffffff'));
-          lounger.position.set(1.1, 0.45, 0.4);
-          g.add(lounger);
-          const towel = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 1.6), mats.toon('#2de2a6'));
-          towel.position.set(1.1, 0.58, 0.45);
-          g.add(towel);
+          part(g, new THREE.CylinderGeometry(0.09, 0.09, 3.4, 8), mats.toon('#fff5d6'), 0, 1.7);
+          part(g, new THREE.ConeGeometry(2.2, 0.95, 10), mats.toon(i % 4 === 0 ? '#ff3b6b' : '#ffd836'), 0, 3.4);
+          part(g, new THREE.BoxGeometry(1.1, 0.22, 2.2), mats.toon('#ffffff'), 1.1, 0.45, 0.4);
+          part(g, new THREE.BoxGeometry(0.95, 0.06, 1.6), mats.toon('#2de2a6'), 1.1, 0.58, 0.45);
         } else {
           // Tropical Palm Tree leaning over the pool deck!
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 4.2, 8), mats.toon('#a86832'));
-          trunk.position.y = 2.0;
-          trunk.rotation.z = 0.14;
-          g.add(trunk);
+          part(g, new THREE.CylinderGeometry(0.22, 0.34, 4.2, 8), mats.toon('#a86832'), 0, 2.0).rotation.z = 0.14;
           for (let f = 0; f < 6; f++) {
             const fa = (f * Math.PI * 2) / 6;
             const frond = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.3, 5), mats.toon('#2ed962'));
@@ -1228,91 +1036,45 @@ function buildLocaleScenery(
         const whiteMat = mats.toon('#ffffff');
 
         // Giant striped donut floaty ring
-        const tube = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.46, 12, 24), floatPink);
+        const tube = part(loungerGrp, new THREE.TorusGeometry(1.25, 0.46, 12, 24), floatPink, 0, 0.38);
         tube.rotation.x = Math.PI / 2;
-        tube.position.y = 0.38;
-        loungerGrp.add(tube);
         for (let s = 0; s < 4; s++) {
           const sa = (s * Math.PI) / 2;
-          const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.075, 8, 12), whiteMat);
-          stripe.position.set(Math.cos(sa) * 1.25, 0.38, Math.sin(sa) * 1.25);
-          stripe.rotation.y = -sa;
-          loungerGrp.add(stripe);
+          part(loungerGrp, new THREE.TorusGeometry(0.47, 0.075, 8, 12), whiteMat, Math.cos(sa) * 1.25, 0.38, Math.sin(sa) * 1.25).rotation.y = -sa;
         }
 
         // Reclining swimmer torso & trunks nestled right in the floaty ring
-        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.62, 8, 12), skinMat);
-        torso.rotation.x = -0.78;
-        torso.position.set(0, 0.72, -0.18);
-        loungerGrp.add(torso);
-        const trunks = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.38, 0.42, 12), swimMat);
-        trunks.rotation.x = -0.88;
-        trunks.position.set(0, 0.52, 0.22);
-        loungerGrp.add(trunks);
+        part(loungerGrp, new THREE.CapsuleGeometry(0.38, 0.62, 8, 12), skinMat, 0, 0.72, -0.18).rotation.x = -0.78;
+        part(loungerGrp, new THREE.CylinderGeometry(0.42, 0.38, 0.42, 12), swimMat, 0, 0.52, 0.22).rotation.x = -0.88;
 
         // Relaxed head resting back on the tube rim + dark sunglasses + sunhat/hair!
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), skinMat);
-        head.position.set(0, 1.18, -0.62);
-        loungerGrp.add(head);
-        const hair = new THREE.Mesh(
-          new THREE.SphereGeometry(0.38, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-          mats.toon('#3b2216'),
-        );
-        hair.position.set(0, 1.24, -0.68);
-        loungerGrp.add(hair);
-        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.14), mats.toon('#161624'));
-        shades.position.set(0, 1.22, -0.32);
-        loungerGrp.add(shades);
+        part(loungerGrp, new THREE.SphereGeometry(0.36, 14, 12), skinMat, 0, 1.18, -0.62);
+        part(loungerGrp, new THREE.SphereGeometry(0.38, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), mats.toon('#3b2216'), 0, 1.24, -0.68);
+        part(loungerGrp, new THREE.BoxGeometry(0.56, 0.16, 0.14), mats.toon('#161624'), 0, 1.22, -0.32);
 
         // Relaxed left arm draped casually over the floaty rim
-        const restArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.58, 6, 8), skinMat);
-        restArm.rotation.z = 1.1;
-        restArm.position.set(-0.78, 0.86, -0.25);
-        loungerGrp.add(restArm);
+        part(loungerGrp, new THREE.CapsuleGeometry(0.11, 0.58, 6, 8), skinMat, -0.78, 0.86, -0.25).rotation.z = 1.1;
 
         // Articulated RIGHT ARM holding a Coconut Tiki Drink (with straw & little yellow umbrella) that raises to SIP!
         const sipArm = new THREE.Group();
         sipArm.position.set(0.52, 0.88, -0.22);
-        const upperSip = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.52, 6, 8), skinMat);
-        upperSip.position.set(0.26, 0.08, 0.14);
-        upperSip.rotation.z = -0.75;
-        sipArm.add(upperSip);
+        part(sipArm, new THREE.CapsuleGeometry(0.11, 0.52, 6, 8), skinMat, 0.26, 0.08, 0.14).rotation.z = -0.75;
         // Coconut Tiki Cup + striped straw + tiny cocktail umbrella!
-        const coconut = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mats.toon('#7a451c'));
-        coconut.scale.set(1.0, 1.15, 1.0);
-        coconut.position.set(0.42, 0.36, 0.22);
-        sipArm.add(coconut);
-        const tikiRim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 10), mats.toon('#ffe066'));
-        tikiRim.position.set(0.42, 0.56, 0.22);
-        sipArm.add(tikiRim);
-        const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 6), mats.toon('#ff3b7d'));
-        straw.position.set(0.36, 0.72, 0.18);
-        straw.rotation.z = 0.25;
-        sipArm.add(straw);
-        const umbStick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.36, 6), mats.toon('#fff0cc'));
-        umbStick.position.set(0.5, 0.7, 0.24);
-        umbStick.rotation.z = -0.28;
-        sipArm.add(umbStick);
-        const umbTop = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.12, 8), mats.toon('#ffd836'));
-        umbTop.position.set(0.55, 0.86, 0.24);
-        umbTop.rotation.z = -0.28;
-        sipArm.add(umbTop);
+        part(sipArm, new THREE.SphereGeometry(0.22, 10, 8), mats.toon('#7a451c'), 0.42, 0.36, 0.22).scale.set(1.0, 1.15, 1.0);
+        part(sipArm, new THREE.CylinderGeometry(0.18, 0.18, 0.06, 10), mats.toon('#ffe066'), 0.42, 0.56, 0.22);
+        part(sipArm, new THREE.CylinderGeometry(0.025, 0.025, 0.45, 6), mats.toon('#ff3b7d'), 0.36, 0.72, 0.18).rotation.z = 0.25;
+        part(sipArm, new THREE.CylinderGeometry(0.018, 0.018, 0.36, 6), mats.toon('#fff0cc'), 0.5, 0.7, 0.24).rotation.z = -0.28;
+        part(sipArm, new THREE.ConeGeometry(0.22, 0.12, 8), mats.toon('#ffd836'), 0.55, 0.86, 0.24).rotation.z = -0.28;
         loungerGrp.add(sipArm);
 
         const footL = new THREE.Group();
         footL.position.set(-0.24, 0.58, 0.75);
-        const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.55, 6, 8), skinMat);
-        legL.rotation.x = 0.72;
-        legL.position.set(0, -0.05, 0.28);
-        footL.add(legL);
+        part(footL, new THREE.CapsuleGeometry(0.11, 0.55, 6, 8), skinMat, 0, -0.05, 0.28).rotation.x = 0.72;
         loungerGrp.add(footL);
 
         const footR = new THREE.Group();
         footR.position.set(0.24, 0.58, 0.75);
-        const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.55, 6, 8), skinMat);
-        legR.rotation.x = 0.72;
-        legR.position.set(0, -0.05, 0.28);
-        footR.add(legR);
+        part(footR, new THREE.CapsuleGeometry(0.11, 0.55, 6, 8), skinMat, 0, -0.05, 0.28).rotation.x = 0.72;
         loungerGrp.add(footR);
 
         loungerGrp.scale.setScalar(1.22);
@@ -1333,26 +1095,12 @@ function buildLocaleScenery(
       {
         const flamGrp = new THREE.Group();
         const flamMat = mats.toon('#ff66b2');
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.36, 10, 20), flamMat);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 0.32;
-        flamGrp.add(ring);
-        const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 1.05, 6, 10), flamMat);
-        neck.position.set(0, 1.05, 0.92);
-        neck.rotation.x = 0.25;
-        flamGrp.add(neck);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), flamMat);
-        head.position.set(0, 1.65, 1.12);
-        flamGrp.add(head);
-        const beak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.38, 6), mats.toon('#1a1a24'));
-        beak.rotation.x = Math.PI * 0.72;
-        beak.position.set(0, 1.56, 1.38);
-        flamGrp.add(beak);
+        part(flamGrp, new THREE.TorusGeometry(1.08, 0.36, 10, 20), flamMat, 0, 0.32).rotation.x = Math.PI / 2;
+        part(flamGrp, new THREE.CapsuleGeometry(0.18, 1.05, 6, 10), flamMat, 0, 1.05, 0.92).rotation.x = 0.25;
+        part(flamGrp, new THREE.SphereGeometry(0.28, 10, 8), flamMat, 0, 1.65, 1.12);
+        part(flamGrp, new THREE.ConeGeometry(0.14, 0.38, 6), mats.toon('#1a1a24'), 0, 1.56, 1.38).rotation.x = Math.PI * 0.72;
         for (const sx of [-1.05, 1.05]) {
-          const wing = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 8), flamMat);
-          wing.scale.set(0.35, 0.65, 1.1);
-          wing.position.set(sx, 0.56, 0);
-          flamGrp.add(wing);
+          part(flamGrp, new THREE.SphereGeometry(0.48, 10, 8), flamMat, sx, 0.56, 0).scale.set(0.35, 0.65, 1.1);
         }
         group.add(flamGrp);
         drifters.push({
@@ -1372,39 +1120,19 @@ function buildLocaleScenery(
         const g = new THREE.Group();
         if (i % 3 === 0) {
           const col = i % 6 === 0 ? '#00f0ff' : '#ff2bd6';
-          const arch = new THREE.Mesh(
-            new THREE.TorusGeometry(2.0, 0.25, 8, 18, Math.PI),
-            mats.toon(col, { emissive: col, emissiveIntensity: 0.72 }),
-          );
-          arch.position.y = 1.6;
-          g.add(arch);
+          part(g, new THREE.TorusGeometry(2.0, 0.25, 8, 18, Math.PI), mats.toon(col, { emissive: col, emissiveIntensity: 0.72 }), 0, 1.6);
         } else if (i % 3 === 1) {
           // Bowling Ball Return Rack loaded with 4 colorful bowling balls!
-          const rack = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.05, 1.0), mats.toon('#252a3f'));
-          rack.position.y = 0.55;
-          g.add(rack);
-          const rackTop = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.14, 1.08), mats.toon('#00f0ff', { emissive: '#00b8ff', emissiveIntensity: 0.45 }));
-          rackTop.position.y = 1.08;
-          g.add(rackTop);
+          part(g, new THREE.BoxGeometry(2.6, 1.05, 1.0), mats.toon('#252a3f'), 0, 0.55);
+          part(g, new THREE.BoxGeometry(2.7, 0.14, 1.08), mats.toon('#00f0ff', { emissive: '#00b8ff', emissiveIntensity: 0.45 }), 0, 1.08);
           const bCols = ['#ff2bd6', '#00f0ff', '#ffd836', '#39ff7a'];
           bCols.forEach((bc, bi) => {
-            const b = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mats.toon(bc));
-            b.position.set(-0.9 + bi * 0.6, 1.44, 0);
-            g.add(b);
+            part(g, new THREE.SphereGeometry(0.32, 10, 8), mats.toon(bc), -0.9 + bi * 0.6, 1.44, 0);
           });
         } else {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 2.8, 8), mats.toon('#35394f'));
-          pole.position.y = 1.4;
-          g.add(pole);
-          const tv = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.45, 1.1), mats.toon('#232638'));
-          tv.position.y = 3.1;
-          g.add(tv);
-          const screen = new THREE.Mesh(
-            new THREE.BoxGeometry(1.82, 1.1, 0.08),
-            mats.toon('#7df9ff', { emissive: '#00d9ff', emissiveIntensity: 0.65 }),
-          );
-          screen.position.set(0, 3.1, 0.57);
-          g.add(screen);
+          part(g, new THREE.CylinderGeometry(0.16, 0.2, 2.8, 8), mats.toon('#35394f'), 0, 1.4);
+          part(g, new THREE.BoxGeometry(2.2, 1.45, 1.1), mats.toon('#232638'), 0, 3.1);
+          part(g, new THREE.BoxGeometry(1.82, 1.1, 0.08), mats.toon('#7df9ff', { emissive: '#00d9ff', emissiveIntensity: 0.65 }), 0, 3.1, 0.57);
         }
         return g;
       });
@@ -1414,18 +1142,12 @@ function buildLocaleScenery(
         const marquee = new THREE.Group();
         marquee.position.set(0, 0, -12.8);
         for (const sx of [-3.8, 3.8]) {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 3.0, 10), mats.toon('#252a3f'));
-          pillar.position.set(sx, 1.5, 0);
-          marquee.add(pillar);
+          part(marquee, new THREE.CylinderGeometry(0.3, 0.36, 3.0, 10), mats.toon('#252a3f'), sx, 1.5, 0);
         }
-        const signBoard = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.55, 0.52), mats.toon('#1b1140'));
-        signBoard.position.y = 2.75;
-        marquee.add(signBoard);
+        part(marquee, new THREE.BoxGeometry(8.2, 1.55, 0.52), mats.toon('#1b1140'), 0, 2.75);
         const glowMat = new THREE.MeshToonMaterial({ color: '#ff2bd6', emissive: '#ff00cc', emissiveIntensity: 0.85 });
         alertMats.push(glowMat);
-        const signTrim = new THREE.Mesh(new THREE.BoxGeometry(7.7, 1.12, 0.58), glowMat);
-        signTrim.position.y = 2.75;
-        marquee.add(signTrim);
+        part(marquee, new THREE.BoxGeometry(7.7, 1.12, 0.58), glowMat, 0, 2.75);
         for (let b = 0; b < 7; b++) {
           const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.7 }));
           star.position.set(-3.15 + b * 1.05, 3.72, 0.25);
@@ -1437,11 +1159,8 @@ function buildLocaleScenery(
         const rail = new THREE.Group();
         rail.position.set(-9.5, 0, -10.5);
         rail.rotation.y = 0.62;
-        const railBeam = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.26, 0.8), mats.toon('#252a3f'));
-        railBeam.position.y = 1.6;
-        rail.add(railBeam);
+        part(rail, new THREE.BoxGeometry(4.6, 0.26, 0.8), mats.toon('#252a3f'), 0, 1.6);
         const rollBall = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 12), mats.toon('#ffffff', { tex: 'bowlingBall' }));
-        rollBall.userData.keepCustomMat = true;
         rollBall.position.set(0, 2.25, 0);
         rail.add(rollBall);
         spinParts.push(rollBall);
@@ -1461,12 +1180,8 @@ function buildLocaleScenery(
         const pz = Math.sin(a) * pilingR;
         const post = new THREE.Group();
         post.position.set(px, 0, pz);
-        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.55, 10), mats.toon('#5e3b1e'));
-        log.position.y = 0.6;
-        post.add(log);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.14, 10), mats.toon('#ffd026'));
-        cap.position.y = 1.38;
-        post.add(cap);
+        part(post, new THREE.CylinderGeometry(0.32, 0.36, 1.55, 10), mats.toon('#5e3b1e'), 0, 0.6);
+        part(post, new THREE.CylinderGeometry(0.36, 0.34, 0.14, 10), mats.toon('#ffd026'), 0, 1.38);
         group.add(post);
 
         // Thick nautical mooring rope linking adjacent pilings
@@ -1484,30 +1199,13 @@ function buildLocaleScenery(
       // HERO LANDMARK 1 (back-left horizon): Classic Striped Cartoon Lighthouse with rotating light beam!
       const lh = new THREE.Group();
       lh.position.set(-6.4, 0, -15.4);
-      const rockBase = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 1), mats.toon('#6c7a8c'));
-      rockBase.scale.set(1.2, 0.45, 1.1);
-      rockBase.position.y = 0.3;
-      lh.add(rockBase);
+      part(lh, new THREE.DodecahedronGeometry(2.1, 1), mats.toon('#6c7a8c'), 0, 0.3).scale.set(1.2, 0.45, 1.1);
       for (let s = 0; s < 4; s++) {
-        const seg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.92 - s * 0.08, 1.0 - s * 0.08, 0.88, 16),
-          mats.toon(s % 2 === 0 ? '#e82e41' : '#fff8ed'),
-        );
-        seg.position.y = 0.85 + s * 0.88;
-        lh.add(seg);
+        part(lh, new THREE.CylinderGeometry(0.92 - s * 0.08, 1.0 - s * 0.08, 0.88, 16), mats.toon(s % 2 === 0 ? '#e82e41' : '#fff8ed'), 0, 0.85 + s * 0.88);
       }
-      const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 0.85, 0.22, 16), mats.toon('#252d42'));
-      gallery.position.y = 4.02;
-      lh.add(gallery);
-      const lamp = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.56, 0.56, 0.78, 14),
-        mats.toon('#fff599', { emissive: '#ffd836', emissiveIntensity: 0.95 }),
-      );
-      lamp.position.y = 4.52;
-      lh.add(lamp);
-      const dome = new THREE.Mesh(new THREE.ConeGeometry(0.84, 0.9, 14), mats.toon('#e82e41'));
-      dome.position.y = 5.32;
-      lh.add(dome);
+      part(lh, new THREE.CylinderGeometry(1.02, 0.85, 0.22, 16), mats.toon('#252d42'), 0, 4.02);
+      part(lh, new THREE.CylinderGeometry(0.56, 0.56, 0.78, 14), mats.toon('#fff599', { emissive: '#ffd836', emissiveIntensity: 0.95 }), 0, 4.52);
+      part(lh, new THREE.ConeGeometry(0.84, 0.9, 14), mats.toon('#e82e41'), 0, 5.32);
       const beamHub = new THREE.Group();
       beamHub.position.y = 4.52;
       beamHub.userData.spinAxis = 'y';
@@ -1527,97 +1225,45 @@ function buildLocaleScenery(
       const trawler = new THREE.Group();
       trawler.position.set(7.4, 0.25, -14.8);
       trawler.rotation.y = -0.35;
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.15, 2.15), mats.toon('#1f3b6e'));
-      hull.position.y = 0.65;
-      trawler.add(hull);
-      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.12, 1.65, 4), mats.toon('#1f3b6e'));
+      part(trawler, new THREE.BoxGeometry(4.4, 1.15, 2.15), mats.toon('#1f3b6e'), 0, 0.65);
+      const bow = part(trawler, new THREE.ConeGeometry(1.12, 1.65, 4), mats.toon('#1f3b6e'), -2.9, 0.68, 0);
       bow.rotation.z = Math.PI / 2;
       bow.rotation.x = Math.PI / 4;
-      bow.position.set(-2.9, 0.68, 0);
-      trawler.add(bow);
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(4.52, 0.26, 2.24), mats.toon('#ff3b5c'));
-      trim.position.y = 1.05;
-      trawler.add(trim);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.55, 1.65), mats.toon('#fff8ed'));
-      cabin.position.set(0.65, 1.95, 0);
-      trawler.add(cabin);
-      const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.22, 1.88), mats.toon('#2b9eff'));
-      cabinRoof.position.set(0.65, 2.78, 0);
-      trawler.add(cabinRoof);
-      const windowGlass = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 0.55, 1.7),
-        mats.toon('#7ceeff', { emissive: '#00c8ff', emissiveIntensity: 0.4 }),
-      );
-      windowGlass.position.set(0.65, 2.2, 0);
-      trawler.add(windowGlass);
-      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 1.25, 10), mats.toon('#ffd836'));
-      stack.position.set(1.1, 3.4, 0);
-      trawler.add(stack);
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 3.6, 8), mats.toon('#8c532b'));
-      mast.position.set(-1.1, 2.8, 0);
-      trawler.add(mast);
-      const lifeRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.1, 8, 14), mats.toon('#ff5522'));
-      lifeRing.position.set(0.65, 1.55, 0.88);
-      trawler.add(lifeRing);
+      part(trawler, new THREE.BoxGeometry(4.52, 0.26, 2.24), mats.toon('#ff3b5c'), 0, 1.05);
+      part(trawler, new THREE.BoxGeometry(1.85, 1.55, 1.65), mats.toon('#fff8ed'), 0.65, 1.95, 0);
+      part(trawler, new THREE.BoxGeometry(2.15, 0.22, 1.88), mats.toon('#2b9eff'), 0.65, 2.78, 0);
+      part(trawler, new THREE.BoxGeometry(1.4, 0.55, 1.7), mats.toon('#7ceeff', { emissive: '#00c8ff', emissiveIntensity: 0.4 }), 0.65, 2.2, 0);
+      part(trawler, new THREE.CylinderGeometry(0.26, 0.3, 1.25, 10), mats.toon('#ffd836'), 1.1, 3.4, 0);
+      part(trawler, new THREE.CylinderGeometry(0.09, 0.12, 3.6, 8), mats.toon('#8c532b'), -1.1, 2.8, 0);
+      part(trawler, new THREE.TorusGeometry(0.32, 0.1, 8, 14), mats.toon('#ff5522'), 0.65, 1.55, 0.88);
       swayParts.push({ obj: trawler, phase: 0.7 });
       group.add(trawler);
 
       // HERO LANDMARK 3 (back-center): Striped Harbor Fish-Market Boathouse + Stacked Textured Cargo Crates!
       const stall = new THREE.Group();
       stall.position.set(0.2, 0, -15.4);
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.3, 2.4), mats.toon('#fff5e0'));
-      wall.position.y = 1.15;
-      stall.add(wall);
-      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.95, 0.75), mats.toon('#ffffff', { tex: 'pierWood' }));
-      counter.position.set(0, 0.55, 1.4);
-      stall.add(counter);
-      const awning = new THREE.Mesh(
-        new THREE.BoxGeometry(4.3, 0.52, 2.95),
-        mats.toon('#ffffff', { tex: 'carnivalTent' }),
-      );
-      awning.position.set(0, 2.45, 0.35);
-      awning.rotation.x = 0.16;
-      stall.add(awning);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(2.9, 1.45, 4), mats.toon('#2b6cb0'));
-      roof.rotation.y = Math.PI / 4;
-      roof.position.y = 3.35;
-      stall.add(roof);
+      part(stall, new THREE.BoxGeometry(3.8, 2.3, 2.4), mats.toon('#fff5e0'), 0, 1.15);
+      part(stall, new THREE.BoxGeometry(3.5, 0.95, 0.75), mats.toon('#ffffff', { tex: 'pierWood' }), 0, 0.55, 1.4);
+      part(stall, new THREE.BoxGeometry(4.3, 0.52, 2.95), mats.toon('#ffffff', { tex: 'carnivalTent' }), 0, 2.45, 0.35).rotation.x = 0.16;
+      part(stall, new THREE.ConeGeometry(2.9, 1.45, 4), mats.toon('#2b6cb0'), 0, 3.35).rotation.y = Math.PI / 4;
       group.add(stall);
 
-      // Ring of detailed crateWood cargo stacks, bobbing bell buoys & sailboats around the rest of the harbor!
+      // Ring of detailed crateWood cargo stacks & bobbing bell buoys around the rest of the harbor!
       const crateMat = mats.toon('#ffffff', { tex: 'crateWood' });
       placeRing(10, 15.2, (i) => {
         const g = new THREE.Group();
         if (i === 7 || i === 8) return g; // keep clear for hero Lighthouse/Market/Trawler back arc
         if (i % 2 === 0) {
           // Stacked stenciled harbor cargo crates + mooring barrel!
-          const c1 = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.3, 1.65), crateMat);
-          c1.position.set(-0.35, 0.65, 0);
-          g.add(c1);
-          const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.05, 1.25), crateMat);
-          c2.position.set(-0.2, 1.82, 0);
-          c2.rotation.y = 0.32;
-          g.add(c2);
-          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.2, 12), mats.toon('#8c4f24'));
-          barrel.position.set(1.0, 0.6, 0.45);
-          g.add(barrel);
+          part(g, new THREE.BoxGeometry(1.65, 1.3, 1.65), crateMat, -0.35, 0.65, 0);
+          part(g, new THREE.BoxGeometry(1.25, 1.05, 1.25), crateMat, -0.2, 1.82, 0).rotation.y = 0.32;
+          part(g, new THREE.CylinderGeometry(0.55, 0.55, 1.2, 12), mats.toon('#8c4f24'), 1.0, 0.6, 0.45);
         } else {
           // Bobbing red-and-white nautical bell buoy!
-          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.1, 0.55, 12), mats.toon('#e82e41'));
-          base.position.y = 0.3;
-          g.add(base);
-          const mid = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 1.15, 10), mats.toon('#ffffff'));
-          mid.position.y = 1.1;
-          g.add(mid);
-          const bell = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.55, 10), mats.toon('#ffd836'));
-          bell.position.y = 2.05;
-          g.add(bell);
-          const light = new THREE.Mesh(
-            new THREE.SphereGeometry(0.2, 8, 8),
-            mats.toon('#ffe033', { emissive: '#ffaa00', emissiveIntensity: 0.8 }),
-          );
-          light.position.y = 2.55;
-          g.add(light);
+          part(g, new THREE.CylinderGeometry(0.95, 1.1, 0.55, 12), mats.toon('#e82e41'), 0, 0.3);
+          part(g, new THREE.CylinderGeometry(0.55, 0.85, 1.15, 10), mats.toon('#ffffff'), 0, 1.1);
+          part(g, new THREE.ConeGeometry(0.42, 0.55, 10), mats.toon('#ffd836'), 0, 2.05);
+          part(g, new THREE.SphereGeometry(0.2, 8, 8), mats.toon('#ffe033', { emissive: '#ffaa00', emissiveIntensity: 0.8 }), 0, 2.55);
           swayParts.push({ obj: g, phase: i * 1.4 });
         }
         return g;
@@ -1629,29 +1275,17 @@ function buildLocaleScenery(
       placeRing(10, 14.5, (i) => {
         const g = new THREE.Group();
         if (i % 3 === 0) {
-          const seat = new THREE.Mesh(new THREE.BoxGeometry(3.3, 1.15, 1.65), mats.toon('#ff6b6b'));
-          seat.position.y = 0.58;
-          g.add(seat);
-          const back = new THREE.Mesh(new THREE.BoxGeometry(3.3, 1.85, 0.58), mats.toon('#e65252'));
-          back.position.set(0, 1.48, -0.55);
-          g.add(back);
+          part(g, new THREE.BoxGeometry(3.3, 1.15, 1.65), mats.toon('#ff6b6b'), 0, 0.58);
+          part(g, new THREE.BoxGeometry(3.3, 1.85, 0.58), mats.toon('#e65252'), 0, 1.48, -0.55);
         } else if (i % 3 === 1) {
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.65, 1.25, 12), mats.toon('#d96b38'));
-          pot.position.y = 0.62;
-          g.add(pot);
-          const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3, 1), mats.toon('#2ec469'));
-          bush.position.y = 2.15;
-          g.add(bush);
+          part(g, new THREE.CylinderGeometry(0.88, 0.65, 1.25, 12), mats.toon('#d96b38'), 0, 0.62);
+          const bush = part(g, new THREE.DodecahedronGeometry(1.3, 1), mats.toon('#2ec469'), 0, 2.15);
           swayParts.push({ obj: bush, phase: i });
         } else {
-          const shelf = new THREE.Mesh(new THREE.BoxGeometry(2.3, 3.7, 1.15), mats.toon('#9e6434'));
-          shelf.position.y = 1.85;
-          g.add(shelf);
+          part(g, new THREE.BoxGeometry(2.3, 3.7, 1.15), mats.toon('#9e6434'), 0, 1.85);
           const bookCols = ['#4cc9f0', '#ffd166', '#ff4d6d', '#80ed99'];
           for (let r = 0; r < 3; r++) {
-            const row = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.58, 0.88), mats.toon(bookCols[(i + r) % bookCols.length]!));
-            row.position.set(0, 0.9 + r * 1.0, 0.22);
-            g.add(row);
+            part(g, new THREE.BoxGeometry(1.9, 0.58, 0.88), mats.toon(bookCols[(i + r) % bookCols.length]!), 0, 0.9 + r * 1.0, 0.22);
           }
         }
         return g;
@@ -1661,27 +1295,15 @@ function buildLocaleScenery(
       {
         const pet = new THREE.Group();
         pet.position.set(-5.8, 0.06, -12.6);
-        const cushion = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.65, 0.42, 16), mats.toon('#2de2a6'));
-        cushion.position.y = 0.21;
-        pet.add(cushion);
-        const catBody = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 12), mats.toon('#ff8c2b'));
-        catBody.scale.set(1.15, 0.68, 0.92);
-        catBody.position.set(0, 0.72, 0);
-        pet.add(catBody);
-        const catHead = new THREE.Mesh(new THREE.SphereGeometry(0.54, 12, 10), mats.toon('#ff8c2b'));
-        catHead.position.set(0.76, 0.85, 0.28);
-        pet.add(catHead);
+        part(pet, new THREE.CylinderGeometry(1.55, 1.65, 0.42, 16), mats.toon('#2de2a6'), 0, 0.21);
+        part(pet, new THREE.SphereGeometry(0.95, 14, 12), mats.toon('#ff8c2b'), 0, 0.72, 0).scale.set(1.15, 0.68, 0.92);
+        part(pet, new THREE.SphereGeometry(0.54, 12, 10), mats.toon('#ff8c2b'), 0.76, 0.85, 0.28);
         for (const sz of [-0.22, 0.22]) {
-          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.32, 4), mats.toon('#e86812'));
-          ear.position.set(0.84, 1.38, 0.28 + sz);
-          pet.add(ear);
+          part(pet, new THREE.ConeGeometry(0.16, 0.32, 4), mats.toon('#e86812'), 0.84, 1.38, 0.28 + sz);
         }
         const tailPivot = new THREE.Group();
         tailPivot.position.set(-0.92, 0.65, -0.1);
-        const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.95, 6, 8), mats.toon('#e86812'));
-        tail.rotation.z = Math.PI / 3;
-        tail.position.set(-0.35, 0.25, 0);
-        tailPivot.add(tail);
+        part(tailPivot, new THREE.CapsuleGeometry(0.14, 0.95, 6, 8), mats.toon('#e86812'), -0.35, 0.25, 0).rotation.z = Math.PI / 3;
         swayParts.push({ obj: tailPivot, phase: 1.7 });
         pet.add(tailPivot);
         group.add(pet);
@@ -1707,35 +1329,13 @@ function buildLocaleScenery(
       placeRing(12, 14.3, (i) => {
         const g = new THREE.Group();
         if (i % 2 === 0) {
-          const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.65, 2.0, 8), mats.toon('#2b3042'));
-          stand.position.y = 1.0;
-          g.add(stand);
-          const cam = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.88, 1.65), mats.toon('#1f2333'));
-          cam.position.y = 2.3;
-          g.add(cam);
-          const lens = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.34, 0.28, 0.72, 12),
-            mats.toon('#66e0ff', { emissive: '#00b4ff', emissiveIntensity: 0.45 }),
-          );
-          lens.rotation.x = Math.PI / 2;
-          lens.position.set(0, 2.3, 1.02);
-          g.add(lens);
-          const tally = new THREE.Mesh(
-            new THREE.SphereGeometry(0.17, 8, 8),
-            mats.toon('#ff2442', { emissive: '#ff0022', emissiveIntensity: 0.9 }),
-          );
-          tally.position.set(0, 2.94, 0.42);
-          g.add(tally);
+          part(g, new THREE.CylinderGeometry(0.14, 0.65, 2.0, 8), mats.toon('#2b3042'), 0, 1.0);
+          part(g, new THREE.BoxGeometry(1.15, 0.88, 1.65), mats.toon('#1f2333'), 0, 2.3);
+          part(g, new THREE.CylinderGeometry(0.34, 0.28, 0.72, 12), mats.toon('#66e0ff', { emissive: '#00b4ff', emissiveIntensity: 0.45 }), 0, 2.3, 1.02).rotation.x = Math.PI / 2;
+          part(g, new THREE.SphereGeometry(0.17, 8, 8), mats.toon('#ff2442', { emissive: '#ff0022', emissiveIntensity: 0.9 }), 0, 2.94, 0.42);
         } else {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 2.85, 10), mats.toon('#ffd836'));
-          col.position.y = 1.42;
-          g.add(col);
-          const star = new THREE.Mesh(
-            new THREE.OctahedronGeometry(1.0, 0),
-            mats.toon('#ff3b8d', { emissive: '#ff1a6b', emissiveIntensity: 0.35 }),
-          );
-          star.position.y = 3.48;
-          g.add(star);
+          part(g, new THREE.CylinderGeometry(0.34, 0.5, 2.85, 10), mats.toon('#ffd836'), 0, 1.42);
+          const star = part(g, new THREE.OctahedronGeometry(1.0, 0), mats.toon('#ff3b8d', { emissive: '#ff1a6b', emissiveIntensity: 0.35 }), 0, 3.48);
           spinParts.push(star);
         }
         return g;
@@ -1745,19 +1345,14 @@ function buildLocaleScenery(
       {
         const sign = new THREE.Group();
         sign.position.set(0, 0, -12.6);
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.85, 0.65), mats.toon('#2b1548'));
-        frame.position.y = 2.65;
-        sign.add(frame);
+        part(sign, new THREE.BoxGeometry(7.8, 1.85, 0.65), mats.toon('#2b1548'), 0, 2.65);
         const neonMat = new THREE.MeshToonMaterial({ color: '#ffd836', emissive: '#ffaa00', emissiveIntensity: 0.85 });
         alertMats.push(neonMat);
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(7.1, 1.25, 0.72), neonMat);
-        panel.position.y = 2.65;
-        sign.add(panel);
+        part(sign, new THREE.BoxGeometry(7.1, 1.25, 0.72), neonMat, 0, 2.65);
         for (const sx of [-4.4, 4.4]) {
           const beamPivot = new THREE.Group();
           beamPivot.position.set(sx, 0.4, 0.4);
-          const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.85, 10), mats.toon('#1f2333'));
-          beamPivot.add(lamp);
+          part(beamPivot, new THREE.CylinderGeometry(0.42, 0.52, 0.85, 10), mats.toon('#1f2333'));
           const cone = new THREE.Mesh(
             new THREE.ConeGeometry(1.9, 7.5, 14, 1, true),
             beamMaterial('#fff3a0', 0.42),
@@ -1791,19 +1386,7 @@ function buildLocaleScenery(
     }
   }
 
-  group.traverse((c) => {
-    const m = c as THREE.Mesh;
-    if (m.isMesh && m.name !== 'trail') {
-      m.castShadow = true;
-      m.receiveShadow = true;
-    }
-  });
-  // Unify EVERY diorama prop with the exact same bold Katamari/arcade comic cel outline as the hero & enemies!
-  addToonOutlines(group, mats, 0.044, '#1b162e');
-  addInteriorBackdrop(group, locale, false, mats);
-
-  for (const c of crowds) group.add(c.group);
-  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds };
+  return finishScenery(s, locale, false, mats);
 }
 
 /** Foreground strip for the indoor side-view stages: a portrait screen pulls the camera back to fit the belt's
@@ -1925,56 +1508,32 @@ function addLinearForeground(group: THREE.Group, locale: LocaleId, mats: MatFact
 }
 
 /** Dedicated widescreen non-circular diorama staging for linear modes (Conveyor, Swamp Gator, Harbor Winch, Loading)! */
-function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
-  const group = new THREE.Group();
-  const spinParts: THREE.Object3D[] = [];
-  const swayParts: Array<{ obj: THREE.Object3D; phase: number }> = [];
-  const hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
-  const drifters: DrifterVignette[] = [];
-  const caustics: THREE.Mesh[] = [];
-  const alertMats: THREE.MeshToonMaterial[] = [];
+function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
+  const s = emptyScenery();
+  const { group, spinParts, swayParts, hopParts, drifters, alertMats, crowds } = s;
   /** Distant props added after the ink pass (no outline hulls: they're small on screen and would double draw calls). */
   const uninked: THREE.Object3D[] = [];
-  /** Instanced crowds (people.ts) ink themselves, so they join after the ink pass too. */
-  const crowds: Crowd[] = [];
 
   switch (locale) {
     case 'swamp': {
-      // Wide Bayou Riverbanks running horizontally across the back & front (NO circular turntable rim!)
+      // Wide Bayou Riverbanks running horizontally across the back & front
       const bankMat = mats.toon('#4f7a38');
       const mudMat = mats.toon('#5e4124');
       for (const [bz, depth] of [[-8.4, 9.2], [9.4, 7.0]] as const) {
-        const mud = new THREE.Mesh(new THREE.BoxGeometry(58, 0.55, depth + 0.6), mudMat);
-        mud.position.set(0, 0.08, bz);
-        group.add(mud);
-        const grass = new THREE.Mesh(new THREE.BoxGeometry(58, 0.35, depth), bankMat);
-        grass.position.set(0, 0.42, bz + (bz < 0 ? -0.35 : 0.35));
-        group.add(grass);
+        part(group, new THREE.BoxGeometry(58, 0.55, depth + 0.6), mudMat, 0, 0.08, bz);
+        part(group, new THREE.BoxGeometry(58, 0.35, depth), bankMat, 0, 0.42, bz + (bz < 0 ? -0.35 : 0.35));
       }
       const shack = new THREE.Group();
       shack.position.set(-7.2, 0.3, -7.8);
       for (const [sx, sz] of [[-1.6, -1.0], [1.6, -1.0], [-1.6, 1.0], [1.6, 1.0]] as const) {
-        const stilt = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 2.2, 7), mats.toon('#5c381c'));
-        stilt.position.set(sx, 1.0, sz);
-        shack.add(stilt);
+        part(shack, new THREE.CylinderGeometry(0.16, 0.18, 2.2, 7), mats.toon('#5c381c'), sx, 1.0, sz);
       }
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.4, 2.6), mats.toon('#8a5a32'));
-      cabin.position.y = 3.1;
-      shack.add(cabin);
-      const porch = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.25, 3.6), mats.toon('#6e4422'));
-      porch.position.set(0, 1.95, 0.45);
-      shack.add(porch);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.75, 4), mats.toon('#3d4e46'));
+      part(shack, new THREE.BoxGeometry(3.8, 2.4, 2.6), mats.toon('#8a5a32'), 0, 3.1);
+      part(shack, new THREE.BoxGeometry(4.2, 0.25, 3.6), mats.toon('#6e4422'), 0, 1.95, 0.45);
+      const roof = part(shack, new THREE.ConeGeometry(3.1, 1.75, 4), mats.toon('#3d4e46'), 0, 5.05);
       roof.rotation.y = Math.PI / 4;
       roof.scale.set(1.18, 1, 0.85);
-      roof.position.y = 5.05;
-      shack.add(roof);
-      const win = new THREE.Mesh(
-        new THREE.BoxGeometry(0.95, 0.9, 0.14),
-        mats.toon('#ffe97a', { emissive: '#ffaa00', emissiveIntensity: 0.72 }),
-      );
-      win.position.set(0.85, 3.25, 1.32);
-      shack.add(win);
+      part(shack, new THREE.BoxGeometry(0.95, 0.9, 0.14), mats.toon('#ffe97a', { emissive: '#ffaa00', emissiveIntensity: 0.72 }), 0.85, 3.25, 1.32);
       group.add(shack);
 
       // Cypress Trees with hanging Spanish moss along the north bank!
@@ -1982,18 +1541,10 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         const tree = new THREE.Group();
         tree.position.set(tx, 0.4, tz);
         tree.scale.setScalar(sc);
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.05, 3.8, 9), mats.toon('#5e3b22'));
-        trunk.position.y = 1.9;
-        tree.add(trunk);
-        const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(2.15, 1), mats.toon('#2fa857'));
-        canopy.scale.set(1.3, 0.78, 1.1);
-        canopy.position.y = 4.3;
-        tree.add(canopy);
+        part(tree, new THREE.CylinderGeometry(0.45, 1.05, 3.8, 9), mats.toon('#5e3b22'), 0, 1.9);
+        part(tree, new THREE.DodecahedronGeometry(2.15, 1), mats.toon('#2fa857'), 0, 4.3).scale.set(1.3, 0.78, 1.1);
         for (const mx of [-1.2, 0, 1.2]) {
-          const moss = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.45, 5), mats.toon('#9bd492'));
-          moss.rotation.x = Math.PI;
-          moss.position.set(mx, 3.05, 0.75);
-          tree.add(moss);
+          part(tree, new THREE.ConeGeometry(0.24, 1.45, 5), mats.toon('#9bd492'), mx, 3.05, 0.75).rotation.x = Math.PI;
         }
         group.add(tree);
       }
@@ -2003,12 +1554,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         const reeds = new THREE.Group();
         reeds.position.set(rx, 0.2, rz);
         for (const [cx, cz, h] of [[-0.4, 0.1, 2.2], [0.05, 0.2, 2.8], [0.45, -0.1, 2.1]] as const) {
-          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.09, h, 6), mats.toon('#3bbf4a'));
-          stem.position.set(cx, h / 2, cz);
-          reeds.add(stem);
-          const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.52, 5, 8), mats.toon('#703b1a'));
-          head.position.set(cx, h - 0.3, cz);
-          reeds.add(head);
+          part(reeds, new THREE.CylinderGeometry(0.065, 0.09, h, 6), mats.toon('#3bbf4a'), cx, h / 2, cz);
+          part(reeds, new THREE.CapsuleGeometry(0.16, 0.52, 5, 8), mats.toon('#703b1a'), cx, h - 0.3, cz);
         }
         swayParts.push({ obj: reeds, phase: rx * 0.5 });
         group.add(reeds);
@@ -2023,24 +1570,14 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         [-6.4, 4.4, 1.3, false],
         [1.4, 4.7, 1.15, false],
       ] as const) {
-        const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.1, 14, 1, false, 0.22, Math.PI * 1.82), mats.toon('#47d147'));
-        pad.position.set(px, 0.06, pz);
-        pad.rotation.y = px;
-        group.add(pad);
+        part(group, new THREE.CylinderGeometry(r, r, 0.1, 14, 1, false, 0.22, Math.PI * 1.82), mats.toon('#47d147'), px, 0.06, pz).rotation.y = px;
         if (hasFrog) {
           const frog = new THREE.Group();
           frog.position.set(px, 0.16, pz);
-          const fBody = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), mats.toon('#6ae632'));
-          fBody.scale.set(1.15, 0.78, 1.0);
-          fBody.position.y = 0.28;
-          frog.add(fBody);
+          part(frog, new THREE.SphereGeometry(0.46, 10, 8), mats.toon('#6ae632'), 0, 0.28).scale.set(1.15, 0.78, 1.0);
           for (const ex of [-0.22, 0.22]) {
-            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), mats.toon('#fffbe0'));
-            eye.position.set(ex, 0.62, 0.24);
-            frog.add(eye);
-            const pup = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mats.toon('#12121b'));
-            pup.position.set(ex, 0.64, 0.36);
-            frog.add(pup);
+            part(frog, new THREE.SphereGeometry(0.16, 8, 8), mats.toon('#fffbe0'), ex, 0.62, 0.24);
+            part(frog, new THREE.SphereGeometry(0.08, 6, 6), mats.toon('#12121b'), ex, 0.64, 0.36);
           }
           group.add(frog);
           hopParts.push({ obj: frog, baseY: 0.16, phase: px * 0.9 });
@@ -2050,43 +1587,22 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
 
     case 'harbor': {
-      // Wide Open Ocean on the left & horizon + Solid Timber Harbor Pier on the right (NO circular boardwalk!)
-      const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(22, 0.55, 14), mats.toon('#a87240'));
-      pierDeck.position.set(12.2, -0.05, 1.5);
-      group.add(pierDeck);
+      // Wide Open Ocean on the left & horizon + Solid Timber Harbor Pier on the right
+      part(group, new THREE.BoxGeometry(22, 0.55, 14), mats.toon('#a87240'), 12.2, -0.05, 1.5);
       // Horizontal plank seam rails + timber pilings along pier edge
       for (const pz of [-4.8, -2.0, 4.6, 7.2]) {
-        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 2.2, 10), mats.toon('#5e3b1e'));
-        piling.position.set(1.5, 0.65, pz);
-        group.add(piling);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.18, 10), mats.toon('#ffd836'));
-        cap.position.set(1.5, 1.75, pz);
-        group.add(cap);
+        part(group, new THREE.CylinderGeometry(0.32, 0.36, 2.2, 10), mats.toon('#5e3b1e'), 1.5, 0.65, pz);
+        part(group, new THREE.CylinderGeometry(0.35, 0.35, 0.18, 10), mats.toon('#ffd836'), 1.5, 1.75, pz);
       }
       // Red-and-White Striped Lighthouse on a rocky headland on the far back-left!
       const lh = new THREE.Group();
       lh.position.set(-10.5, 0, -9.2);
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), mats.toon('#6c7785'));
-      rock.scale.set(1.3, 0.45, 1.1);
-      rock.position.y = 0.4;
-      lh.add(rock);
+      part(lh, new THREE.DodecahedronGeometry(2.6, 1), mats.toon('#6c7785'), 0, 0.4).scale.set(1.3, 0.45, 1.1);
       for (let s = 0; s < 5; s++) {
-        const seg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.95 - s * 0.08, 1.05 - s * 0.08, 1.15, 14),
-          mats.toon(s % 2 === 0 ? '#e62e3d' : '#ffffff'),
-        );
-        seg.position.y = 1.2 + s * 1.12;
-        lh.add(seg);
+        part(lh, new THREE.CylinderGeometry(0.95 - s * 0.08, 1.05 - s * 0.08, 1.15, 14), mats.toon(s % 2 === 0 ? '#e62e3d' : '#ffffff'), 0, 1.2 + s * 1.12);
       }
-      const lantern = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.68, 0.68, 0.9, 12),
-        mats.toon('#fff599', { emissive: '#ffcc00', emissiveIntensity: 0.95 }),
-      );
-      lantern.position.y = 6.9;
-      lh.add(lantern);
-      const lhRoof = new THREE.Mesh(new THREE.ConeGeometry(0.86, 0.95, 12), mats.toon('#e62e3d'));
-      lhRoof.position.y = 7.75;
-      lh.add(lhRoof);
+      part(lh, new THREE.CylinderGeometry(0.68, 0.68, 0.9, 12), mats.toon('#fff599', { emissive: '#ffcc00', emissiveIntensity: 0.95 }), 0, 6.9);
+      part(lh, new THREE.ConeGeometry(0.86, 0.95, 12), mats.toon('#e62e3d'), 0, 7.75);
       const beam = new THREE.Mesh(
         new THREE.ConeGeometry(1.8, 7.5, 10, 1, true),
         beamMaterial('#fff7aa', 0.5),
@@ -2101,46 +1617,27 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       spinParts.push(beamPivot);
       group.add(lh);
 
-      // Bobbing Cartoon Red-and-White Fishing Trawler out in the open harbor!
       const boat = new THREE.Group();
       boat.position.set(-1.5, 0.35, -7.8);
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.2, 2.0), mats.toon('#1f4c8c'));
-      hull.position.y = 0.4;
-      boat.add(hull);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.28, 2.08), mats.toon('#ff334b'));
-      stripe.position.y = 0.85;
-      boat.add(stripe);
-      const wheelhouse = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.55, 1.55), mats.toon('#ffffff'));
-      wheelhouse.position.set(0.55, 1.65, 0);
-      boat.add(wheelhouse);
-      const cabinWin = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.62, 1.2), mats.toon('#66e0ff', { emissive: '#00b4ff', emissiveIntensity: 0.45 }));
-      cabinWin.position.set(0.55, 1.85, 0);
-      boat.add(cabinWin);
-      const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 1.2, 10), mats.toon('#ffd836'));
-      funnel.position.set(-0.9, 1.55, 0);
-      boat.add(funnel);
+      part(boat, new THREE.BoxGeometry(4.4, 1.2, 2.0), mats.toon('#1f4c8c'), 0, 0.4);
+      part(boat, new THREE.BoxGeometry(4.5, 0.28, 2.08), mats.toon('#ff334b'), 0, 0.85);
+      part(boat, new THREE.BoxGeometry(1.75, 1.55, 1.55), mats.toon('#ffffff'), 0.55, 1.65, 0);
+      part(boat, new THREE.BoxGeometry(1.82, 0.62, 1.2), mats.toon('#66e0ff', { emissive: '#00b4ff', emissiveIntensity: 0.45 }), 0.55, 1.85, 0);
+      part(boat, new THREE.CylinderGeometry(0.24, 0.3, 1.2, 10), mats.toon('#ffd836'), -0.9, 1.55, 0);
       swayParts.push({ obj: boat, phase: 0.8 });
       group.add(boat);
 
       // Harbor Fish Crates & Buoy Balls on the right pier!
       for (const [cx, cz] of [[7.8, -3.2], [9.4, -2.9], [8.5, 5.2]] as const) {
-        const crate = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.25, 1.45), mats.toon('#c48440'));
-        crate.position.set(cx, 0.85, cz);
-        crate.rotation.y = cx * 0.3;
-        group.add(crate);
+        part(group, new THREE.BoxGeometry(1.45, 1.25, 1.45), mats.toon('#c48440'), cx, 0.85, cz).rotation.y = cx * 0.3;
       }
 
       // 3 Gliding White Seagulls circling gently over the harbor!
       for (let gIdx = 0; gIdx < 3; gIdx++) {
         const gull = new THREE.Group();
-        const gb = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.45, 5, 8), mats.toon('#ffffff'));
-        gb.rotation.z = Math.PI / 2;
-        gull.add(gb);
+        part(gull, new THREE.CapsuleGeometry(0.14, 0.45, 5, 8), mats.toon('#ffffff')).rotation.z = Math.PI / 2;
         for (const sz of [-1, 1]) {
-          const wing = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.72), mats.toon('#f0f6ff'));
-          wing.position.set(0, 0.08, sz * 0.36);
-          wing.rotation.x = sz * -0.25;
-          gull.add(wing);
+          part(gull, new THREE.BoxGeometry(0.26, 0.05, 0.72), mats.toon('#f0f6ff'), 0, 0.08, sz * 0.36).rotation.x = sz * -0.25;
         }
         gull.position.set(0, 5.8 + gIdx * 0.65, -4);
         gull.userData.baseY = 5.8 + gIdx * 0.65;
@@ -2157,44 +1654,27 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
 
     case 'sawmill': {
-      // Straight Horizontal Split-Rail Ranch Fence + Red Alpine Timber Sawmill Barn + Mountain Horizon (NO circular fence!)
+      // Straight Horizontal Split-Rail Ranch Fence + Red Alpine Timber Sawmill Barn + Mountain Horizon
       for (let x = -18; x <= 18; x += 3.0) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.45, 7), mats.toon('#7a4824'));
-        post.position.set(x, 0.72, -5.6);
-        group.add(post);
+        part(group, new THREE.CylinderGeometry(0.16, 0.2, 1.45, 7), mats.toon('#7a4824'), x, 0.72, -5.6);
       }
       for (const ry of [0.55, 1.05]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(38, 0.14, 0.14), mats.toon('#9e5f2c'));
-        rail.position.set(0, ry, -5.6);
-        group.add(rail);
+        part(group, new THREE.BoxGeometry(38, 0.14, 0.14), mats.toon('#9e5f2c'), 0, ry, -5.6);
       }
       const barn = new THREE.Group();
       barn.position.set(-1.2, 0, -9.8);
-      const barnBody = new THREE.Mesh(new THREE.BoxGeometry(6.2, 3.6, 3.4), mats.toon('#d92b3a'));
-      barnBody.position.y = 1.8;
-      barn.add(barnBody);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.8, 2.4, 4), mats.toon('#59331c'));
+      part(barn, new THREE.BoxGeometry(6.2, 3.6, 3.4), mats.toon('#d92b3a'), 0, 1.8);
+      const roof = part(barn, new THREE.ConeGeometry(4.8, 2.4, 4), mats.toon('#59331c'), 0, 4.65);
       roof.rotation.y = Math.PI / 4;
       roof.scale.set(1.18, 1, 0.78);
-      roof.position.y = 4.65;
-      barn.add(roof);
-      const door = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.2, 0.16), mats.toon('#fff5e6'));
-      door.position.set(0, 1.1, 1.72);
-      barn.add(door);
-      const loftWin = new THREE.Mesh(
-        new THREE.BoxGeometry(1.15, 0.85, 0.16),
-        mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.45 }),
-      );
-      loftWin.position.set(0, 2.95, 1.72);
-      barn.add(loftWin);
+      part(barn, new THREE.BoxGeometry(2.1, 2.2, 0.16), mats.toon('#fff5e6'), 0, 1.1, 1.72);
+      part(barn, new THREE.BoxGeometry(1.15, 0.85, 0.16), mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.45 }), 0, 2.95, 1.72);
       const wheel = new THREE.Group();
       wheel.position.set(3.35, 1.9, 0.35);
       wheel.rotation.y = Math.PI / 2;
       wheel.add(new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.16, 8, 18), mats.toon('#9e5f2c')));
       for (let s = 0; s < 8; s++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.2, 0.18), mats.toon('#c48040'));
-        spoke.rotation.z = (s * Math.PI) / 4;
-        wheel.add(spoke);
+        part(wheel, new THREE.BoxGeometry(0.14, 3.2, 0.18), mats.toon('#c48040')).rotation.z = (s * Math.PI) / 4;
       }
       barn.add(wheel);
       spinParts.push(wheel);
@@ -2205,9 +1685,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       stack.position.set(8.6, 0, -4.1);
       for (let r = 0; r < 4; r++) {
         for (let c = 0; c < 3; c++) {
-          const plank = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.32, 0.48), mats.toon(r % 2 === 0 ? '#e3b270' : '#c9904c'));
-          plank.position.set(0, 0.22 + r * 0.36, (c - 1) * 0.56);
-          stack.add(plank);
+          part(stack, new THREE.BoxGeometry(3.4, 0.32, 0.48), mats.toon(r % 2 === 0 ? '#e3b270' : '#c9904c'), 0, 0.22 + r * 0.36, (c - 1) * 0.56);
         }
       }
       group.add(stack);
@@ -2216,13 +1694,9 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         const pine = new THREE.Group();
         pine.position.set(px, 0, pz);
         pine.scale.setScalar(sc);
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.2, 8), mats.toon('#6b3f20'));
-        trunk.position.y = 1.1;
-        pine.add(trunk);
+        part(pine, new THREE.CylinderGeometry(0.28, 0.42, 2.2, 8), mats.toon('#6b3f20'), 0, 1.1);
         for (let tier = 0; tier < 3; tier++) {
-          const cone = new THREE.Mesh(new THREE.ConeGeometry(1.75 - tier * 0.35, 2.1, 7), mats.toon('#238c4c'));
-          cone.position.y = 2.4 + tier * 1.25;
-          pine.add(cone);
+          part(pine, new THREE.ConeGeometry(1.75 - tier * 0.35, 2.1, 7), mats.toon('#238c4c'), 0, 2.4 + tier * 1.25);
         }
         group.add(pine);
       }
@@ -2231,12 +1705,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       for (const [mx, mz, mr, mh] of [[-14, -22, 6.5, 9.8], [-5, -24, 7.2, 11.4], [6.5, -23, 6.8, 10.6], [15, -22, 6.0, 9.2]] as const) {
         const mtn = new THREE.Group();
         mtn.position.set(mx, -0.2, mz);
-        const body = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mats.toon('#5e87a8'));
-        body.position.y = mh / 2;
-        mtn.add(body);
-        const snow = new THREE.Mesh(new THREE.ConeGeometry(mr * 0.36, mh * 0.36, 6), mats.toon('#ffffff'));
-        snow.position.y = mh * 0.82;
-        mtn.add(snow);
+        part(mtn, new THREE.ConeGeometry(mr, mh, 6), mats.toon('#5e87a8'), 0, mh / 2);
+        part(mtn, new THREE.ConeGeometry(mr * 0.36, mh * 0.36, 6), mats.toon('#ffffff'), 0, mh * 0.82);
         group.add(mtn);
       }
       break;
@@ -2244,53 +1714,28 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
 
     case 'office': {
       // Widescreen Corporate Cubicle Bullpen Corridor with Reactive Red-Alert CRT Monitors!
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(42, 5.4, 0.6), mats.toon('#cbd7e6'));
-      backWall.position.set(0, 2.7, -7.8);
-      group.add(backWall);
-      const baseboard = new THREE.Mesh(new THREE.BoxGeometry(42, 0.32, 0.72), mats.toon('#3b4e73'));
-      baseboard.position.set(0, 0.16, -7.75);
-      group.add(baseboard);
+      part(group, new THREE.BoxGeometry(42, 5.4, 0.6), mats.toon('#cbd7e6'), 0, 2.7, -7.8);
+      part(group, new THREE.BoxGeometry(42, 0.32, 0.72), mats.toon('#3b4e73'), 0, 0.16, -7.75);
       // Overhead glowing fluorescent ceiling strips
       for (const fx of [-8, 0, 8]) {
-        const light = new THREE.Mesh(
-          new THREE.BoxGeometry(4.6, 0.16, 0.55),
-          mats.toon('#ffffff', { emissive: '#d6f0ff', emissiveIntensity: 0.9 }),
-        );
-        light.position.set(fx, 5.2, -7.1);
-        group.add(light);
+        part(group, new THREE.BoxGeometry(4.6, 0.16, 0.55), mats.toon('#ffffff', { emissive: '#d6f0ff', emissiveIntensity: 0.9 }), fx, 5.2, -7.1);
       }
       // 4 Cubicle Workstations with reactive CRT Monitors (green spreadsheets -> flashing RED alert during BOSS AUDIT!!)
       for (const cx of [-9.2, -3.4, 2.4, 8.2]) {
         const cub = new THREE.Group();
         cub.position.set(cx, 0, -5.6);
-        const div = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.25, 3.2), mats.toon('#7d94b5'));
-        div.position.set(-2.6, 1.12, 0);
-        cub.add(div);
-        const desk = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 1.75), mats.toon('#d9c2a3'));
-        desk.position.set(0, 0.52, -0.4);
-        cub.add(desk);
-        const crt = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.96, 0.92), mats.toon('#e8e4d8'));
-        crt.position.set(0, 1.54, -0.5);
-        cub.add(crt);
+        part(cub, new THREE.BoxGeometry(0.18, 2.25, 3.2), mats.toon('#7d94b5'), -2.6, 1.12, 0);
+        part(cub, new THREE.BoxGeometry(3.4, 1.05, 1.75), mats.toon('#d9c2a3'), 0, 0.52, -0.4);
+        part(cub, new THREE.BoxGeometry(1.18, 0.96, 0.92), mats.toon('#e8e4d8'), 0, 1.54, -0.5);
         const screenMat = new THREE.MeshToonMaterial({ color: '#47ffa3', emissive: '#00d977', emissiveIntensity: 0.55 });
         alertMats.push(screenMat);
-        const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.7), screenMat);
-        screen.position.set(0, 1.54, -0.02);
-        cub.add(screen);
+        part(cub, new THREE.PlaneGeometry(0.92, 0.7), screenMat, 0, 1.54, -0.02);
         group.add(cub);
       }
-      // Office Water Cooler & Tall Filing Cabinet!
       const cooler = new THREE.Group();
       cooler.position.set(-12.6, 0, -5.4);
-      const cBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.85, 0.95), mats.toon('#eef3fa'));
-      cBase.position.y = 0.92;
-      cooler.add(cBase);
-      const jug = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.42, 1.05, 12),
-        mats.toon('#7ae6ff', { emissive: '#38c8ff', emissiveIntensity: 0.3, transparent: true, opacity: 0.78 }),
-      );
-      jug.position.y = 2.35;
-      cooler.add(jug);
+      part(cooler, new THREE.BoxGeometry(0.95, 1.85, 0.95), mats.toon('#eef3fa'), 0, 0.92);
+      part(cooler, new THREE.CylinderGeometry(0.42, 0.42, 1.05, 12), mats.toon('#7ae6ff', { emissive: '#38c8ff', emissiveIntensity: 0.3, transparent: true, opacity: 0.78 }), 0, 2.35);
       group.add(cooler);
       // Coworkers at their desks (backs to us, beside the CRT so the red-alert screens stay visible), on office chairs,
       // and two gossiping at the cooler.
@@ -2317,30 +1762,16 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
 
     case 'kitchen': {
       // Widescreen Restaurant Prep Kitchen Backsplash & Hanging Copper Pots (for grater_cheese)!
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(40, 5.4, 0.55), mats.toon('#fff6e5'));
-      wall.position.set(0, 2.7, -7.2);
-      group.add(wall);
-      const counter = new THREE.Mesh(new THREE.BoxGeometry(36, 1.5, 2.2), mats.toon('#d2dce8'));
-      counter.position.set(0, 0.75, -5.9);
-      group.add(counter);
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 22, 8), mats.toon('#525d73'));
-      rail.rotation.z = Math.PI / 2;
-      rail.position.set(0, 4.1, -6.65);
-      group.add(rail);
+      part(group, new THREE.BoxGeometry(40, 5.4, 0.55), mats.toon('#fff6e5'), 0, 2.7, -7.2);
+      part(group, new THREE.BoxGeometry(36, 1.5, 2.2), mats.toon('#d2dce8'), 0, 0.75, -5.9);
+      part(group, new THREE.CylinderGeometry(0.08, 0.08, 22, 8), mats.toon('#525d73'), 0, 4.1, -6.65).rotation.z = Math.PI / 2;
       for (const px of [-7.2, -3.6, 0, 3.6, 7.2]) {
-        const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.56, 0.2, 16), mats.toon('#e88a3c'));
-        pan.rotation.x = Math.PI / 2;
-        pan.position.set(px, 3.15, -6.58);
-        group.add(pan);
-        const hdl = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.85, 6), mats.toon('#343c4d'));
-        hdl.position.set(px, 3.85, -6.58);
-        group.add(hdl);
+        part(group, new THREE.CylinderGeometry(0.62, 0.56, 0.2, 16), mats.toon('#e88a3c'), px, 3.15, -6.58).rotation.x = Math.PI / 2;
+        part(group, new THREE.CylinderGeometry(0.06, 0.06, 0.85, 6), mats.toon('#343c4d'), px, 3.85, -6.58);
       }
       // Giant steaming restaurant pasta pot on the back-right!
       // Between the hanging pans and clear of the top-right counter.
-      const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.96, 1.25, 18), mats.toon('#d8e4f2'));
-      pot.position.set(5.4, 2.12, -5.8);
-      group.add(pot);
+      part(group, new THREE.CylinderGeometry(1.0, 0.96, 1.25, 18), mats.toon('#d8e4f2'), 5.4, 2.12, -5.8);
       // Line cooks in chef hats behind the counter (it hides their legs), watching the grater.
       {
         const seats: CrowdSeat[] = [];
@@ -2354,92 +1785,51 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
 
     case 'laundry': {
       // Pastel Sunlit Laundromat: mint tiled back wall, row of stacked front-load washers, oversized detergent jugs & colorful clothesline!
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(42, 6.4, 0.55), mats.toon('#e8fbff'));
-      wall.position.set(0, 3.2, -7.8);
-      group.add(wall);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(42, 0.55, 0.62), mats.toon('#66e0ff'));
-      stripe.position.set(0, 2.2, -7.75);
-      group.add(stripe);
+      part(group, new THREE.BoxGeometry(42, 6.4, 0.55), mats.toon('#e8fbff'), 0, 3.2, -7.8);
+      part(group, new THREE.BoxGeometry(42, 0.55, 0.62), mats.toon('#66e0ff'), 0, 2.2, -7.75);
       for (const wx of [-9.6, -5.2, -0.8, 3.6, 8.0]) {
         const cab = new THREE.Group();
         cab.position.set(wx, 0, -6.2);
-        const box = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 2.1), mats.toon('#ffffff'));
-        box.position.y = 1.7;
-        cab.add(box);
-        const top = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.52, 2.15), mats.toon('#8cecff'));
-        top.position.y = 3.25;
-        cab.add(top);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.14, 8, 18), mats.toon('#c8d9eb'));
-        ring.position.set(0, 1.55, 1.06);
-        cab.add(ring);
-        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.82, 16), mats.toon('#44a8e8'));
-        glass.position.set(0, 1.55, 1.04);
-        cab.add(glass);
-        // Giant colorful detergent jug perched on top of every other washer!
+        part(cab, new THREE.BoxGeometry(2.8, 3.4, 2.1), mats.toon('#ffffff'), 0, 1.7);
+        part(cab, new THREE.BoxGeometry(2.86, 0.52, 2.15), mats.toon('#8cecff'), 0, 3.25);
+        part(cab, new THREE.TorusGeometry(0.88, 0.14, 8, 18), mats.toon('#c8d9eb'), 0, 1.55, 1.06);
+        part(cab, new THREE.CircleGeometry(0.82, 16), mats.toon('#44a8e8'), 0, 1.55, 1.04);
+        // Giant colorful detergent jug perched on top of most washers!
         if (Math.abs(wx) > 2) {
-          const jug = new THREE.Mesh(
-            new THREE.BoxGeometry(0.68, 0.95, 0.48),
-            mats.toon(wx < 0 ? '#ff6b35' : '#39d98a'),
-          );
-          jug.position.set(0.65, 3.98, 0);
-          cab.add(jug);
+          part(cab, new THREE.BoxGeometry(0.68, 0.95, 0.48), mats.toon(wx < 0 ? '#ff6b35' : '#39d98a'), 0.65, 3.98, 0);
         }
         group.add(cab);
       }
       // Swaying overhead clothesline strung with pastel tees & socks!
-      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 26, 6), mats.toon('#ffffff'));
-      line.rotation.z = Math.PI / 2;
-      line.position.set(0, 5.5, -5.6);
-      group.add(line);
+      part(group, new THREE.CylinderGeometry(0.035, 0.035, 26, 6), mats.toon('#ffffff'), 0, 5.5, -5.6).rotation.z = Math.PI / 2;
       const shirtCols = ['#ff5ea8', '#ffd836', '#4de6ff', '#78f08a', '#c75bff'];
       for (let i = 0; i < 7; i++) {
-        const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.14), mats.toon(shirtCols[i % shirtCols.length]!));
-        cloth.position.set(-9 + i * 3.0, 4.82, -5.6);
-        group.add(cloth);
+        const cloth = part(group, new THREE.BoxGeometry(1.15, 1.35, 0.14), mats.toon(shirtCols[i % shirtCols.length]!), -9 + i * 3.0, 4.82, -5.6);
         swayParts.push({ obj: cloth, phase: i * 0.9 });
       }
       break;
     }
 
     case 'lounge': {
-      // Warm Retro Hi-Fi Vinyl Lounge: walnut paneling, glowing neon equalizer bars, vinyl shelves & groovy lava lamps!
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(42, 6.8, 0.55), mats.toon('#3d2247'));
-      wall.position.set(0, 3.4, -7.8);
-      group.add(wall);
-      const wainscot = new THREE.Mesh(new THREE.BoxGeometry(42, 2.2, 0.65), mats.toon('#7d4623'));
-      wainscot.position.set(0, 1.1, -7.75);
-      group.add(wainscot);
+      // Warm Retro Hi-Fi Vinyl Lounge: walnut paneling, glowing neon equalizer bars!
+      part(group, new THREE.BoxGeometry(42, 6.8, 0.55), mats.toon('#3d2247'), 0, 3.4, -7.8);
+      part(group, new THREE.BoxGeometry(42, 2.2, 0.65), mats.toon('#7d4623'), 0, 1.1, -7.75);
       // Glowing Neon Equalizer Columns across the back wall!
       const eqCols = ['#ff3b8d', '#ff9436', '#ffd836', '#39ff7a', '#00f0ff', '#c75bff'];
       for (let i = 0; i < 9; i++) {
         const col = eqCols[i % eqCols.length]!;
         const barH = 1.6 + (i % 3) * 0.95;
-        const bar = new THREE.Mesh(
-          new THREE.BoxGeometry(0.95, barH, 0.45),
-          mats.toon(col, { emissive: col, emissiveIntensity: 0.68 }),
-        );
-        bar.position.set(-8 + i * 2.0, 2.4 + barH * 0.5, -7.2);
-        group.add(bar);
+        const bar = part(group, new THREE.BoxGeometry(0.95, barH, 0.45), mats.toon(col, { emissive: col, emissiveIntensity: 0.68 }), -8 + i * 2.0, 2.4 + barH * 0.5, -7.2);
         hopParts.push({ obj: bar, baseY: 2.4 + barH * 0.5, phase: i * 0.7 });
       }
-      // Record Crates + Tall Retro Hi-Fi Speakers flanking left & right!
+      // Tall Retro Hi-Fi Speakers flanking left & right!
       for (const sx of [-11.4, 11.4]) {
         const spk = new THREE.Group();
         spk.position.set(sx, 0, -5.8);
-        const cab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 4.6, 1.9), mats.toon('#63371c'));
-        cab.position.y = 2.3;
-        spk.add(cab);
+        part(spk, new THREE.BoxGeometry(2.4, 4.6, 1.9), mats.toon('#63371c'), 0, 2.3);
         for (const [wy, wr] of [[1.45, 0.85], [3.25, 0.55]] as const) {
-          const cone = new THREE.Mesh(new THREE.CylinderGeometry(wr, wr * 0.72, 0.18, 16), mats.toon('#1c1b29'));
-          cone.rotation.x = Math.PI / 2;
-          cone.position.set(0, wy, 0.96);
-          spk.add(cone);
-          const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(wr, 0.08, 8, 18),
-            mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.45 }),
-          );
-          ring.position.set(0, wy, 1.02);
-          spk.add(ring);
+          part(spk, new THREE.CylinderGeometry(wr, wr * 0.72, 0.18, 16), mats.toon('#1c1b29'), 0, wy, 0.96).rotation.x = Math.PI / 2;
+          part(spk, new THREE.TorusGeometry(wr, 0.08, 8, 18), mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.45 }), 0, wy, 1.02);
         }
         group.add(spk);
       }
@@ -2456,24 +1846,15 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         ball.userData.spinAxis = 'y';
         group.add(ball);
         spinParts.push(ball);
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 4), mats.toon('#1c1b29'));
-        cord.position.set(0, 7.2, -5.2);
-        group.add(cord);
+        part(group, new THREE.CylinderGeometry(0.03, 0.03, 1.2, 4), mats.toon('#1c1b29'), 0, 7.2, -5.2);
       }
       break;
     }
 
     case 'factory': {
       // Industrial Cartoon Toy Factory Floor: hazard-stripe back wall, giant overhead spinning gears, steam pipes & Rival spotlight!
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(44, 7.2, 0.6), mats.toon('#333d54'));
-      wall.position.set(0, 3.6, -7.8);
-      group.add(wall);
-      const stripeBand = new THREE.Mesh(
-        new THREE.BoxGeometry(44, 0.72, 0.68),
-        mats.toon('#ffffff', { tex: 'hazardStripe' }),
-      );
-      stripeBand.position.set(0, 0.55, -7.74);
-      group.add(stripeBand);
+      part(group, new THREE.BoxGeometry(44, 7.2, 0.6), mats.toon('#333d54'), 0, 3.6, -7.8);
+      part(group, new THREE.BoxGeometry(44, 0.72, 0.68), mats.toon('#ffffff', { tex: 'hazardStripe' }), 0, 0.55, -7.74);
       // Giant Spinning Overhead Factory Gear Wheels along the back wall!
       for (const [gx, gy, gr, col] of [
         [-9.2, 4.6, 1.85, '#ffd836'],
@@ -2496,10 +1877,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         spinParts.push(gear);
       }
       // Overhead Industrial Steam Pipes + Glowing Overhead Spotlight over the Rival Arena on the right!
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 34, 12), mats.toon('#6c7a96'));
-      pipe.rotation.z = Math.PI / 2;
-      pipe.position.set(0, 6.3, -6.5);
-      group.add(pipe);
+      part(group, new THREE.CylinderGeometry(0.35, 0.35, 34, 12), mats.toon('#6c7a96'), 0, 6.3, -6.5).rotation.z = Math.PI / 2;
       const spotCone = new THREE.Mesh(
         new THREE.ConeGeometry(2.7, 6.2, 16, 1, true),
         beamMaterial('#ff6688', 0.34),
@@ -2516,18 +1894,11 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       // Tall enough that the tent never runs out above the shot (the plate stack grows the camera's framing).
       for (let i = 0; i < 15; i++) {
         const x = -21 + i * 3.0;
-        const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(2.96, 28, 0.55),
-          mats.toon(i % 2 === 0 ? '#d91e3b' : '#fff5e0'),
-        );
-        stripe.position.set(x, 14, -7.8);
-        group.add(stripe);
+        part(group, new THREE.BoxGeometry(2.96, 28, 0.55), mats.toon(i % 2 === 0 ? '#d91e3b' : '#fff5e0'), x, 14, -7.8);
       }
-      // Gold scalloped valance where the old tent wall topped out, and a second one higher up the canvas.
+      // Two gold scalloped valances up the canvas.
       for (const vy of [9.3, 16.5]) {
-        const band = new THREE.Mesh(new THREE.BoxGeometry(46, 0.55, 0.3), mats.toon('#ffd836'));
-        band.position.set(0, vy, -7.4);
-        group.add(band);
+        part(group, new THREE.BoxGeometry(46, 0.55, 0.3), mats.toon('#ffd836'), 0, vy, -7.4);
         for (let i = 0; i < 30; i++) {
           const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.24, 14, 1, false, Math.PI / 2, Math.PI), mats.toon(i % 2 ? '#ffd836' : '#ff3b7d'));
           sc.rotation.x = Math.PI / 2;
@@ -2540,14 +1911,9 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         const swing = new THREE.Group();
         swing.position.set(tx, 15.6, -6.2);
         for (const sx of [-0.8, 0.8]) {
-          const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 3.4, 6), mats.toon('#fff5e0'));
-          rope.position.set(sx, -1.7, 0);
-          swing.add(rope);
+          part(swing, new THREE.CylinderGeometry(0.04, 0.04, 3.4, 6), mats.toon('#fff5e0'), sx, -1.7, 0);
         }
-        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.8, 8), mats.toon('#ffd836'));
-        bar.rotation.z = Math.PI / 2;
-        bar.position.y = -3.4;
-        swing.add(bar);
+        part(swing, new THREE.CylinderGeometry(0.1, 0.1, 1.8, 8), mats.toon('#ffd836'), 0, -3.4).rotation.z = Math.PI / 2;
         group.add(swing);
         swayParts.push({ obj: swing, phase: tx * 0.3 });
       }
@@ -2556,10 +1922,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       for (let i = 0; i < 11; i++) {
         const px = -11 + i * 2.2;
         const py = 6.2 - Math.cos((i - 5) * 0.25) * 0.85;
-        const flag = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.05, 3), mats.toon(pennantCols[i % pennantCols.length]!));
+        const flag = part(group, new THREE.ConeGeometry(0.55, 1.05, 3), mats.toon(pennantCols[i % pennantCols.length]!), px, py, -5.6);
         flag.rotation.z = Math.PI;
-        flag.position.set(px, py, -5.6);
-        group.add(flag);
         swayParts.push({ obj: flag, phase: i * 0.65 });
       }
       const spot = new THREE.Mesh(
@@ -2608,40 +1972,26 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       // Sunlit Carnival Slingshot Shooting Range: striped fairground fence, spinning giant bullseyes & red-white tents!
       for (let i = 0; i < 10; i++) {
         const x = -13.5 + i * 3.0;
-        const panel = new THREE.Mesh(
-          new THREE.BoxGeometry(2.8, 2.2, 0.35),
-          mats.toon(i % 2 === 0 ? '#ff3b5c' : '#fff6e0'),
-        );
-        panel.position.set(x, 1.1, -6.2);
-        group.add(panel);
+        part(group, new THREE.BoxGeometry(2.8, 2.2, 0.35), mats.toon(i % 2 === 0 ? '#ff3b5c' : '#fff6e0'), x, 1.1, -6.2);
       }
       // 3 Giant Spinning Carnival Bullseye Targets along the back horizon!
       for (const [tx, ty] of [[-7.2, 4.4], [0.2, 4.8], [7.6, 4.4]] as const) {
         const tgt = new THREE.Group();
         tgt.position.set(tx, ty, -6.8);
         for (const [r, c, z] of [[1.6, '#ff2442', 0], [1.1, '#ffffff', 0.08], [0.55, '#ffd836', 0.16]] as const) {
-          const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.16, 20), mats.toon(c));
-          disc.rotation.x = Math.PI / 2;
-          disc.position.z = z;
-          tgt.add(disc);
+          part(tgt, new THREE.CylinderGeometry(r, r, 0.16, 20), mats.toon(c), 0, 0, z).rotation.x = Math.PI / 2;
         }
         group.add(tgt);
         spinParts.push(tgt);
-        // A striped pole holding each target up (they used to float).
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, ty, 8), mats.toon('#fff6e0'));
-        pole.position.set(tx, ty / 2, -7.05);
-        group.add(pole);
+        // A striped pole holding each target up.
+        part(group, new THREE.CylinderGeometry(0.16, 0.2, ty, 8), mats.toon('#fff6e0'), tx, ty / 2, -7.05);
       }
       // Classic Carnival Tent Pavilions on the far left & right!
       for (const sx of [-12.2, 12.2]) {
         const tent = new THREE.Group();
         tent.position.set(sx, 0, -8.5);
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 3.2, 10), mats.toon('#fff5e0'));
-        body.position.y = 1.6;
-        tent.add(body);
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(3.0, 2.4, 10), mats.toon('#ff2442'));
-        roof.position.y = 4.3;
-        tent.add(roof);
+        part(tent, new THREE.CylinderGeometry(2.4, 2.6, 3.2, 10), mats.toon('#fff5e0'), 0, 1.6);
+        part(tent, new THREE.ConeGeometry(3.0, 2.4, 10), mats.toon('#ff2442'), 0, 4.3);
         group.add(tent);
       }
       // Fairgoers lined up along the fence, bunting along its top, and hay bales and flower tubs out front.
@@ -2670,13 +2020,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         }
         group.add(new THREE.Mesh(mergeGeometries(hay)!, mats.toon('#f2c94c')));
         for (const [fx, fz, col] of [[-3.2, 5.4, '#ff3b7d'], [3.4, 5.6, '#ffd836'], [-9.4, 4.2, '#c75bff'], [10.0, 4.4, '#ff8822']] as const) {
-          const tub = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.4, 0.55, 10), mats.toon('#b07a45'));
-          tub.position.set(fx, 0.28, fz);
-          group.add(tub);
-          const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), mats.toon(col));
-          bloom.scale.set(1, 0.7, 1);
-          bloom.position.set(fx, 0.75, fz);
-          group.add(bloom);
+          part(group, new THREE.CylinderGeometry(0.5, 0.4, 0.55, 10), mats.toon('#b07a45'), fx, 0.28, fz);
+          part(group, new THREE.SphereGeometry(0.55, 10, 8), mats.toon(col), fx, 0.75, fz).scale.set(1, 0.7, 1);
         }
       }
       break;
@@ -2689,53 +2034,34 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       const building = (x: number, z: number, w: number, h: number, d: number, col: string, opts: { awning?: string; tank?: boolean; ac?: boolean; antenna?: boolean; far?: boolean } = {}) => {
         const b = new THREE.Group();
         b.position.set(x, 0, z);
-        const body = new THREE.Mesh(tileUV(new THREE.BoxGeometry(w, h, d), Math.max(1, Math.round(w / 1.3)), Math.max(1, Math.round(h / 1.6))), winMat(col));
-        body.position.y = h / 2;
-        b.add(body);
+        part(b, tileUV(new THREE.BoxGeometry(w, h, d), Math.max(1, Math.round(w / 1.3)), Math.max(1, Math.round(h / 1.6))), winMat(col), 0, h / 2);
         // Parapet slab (also covers the windows the UV tiling would put on the roof).
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.4, d + 0.3), mats.toon('#f4efe6'));
-        roof.position.y = h + 0.2;
-        b.add(roof);
+        part(b, new THREE.BoxGeometry(w + 0.3, 0.4, d + 0.3), mats.toon('#f4efe6'), 0, h + 0.2);
         if (opts.awning) {
           // Striped shopfront: glass window + a slanted awning over it.
           const shop = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 1.5, 0.12), mats.toon('#bfe9ff', { emissive: '#9fdcff', emissiveIntensity: 0.3 }));
           shop.position.set(0, 1.05, d / 2 + 0.07);
           b.add(shop);
-          const aw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.14, 1.1), mats.toon(opts.awning));
-          aw.rotation.x = 0.38;
-          aw.position.set(0, 2.15, d / 2 + 0.45);
-          b.add(aw);
+          part(b, new THREE.BoxGeometry(w * 0.86, 0.14, 1.1), mats.toon(opts.awning), 0, 2.15, d / 2 + 0.45).rotation.x = 0.38;
         }
         if (opts.tank) {
           const tank = new THREE.Group();
           tank.position.set(w * 0.22, h + 0.4, 0);
           for (const [lx, lz] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]] as const) {
-            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), mats.toon('#6b3f20'));
-            leg.position.set(lx, 0.45, lz);
-            tank.add(leg);
+            part(tank, new THREE.BoxGeometry(0.1, 0.9, 0.1), mats.toon('#6b3f20'), lx, 0.45, lz);
           }
-          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.2, 12), mats.toon('#b9783f'));
-          barrel.position.y = 1.5;
-          tank.add(barrel);
-          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.5, 12), mats.toon('#6b3f20'));
-          cap.position.y = 2.35;
-          tank.add(cap);
+          part(tank, new THREE.CylinderGeometry(0.62, 0.62, 1.2, 12), mats.toon('#b9783f'), 0, 1.5);
+          part(tank, new THREE.ConeGeometry(0.7, 0.5, 12), mats.toon('#6b3f20'), 0, 2.35);
           b.add(tank);
         }
         if (opts.ac) {
           for (const ax of [-0.25, 0.2]) {
-            const ac = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.6), mats.toon('#c9d3e3'));
-            ac.position.set(w * ax, h + 0.65, -d * 0.15);
-            b.add(ac);
+            part(b, new THREE.BoxGeometry(0.7, 0.5, 0.6), mats.toon('#c9d3e3'), w * ax, h + 0.65, -d * 0.15);
           }
         }
         if (opts.antenna) {
-          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 3.2, 6), mats.toon('#c9d3e3'));
-          mast.position.y = h + 2.0;
-          b.add(mast);
-          const tip = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#ff2442', { emissive: '#ff0000', emissiveIntensity: 0.8 }));
-          tip.position.y = h + 3.65;
-          b.add(tip);
+          part(b, new THREE.CylinderGeometry(0.06, 0.12, 3.2, 6), mats.toon('#c9d3e3'), 0, h + 2.0);
+          part(b, new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#ff2442', { emissive: '#ff0000', emissiveIntensity: 0.8 }), 0, h + 3.65);
         }
         if (opts.far) uninked.push(b);
         else group.add(b);
@@ -2758,48 +2084,29 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       }
       // Street furniture on the back sidewalk: lamp posts and trees in planters.
       for (const lx of [-13.2, 3.6, 10.6, 17.4]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 4.4, 8), mats.toon('#394257'));
-        pole.position.set(lx, 2.2, -6.5);
-        group.add(pole);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.12), mats.toon('#394257'));
-        arm.position.set(lx + 0.4, 4.35, -6.5);
-        group.add(arm);
+        part(group, new THREE.CylinderGeometry(0.1, 0.14, 4.4, 8), mats.toon('#394257'), lx, 2.2, -6.5);
+        part(group, new THREE.BoxGeometry(0.9, 0.12, 0.12), mats.toon('#394257'), lx + 0.4, 4.35, -6.5);
         const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), mats.toon('#fff599', { emissive: '#ffdf6b', emissiveIntensity: 0.7 }));
         lamp.position.set(lx + 0.8, 4.2, -6.5);
         group.add(lamp);
       }
       for (const tx of [0.4, 7.1, 14.0]) {
-        const planter = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 1.2), mats.toon('#b9783f'));
-        planter.position.set(tx, 0.3, -6.4);
-        group.add(planter);
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.4, 8), mats.toon('#8c532b'));
-        trunk.position.set(tx, 1.3, -6.4);
-        group.add(trunk);
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(1.0, 12, 10), mats.toon('#35cc5c'));
-        crown.position.set(tx, 2.5, -6.4);
-        group.add(crown);
+        part(group, new THREE.BoxGeometry(1.2, 0.6, 1.2), mats.toon('#b9783f'), tx, 0.3, -6.4);
+        part(group, new THREE.CylinderGeometry(0.12, 0.16, 1.4, 8), mats.toon('#8c532b'), tx, 1.3, -6.4);
+        const crown = part(group, new THREE.SphereGeometry(1.0, 12, 10), mats.toon('#35cc5c'), tx, 2.5, -6.4);
         swayParts.push({ obj: crown, phase: tx });
       }
       // Parked cars at the far curb (a yellow taxi among them).
       for (const [cx, col] of [[9.2, '#ffd026'], [14.8, '#ff6b8b'], [20.4, '#70d6ff']] as const) {
         const car = new THREE.Group();
         car.position.set(cx, 0, -4.4);
-        const bodyC = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.8, 1.5), mats.toon(col));
-        bodyC.position.y = 0.65;
-        car.add(bodyC);
-        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.7, 1.36), mats.toon('#bfe9ff', { emissive: '#9fdcff', emissiveIntensity: 0.25 }));
-        cabin.position.set(-0.15, 1.35, 0);
-        car.add(cabin);
+        part(car, new THREE.BoxGeometry(3.0, 0.8, 1.5), mats.toon(col), 0, 0.65);
+        part(car, new THREE.BoxGeometry(1.7, 0.7, 1.36), mats.toon('#bfe9ff', { emissive: '#9fdcff', emissiveIntensity: 0.25 }), -0.15, 1.35, 0);
         if (col === '#ffd026') {
-          const sign = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.25, 0.3), mats.toon('#ffffff'));
-          sign.position.set(-0.15, 1.85, 0);
-          car.add(sign);
+          part(car, new THREE.BoxGeometry(0.6, 0.25, 0.3), mats.toon('#ffffff'), -0.15, 1.85, 0);
         }
         for (const [wx, wz] of [[-0.95, 0.76], [0.95, 0.76], [-0.95, -0.76], [0.95, -0.76]] as const) {
-          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12), mats.toon('#1c1b29'));
-          wheel.rotation.x = Math.PI / 2;
-          wheel.position.set(wx, 0.34, wz);
-          car.add(wheel);
+          part(car, new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12), mats.toon('#1c1b29'), wx, 0.34, wz).rotation.x = Math.PI / 2;
         }
         group.add(car);
       }
@@ -2807,21 +2114,12 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       {
         const cart = new THREE.Group();
         cart.position.set(5.4, 0, -5.9);
-        const box = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.0, 0.9), mats.toon('#e8f2ff'));
-        box.position.y = 0.85;
-        cart.add(box);
+        part(cart, new THREE.BoxGeometry(1.8, 1.0, 0.9), mats.toon('#e8f2ff'), 0, 0.85);
         for (const wx of [-0.6, 0.6]) {
-          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 12), mats.toon('#1c1b29'));
-          wheel.rotation.x = Math.PI / 2;
-          wheel.position.set(wx, 0.3, 0.5);
-          cart.add(wheel);
+          part(cart, new THREE.CylinderGeometry(0.3, 0.3, 0.12, 12), mats.toon('#1c1b29'), wx, 0.3, 0.5).rotation.x = Math.PI / 2;
         }
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6), mats.toon('#c9d3e3'));
-        pole.position.y = 2.1;
-        cart.add(pole);
-        const umbrella = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.6, 8), mats.toon('#ff3b5c'));
-        umbrella.position.y = 3.0;
-        cart.add(umbrella);
+        part(cart, new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6), mats.toon('#c9d3e3'), 0, 2.1);
+        part(cart, new THREE.ConeGeometry(1.3, 0.6, 8), mats.toon('#ff3b5c'), 0, 3.0);
         group.add(cart);
       }
       // Onlookers on the sidewalk craning up at the piano (instanced: people.ts); they cheer each delivered floor.
@@ -2838,9 +2136,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       }
       crowds.push(buildCrowd(mats, onlookers, 7));
       // Classic red fire hydrant on the sidewalk right!
-      const hydrant = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.95, 10), mats.toon('#ff2442'));
-      hydrant.position.set(6.4, 0.48, -1.6);
-      group.add(hydrant);
+      part(group, new THREE.CylinderGeometry(0.26, 0.3, 0.95, 10), mats.toon('#ff2442'), 6.4, 0.48, -1.6);
       break;
     }
 
@@ -2856,9 +2152,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         }
         pts.push(new THREE.Vector2(120, baseY));
         const geo = new THREE.ShapeGeometry(new THREE.Shape(pts));
-        const m = new THREE.Mesh(geo, mats.toon(color));
-        m.position.z = z;
-        group.add(m);
+        part(group, geo, mats.toon(color), 0, 0, z);
         if (snowAbove !== undefined) {
           // Snow on every crest above `snowAbove`: a second silhouette clipped to the crests (offset slightly forward).
           for (let i = 1; i < pts.length - 2; i++) {
@@ -2870,12 +2164,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
               const sa = new THREE.Vector2().lerpVectors(b, a, drop / Math.max(0.01, b.y - a.y));
               const sc = new THREE.Vector2().lerpVectors(b, c, drop / Math.max(0.01, b.y - c.y));
               const mid = new THREE.Vector2(b.x, b.y - drop * 0.55);
-              const cap = new THREE.Mesh(
-                new THREE.ShapeGeometry(new THREE.Shape([sa, new THREE.Vector2((sa.x + mid.x) / 2, mid.y - drop * 0.25), mid, new THREE.Vector2((sc.x + mid.x) / 2, mid.y + drop * 0.1), sc, b])),
-                mats.toon('#ffffff'),
-              );
-              cap.position.z = z + 0.05;
-              group.add(cap);
+              part(group, new THREE.ShapeGeometry(new THREE.Shape([sa, new THREE.Vector2((sa.x + mid.x) / 2, mid.y - drop * 0.25), mid, new THREE.Vector2((sc.x + mid.x) / 2, mid.y + drop * 0.1), sc, b])), mats.toon('#ffffff'), 0, 0, z + 0.05);
             }
           }
         }
@@ -2891,10 +2180,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         for (const [ox, oz, sr, sh] of [[0, 0, 1, 1], [-0.55, 0.15, 0.68, 0.62], [0.6, 0.1, 0.62, 0.55]] as const) {
           const r = mr * sr;
           const h = (top + 30) * sh;
-          const body = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mats.toon('#8aa6cc'));
-          body.position.set(ox * mr, -(top + 30) + h / 2 - (1 - sh) * 4, oz * mr);
+          const body = part(mtn, new THREE.ConeGeometry(r, h, 6), mats.toon('#8aa6cc'), ox * mr, -(top + 30) + h / 2 - (1 - sh) * 4, oz * mr);
           body.rotation.y = ox * 1.3;
-          mtn.add(body);
           const snow = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.34, 6), mats.toon('#ffffff'));
           snow.position.set(body.position.x, body.position.y + h * 0.33 + 0.02, body.position.z);
           snow.rotation.y = body.rotation.y;
@@ -2906,50 +2193,31 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
 
     case 'fair': {
-      // County fair: red barn, hay bales, bleachers of cheering blobs, bunting and a distant Ferris wheel.
+      // County fair: red barn, hay bales, bleachers with a cheering crowd, bunting and a distant Ferris wheel.
       const barn = new THREE.Group();
       // Far enough back that the whole roofline fits the landscape shot instead of a dark wedge in the corner.
       barn.position.set(-12.5, 0, -15);
-      const walls = new THREE.Mesh(new THREE.BoxGeometry(6, 4, 4), mats.toon('#c8322b'));
-      walls.position.y = 2;
-      barn.add(walls);
+      part(barn, new THREE.BoxGeometry(6, 4, 4), mats.toon('#c8322b'), 0, 2);
       // Gable end facing the camera (red triangle over the door) under two shingled roof slabs.
       const gableShape = new THREE.Shape([new THREE.Vector2(-3, 0), new THREE.Vector2(3, 0), new THREE.Vector2(0, 2.1)]);
-      const gable = new THREE.Mesh(new THREE.ExtrudeGeometry(gableShape, { depth: 4, bevelEnabled: false }), mats.toon('#c8322b'));
-      gable.position.set(0, 4, -2);
-      barn.add(gable);
+      part(barn, new THREE.ExtrudeGeometry(gableShape, { depth: 4, bevelEnabled: false }), mats.toon('#c8322b'), 0, 4, -2);
       for (const side of [-1, 1]) {
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.22, 4.5), mats.toon('#5b2a1e'));
-        slab.rotation.z = -side * Math.atan2(2.1, 3);
-        slab.position.set(side * 1.5, 5.15, 0);
-        barn.add(slab);
+        part(barn, new THREE.BoxGeometry(3.85, 0.22, 4.5), mats.toon('#5b2a1e'), side * 1.5, 5.15, 0).rotation.z = -side * Math.atan2(2.1, 3);
       }
-      const loft = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.1), mats.toon('#f7f2e6'));
-      loft.position.set(0, 4.75, 2.03);
-      barn.add(loft);
-      const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 0.1), mats.toon('#f7f2e6'));
-      door.position.set(0, 1.3, 2.02);
-      barn.add(door);
+      part(barn, new THREE.BoxGeometry(0.9, 0.9, 0.1), mats.toon('#f7f2e6'), 0, 4.75, 2.03);
+      part(barn, new THREE.BoxGeometry(2.2, 2.6, 0.1), mats.toon('#f7f2e6'), 0, 1.3, 2.02);
       for (const r of [-1, 1]) {
-        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.3, 0.12), mats.toon('#c8322b'));
-        brace.position.set(0, 1.3, 2.08);
-        brace.rotation.z = r * 0.7;
-        barn.add(brace);
+        part(barn, new THREE.BoxGeometry(0.16, 3.3, 0.12), mats.toon('#c8322b'), 0, 1.3, 2.08).rotation.z = r * 0.7;
       }
       group.add(barn);
       const hay = mats.toon('#f2c94c');
       for (const [hx, hz, hy] of [[-7.6, -2.6, 0], [-6.4, -2.9, 0], [-7.0, -2.75, 0.9], [7.2, -2.6, 0], [8.4, -2.8, 0], [7.8, -2.7, 0.9]] as const) {
-        const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.1, 12), hay);
-        bale.rotation.z = Math.PI / 2;
-        bale.position.set(hx, 0.55 + hy, hz);
-        group.add(bale);
+        part(group, new THREE.CylinderGeometry(0.55, 0.55, 1.1, 12), hay, hx, 0.55 + hy, hz).rotation.z = Math.PI / 2;
       }
       // Bleachers with a crowd of fans behind the pit (instanced: people.ts), plus a few standing at the rail.
       const seats: CrowdSeat[] = [];
       for (let row = 0; row < 3; row++) {
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 1.1), mats.toon('#b07a45'));
-        plank.position.set(0, 0.5 + row * 0.75, -5.4 - row * 1.1);
-        group.add(plank);
+        part(group, new THREE.BoxGeometry(14, 0.3, 1.1), mats.toon('#b07a45'), 0, 0.5 + row * 0.75, -5.4 - row * 1.1);
         for (let i = 0; i < 12; i++) {
           if ((i * 7 + row * 3) % 11 === 4) continue; // a few empty seats read as a real crowd
           seats.push({ x: -6.2 + i * 1.12 + (row % 2) * 0.5, y: 0.65 + row * 0.75 - 0.66, z: -5.4 - row * 1.1 + 0.05, seated: true, yaw: (i - 6) * -0.03 });
@@ -2969,18 +2237,14 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         swayParts.push({ obj: flag, phase: i * 0.5 });
       }
       for (const px of [-10.2, 10.2]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6, 8), mats.toon('#f7f2e6'));
-        pole.position.set(px, 3, -3.2);
-        group.add(pole);
+        part(group, new THREE.CylinderGeometry(0.1, 0.12, 6, 8), mats.toon('#f7f2e6'), px, 3, -3.2);
       }
       // Distant Ferris wheel.
       const wheel = new THREE.Group();
       wheel.position.set(12, 8.5, -22);
       wheel.add(new THREE.Mesh(new THREE.TorusGeometry(6, 0.22, 8, 32), mats.toon('#ffffff')));
       for (let s = 0; s < 8; s++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.14, 12, 0.14), mats.toon('#f7f2e6'));
-        spoke.rotation.z = (s * Math.PI) / 8;
-        wheel.add(spoke);
+        part(wheel, new THREE.BoxGeometry(0.14, 12, 0.14), mats.toon('#f7f2e6')).rotation.z = (s * Math.PI) / 8;
         const car = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.7), mats.toon(buntCols[s % 3]!));
         const a = (s * Math.PI) / 4;
         car.position.set(Math.cos(a) * 6, Math.sin(a) * 6, 0);
@@ -2988,10 +2252,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       }
       group.add(wheel);
       spinParts.push(wheel);
-      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9.5, 0.3), mats.toon('#f7f2e6'));
-      legL.position.set(9.6, 4.2, -22);
+      const legL = part(group, new THREE.BoxGeometry(0.3, 9.5, 0.3), mats.toon('#f7f2e6'), 9.6, 4.2, -22);
       legL.rotation.z = -0.25;
-      group.add(legL);
       const legR = legL.clone();
       legR.position.x = 14.4;
       legR.rotation.z = 0.25;
@@ -3020,17 +2282,9 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       for (const [fx, fz, fh] of [[-8.2, 7.7, 1.1], [-7.6, 7.85, 0.85], [-2.4, 7.75, 0.95], [2.9, 7.8, 0.9], [7.4, 7.7, 1.15], [8.0, 7.9, 0.8]] as const) {
         const flower = new THREE.Group();
         flower.position.set(fx, 0, fz);
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, fh, 6), mats.toon('#3f9a3a'));
-        stem.position.y = fh / 2;
-        flower.add(stem);
-        const petals = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.06, 10), mats.toon('#ffd23f'));
-        petals.rotation.x = Math.PI / 2 - 0.25;
-        petals.position.y = fh;
-        flower.add(petals);
-        const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), mats.toon('#6b3d1f'));
-        eye.rotation.x = Math.PI / 2 - 0.25;
-        eye.position.set(0, fh, 0.03);
-        flower.add(eye);
+        part(flower, new THREE.CylinderGeometry(0.04, 0.05, fh, 6), mats.toon('#3f9a3a'), 0, fh / 2);
+        part(flower, new THREE.CylinderGeometry(0.26, 0.26, 0.06, 10), mats.toon('#ffd23f'), 0, fh).rotation.x = Math.PI / 2 - 0.25;
+        part(flower, new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), mats.toon('#6b3d1f'), 0, fh, 0.03).rotation.x = Math.PI / 2 - 0.25;
         group.add(flower);
         swayParts.push({ obj: flower, phase: fx * 0.7 });
       }
@@ -3039,43 +2293,23 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
 
     case 'loading_screen':
     default: {
-      // Widescreen Infinite Retro Cyberspace Corridor (NO circular ring!)
+      // Widescreen Infinite Retro Cyberspace Corridor
       for (let i = 0; i < 6; i++) {
         const x = -12.5 + i * 5.0;
         const z = -6.8 - (i % 2) * 1.8;
         if (i % 2 === 0) {
           const gear = new THREE.Group();
           gear.position.set(x, 2.9 + (i % 3) * 0.5, z);
-          const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(1.15, 0.24, 8, 16),
-            mats.toon(i % 4 === 0 ? '#00f0ff' : '#ffd836', {
-              emissive: i % 4 === 0 ? '#00b8ff' : '#ff9900',
-              emissiveIntensity: 0.48,
-            }),
-          );
-          gear.add(ring);
+          part(gear, new THREE.TorusGeometry(1.15, 0.24, 8, 16), mats.toon(i % 4 === 0 ? '#00f0ff' : '#ffd836', { emissive: i % 4 === 0 ? '#00b8ff' : '#ff9900', emissiveIntensity: 0.48 }));
           for (let tIdx = 0; tIdx < 8; tIdx++) {
             const ta = (tIdx * Math.PI) / 4;
-            const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.34), mats.toon('#ffffff'));
-            tooth.position.set(Math.cos(ta) * 1.36, Math.sin(ta) * 1.36, 0);
-            tooth.rotation.z = ta;
-            gear.add(tooth);
+            part(gear, new THREE.BoxGeometry(0.32, 0.42, 0.34), mats.toon('#ffffff'), Math.cos(ta) * 1.36, Math.sin(ta) * 1.36, 0).rotation.z = ta;
           }
           group.add(gear);
           spinParts.push(gear);
         } else {
-          const cart = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.6, 0.44), mats.toon('#27325e'));
-          cart.position.set(x, 1.9, z);
-          group.add(cart);
-          const label = new THREE.Mesh(
-            new THREE.BoxGeometry(1.5, 1.38, 0.48),
-            mats.toon(i % 3 === 0 ? '#ff3b7d' : '#39ff7a', {
-              emissive: i % 3 === 0 ? '#ff1f5a' : '#00d964',
-              emissiveIntensity: 0.42,
-            }),
-          );
-          label.position.set(x, 2.1, z);
-          group.add(label);
+          part(group, new THREE.BoxGeometry(2.0, 2.6, 0.44), mats.toon('#27325e'), x, 1.9, z);
+          part(group, new THREE.BoxGeometry(1.5, 1.38, 0.48), mats.toon(i % 3 === 0 ? '#ff3b7d' : '#39ff7a', { emissive: i % 3 === 0 ? '#ff1f5a' : '#00d964', emissiveIntensity: 0.42 }), x, 2.1, z);
         }
       }
       // A giant pixel mouse cursor, a spinning hourglass and data cubes drifting up through the void.
@@ -3093,9 +2327,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         glass.position.set(10.4, 4.8, -6.4);
         const frameMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.4 });
         for (const y of [-1.25, 1.25]) {
-          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.22, 12), frameMat);
-          cap.position.y = y;
-          glass.add(cap);
+          part(glass, new THREE.CylinderGeometry(0.95, 0.95, 0.22, 12), frameMat, 0, y);
         }
         const sandMat = mats.toon('#ff3b7d', { emissive: '#ff1f5a', emissiveIntensity: 0.45 });
         for (const sy of [-1, 1]) {
@@ -3104,10 +2336,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
           bulb.position.y = sy * 0.58;
           glass.add(bulb);
         }
-        const sand = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.5, 12), sandMat);
-        sand.position.y = -0.85;
-        glass.add(sand);
-        glass.userData.spinAxis = 'z';
+        part(glass, new THREE.ConeGeometry(0.5, 0.5, 12), sandMat, 0, -0.85);
         group.add(glass);
         spinParts.push(glass);
         const cubeCols = ['#00f0ff', '#ff3b7d', '#ffd836', '#39ff7a'];
@@ -3126,19 +2355,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
   }
 
   addLinearForeground(group, locale, mats);
-  group.traverse((c) => {
-    const m = c as THREE.Mesh;
-    if (m.isMesh && m.name !== 'trail') {
-      m.castShadow = true;
-      m.receiveShadow = true;
-    }
-  });
-  addToonOutlines(group, mats, 0.044, '#1b162e');
-  for (const o of uninked) group.add(o);
-  addInteriorBackdrop(group, locale, true, mats);
-
-  for (const c of crowds) group.add(c.group);
-  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds };
+  return finishScenery(s, locale, true, mats, uninked);
 }
 
 export function buildLocaleStage(mats: MatFactory): LocaleRig {
@@ -3153,10 +2370,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   turntable.add(floorDisk);
 
   const guideMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22 });
-  const reachGuide = new THREE.Mesh(new THREE.RingGeometry(3.22, 3.36, 48), guideMat);
-  reachGuide.rotation.x = -Math.PI / 2;
-  reachGuide.position.y = 0.015;
-  turntable.add(reachGuide);
+  part(turntable, new THREE.RingGeometry(3.22, 3.36, 48), guideMat, 0, 0.015).rotation.x = -Math.PI / 2;
 
   const rimMat = new THREE.MeshToonMaterial({ color: '#ff3b5c' });
   const rim = new THREE.Mesh(new THREE.TorusGeometry(11.55, 0.42, 10, 56), rimMat);
@@ -3172,7 +2386,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   outerGround.receiveShadow = true;
   root.add(outerGround);
 
-  // Full widescreen edge-to-edge floor plane used by linear stages (NO circular turntable rim!)
+  // Full widescreen edge-to-edge floor plane used by linear stages
   const linearFloorMat = new THREE.MeshToonMaterial({ color: '#59c964' });
   const linearFloor = new THREE.Mesh(new THREE.PlaneGeometry(76, 52), linearFloorMat);
   linearFloor.rotation.x = -Math.PI / 2;
@@ -3201,23 +2415,22 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
 
   const floorTexCache = new Map<LocaleId, THREE.CanvasTexture | null>();
   let activeStageKey: string | null = null;
-  let sceneryGroup: THREE.Group | null = null;
-  let spinParts: THREE.Object3D[] = [];
-  let swayParts: Array<{ obj: THREE.Object3D; phase: number }> = [];
-  let hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
-  let drifters: DrifterVignette[] = [];
-  let caustics: THREE.Mesh[] = [];
-  let alertMats: THREE.MeshToonMaterial[] = [];
-  let crowds: Crowd[] = [];
+  let scenery = emptyScenery();
+  const clearScenery = () => {
+    root.remove(scenery.group);
+    for (const c of scenery.crowds) c.dispose();
+    disposeObject(scenery.group);
+    for (const am of scenery.alertMats) am.dispose();
+    scenery = emptyScenery();
+  };
 
   const ambientGroup = new THREE.Group();
   const ambientGeo = new THREE.OctahedronGeometry(0.16, 0);
   const ambientMat = new THREE.MeshBasicMaterial({ color: '#ffb7d5', transparent: true, opacity: 0.55 });
   const ambientMotes: Array<{ mesh: THREE.Mesh; baseAngle: number; radius: number; speed: number; yPhase: number }> = [];
   for (let i = 0; i < 12; i++) {
-    const m = new THREE.Mesh(ambientGeo, ambientMat);
+    const m = part(ambientGroup, ambientGeo, ambientMat);
     m.scale.set(1.2, 0.35, 1.0);
-    ambientGroup.add(m);
     ambientMotes.push({
       mesh: m,
       baseAngle: (i / 12) * Math.PI * 2 + (i % 3) * 0.25,
@@ -3347,14 +2560,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     orbitVignette.visible = !isLinear;
     linearVignette.visible = linearFloor.visible;
 
-    if (sceneryGroup) {
-      root.remove(sceneryGroup);
-      for (const c of crowds) c.dispose();
-      disposeObject(sceneryGroup, false);
-    }
-    crowds = [];
-    for (const am of alertMats) am.dispose();
-    alertMats = [];
+    clearScenery();
 
     let tex = floorTexCache.get(locale);
     if (tex === undefined) {
@@ -3378,21 +2584,12 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       linearFloorMat.needsUpdate = true;
     }
 
-    const built = isLinear ? buildLinearScenery(locale, mats) : buildLocaleScenery(locale, mats);
-    sceneryGroup = built.group;
-    spinParts = built.spinParts;
-    swayParts = built.swayParts;
-    hopParts = built.hopParts;
-    drifters = built.drifters;
-    caustics = built.caustics;
-    alertMats = built.alertMats;
-    crowds = built.crowds;
-    root.add(sceneryGroup);
+    scenery = isLinear ? buildLinearScenery(locale, mats) : buildLocaleScenery(locale, mats);
+    root.add(scenery.group);
   }
 
   return {
     root,
-    turntable,
     update({
       locale,
       isLinear = false,
@@ -3410,23 +2607,22 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       switchLocale(locale, isLinear, scene);
       turntable.rotation.y = isLinear ? 0 : turntableAngle;
 
-      if (sceneryGroup) {
-        // Clean cartoon squash-and-stretch pop-in + restrained Fever/Slam groove (no awkward idle jitter!)
-        const c1 = 2.1;
-        const c3 = c1 + 1;
-        const clamped = Math.max(0, Math.min(1, propPop));
-        const eased = clamped >= 1 ? 1 : 1 + c3 * Math.pow(clamped - 1, 3) + c1 * Math.pow(clamped - 1, 2);
-        const beatFreq = lastSpurt || midRushActive ? 11.2 : 7.2;
-        const feverGroove =
-          clamped >= 0.99 && (fever || lastSpurt || midRushActive)
-            ? 1 + (Math.abs(Math.sin(t * beatFreq)) - 0.35) * (lastSpurt || midRushActive ? 0.055 : 0.035)
-            : 1;
-        const slamPop = clamped >= 0.99 ? 1 + Math.min(0.05, impactPulse * 0.035) : 1;
-        const sy = Math.max(0.05, eased * feverGroove * slamPop);
-        const xz = clamped < 1 ? 0.55 + 0.45 / Math.sqrt(Math.max(0.25, eased)) : 1 / Math.sqrt(feverGroove * slamPop);
-        sceneryGroup.position.y = -(1 - clamped) * 3.4;
-        sceneryGroup.scale.set(xz, sy, xz);
-      }
+      const { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds } = scenery;
+      // Clean cartoon squash-and-stretch pop-in + restrained Fever/Slam groove (no awkward idle jitter!)
+      const c1 = 2.1;
+      const c3 = c1 + 1;
+      const clamped = Math.max(0, Math.min(1, propPop));
+      const eased = clamped >= 1 ? 1 : 1 + c3 * Math.pow(clamped - 1, 3) + c1 * Math.pow(clamped - 1, 2);
+      const beatFreq = lastSpurt || midRushActive ? 11.2 : 7.2;
+      const feverGroove =
+        clamped >= 0.99 && (fever || lastSpurt || midRushActive)
+          ? 1 + (Math.abs(Math.sin(t * beatFreq)) - 0.35) * (lastSpurt || midRushActive ? 0.055 : 0.035)
+          : 1;
+      const slamPop = clamped >= 0.99 ? 1 + Math.min(0.05, impactPulse * 0.035) : 1;
+      const sy = Math.max(0.05, eased * feverGroove * slamPop);
+      const xz = clamped < 1 ? 0.55 + 0.45 / Math.sqrt(Math.max(0.25, eased)) : 1 / Math.sqrt(feverGroove * slamPop);
+      group.position.y = -(1 - clamped) * 3.4;
+      group.scale.set(xz, sy, xz);
 
       const scrollMat = isLinear ? linearFloorMat : outerGroundMat;
       if (scrollMat.map && (locale === 'poolside' || locale === 'harbor' || locale === 'swamp' || locale === 'loading_screen')) {
@@ -3511,7 +2707,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         if (s.userData.spinAxis === 'y') s.rotation.y = t * spinRate * 1.5;
         else s.rotation.z = t * spinRate;
       }
-      // Subtle gentle wind sway on foliage/banners (no exaggerated rubbery prop-wiggling!)
+      // Subtle gentle wind sway on foliage/banners
       for (const sw of swayParts) {
         const swayAmp = fever || lastSpurt || midRushActive ? 0.065 : 0.038;
         sw.obj.rotation.z = Math.sin(t * 2.2 + sw.phase) * swayAmp;
@@ -3537,37 +2733,15 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       }
     },
     dispose() {
-      if (sceneryGroup) {
-        root.remove(sceneryGroup);
-        for (const c of crowds) c.dispose();
-        crowds = [];
-        disposeObject(sceneryGroup, false);
-        sceneryGroup = null;
-      }
-      for (const am of alertMats) am.dispose();
-      alertMats = [];
-      ambientGeo.dispose();
-      ambientMat.dispose();
+      clearScenery();
       for (const tex of floorTexCache.values()) tex?.dispose();
       floorTexCache.clear();
-      floorDisk.geometry.dispose();
-      floorMat.dispose();
-      reachGuide.geometry.dispose();
-      guideMat.dispose();
-      rim.geometry.dispose();
-      rimMat.dispose();
-      domeGeo.dispose();
-      domeMat.dispose();
-      cloudRing.geometry.dispose();
-      cloudMat.dispose();
-      outerGround.geometry.dispose();
-      outerGroundMat.dispose();
-      linearFloor.geometry.dispose();
-      linearFloorMat.dispose();
-      orbitVignette.geometry.dispose();
-      orbitVignetteMat.dispose();
-      linearVignette.geometry.dispose();
-      linearVignetteMat.dispose();
+      root.traverse((c) => {
+        const m = c as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+        if (!m.isMesh) return;
+        m.geometry.dispose();
+        m.material.dispose();
+      });
     },
   };
 }

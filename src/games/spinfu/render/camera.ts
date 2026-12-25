@@ -20,11 +20,9 @@ export interface StageFraming {
   halfH: number;
   /** Camera elevation above the horizon, radians (0 = side-on, PI/2 = top-down). */
   pitch: number;
-  /** Optional yaw around the vertical axis, radians (0 = looking toward -Z). */
-  yaw?: number;
 }
 
-export interface CameraPose {
+interface CameraPose {
   x: number;
   y: number;
   z: number;
@@ -36,7 +34,7 @@ export interface CameraPose {
 }
 
 /** Vertical field of view the safe (above-HUD) area should get, degrees. */
-export const SAFE_FOV_DEG = 42;
+const SAFE_FOV_DEG = 42;
 /** Extra breathing room around the content box. */
 const MARGIN = 1.1;
 
@@ -45,10 +43,9 @@ const MARGIN = 1.1;
  * frustum's optical center sits in the middle of the safe area [0, H - b]. Returns the full camera fov
  * that gives the safe area exactly `SAFE_FOV_DEG`.
  */
-export interface HudViewOffset {
+interface HudViewOffset {
   fullW: number;
   fullH: number;
-  offX: number;
   offY: number;
   w: number;
   h: number;
@@ -66,7 +63,7 @@ export function hudViewOffset(W: number, H: number, insetTop: number, insetBotto
   const safeH = h - top - bottom;
   const tanSafe = Math.tan((SAFE_FOV_DEG * Math.PI) / 360);
   const fovDeg = (Math.atan(tanSafe * (fullH / safeH)) * 360) / Math.PI;
-  return { fullW: w, fullH, offX: 0, offY: bottom, w, h, fovDeg, safeAspect: w / safeH };
+  return { fullW: w, fullH, offY: bottom, w, h, fovDeg, safeAspect: w / safeH };
 }
 
 /** Space the TV header strip (wave / score / menu) takes at the top of the shot. */
@@ -90,12 +87,11 @@ export function fitDistance(halfW: number, halfH: number, safeAspect: number): n
 
 export function fitCamera(f: StageFraming, safeAspect: number): CameraPose {
   const dist = fitDistance(f.halfW, f.halfH, safeAspect);
-  const yaw = f.yaw ?? 0;
   const cp = Math.cos(f.pitch);
   return {
-    x: f.cx + Math.sin(yaw) * cp * dist,
+    x: f.cx,
     y: f.cy + Math.sin(f.pitch) * dist,
-    z: f.cz + Math.cos(yaw) * cp * dist,
+    z: f.cz + cp * dist,
     lookX: f.cx,
     lookY: f.cy,
     lookZ: f.cz,
@@ -114,13 +110,11 @@ export function easeFraming(cur: StageFraming, target: StageFraming, dt: number,
     halfW: lerp(cur.halfW, target.halfW),
     halfH: lerp(cur.halfH, target.halfH),
     pitch: lerp(cur.pitch, target.pitch),
-    yaw: lerp(cur.yaw ?? 0, target.yaw ?? 0),
   };
 }
 
 /** The slice of the sim snapshot the framing reads (kept structural so tests can build it by hand). */
 export interface FramingInput {
-  waveMode: string;
   pairingId: string;
   conveyor: { active: boolean; mode: string; climbHeight?: number; balanceStack?: number; cuts?: number };
   weapon: { reach: number };

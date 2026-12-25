@@ -1,11 +1,11 @@
 // Spin-Fu Three.js + 2D Comic Overlay GameRenderer.
-// Uses 9 distinct Katamari diorama locales, cel-shaded grounded 3D models, expanding 3D impact
+// Katamari diorama locales, cel-shaded grounded 3D models, expanding 3D impact
 // shock-rings, world-projected comic hit popups, HUD-safe insets, and complete GPU/audio disposal.
 import * as THREE from 'three';
 import { NO_INSETS, type BikeState, type GameRenderer, type InputState, type Insets, type Profile } from '../../../contracts';
 import type { SpinFuSnapshot, WeaponId } from '../sim/types';
 import { climbLoadY, FACTORY_PRESS_X, PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
-import { motionScale } from '../../../core/feel';
+import { motionScale, volumePreservingXZ } from '../../../core/feel';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
 import { buildCableCarRig, type CableCarRig } from './cablecar';
@@ -38,8 +38,6 @@ import { drawOverlay, type ProjectedImpact } from './overlay';
 import { warmScene, withoutDrawing } from '../../kit/warmScene';
 import { finish, nextFrame, sliced, type Work } from '../../kit/sliced';
 
-/** Keep the camera's content clear of the TV header strip and mode gauge drawn by overlay.ts. */
-
 export class SpinFuRenderer implements GameRenderer {
   private container: HTMLElement | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
@@ -63,7 +61,7 @@ export class SpinFuRenderer implements GameRenderer {
   private readonly bikePulley = new THREE.Vector3(0.55, 1.38, 1.45);
   private audio: SpinFuAudio | null = null;
 
-  private enemyMeshes = new Map<number, { mesh: THREE.Group; kind: string }>();
+  private enemyMeshes = new Map<number, THREE.Group>();
   private debrisMeshes = new Map<number, THREE.Mesh>();
   private messMeshes = new Map<number, THREE.Mesh>();
   private impactRings = new Map<number, THREE.Mesh>();
@@ -196,7 +194,7 @@ export class SpinFuRenderer implements GameRenderer {
     this.viewKey = key;
     this.camera.fov = vo.fovDeg;
     this.camera.aspect = vo.fullW / vo.fullH;
-    this.camera.setViewOffset(vo.fullW, vo.fullH, vo.offX, vo.offY, vo.w, vo.h);
+    this.camera.setViewOffset(vo.fullW, vo.fullH, 0, vo.offY, vo.w, vo.h);
     this.camera.updateProjectionMatrix();
   }
 
@@ -230,7 +228,7 @@ export class SpinFuRenderer implements GameRenderer {
     await nextFrame();
     const snap = snapshot as SpinFuSnapshot | undefined;
     if (snap?.weapon?.id) {
-      this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
+      this.ensureWeapon(snap.weapon.id, snap.weapon.accent);
     }
     // build what the first frame builds lazily (enemies, rigs) so warming covers its shaders too
     if (snap) withoutDrawing(this.renderer, () => this.render(snap, undefined as never, undefined as never));
@@ -279,18 +277,20 @@ export class SpinFuRenderer implements GameRenderer {
     await warmScene(scene, () => r.render(scene, camera), { cancelled: () => this.renderer !== r || !r.domElement.isConnected });
   }
 
-  private ensureWeapon(id: WeaponId, headCount: number, accent: string): void {
+  private ensureWeapon(id: WeaponId, accent: string): void {
     if (!this.scene || !this.mats) return;
     if (this.weaponRig && this.weaponRig.weaponId === id) return;
-    if (this.weaponRig) {
-      this.scene.remove(this.weaponRig.root);
-      for (const a of this.weaponRig.arms) {
-        (a.trail.material as THREE.Material).dispose();
-      }
-      disposeObject(this.weaponRig.root, false);
-    }
-    this.weaponRig = buildWeaponRig(id, headCount, accent, this.mats);
+    this.dropWeapon();
+    this.weaponRig = buildWeaponRig(id, accent, this.mats);
     this.scene.add(this.weaponRig.root);
+  }
+
+  private dropWeapon(): void {
+    if (!this.weaponRig) return;
+    this.weaponRig.root.removeFromParent();
+    (this.weaponRig.trail.material as THREE.Material).dispose();
+    disposeObject(this.weaponRig.root);
+    this.weaponRig = null;
   }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>): void {
@@ -385,15 +385,15 @@ export class SpinFuRenderer implements GameRenderer {
     this.tugRig?.update({
       active: inTug,
       t: snap.t,
-      pos: snap.conveyor.tugPos ?? 0,
-      heave: snap.conveyor.tugHeave ?? 0,
-      splash: snap.conveyor.tugSplash ?? null,
-      resetS: snap.conveyor.tugResetS ?? 0,
-      riderForce: snap.conveyor.tugRiderForce ?? 0,
-      rivalForce: snap.conveyor.tugRivalForce ?? 0,
-      rivalAngle: snap.conveyor.rivalAngle ?? 0,
+      pos: snap.conveyor.tugPos,
+      heave: snap.conveyor.tugHeave,
+      splash: snap.conveyor.tugSplash,
+      resetS: snap.conveyor.tugResetS,
+      riderForce: snap.conveyor.tugRiderForce,
+      rivalForce: snap.conveyor.tugRivalForce,
+      rivalAngle: snap.conveyor.rivalAngle,
       tension: snap.conveyor.winchTension,
-      foe: snap.conveyor.tugFoe ?? 0,
+      foe: snap.conveyor.tugFoe,
     });
     const inClimb = inConveyor && snap.conveyor.mode === 'climb';
     this.bikePulley.set(0.55, 1.38 + riderDropY, 1.45);
@@ -401,62 +401,42 @@ export class SpinFuRenderer implements GameRenderer {
       active: inClimb,
       t: snap.t,
       angle: snap.weapon.angle,
-      loadY: climbLoadY(snap.conveyor.cuts, snap.conveyor.climbHeight ?? 0),
-      slipping: Boolean(snap.conveyor.climbSlipping),
+      loadY: climbLoadY(snap.conveyor.cuts, snap.conveyor.climbHeight),
+      slipping: snap.conveyor.climbSlipping,
       tension: snap.conveyor.winchTension,
       bikePulley: this.bikePulley,
     });
-    this.riderRig.root.rotation.z = 0;
-    if (inCable && this.cableRig) {
-      // Bike bolted inside the gondola, facing uphill (-X); the whole bike stays intact.
-      const a = this.cableRig.riderAnchor;
-      this.riderRig.root.position.set(a.x, a.y + riderDropY, a.z);
-      this.riderRig.root.rotation.z = this.cableRig.riderTilt;
-      this.riderRig.body.rotation.y = -Math.PI / 2;
-      this.riderRig.frontWheel.visible = true;
-      this.riderRig.wheelHub.visible = false;
-    } else if (inTug && this.tugRig) {
-      // Rider pulls left (facing -X) with the rope hitched behind the saddle; leans into the pull.
-      const a = this.tugRig.riderAnchor;
-      this.riderRig.root.position.set(a.x, a.y + riderDropY, a.z);
-      this.riderRig.root.rotation.z = this.tugRig.riderTilt;
-      this.riderRig.body.rotation.y = -Math.PI / 2;
-      this.riderRig.frontWheel.visible = true;
-      this.riderRig.wheelHub.visible = false;
-    } else if (inConveyor) {
-      if (snap.conveyor.mode === 'factory') {
-        this.riderRig.root.position.set(FACTORY_PRESS_X - 2.3, 0.14 + riderDropY, 1.45);
-        this.riderRig.body.rotation.y = Math.PI / 2;
-        this.riderRig.frontWheel.visible = true;
-        this.riderRig.wheelHub.visible = false;
-      } else if (snap.conveyor.mode === 'launcher') {
-        this.riderRig.root.position.set(-4.2, 0.14 + riderDropY, 1.45);
-        this.riderRig.body.rotation.y = Math.PI / 2;
-        this.riderRig.frontWheel.visible = true;
-        this.riderRig.wheelHub.visible = false;
-      } else if (snap.conveyor.mode === 'balance') {
-        // Tyres sit on the wire and bob with its sag (render/tightrope.ts).
-        this.riderRig.root.position.set(0, tightropeRiderY(snap.weapon.angle) + riderDropY, 1.45);
-        this.riderRig.body.rotation.y = Math.PI / 2;
-        this.riderRig.frontWheel.visible = true;
-        this.riderRig.wheelHub.visible = false;
-      } else {
-        this.riderRig.root.position.set(2.74, (isWaterDock ? 0.22 : 0.14) + riderDropY, 1.45);
-        this.riderRig.body.rotation.y = -Math.PI / 2;
-        this.riderRig.frontWheel.visible = false;
-        this.riderRig.wheelHub.visible = false;
-      }
+    const rider = this.riderRig;
+    // Bike bolted inside the gondola, facing uphill (-X), or pulling left with the rope hitched behind the saddle.
+    const ride = inCable ? this.cableRig : inTug ? this.tugRig : null;
+    rider.root.rotation.z = ride ? ride.riderTilt : 0;
+    rider.frontWheel.visible = true;
+    rider.wheelHub.visible = !inConveyor;
+    if (ride) {
+      rider.root.position.set(ride.riderAnchor.x, ride.riderAnchor.y + riderDropY, ride.riderAnchor.z);
+      rider.body.rotation.y = -Math.PI / 2;
+    } else if (!inConveyor) {
+      rider.root.position.set(0, riderDropY, 0);
+      rider.body.rotation.y = 0;
+    } else if (snap.conveyor.mode === 'factory') {
+      rider.root.position.set(FACTORY_PRESS_X - 2.3, 0.14 + riderDropY, 1.45);
+      rider.body.rotation.y = Math.PI / 2;
+    } else if (snap.conveyor.mode === 'launcher') {
+      rider.root.position.set(-4.2, 0.14 + riderDropY, 1.45);
+      rider.body.rotation.y = Math.PI / 2;
+    } else if (snap.conveyor.mode === 'balance') {
+      // Tyres sit on the wire and bob with its sag (render/tightrope.ts).
+      rider.root.position.set(0, tightropeRiderY(snap.weapon.angle) + riderDropY, 1.45);
+      rider.body.rotation.y = Math.PI / 2;
     } else {
-      this.riderRig.root.position.set(0, riderDropY, 0);
-      this.riderRig.body.rotation.y = 0;
-      this.riderRig.frontWheel.visible = true;
-      this.riderRig.wheelHub.visible = true;
+      rider.root.position.set(2.74, (isWaterDock ? 0.22 : 0.14) + riderDropY, 1.45);
+      rider.body.rotation.y = -Math.PI / 2;
+      rider.frontWheel.visible = false;
     }
     const crankAngle = snap.rider.crankRevs * Math.PI * 2;
     // Volume-preserving cartoon squash-and-stretch (sx * sy * sz ≈ 1):
     // combines mid-air drop stretch, underdamped landing bounce, bonk accordion, rhythmic pedal pump, and happy-hop stretch!
     // In linear battle-bike modes (alligator, saw, winch, loading), keep the cyclist+bike firmly planted on the dock/conveyor!
-    const volXZ = (sy: number): number => 1 / Math.sqrt(Math.max(0.28, sy));
     const grounded = riderDropY <= 0.1;
     const pumpAmp = grounded
       ? inConveyor
@@ -474,12 +454,12 @@ export class SpinFuRenderer implements GameRenderer {
           : 1 + Math.sin(Math.min(1, (happyPhase - 0.18) / 0.82) * Math.PI) * 0.18
         : 1;
     const riderSy = Math.max(0.46, Math.min(1.44, snap.rider.landSquash * pedalPump * happyStretch));
-    const riderXZ = volXZ(riderSy);
+    const riderXZ = volumePreservingXZ(riderSy);
     this.riderRig.body.scale.set(riderXZ, riderSy, riderXZ);
 
     // Subtle rubbery wheel-hub squash on landing impact!
     const hubSy = 1 + (snap.rider.landSquash - 1) * 0.42;
-    const hubXZ = volXZ(hubSy);
+    const hubXZ = volumePreservingXZ(hubSy);
     this.riderRig.wheelHub.scale.set(hubXZ, hubSy, hubXZ);
 
     // Sync 3D comedy visor splatter clutter (paper, sawdust, cheese, water, kelp)!
@@ -577,7 +557,7 @@ export class SpinFuRenderer implements GameRenderer {
     if (inConveyor) {
       if (this.weaponRig) this.weaponRig.root.visible = false;
       if (this.conveyorRig && (inCable || inTug)) {
-        this.conveyorRig.update({ active: false, visible: false, mode: 'loading', beltOffset: 0, angle: 0, dropY: 0, fever: false });
+        this.conveyorRig.root.visible = false;
       } else if (this.conveyorRig) {
         this.conveyorRig.setWeapon(snap.weapon.id, snap.conveyor.mode);
         const catchItem =
@@ -585,14 +565,12 @@ export class SpinFuRenderer implements GameRenderer {
             ? snap.enemies.find((e) => e.state === 'approach') ?? null
             : null;
         this.conveyorRig.update({
-          active: true,
           visible: snap.weapon.visible,
           mode: snap.conveyor.mode,
           beltOffset: snap.conveyor.beltOffset,
           angle: snap.weapon.angle,
           dropY: riderDropY,
           landSquash: snap.rider.landSquash,
-          fever: snap.weapon.fever,
           jamPct: snap.conveyor.jamPct,
           jawOpen: snap.conveyor.jawOpen,
           jawChatter: snap.conveyor.jawChatter,
@@ -616,19 +594,8 @@ export class SpinFuRenderer implements GameRenderer {
         });
       }
     } else {
-      if (this.conveyorRig) {
-        this.conveyorRig.update({
-          active: false,
-          visible: false,
-          mode: 'conveyor',
-          beltOffset: 0,
-          angle: 0,
-          dropY: 0,
-          landSquash: 1,
-          fever: false,
-        });
-      }
-      this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
+      if (this.conveyorRig) this.conveyorRig.root.visible = false;
+      this.ensureWeapon(snap.weapon.id, snap.weapon.accent);
       if (this.weaponRig) {
         this.weaponRig.root.visible = riderVisible;
         const w = snap.weapon;
@@ -644,16 +611,13 @@ export class SpinFuRenderer implements GameRenderer {
     activeEnemyIds.clear();
     for (const e of snap.enemies) {
       activeEnemyIds.add(e.id);
-      let entry = this.enemyMeshes.get(e.id);
-      if (!entry) {
-        const mesh = buildEnemyMesh(e.kind, e.variant, this.mats, e.isGolden, e.side);
-        this.scene.add(mesh);
-        entry = { mesh, kind: e.kind };
-        this.enemyMeshes.set(e.id, entry);
+      let m = this.enemyMeshes.get(e.id);
+      if (!m) {
+        m = buildEnemyMesh(e.kind, e.variant, this.mats, e.isGolden, e.side);
+        this.scene.add(m);
+        this.enemyMeshes.set(e.id, m);
       }
-      const m = entry.mesh;
       const body = m.getObjectByName('body') ?? m;
-      const shadow = m.getObjectByName('shadow');
       const halo = m.getObjectByName('goldHalo');
 
       const hop =
@@ -697,43 +661,34 @@ export class SpinFuRenderer implements GameRenderer {
         // Flying through the air -> vertical velocity stretch; ground-bounce pancake comes from e.squash!
         const airStretch = 1 + Math.min(0.32, Math.abs(e.vy) * 0.032);
         animSy = airStretch;
-        const inv = volXZ(animSy);
-        animSx = inv;
-        animSz = inv;
+        animSx = animSz = volumePreservingXZ(animSy);
       } else if (e.state === 'cling') {
         // Squishy panicked wiggle while clinging to the bike!
         animSy = 0.88 + Math.abs(Math.sin(e.wobble)) * 0.24;
-        const inv = volXZ(animSy);
-        animSx = inv;
-        animSz = inv;
+        animSx = animSz = volumePreservingXZ(animSy);
       } else if (inConveyor) {
         if (e.kind === 'piranhas') {
           // Leaping piranhas stretch aerodynamically along their forward (+Z local) dive arc!
           const leapAmt = Math.max(0, Math.min(1, (e.y - 0.65) / 1.1));
           animSz = 1 + leapAmt * 0.3;
-          const inv = volXZ(animSz);
-          animSx = inv;
-          animSy = inv;
+          animSx = animSy = volumePreservingXZ(animSz);
         } else if (e.kind === 'sea_catch') {
           // Giant harbor catches stretch elastically along the taut rope under winch tension!
           const pull = 1 + snap.conveyor.winchTension * 0.18;
           animSx = pull;
-          animSy = volXZ(pull);
-          animSz = animSy;
+          animSy = animSz = volumePreservingXZ(pull);
         } else {
           // Conveyor tunnel pop-in bounce + paperwork teeter + active cutter squish!
           const entryPop = e.x < -9.2 ? 1 + Math.max(0, (-9.2 - e.x) * 0.12) : 1;
           const chewSquish = e.hitFlash > 0.05 ? 1 + e.hitFlash * 0.24 : 1;
           const teeter = e.kind === 'paperwork' ? 0.96 + Math.sin(snap.t * 9 + e.id) * 0.06 : 1;
           animSy = entryPop * chewSquish * teeter;
-          animSz = e.hitFlash > 0.05 ? Math.max(0.76, 1 - e.hitFlash * 0.26) : volXZ(animSy);
-          animSx = volXZ(animSy);
+          animSz = e.hitFlash > 0.05 ? Math.max(0.76, 1 - e.hitFlash * 0.26) : volumePreservingXZ(animSy);
+          animSx = volumePreservingXZ(animSy);
         }
       } else if (e.isBoss) {
         animSy = 1 + Math.sin(e.wobble * 0.9) * 0.08;
-        const inv = volXZ(animSy);
-        animSx = inv;
-        animSz = inv;
+        animSx = animSz = volumePreservingXZ(animSy);
       } else {
         switch (e.moveStyle) {
           case 'hop': {
@@ -745,58 +700,40 @@ export class SpinFuRenderer implements GameRenderer {
                 : hp < 0.82
                   ? 1 + Math.sin(((hp - 0.2) / 0.62) * Math.PI) * 0.26
                   : 1.03;
-            const inv = volXZ(animSy);
-            animSx = inv;
-            animSz = inv;
+            animSx = animSz = volumePreservingXZ(animSy);
             break;
           }
           case 'stomp': {
             // Heavyfoot lumbering stomp: wide squash on foot plant, tall heave on lift!
             const st = Math.sin(e.wobble);
             animSy = st <= -0.15 ? 0.8 : 1 + Math.max(0, st) * 0.15;
-            const inv = volXZ(animSy);
-            animSx = inv;
-            animSz = inv;
+            animSx = animSz = volumePreservingXZ(animSy);
             break;
           }
           case 'waddle': {
             animSy = 0.87 + Math.abs(Math.sin(e.wobble)) * 0.24;
-            const inv = volXZ(animSy);
-            animSx = inv;
-            animSz = inv;
+            animSx = animSz = volumePreservingXZ(animSy);
             break;
           }
           case 'swoop': {
             // Paper airplanes flex & elongate forward during fast swoop banks!
             animSz = 1.05 + Math.abs(Math.cos(e.wobble * 0.65)) * 0.18;
-            const inv = volXZ(animSz);
-            animSx = inv;
-            animSy = inv;
+            animSx = animSy = volumePreservingXZ(animSz);
             break;
           }
           default: {
             // Crisp bouncy cartoon march stride!
             const mp = Math.abs(Math.sin(e.wobble));
             animSy = mp < 0.18 ? 0.84 + (mp / 0.18) * 0.16 : 1 + (mp - 0.18) * 0.18;
-            const inv = volXZ(animSy);
-            animSx = inv;
-            animSz = inv;
+            animSx = animSz = volumePreservingXZ(animSy);
             break;
           }
         }
       }
 
       const finalSy = Math.max(0.14, e.squash * animSy);
-      const hitXZ = e.squash < 0.99 ? volXZ(e.squash) : 1;
+      const hitXZ = e.squash < 0.99 ? volumePreservingXZ(e.squash) : 1;
       body.scale.set(e.scale * animSx * hitXZ, e.scale * finalSy, e.scale * animSz * hitXZ);
-
-      if (shadow) {
-        const heightFactor = 1 / (1 + Math.max(0, e.y + hop) * 0.42);
-        const squashSpread = 0.72 + Math.min(0.42, (animSx * hitXZ - 1) * 0.65);
-        const shadowScale = Math.max(0.18, heightFactor * (0.28 + squashSpread)) * e.scale;
-        shadow.scale.setScalar(shadowScale);
-        shadow.visible = Math.hypot(e.x, e.z) < 11.4;
-      }
 
       if (e.isBoss) {
         const a3 = body.getObjectByName('armor3');
@@ -848,10 +785,10 @@ export class SpinFuRenderer implements GameRenderer {
         if (bootToe) bootToe.material = cleanMat;
       }
     }
-    for (const [id, entry] of this.enemyMeshes) {
+    for (const [id, mesh] of this.enemyMeshes) {
       if (!activeEnemyIds.has(id)) {
-        this.scene.remove(entry.mesh);
-        disposeObject(entry.mesh, false);
+        this.scene.remove(mesh);
+        disposeObject(mesh);
         this.enemyMeshes.delete(id);
       }
     }
@@ -1001,75 +938,24 @@ export class SpinFuRenderer implements GameRenderer {
     this.audio?.dispose();
     this.audio = null;
 
-    if (this.scene) {
-      for (const entry of this.enemyMeshes.values()) {
-        this.scene.remove(entry.mesh);
-        disposeObject(entry.mesh, false);
-      }
-      this.enemyMeshes.clear();
+    for (const mesh of this.enemyMeshes.values()) disposeObject(mesh);
+    this.enemyMeshes.clear();
+    this.messMeshes.clear();
+    this.messPool.length = 0;
+    this.debrisMeshes.clear();
+    this.debrisPool.length = 0;
+    for (const ring of [...this.impactRings.values(), ...this.ringPool]) (ring.material as THREE.Material).dispose();
+    this.impactRings.clear();
+    this.ringPool.length = 0;
 
-      for (const mesh of this.messMeshes.values()) {
-        this.scene.remove(mesh);
-      }
-      this.messMeshes.clear();
-      this.messPool.length = 0;
-
-      for (const mesh of this.debrisMeshes.values()) {
-        this.scene.remove(mesh);
-      }
-      this.debrisMeshes.clear();
-      this.debrisPool.length = 0;
-
-      for (const ring of this.impactRings.values()) {
-        this.scene.remove(ring);
-        (ring.material as THREE.Material).dispose();
-      }
-      this.impactRings.clear();
-      for (const ring of this.ringPool) {
-        (ring.material as THREE.Material).dispose();
-      }
-      this.ringPool.length = 0;
-
-      if (this.weaponRig) {
-        this.scene.remove(this.weaponRig.root);
-        for (const a of this.weaponRig.arms) {
-          (a.trail.material as THREE.Material).dispose();
-        }
-        disposeObject(this.weaponRig.root, false);
-        this.weaponRig = null;
-      }
-      if (this.towerRig) {
-        this.scene.remove(this.towerRig.root);
-        this.towerRig.dispose();
-        this.towerRig = null;
-      }
-      if (this.cableRig) {
-        this.scene.remove(this.cableRig.root);
-        this.cableRig.dispose();
-        this.cableRig = null;
-      }
-      if (this.tugRig) {
-        this.scene.remove(this.tugRig.root);
-        this.tugRig.dispose();
-        this.tugRig = null;
-      }
-      if (this.conveyorRig) {
-        this.scene.remove(this.conveyorRig.root);
-        this.conveyorRig.dispose();
-        this.conveyorRig = null;
-      }
-      if (this.riderRig) {
-        this.scene.remove(this.riderRig.root);
-        (this.riderRig.auraRing.material as THREE.Material).dispose();
-        (this.riderRig.surgeRing.material as THREE.Material).dispose();
-        disposeObject(this.riderRig.root, false);
-        this.riderRig = null;
-      }
-      if (this.localeStage) {
-        this.scene.remove(this.localeStage.root);
-        this.localeStage.dispose();
-        this.localeStage = null;
-      }
+    this.dropWeapon();
+    for (const rig of [this.towerRig, this.cableRig, this.tugRig, this.conveyorRig, this.localeStage]) rig?.dispose();
+    this.towerRig = this.cableRig = this.tugRig = this.conveyorRig = this.localeStage = null;
+    if (this.riderRig) {
+      (this.riderRig.auraRing.material as THREE.Material).dispose();
+      (this.riderRig.surgeRing.material as THREE.Material).dispose();
+      disposeObject(this.riderRig.root);
+      this.riderRig = null;
     }
 
     this.fxGeo?.dispose();

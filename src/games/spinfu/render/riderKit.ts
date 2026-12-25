@@ -77,9 +77,7 @@ export function emitMerged(parts: Parts, mats: MatFactory, ink: number, name: st
   for (const [key, list] of buckets) {
     const glow = key.startsWith('glow');
     const prepared = list.map((p) => {
-      const geo = p.geo.index ? p.geo : p.geo.toNonIndexed();
-      for (const a of Object.keys(geo.attributes)) if (a !== 'position' && a !== 'normal' && a !== 'uv') geo.deleteAttribute(a);
-      if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+      const geo = p.geo;
       if (!glow) {
         c.set(p.color);
         if (p.glow) c.lerp(glowC.set(p.glow[0]), p.glow[1] * 0.6);
@@ -90,11 +88,8 @@ export function emitMerged(parts: Parts, mats: MatFactory, ink: number, name: st
       }
       return geo;
     });
-    // mergeGeometries needs all-indexed or all-non-indexed inputs.
-    const anyPlain = prepared.some((geo) => !geo.index);
-    const ready = anyPlain ? prepared.map((geo) => (geo.index ? geo.toNonIndexed() : geo)) : prepared;
-    const merged = mergeGeometries(ready);
-    for (const geo of new Set([...prepared, ...ready, ...list.map((p) => p.geo)])) geo.dispose();
+    const merged = mergeGeometries(prepared);
+    for (const geo of prepared) geo.dispose();
     if (!merged) throw new Error(`spinfu rider: could not merge ${name} ${key}`);
     const mat = glow
       ? mats.toon(list[0]!.color, { emissive: list[0]!.glow![0], emissiveIntensity: list[0]!.glow![1] })
@@ -246,16 +241,14 @@ export function line(S: Surface, path: (t: number) => { phi: number; y: number }
   const pts = Array.from({ length: segs + 1 }, (_, i) => { const { phi, y } = path(i / segs); return S.at(phi, y, off).p; });
   const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), segs, r, 6, false);
   const caps = [pts[0]!, pts[pts.length - 1]!].map((p) => new THREE.SphereGeometry(r, 6, 4).translate(p.x, p.y, p.z));
-  const flat = [tube, ...caps].map((g) => g.toNonIndexed());
-  const merged = mergeGeometries(flat)!;
-  for (const g of [tube, ...caps, ...flat]) g.dispose();
-  merged.setIndex(Array.from({ length: merged.attributes.position.count }, (_, i) => i));
+  const merged = mergeGeometries([tube, ...caps])!;
+  for (const g of [tube, ...caps]) g.dispose();
   return merged;
 }
 
 /** A flat strap band on the surface along azimuth [phi0, phi1] (may wrap past ±π), centre height y(phi), width w. */
-export function strap(S: Surface, phi0: number, phi1: number, y: (phi: number) => number, w: number, off: number, segs = 24): THREE.BufferGeometry {
-  return surfacePatch(S, segs, 2, (u, v) => {
+export function strap(S: Surface, phi0: number, phi1: number, y: (phi: number) => number, w: number, off: number): THREE.BufferGeometry {
+  return surfacePatch(S, 24, 2, (u, v) => {
     const phi = THREE.MathUtils.lerp(phi0, phi1, u);
     return { phi, y: y(phi) + (v - 0.5) * w, front: off, back: -0.004 };
   });
@@ -288,7 +281,7 @@ export function helmetShell(h: Helmet, segs = 20): THREE.BufferGeometry {
 }
 
 /** Bottom height of a helmet shell (head-local), below which the surface is the head. */
-export const helmetCutY = (h: { c: V3; r: V3; cut: number }): number => h.c[1] + h.r[1] * Math.cos(h.cut);
+const helmetCutY = (h: { c: V3; r: V3; cut: number }): number => h.c[1] + h.r[1] * Math.cos(h.cut);
 
 /** Raised ridge over the helmet's crown, front to back (a tube flattened sideways). */
 export function ridge(h: { c: V3; r: V3 }, from: number, to: number, r: number, widen = 1.7): THREE.BufferGeometry {
@@ -378,7 +371,7 @@ export function riderBodyParts(jersey: string): Parts {
 }
 
 /** Longer, slightly aero helmet with a rolled lip (head-local). */
-export const RIDER_HELMET: Helmet = { c: [0, 0.035, -0.06], r: [0.37, 0.35, 0.48], cut: Math.PI * 0.41, lip: 0.035 };
+const RIDER_HELMET: Helmet = { c: [0, 0.035, -0.06], r: [0.37, 0.35, 0.48], cut: Math.PI * 0.41, lip: 0.035 };
 const SKULL: V3 = [0.325, 0.335, 0.33];
 
 /**

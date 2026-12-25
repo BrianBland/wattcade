@@ -10,7 +10,7 @@ import { loadSpinFuFonts, sfFont } from './fonts';
 import type { Box } from './layout';
 import { rideHighlights, studioWallLayout, tankSand, wallState, type WallAct, type WallHighlight, type WallState } from './studioWallLayout';
 
-export interface StudioWallOpts {
+interface StudioWallOpts {
   t: number;
   reducedMotion: boolean;
   /** What a ride just added (posters with a new seal, first catches): a cyan NEW tag and frame. */
@@ -18,27 +18,27 @@ export interface StudioWallOpts {
   /** Fill the box with the wall's backdrop (default true; backstage draws its own full-bleed backdrop). */
   bg?: boolean;
 }
-const NEW_COL = '#38e8ff';
 
-const C = { pink: '#ff3b7d', gold: '#ffd23b', cyan: '#38e8ff', ink: '#120821' };
-const WEIGHT_TAG: Record<WeightClass, { label: string; color: string }> = {
-  feather: { label: 'LIGHT', color: '#2de2a6' },
-  swarm: { label: 'FAST', color: '#ffef3d' },
-  cruise: { label: 'STEADY', color: '#4bc6ff' },
-  heavy: { label: 'HEAVY', color: '#ff5c33' },
-  sprint: { label: 'SPRINT', color: '#ff9500' },
-  boss: { label: 'BOSS', color: '#ff1f5a' },
+const C = { gold: '#ffd23b', cyan: '#38e8ff', ink: '#120821' };
+export const WEIGHT_TAG: Record<WeightClass, { label: string; shout: string; color: string }> = {
+  feather: { label: 'LIGHT', shout: 'LIGHT', color: '#2de2a6' },
+  swarm: { label: 'FAST', shout: 'FAST!', color: '#ffef3d' },
+  cruise: { label: 'STEADY', shout: 'STEADY', color: '#4bc6ff' },
+  heavy: { label: 'HEAVY', shout: 'HEAVY!', color: '#ff5c33' },
+  sprint: { label: 'SPRINT', shout: 'SPRINT!', color: '#ff9500' },
+  boss: { label: 'BOSS', shout: 'BOSS!!', color: '#ff1f5a' },
 };
 const hash = (n: number) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 
-export function comicText(g: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, fill: string, opts: { align?: CanvasTextAlign; ink?: number; shadow?: number } = {}): void {
+export function comicText(g: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, fill: string | CanvasGradient, opts: { align?: CanvasTextAlign; ink?: number; shadow?: number; sticker?: boolean } = {}): void {
   const ink = opts.ink ?? Math.max(5, Math.round(px * 0.14));
   const sh = opts.shadow ?? Math.max(4, Math.round(px * 0.1));
   g.save();
   g.font = sfFont(px); g.textAlign = opts.align ?? 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.miterLimit = 2;
-  g.fillStyle = C.ink; g.strokeStyle = C.ink; g.lineWidth = ink;
+  g.fillStyle = C.ink; g.strokeStyle = C.ink; g.lineWidth = ink + (opts.sticker ? 6 : 0);
   if (sh > 0) { g.strokeText(text, x + sh, y + sh); g.fillText(text, x + sh, y + sh); }
-  g.strokeText(text, x, y);
+  if (opts.sticker) { g.strokeStyle = '#ffffff'; g.strokeText(text, x, y); g.strokeStyle = C.ink; }
+  g.lineWidth = ink; g.strokeText(text, x, y);
   g.fillStyle = fill; g.fillText(text, x, y);
   g.restore();
 }
@@ -214,7 +214,7 @@ function newTag(g: CanvasRenderingContext2D, x: number, y: number, px: number, t
   const w = g.measureText(text).width + px * 0.7, h = px * 1.15;
   g.translate(x, y); g.rotate(-0.1);
   g.fillStyle = C.ink; g.fillRect(2, 2, w, h);
-  g.fillStyle = NEW_COL; g.fillRect(0, 0, w, h);
+  g.fillStyle = C.cyan; g.fillRect(0, 0, w, h);
   g.lineWidth = Math.max(1.5, px * 0.12); g.strokeStyle = C.ink; g.strokeRect(0, 0, w, h);
   g.fillStyle = C.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + px * 0.04);
   g.restore();
@@ -223,8 +223,8 @@ function newTag(g: CanvasRenderingContext2D, x: number, y: number, px: number, t
 function newFrame(g: CanvasRenderingContext2D, b: Box, t: number, lw: number): void {
   g.save();
   const a = 0.75 + 0.25 * Math.sin(t * 4);
-  g.shadowColor = NEW_COL; g.shadowBlur = lw * 3 * a;
-  g.lineWidth = lw; g.strokeStyle = NEW_COL; g.globalAlpha = a;
+  g.shadowColor = C.cyan; g.shadowBlur = lw * 3 * a;
+  g.lineWidth = lw; g.strokeStyle = C.cyan; g.globalAlpha = a;
   g.strokeRect(b.x - lw * 0.5, b.y - lw * 0.5, b.w + lw, b.h + lw);
   g.restore();
 }
@@ -302,7 +302,7 @@ function drawTank(g: CanvasRenderingContext2D, b: Box, cells: Box[], st: WallSta
     if (c.caught && fresh?.has(c.id)) {
       // first catch this ride: a cyan ring behind it
       g.save(); g.globalAlpha = 0.75 + 0.25 * Math.sin(t * 4 + i);
-      g.lineWidth = Math.max(2, box * 0.06); g.strokeStyle = NEW_COL; g.fillStyle = 'rgba(56,232,255,.18)';
+      g.lineWidth = Math.max(2, box * 0.06); g.strokeStyle = C.cyan; g.fillStyle = 'rgba(56,232,255,.18)';
       g.beginPath(); g.arc(cx, cy, box * 0.56, 0, Math.PI * 2); g.fill(); g.stroke(); g.restore();
     }
     drawPixelCatch(g, c.id, cx, cy + bob, box, !c.caught);

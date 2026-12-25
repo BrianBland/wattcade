@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK, REF_FTP, REF_RPM } from '../sim/resistance';
+import { canObserve, DEFAULT_CALIB, observeK, priorK, REF_FTP, REF_RPM } from '../../../core/resistanceCal';
+import { levelForWave } from '../sim/resistance';
 
 describe('Spin-Fu calibrated resistance model', () => {
   it('prior places reference effort at priorLevelPct', () => {

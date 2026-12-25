@@ -6,8 +6,6 @@ export const TIGHTROPE_END_Y = 1.46;
 export const TIGHTROPE_WIRE_R = 0.065;
 /** Rider rig: tyre bottom above the rig root (body 0.56 + axle 0.24 − tyre 0.355; `test/models.test.ts` measures it). */
 export const RIDER_WHEEL_BOTTOM = 0.445;
-/** Rider rig: top of the waiter's bowler hat above the rig root (measured the same way). */
-export const RIDER_HAT_TOP = 2.83;
 /** Platter pivot: in front of the rider (+x, the way the bike faces) and this far above the rig root. */
 export const PLATTER_X = 1.3;
 export const PLATTER_ABOVE_ROOT = 3.4;

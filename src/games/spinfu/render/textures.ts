@@ -60,6 +60,47 @@ function makeCanvas(w: number, h: number, draw: (g: CanvasRenderingContext2D, w:
   return tex;
 }
 
+/** Watermelon rind: green with wobbly dark stripes, in the square at (x0, 0). */
+function rindStripes(g: CanvasRenderingContext2D, x0: number, size: number): void {
+  g.fillStyle = '#2ec455';
+  g.fillRect(x0, 0, size, size);
+  g.fillStyle = '#0f6626';
+  for (let x = x0; x < x0 + size; x += 36) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    for (let y = 0; y <= size; y += 24) g.lineTo(x + 12 + Math.sin(y * 0.12) * 5, y);
+    for (let y = size; y >= 0; y -= 24) g.lineTo(x + Math.cos(y * 0.12) * 4, y);
+    g.closePath();
+    g.fill();
+  }
+}
+
+/** Pineapple skin: amber diamonds in the square at (x0, 0). */
+function pineappleHatch(g: CanvasRenderingContext2D, x0: number, size: number): void {
+  g.fillStyle = '#ffbe1a';
+  g.fillRect(x0, 0, size, size);
+  g.strokeStyle = '#c46f00';
+  g.lineWidth = 6;
+  for (let x = x0 - size; x < x0 + size * 2; x += 32) {
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x + size, size); g.stroke();
+    g.beginPath(); g.moveTo(x, size); g.lineTo(x + size, 0); g.stroke();
+  }
+}
+
+/** 64 px checkerboard tiles with a grout line. */
+function checkerTiles(g: CanvasRenderingContext2D, w: number, h: number, a: string, b: string, grout: string, line: number): void {
+  const tile = 64;
+  for (let y = 0; y < h; y += tile) {
+    for (let x = 0; x < w; x += tile) {
+      g.fillStyle = (x / tile + y / tile) % 2 === 0 ? a : b;
+      g.fillRect(x, y, tile, tile);
+      g.strokeStyle = grout;
+      g.lineWidth = line;
+      g.strokeRect(x + line / 2, y + line / 2, tile - line, tile - line);
+    }
+  }
+}
+
 function buildTexture(id: TexId): THREE.CanvasTexture | null {
   switch (id) {
     case 'chineseFan':
@@ -360,30 +401,13 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
           }
         }
         // (1,0) watermelon rind stripes.
-        g.fillStyle = '#2ec455';
-        g.fillRect(C, 0, C, C);
-        g.fillStyle = '#0f6626';
-        for (let x = 0; x < C; x += 36) {
-          g.beginPath();
-          g.moveTo(C + x, 0);
-          for (let y = 0; y <= C; y += 24) g.lineTo(C + x + 12 + Math.sin(y * 0.12) * 5, y);
-          for (let y = C; y >= 0; y -= 24) g.lineTo(C + x + Math.cos(y * 0.12) * 4, y);
-          g.closePath();
-          g.fill();
-        }
+        rindStripes(g, C, C);
         // (2,0) pineapple skin: amber diamonds.
-        g.fillStyle = '#ffbe1a';
-        g.fillRect(2 * C, 0, C, C);
         g.save();
         g.beginPath();
         g.rect(2 * C, 0, C, C);
         g.clip();
-        g.strokeStyle = '#c46f00';
-        g.lineWidth = 6;
-        for (let i = -C; i < 2 * C; i += 32) {
-          g.beginPath(); g.moveTo(2 * C + i, 0); g.lineTo(2 * C + i + C, C); g.stroke();
-          g.beginPath(); g.moveTo(2 * C + i, C); g.lineTo(2 * C + i + C, 0); g.stroke();
-        }
+        pineappleHatch(g, 2 * C, C);
         g.restore();
         // (0,1) pineapple ring face: rind, juicy rays, pale core.
         g.fillStyle = '#c46f00';
@@ -410,23 +434,7 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
       });
 
     case 'watermelon':
-      return makeCanvas(256, 256, (g, w, h) => {
-        g.fillStyle = '#2ec455';
-        g.fillRect(0, 0, w, h);
-        g.fillStyle = '#0f6626';
-        for (let x = 0; x < w; x += 36) {
-          g.beginPath();
-          g.moveTo(x, 0);
-          for (let y = 0; y <= h; y += 24) {
-            g.lineTo(x + 12 + Math.sin(y * 0.12) * 5, y);
-          }
-          for (let y = h; y >= 0; y -= 24) {
-            g.lineTo(x + Math.cos(y * 0.12) * 4, y);
-          }
-          g.closePath();
-          g.fill();
-        }
-      });
+      return makeCanvas(256, 256, (g, w) => rindStripes(g, 0, w));
 
     case 'alleyCarpet':
       // Retro 1980s cosmic bowling-alley patterned carpet!
@@ -888,21 +896,8 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
     case 'pineappleSkin':
       // Golden diamond-hatched pineapple rind with warm amber centers!
       return makeCanvas(256, 256, (g, w, h) => {
-        g.fillStyle = '#ffbe1a';
-        g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#c46f00';
-        g.lineWidth = 6;
+        pineappleHatch(g, 0, w);
         const step = 32;
-        for (let i = -h; i < w + h; i += step) {
-          g.beginPath();
-          g.moveTo(i, 0);
-          g.lineTo(i + h, h);
-          g.stroke();
-          g.beginPath();
-          g.moveTo(i, h);
-          g.lineTo(i + h, 0);
-          g.stroke();
-        }
         g.fillStyle = '#9e4c00';
         for (let y = 16; y < h; y += step) {
           for (let x = 16; x < w; x += step) {
@@ -960,17 +955,7 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
     case 'laundryTile':
       // Crisp mint-and-cream laundromat checkerboard tiles with grout & chrome floor drains!
       return makeCanvas(256, 256, (g, w, h) => {
-        const tile = 64;
-        for (let y = 0; y < h; y += tile) {
-          for (let x = 0; x < w; x += tile) {
-            const even = ((x / tile + y / tile) | 0) % 2 === 0;
-            g.fillStyle = even ? '#f4fffc' : '#a8ebd8';
-            g.fillRect(x, y, tile, tile);
-            g.strokeStyle = '#7ec7b4';
-            g.lineWidth = 3;
-            g.strokeRect(x + 1.5, y + 1.5, tile - 3, tile - 3);
-          }
-        }
+        checkerTiles(g, w, h, '#f4fffc', '#a8ebd8', '#7ec7b4', 3);
         // Subtle glossy floor drain in center tile
         g.fillStyle = '#9db3bf';
         g.beginPath();
@@ -1155,17 +1140,7 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
     case 'officeCarpet':
       // Corporate slate-blue modular carpet tiles with subtle woven flecks & crisp tile grid!
       return makeCanvas(256, 256, (g, w, h) => {
-        const tile = 64;
-        for (let y = 0; y < h; y += tile) {
-          for (let x = 0; x < w; x += tile) {
-            const even = ((x / tile + y / tile) | 0) % 2 === 0;
-            g.fillStyle = even ? '#5b7399' : '#50678c';
-            g.fillRect(x, y, tile, tile);
-            g.strokeStyle = '#3d5173';
-            g.lineWidth = 2;
-            g.strokeRect(x + 1, y + 1, tile - 2, tile - 2);
-          }
-        }
+        checkerTiles(g, w, h, '#5b7399', '#50678c', '#3d5173', 2);
         // Fine woven carpet flecks
         g.fillStyle = 'rgba(220, 236, 255, 0.14)';
         for (let i = 0; i < 80; i++) {
@@ -1195,20 +1170,13 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
   }
 }
 
-const FLOOR_REPEAT_TEX: ReadonlySet<TexId> = new Set([
-  'alleyCarpet',
-  'oceanWaves',
-  'bayouWater',
-  'loadingGrid',
-  'laundryTile',
-  'loungeWood',
-  'factoryFloor',
-  'bigtopFloor',
-  'rangeGrass',
-  'towerStreet',
-  'officeCarpet',
-  'sawmillYard',
-]);
+const FLOOR = [6, 4] as const;
+/** Textures that tile, and how often. */
+const REPEAT: Partial<Record<TexId, readonly [number, number]>> = {
+  alleyCarpet: FLOOR, oceanWaves: FLOOR, bayouWater: FLOOR, loadingGrid: FLOOR, laundryTile: FLOOR, loungeWood: FLOOR,
+  factoryFloor: FLOOR, bigtopFloor: FLOOR, rangeGrass: FLOOR, officeCarpet: FLOOR, sawmillYard: FLOOR, towerStreet: [5, 2],
+  conveyorBelt: [5, 1], hazardStripe: [5, 1], riverRapids: [5, 1], cityWindows: [1, 1], pierWood: [3, 1],
+};
 
 export function createTexBank(): TexBank {
   const cache = new Map<TexId, THREE.CanvasTexture | null>();
@@ -1216,21 +1184,10 @@ export function createTexBank(): TexBank {
     get(id) {
       if (!cache.has(id)) {
         const tex = buildTexture(id);
-        if (tex && FLOOR_REPEAT_TEX.has(id)) {
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-          tex.repeat.set(id === 'towerStreet' ? 5 : 6, id === 'towerStreet' ? 2 : 4);
-        } else if (tex && (id === 'conveyorBelt' || id === 'hazardStripe' || id === 'riverRapids')) {
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-          tex.repeat.set(5, 1);
-        } else if (tex && id === 'cityWindows') {
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-        } else if (tex && id === 'pierWood') {
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-          tex.repeat.set(3, 1);
+        const rep = REPEAT[id];
+        if (tex && rep) {
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          tex.repeat.set(...rep);
         }
         cache.set(id, tex);
       }

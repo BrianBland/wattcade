@@ -8,8 +8,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MatFactory } from './models';
 
-export type HairStyle = 'short' | 'long' | 'bun' | 'pony' | 'bald';
-export type HatStyle = 'cap' | 'sun' | 'beanie' | 'chef';
+type HairStyle = 'short' | 'long' | 'bun' | 'pony' | 'bald';
+type HatStyle = 'cap' | 'sun' | 'beanie' | 'chef';
 
 export interface PersonLook {
   shirt: string;
@@ -241,7 +241,7 @@ function shoesGeo(seated: boolean): THREE.BufferGeometry {
 
 function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   // mergeGeometries needs matching attribute sets: Lathe/Sphere/Cylinder/Torus/Cone all carry position+normal+uv.
-  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
+  const g = mergeGeometries(parts)!;
   for (const p of parts) p.dispose();
   return g;
 }
@@ -266,7 +266,7 @@ interface PersonState {
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
-/** Pose for person `i` at time `t` under `mood`. Pure, so instanced crowds and single figures move the same way. */
+/** Pose for person `i` at time `t` under `mood`. Pure. */
 function poseFor(i: number, t: number, mood: CrowdMood, seated: boolean, out: PersonState): PersonState {
   const ph = hash(i, 11) * Math.PI * 2;
   const habit = Math.floor(hash(i, 12) * 4); // 0 sway, 1 clapper, 2 waver, 3 chatter
@@ -323,13 +323,13 @@ interface Part {
   hull: THREE.InstancedMesh | null;
 }
 
-export function buildCrowd(mats: MatFactory, seats: readonly CrowdSeat[], seed = 0, outline = 0.028): Crowd {
+export function buildCrowd(mats: MatFactory, seats: readonly CrowdSeat[], seed = 0): Crowd {
   const group = new THREE.Group();
   const n = seats.length;
   const looks = seats.map((s, i) => lookFor(seed * 101 + i, s.look));
   const white = mats.toon('#ffffff');
   const faceMat = mats.toon('#1a1020');
-  const hullMat = mats.outline(outline);
+  const hullMat = mats.outline(0.028);
   const parts: Part[] = [];
   const color = new THREE.Color();
 

@@ -57,10 +57,9 @@ void main() {
   // foam: streaks stretched along the flow in fast water, and a broken lace along the banks
   vec2 fdir = sp > 0.01 ? vFlow / sp : vec2(1.0, 0.0);
   vec2 fp = vec2(dot(vWPos.xz, fdir) * 0.7, dot(vWPos.xz, vec2(-fdir.y, fdir.x)) * 1.3);
-  float n = wsFbm(fp - vec2(sp * 0.25 * p0, 0.0));
-  float n2 = wsFbm(vWPos.xz * 2.3 + vec2(uTime * 0.2, 0.0));
-  float foam = clamp(vFoam, 0.0, 1.0) * smoothstep(0.5, 0.7, n) * 0.9;
-  foam = max(foam, (1.0 - smoothstep(0.02, 0.08, vDepth)) * smoothstep(0.56, 0.78, n2) * 0.4);
+  float foam = clamp(vFoam, 0.0, 1.0), lace = 1.0 - smoothstep(0.02, 0.08, vDepth);
+  if (foam > 0.0) foam = foam * smoothstep(0.5, 0.7, wsFbm(fp - vec2(sp * 0.25 * p0, 0.0))) * 0.9;
+  if (lace > 0.0) foam = max(foam, lace * smoothstep(0.56, 0.78, wsFbm(vWPos.xz * 2.3 + vec2(uTime * 0.2, 0.0))) * 0.4);
   col = mix(col, vec3(0.95, 0.98, 1.0) * (1.0 - 0.2 * shade), foam);
   float alpha = mix(0.5, 0.94, smoothstep(0.0, 0.7, d)) * smoothstep(0.008, 0.06, vDepth);
   alpha = clamp(max(alpha, foam * 0.92) + fres * 0.2, 0.0, 1.0);

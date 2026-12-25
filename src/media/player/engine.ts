@@ -100,6 +100,7 @@ export class MixEngine {
   private loading = new Map<number, Promise<void>>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private epoch = 0; // bumps on pause/seek/stop so a pending start is abandoned
+  private resumeLeadS = STREAM_RESUME_LEAD_S; // ready music a paused stream needs to play on
   private gen = 0;   // bumps when the plan changes so stale decodes are dropped
   lastError = '';
   /** Counters for the Music Lab. */
@@ -169,10 +170,13 @@ export class MixEngine {
   }
   pause(): void {
     if (this.state !== 'playing' && this.state !== 'starting' && this.state !== 'buffering') return;
-    this.anchorP = this.programNow(); this.state = 'paused'; this.epoch++;
+    // A ride that was playing goes on by the rule that keeps it playing; one that was waiting still owes the full reserve.
+    this.resumeLeadS = this.state === 'playing' ? STREAM_PAUSE_LEAD_S : STREAM_RESUME_LEAD_S;
+    this.anchorP = Math.max(this.anchorP, this.programNow()); // paused inside the headroom of the last start: nothing was heard yet
+    this.state = 'paused'; this.epoch++;
     for (const d of this.decks) d.stop(); this.scheduled.clear();
   }
-  resume(): void { if (this.state === 'paused') { this.state = 'starting'; void this.begin(); } }
+  resume(): void { if (this.state === 'paused') { this.state = 'starting'; void this.begin(this.resumeLeadS); } }
   seek(p: number): void {
     const was = this.state;
     for (const d of this.decks) d.stop();
@@ -200,11 +204,17 @@ export class MixEngine {
   private programNow(): number { return this.state === 'playing' ? this.anchorP + (this.ctx.currentTime - this.anchorCtx) : this.anchorP; }
   private toCtx = (p: number) => this.anchorCtx + (p - this.anchorP);
 
-  /** (Re)start playback at anchorP: make sure the current song is decoded, then anchor the clock slightly ahead and schedule. */
-  private async begin(): Promise<void> {
+  /** (Re)start playback at anchorP: make sure the current song is decoded, then anchor the clock slightly ahead and schedule.
+   *  A stream with `leadS` (or all that is left) ready starts at once; what is still downloading arrives by itself. */
+  private async begin(leadS = STREAM_RESUME_LEAD_S): Promise<void> {
     const plan = this.plan!; const ep = this.epoch;
     const cur = plan.entries.find((e) => this.anchorP >= e.startP && this.anchorP < e.endP) ?? plan.entries[0];
-    try { if (this.ranges) await this.ranges.prepare(this.anchorP, STREAM_RESUME_LEAD_S); else await this.ensureBuffer(cur); } catch (e) { this.lastError = String((e as Error)?.message ?? e); if (ep === this.epoch) { this.state = this.ranges ? 'buffering' : 'paused'; if (this.ranges && !this.timer) this.timer = setInterval(() => this.tick(), TICK_MS); } return; }
+    const failed = (e: unknown) => { this.lastError = String((e as Error)?.message ?? e); };
+    try {
+      if (!this.ranges) await this.ensureBuffer(cur);
+      else if (this.ranges.readyThrough(this.anchorP) - this.anchorP >= Math.min(leadS, plan.durationS - this.anchorP) - 0.1) void this.ranges.prepare(this.anchorP).catch(failed);
+      else await this.ranges.prepare(this.anchorP, STREAM_RESUME_LEAD_S);
+    } catch (e) { failed(e); if (ep === this.epoch) { this.state = this.ranges ? 'buffering' : 'paused'; if (this.ranges && !this.timer) this.timer = setInterval(() => this.tick(), TICK_MS); } return; }
     if (ep !== this.epoch || this.state !== 'starting') return;
     this.anchorCtx = this.ctx.currentTime + 0.1; // a little headroom so the first samples aren't cut
     this.state = 'playing';

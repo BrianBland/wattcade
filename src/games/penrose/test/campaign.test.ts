@@ -1,18 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_DT } from '../../../contracts';
-import { createGameSession, NullInput, runHeadless, testProfile } from '../../../core';
+import { createGameSession, NullInput, testProfile, TuningRegistry } from '../../../core';
 import { module } from '..';
 import { scenarios } from '../scenarios';
 import { scenarioTests } from '../../scenarioTests';
 import { getLevelDef, LEVEL_CATALOG, LEVEL_COUNT } from '../sim/catalog';
 import { SimWorld } from '../sim/world';
-import type { BikeInput, PenroseSnapshot, SimTunables } from '../sim/types';
+import { bindTunables } from '../sim/types';
+import type { BikeInput, PenroseSnapshot } from '../sim/types';
 
-const DEFAULT_TUN: SimTunables = {
-  gradeBase: 1, gradePerLoad: 4.5, gradeSlopeMax: 3, gradeWindHead: 2.5, gradeWindTail: 1.5,
-  effortAtFtp: 160, seesawHoldFtp: 0.68, seesawPeakFtp: 1.02, beamPushFtp: 0.96, surgeRpm: 86,
-  wheelSpeedBase: 1.85, wheelSpeedMin: 0.78, wheelSpeedMax: 1.3, autoLatch: true,
-};
+const DEFAULT_TUN = bindTunables(new TuningRegistry({ storage: null }).scoped('penrose'))();
 
 function runLevel(index: number, autopilot: boolean, maxSecs: number): { outcome: string; falls: number; secs: number } {
   const def = getLevelDef(index);
@@ -22,7 +19,7 @@ function runLevel(index: number, autopilot: boolean, maxSecs: number): { outcome
     onFell: () => { falls++; },
   });
   world.autopilot = autopilot;
-  const bike: BikeInput = { cadence: 80, ftpFraction: 0.72, sprinting: false, gearScale: 1, ergMode: false, nudge: 0 };
+  const bike: BikeInput = { cadence: 80, ftpFraction: 0.72, gearScale: 1, ergMode: false };
   const steps = Math.round(maxSecs / FIXED_DT);
   for (let i = 0; i < steps; i++) {
     world.step(FIXED_DT, bike, 0, DEFAULT_TUN);
@@ -43,7 +40,7 @@ describe('penrose campaign — every level solves deterministically in Node', ()
   }
 
   it('all campaign levels survive 60s of steady 80 rpm cruising without falling', () => {
-    // Passive-cadence/effort levels that intentionally exit on default 80 rpm (n-pool calm, seesaw resting) are checked separately
+    // the seesaw is meant to be left at a steady 80 rpm
     const allowExit = new Set(['seesaw']);
     const failures: string[] = [];
     for (let i = 0; i < LEVEL_COUNT; i++) {
@@ -66,7 +63,7 @@ describe('penrose bike physics & ergonomics (Phase 1)', () => {
     const built = def.build();
     const world = new SimWorld(def, built, { onWon() {}, onFell() {} });
     const approach = built.roads.find((road) => road.id === 'arm_S')!;
-    const bike: BikeInput = { cadence: 80, ftpFraction: 0.7, sprinting: false, gearScale: 1, ergMode: false, nudge: 0 };
+    const bike: BikeInput = { cadence: 80, ftpFraction: 0.7, gearScale: 1, ergMode: false };
     const reachGate = () => {
       Object.assign(world.wheel, { mode: 'road', road: approach, s: approach.L - 0.005, dir: 1 });
       world.step(FIXED_DT, bike, 0, DEFAULT_TUN);
@@ -84,8 +81,8 @@ describe('penrose bike physics & ergonomics (Phase 1)', () => {
   it('auto-latches 2-position turntable and drops resistance on lock', () => {
     const def = getLevelDef(0); // turntable
     const world = new SimWorld(def, def.build(), { onWon: () => {}, onFell: () => {} });
-    const bike: BikeInput = { cadence: 85, ftpFraction: 0.75, sprinting: false, gearScale: 1, ergMode: false, nudge: 0 };
-    expect(world.toggleMachine('y', 0, DEFAULT_TUN)).toBe(true);
+    const bike: BikeInput = { cadence: 85, ftpFraction: 0.75, gearScale: 1, ergMode: false };
+    expect(world.toggleMachine('y', 0)).toBe(true);
     expect(world.built.machines[0].on).toBe(true);
 
     let peakLoad = 0;
@@ -108,21 +105,21 @@ describe('penrose bike physics & ergonomics (Phase 1)', () => {
     // Low FTP (0.55) even with high gearScale (1.35) must NOT tip the see-saw
     const wLow = new SimWorld(def, def.build(), { onWon: () => {}, onFell: () => {} });
     wLow.built.machines[0].on = true;
-    const lowBike: BikeInput = { cadence: 75, ftpFraction: 0.55, sprinting: false, gearScale: 1.35, ergMode: false, nudge: 0 };
+    const lowBike: BikeInput = { cadence: 75, ftpFraction: 0.55, gearScale: 1.35, ergMode: false };
     for (let i = 0; i < 120; i++) wLow.step(FIXED_DT, lowBike, 0, DEFAULT_TUN);
     expect(wLow.built.machines[0].progress).toBeLessThan(0.2);
 
     // High FTP (1.20) even with low gearScale (0.75) MUST tip the see-saw
     const wHigh = new SimWorld(def, def.build(), { onWon: () => {}, onFell: () => {} });
     wHigh.built.machines[0].on = true;
-    const highBike: BikeInput = { cadence: 85, ftpFraction: 1.20, sprinting: true, gearScale: 0.75, ergMode: false, nudge: 0 };
+    const highBike: BikeInput = { cadence: 85, ftpFraction: 1.20, gearScale: 0.75, ergMode: false };
     for (let i = 0; i < 180; i++) wHigh.step(FIXED_DT, highBike, 0, DEFAULT_TUN);
     expect(wHigh.built.machines[0].progress).toBeGreaterThan(0.95);
 
     // ERG mode at 0.75 FTP with cadence surge (92 rpm) MUST also tip the see-saw!
     const wErg = new SimWorld(def, def.build(), { onWon: () => {}, onFell: () => {} });
     wErg.built.machines[0].on = true;
-    const ergBike: BikeInput = { cadence: 92, ftpFraction: 0.75, sprinting: false, gearScale: 1.0, ergMode: true, nudge: 0 };
+    const ergBike: BikeInput = { cadence: 92, ftpFraction: 0.75, gearScale: 1.0, ergMode: true };
     for (let i = 0; i < 180; i++) wErg.step(FIXED_DT, ergBike, 0, DEFAULT_TUN);
     expect(wErg.built.machines[0].progress).toBeGreaterThan(0.95);
   });
@@ -131,10 +128,10 @@ describe('penrose bike physics & ergonomics (Phase 1)', () => {
     const def = getLevelDef(0);
     const world = new SimWorld(def, def.build(), { onWon: () => {}, onFell: () => {} });
     // Let spawn finish at 80 rpm
-    const pedaling: BikeInput = { cadence: 80, ftpFraction: 0.75, sprinting: false, gearScale: 1, ergMode: false, nudge: 0 };
+    const pedaling: BikeInput = { cadence: 80, ftpFraction: 0.75, gearScale: 1, ergMode: false };
     for (let i = 0; i < 40; i++) world.step(FIXED_DT, pedaling, 0, DEFAULT_TUN);
     expect(world.wheel.mode).toBe('road');
-    const stopped: BikeInput = { cadence: 0, ftpFraction: 0, sprinting: false, gearScale: 1, ergMode: false, nudge: 0 };
+    const stopped: BikeInput = { cadence: 0, ftpFraction: 0, gearScale: 1, ergMode: false };
     for (let i = 0; i < 45; i++) world.step(FIXED_DT, stopped, 0, DEFAULT_TUN);
     const sBefore = world.wheel.s;
     for (let i = 0; i < 30; i++) world.step(FIXED_DT, stopped, 0, DEFAULT_TUN);

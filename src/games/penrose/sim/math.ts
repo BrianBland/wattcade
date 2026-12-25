@@ -19,7 +19,7 @@ export type Quat = [number, number, number, number];
 export const TAU = Math.PI * 2;
 export const DEG = Math.PI / 180;
 export const UP_SKETCH: Vec3 = [0, 0, 1];
-export const Y_UP: Vec3 = [0, 1, 0];
+const Y_UP: Vec3 = [0, 1, 0];
 
 /** Sketch coords (x, y = depth, z = up) -> Three/world coords (x, z, y). */
 export const V = (x: number, y: number, z: number): Vec3 => [x, z, y];
@@ -44,7 +44,7 @@ export const v2Sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
 export const v2Scale = (a: Vec2, s: number): Vec2 => [a[0] * s, a[1] * s];
 export const v2Dot = (a: Vec2, b: Vec2): number => a[0] * b[0] + a[1] * b[1];
 export const v2Dist = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
-export const v2Norm = (a: Vec2): Vec2 => {
+const v2Norm = (a: Vec2): Vec2 => {
   const l = Math.hypot(a[0], a[1]);
   return l > 1e-12 ? [a[0] / l, a[1] / l] : [0, 0];
 };
@@ -107,13 +107,6 @@ export function quatSlerp(a: Quat, b: Quat, t: number): Quat {
   const s1 = Math.sin(theta) / sin0;
   return [a[0] * s0 + bx * s1, a[1] * s0 + by * s1, a[2] * s0 + bz * s1, a[3] * s0 + bw * s1];
 }
-
-export const matIdentity = (): Mat4 => [
-  1, 0, 0, 0,
-  0, 1, 0, 0,
-  0, 0, 1, 0,
-  0, 0, 0, 1,
-];
 
 export function matFromPosQuat(pos: Vec3, q: Quat = [0, 0, 0, 1]): Mat4 {
   const [x, y, z, w] = q;
@@ -197,7 +190,7 @@ export function transformDir(m: Mat4, d: Vec3): Vec3 {
 }
 
 /** Invert a rigid (orthonormal rotation + translation) Mat4. */
-export function invertRigid(m: Mat4): Mat4 {
+function invertRigid(m: Mat4): Mat4 {
   const r00 = m[0], r01 = m[4], r02 = m[8];
   const r10 = m[1], r11 = m[5], r12 = m[9];
   const r20 = m[2], r21 = m[6], r22 = m[10];
@@ -215,7 +208,7 @@ export function invertRigid(m: Mat4): Mat4 {
 
 // ---- Isometric camera projection ----
 const INV_SQRT3 = 1 / Math.sqrt(3);
-export const SD0: Vec3 = [INV_SQRT3, INV_SQRT3, INV_SQRT3];
+const SD0: Vec3 = [INV_SQRT3, INV_SQRT3, INV_SQRT3];
 
 export interface IsoBasis {
   /** Screen right (world unit vector). */
@@ -232,16 +225,11 @@ export function rotateY(v: Vec3, rad: number): Vec3 {
   return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
 }
 
-/** Exact orthonormal camera basis matching Three.js OrthographicCamera at center + 120 * rotateY(SD0, yaw), lookAt(center), rotateZ(roll). */
-export function makeIsoBasis(center: Vec3, yawRad: number, rollRad = 0): IsoBasis {
+/** Exact orthonormal camera basis matching Three.js OrthographicCamera at center + 120 * rotateY(SD0, yaw), lookAt(center). */
+export function makeIsoBasis(center: Vec3, yawRad: number): IsoBasis {
   const D = rotateY(SD0, yawRad);
-  const R0 = v3Norm(v3Cross(Y_UP, D));
-  const U0 = v3Cross(D, R0);
-  if (Math.abs(rollRad) < 1e-9) return { R: R0, U: U0, D, center };
-  const c = Math.cos(rollRad), s = Math.sin(rollRad);
-  const R: Vec3 = [R0[0] * c + U0[0] * s, R0[1] * c + U0[1] * s, R0[2] * c + U0[2] * s];
-  const U: Vec3 = [-R0[0] * s + U0[0] * c, -R0[1] * s + U0[1] * c, -R0[2] * s + U0[2] * c];
-  return { R, U, D, center };
+  const R = v3Norm(v3Cross(Y_UP, D));
+  return { R, U: v3Cross(D, R), D, center };
 }
 
 export function projectPoint(p: Vec3, b: IsoBasis): Vec2 {
@@ -337,7 +325,7 @@ export function isGapHidden(pa: Vec3, pb: Vec3, boxes: readonly OccluderBox[], D
   return true;
 }
 
-/** Camera view vector in sketch coords at yaw degrees (matches persp.ts / gen9.ts `viewDir`). */
+/** Camera view vector in sketch coords at yaw degrees. */
 export function viewDirSketch(yawDeg: number): Vec3 {
   const a = yawDeg * DEG;
   return [Math.cos(a) + Math.sin(a), Math.cos(a) - Math.sin(a), 1];

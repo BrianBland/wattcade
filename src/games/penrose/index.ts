@@ -1,5 +1,6 @@
 import type { GameModule } from '../../contracts';
-import { createPenroseSim, type PenroseSave } from './sim/sim';
+import { createPenroseSim } from './sim/sim';
+import type { PenroseSave } from './sim/types';
 import { drawCard } from './card';
 import { achievements } from './achievements';
 
@@ -9,7 +10,7 @@ export const module: GameModule = {
   title: 'Penrose Pedals',
   blurb: 'Impossible roads and machines you drive with your legs. Turn the world until two roads meet, and the wheel rides across.',
   tags: ['zone2'],
-  snapshotFormat: 2,
+  snapshotFormat: 3, // 3: a hidden reflection road is marked by isReflection alone
   liveCheckpoint: 'on a holding loop',
   achievements,
   drawCard,

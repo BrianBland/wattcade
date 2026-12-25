@@ -12,14 +12,10 @@ import { CHAPTER_LEVEL_IDS, getLevelDef, LEVEL_COUNT, wrapLevelIndex } from './c
 import { fastCadence } from '../../../core/feel';
 import { clamp } from './math';
 import {
-  FACE_KEYS,
+  bindTunables, FACE_KEYS,
   type BikeInput, type FaceKey, type PenroseAction, type PenroseSave, type PenroseSnapshot,
-  type SimTunables,
 } from './types';
 import { SimWorld } from './world';
-
-export { FACE_KEYS };
-export type { FaceKey, PenroseAction, PenroseSave, PenroseSnapshot };
 
 const isFace = (k: string): k is FaceKey => (FACE_KEYS as readonly string[]).includes(k);
 
@@ -45,7 +41,7 @@ export function chaptersMask(chapters: readonly (readonly string[])[], done: Rea
   return m;
 }
 
-export interface PenroseSimOpts {
+interface PenroseSimOpts {
   autopilot?: boolean;
   level?: number;
   resume?: { at?: number };
@@ -53,41 +49,7 @@ export interface PenroseSimOpts {
 
 export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unknown>): GameSim {
   const opts = (rawOpts ?? {}) as PenroseSimOpts;
-  const t = ctx.tuning;
-
-  // Bike <-> Game tunables (every balance constant lives in ctx.tuning)
-  const gradeBase = t.num('gradeBase', 1.0, 0, 5, 0.5, 'Base trainer grade % on flat ground');
-  const gradePerLoad = t.num('gradePerLoad', 4.5, 0, 10, 0.5, 'Extra grade % at full machine/spring load');
-  const gradeSlopeMax = t.num('gradeSlopeMax', 3.0, 0, 6, 0.5, 'Max extra grade % climbing walls/ramps');
-  const gradeWindHead = t.num('gradeWindHead', 2.5, 0, 5, 0.5, 'Extra grade % riding directly into headwind');
-  const gradeWindTail = t.num('gradeWindTail', 1.5, 0, 4, 0.5, 'Grade % relief riding with tailwind');
-  const effortAtFtp = t.num('effortAtFtp', 160, 80, 300, 5, 'Tide effort units at 100% FTP (rises >100, full at 140)');
-  const seesawHoldFtp = t.num('seesawHoldFtp', 0.68, 0.4, 1.0, 0.02, 'FTP fraction where see-saw starts winding');
-  const seesawPeakFtp = t.num('seesawPeakFtp', 1.02, 0.7, 1.4, 0.02, 'FTP fraction needed to hold see-saw fully tipped');
-  const beamPushFtp = t.num('beamPushFtp', 0.96, 0.65, 1.35, 0.02, 'FTP fraction needed to raise hard-push wall beams');
-  const surgeRpm = t.num('surgeRpm', 86, 72, 105, 1, 'Cadence surge rpm alternative for effort mechanics in ERG mode');
-  const wheelSpeedBase = t.num('wheelSpeedBase', 1.85, 1.1, 2.8, 0.05, 'Base wheel rolling speed (m/s) at 80 rpm');
-  const wheelSpeedMin = t.num('wheelSpeedMin', 0.78, 0.4, 1.0, 0.02, 'Wheel speed multiplier at soft cadence');
-  const wheelSpeedMax = t.num('wheelSpeedMax', 1.30, 1.0, 1.8, 0.05, 'Wheel speed multiplier at brisk cadence');
-  const autoLatch = t.bool('autoLatch', true, 'Auto-disengage 2-position/detent machines on arrival');
-
-  const readTunables = (): SimTunables => ({
-    gradeBase: gradeBase(),
-    gradePerLoad: gradePerLoad(),
-    gradeSlopeMax: gradeSlopeMax(),
-    gradeWindHead: gradeWindHead(),
-    gradeWindTail: gradeWindTail(),
-    effortAtFtp: effortAtFtp(),
-    seesawHoldFtp: seesawHoldFtp(),
-    seesawPeakFtp: seesawPeakFtp(),
-    beamPushFtp: beamPushFtp(),
-    surgeRpm: surgeRpm(),
-    wheelSpeedBase: wheelSpeedBase(),
-    wheelSpeedMin: wheelSpeedMin(),
-    wheelSpeedMax: wheelSpeedMax(),
-    autoLatch: autoLatch(),
-  });
-
+  const readTunables = bindTunables(ctx.tuning);
   ctx.resistance.useVirtualGears(true);
 
   const saved = ctx.load<PenroseSave>();
@@ -108,10 +70,10 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
   const pending: PenroseAction[] = [];
 
   const stat = {
-    cleared: 0, firstClears: 0, falls: 0, solves: 0, levelsVisited: 0,
-    streak: 0, bestStreak: 0, tideFullS: 0, unaidedChapters: 0,
+    cleared: 0, firstClears: 0, falls: 0,
+    streak: 0, bestStreak: 0, tideFullS: 0,
   };
-  let visit = { index: -1, chapter: -1, falls: 0, aided: false, done: false };
+  let visit = { index: -1, falls: 0, aided: false, done: false };
   const ridden = new Set<string>();
   const unaided = new Map<number, Set<string>>();
   const unaidedDone = new Set<number>();
@@ -124,28 +86,25 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
     const nextIdx = wrapLevelIndex(index);
     const def = getLevelDef(nextIdx);
     const built = def.build();
-    const keepAuto = !!opts.autopilot;
 
     if (!isRestart && nextIdx !== visit.index) {
       if (visit.index >= 0 && !visit.done) stat.streak = 0;
-      visit = { index: nextIdx, chapter: def.chapterIndex, falls: 0, aided: false, done: false };
+      visit = { index: nextIdx, falls: 0, aided: false, done: false };
     }
     at = nextIdx;
     loadSeq++;
     hintTier = 0;
     pickerOpen = false;
-    stat.levelsVisited++;
 
     world = new SimWorld(def, built, {
       onWon(solvedByAutopilot) {
         if (solvedByAutopilot) {
-          stat.solves++;
           visit.aided = true;
           stat.streak = 0;
           return;
         }
         visit.done = true;
-        const ch = def.chapterIndex;
+        const ch = def.chapterIndex, chIds = CHAPTER_LEVEL_IDS[ch];
         const first = !done.has(def.id);
         const spotless = visit.falls === 0 && !visit.aided;
         stat.cleared++;
@@ -155,19 +114,16 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
         if (spotless && ch >= MASTERY.streakFrom) stat.bestStreak = Math.max(stat.bestStreak, ++stat.streak);
         else stat.streak = 0;
 
-        if (!visit.aided && ch >= 0) {
+        if (!visit.aided) {
           const set = unaided.get(ch) ?? new Set<string>();
           set.add(def.id);
           unaided.set(ch, set);
-          const ids = CHAPTER_LEVEL_IDS[ch] ?? [];
-          if (ch >= MASTERY.unaidedFrom && ch < MASTERY.unaidedTo && ids.length && !unaidedDone.has(ch) && ids.every((id) => set.has(id))) {
+          if (ch >= MASTERY.unaidedFrom && ch < MASTERY.unaidedTo && !unaidedDone.has(ch) && chIds.every((id) => set.has(id))) {
             unaidedDone.add(ch);
-            stat.unaidedChapters++;
             ctx.emit({ type: 'chapter-unaided', data: { chapter: ch } });
           }
         }
-        const chIds = CHAPTER_LEVEL_IDS[ch] ?? [];
-        if (first && chIds.length && chIds.every((id) => done.has(id))) {
+        if (first && chIds.every((id) => done.has(id))) {
           world.emit({ kind: 'chapterWin', text: `${def.chapter} complete!` });
         }
         ctx.emit({ type: 'level-cleared', data: { index: at, id: def.id, chapter: ch, falls: visit.falls, aided: visit.aided, first } });
@@ -179,7 +135,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
         ctx.emit({ type: 'fell', data: { index: at } });
       },
     }, world?.nextEventId); // the renderer skips ids it has seen, so they keep counting across levels
-    if (keepAuto) world.autopilot = true;
+    if (opts.autopilot) world.autopilot = true;
     save();
     ctx.debug('level', `${at + 1}/${LEVEL_COUNT} ${def.name}`);
   }
@@ -192,10 +148,10 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
     if (hintTier > 0) visit.aided = true;
   }
 
-  function applyAction(a: PenroseAction, tun: SimTunables, nudge: -1 | 0 | 1): void {
+  function applyAction(a: PenroseAction, nudge: -1 | 0 | 1): void {
     switch (a.type) {
       case 'toggle':
-        if (isFace(a.key)) world.toggleMachine(a.key, nudge, tun);
+        if (isFace(a.key)) world.toggleMachine(a.key, nudge);
         break;
       case 'goto':
         loadLevel(a.index, false);
@@ -239,10 +195,8 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
       bike: {
         cadence,
         ftpFraction: b.ftpFraction,
-        sprinting: b.sprinting,
         gearScale,
         ergMode: b.trainerMode === 'erg',
-        nudge,
       },
       nudge,
       peekRad,
@@ -297,7 +251,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
       const inp = ctx.input();
 
       // Drain renderer actions (3D cap taps, pause menu actions, chapter picker)
-      for (const a of pending.splice(0)) applyAction(a, tun, nudge);
+      for (const a of pending.splice(0)) applyAction(a, nudge);
 
       if (pickerOpen) {
         if (inp.pressed.has('b')) pickerOpen = false;
@@ -307,7 +261,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
 
       if (inp.pressed.has('up')) cycleHint();
       for (const k of FACE_KEYS) {
-        if (inp.pressed.has(k)) world.toggleMachine(k, nudge, tun);
+        if (inp.pressed.has(k)) world.toggleMachine(k, nudge);
       }
 
       world.step(dt, bike, peekRad, tun);
@@ -347,28 +301,24 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
         loadSeq,
         levelIndex: at,
         levelCount: LEVEL_COUNT,
-        chapterIndex: world.def.chapterIndex,
         chapterName: world.def.chapter,
         levelId: world.def.id,
         levelName: world.def.name,
         theme: world.def.theme,
         state: world.state,
         wonT: world.wonT,
-        restartT: world.restartT,
         autopilot: world.autopilot,
         hintTier,
         hintText,
         focusMachine,
         pickerOpen,
         yawRad: (world.yawDeg * Math.PI) / 180,
-        rollRad: (world.rollDeg * Math.PI) / 180,
         peekYawRad: world.peekYawRad,
         cubeRotY: world.cubeRotY,
         cubeSink: world.cubeSink,
         wallIndex: world.wallIndex,
         wheel: {
           mode: world.wheel.mode,
-          roadId: world.wheel.road.id,
           t: world.wheel.t,
           pos: world.wheel.pos,
           normal: world.wheel.normal,
@@ -376,18 +326,14 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
           spin: world.wheel.spin,
           spawnPos: world.spawnPos,
           spawnNormal: world.spawnNormal,
-          speedRatio: world.speedRatio,
-          onWater: world.wheel.road.isReflection,
         },
         goal: world.goalPose(),
         machines: world.machineSnapshots(),
-        keys: world.built.keys.map((k) => ({ id: k.id, pos: k.pos, got: k.got, anim: k.anim })),
-        gates: world.built.gates.map((g) => ({ id: g.id, angle: g.angle, open: g.open })),
+        keys: world.built.keys.map((k) => ({ id: k.id, pos: k.pos, anim: k.anim })),
+        gates: world.built.gates.map((g) => ({ id: g.id, angle: g.angle })),
         hiddenGaps: world.built.hiddenGaps?.() ?? [],
         roadTransforms: world.roadTransforms(),
-        inCruiseBand: world.inCruiseBand,
         cadence: world.lastCadence,
-        load: world.lastLoad,
         events: world.recentEvents(),
         done: [...done],
         clean: [...clean],
@@ -433,7 +379,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
         levelsRidden: ridden.size,
         cleanLevels: clean.size,
         bestStreak: stat.bestStreak,
-        unaidedChapters: stat.unaidedChapters,
+        unaidedChapters: unaidedDone.size,
         chaptersDone: chaptersMask(CHAPTER_LEVEL_IDS, done),
         tideFullS: Math.round(stat.tideFullS),
       };

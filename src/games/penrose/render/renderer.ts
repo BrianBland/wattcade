@@ -15,7 +15,7 @@ import { getLevelDef, LEVEL_CATALOG } from '../sim/catalog';
 import { clamp } from '../sim/math';
 import type { FaceKey, PenroseAction, PenroseSnapshot, SimEvent } from '../sim/types';
 import { layout } from './layout';
-import { buildLevelScene, type BuiltScene, eventSparkColor } from './sceneBuilder';
+import { buildLevelScene, type BuiltScene, eventSparkColor, SD, Y_AXIS } from './sceneBuilder';
 import { PenroseAudio } from './sound';
 import { warmScene } from '../../kit/warmScene';
 import {
@@ -26,9 +26,6 @@ import {
   skyCss,
   THEMES,
 } from './themes';
-
-const SD = new THREE.Vector3(1, 1, 1).normalize();
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const TOAST_KINDS = new Set<SimEvent['kind']>([
   'checkpoint',
@@ -184,7 +181,6 @@ export class PenroseRenderer implements GameRenderer {
     // Direct 3D cap tap targets sit over the canvas inside stage
     this.badgesEl = mkEl('div', 'pp-badges', this.stageEl);
 
-    // Top overlay inside stage (micro-toast + 2-tier hint)
     this.topOverlayEl = mkEl('div', 'pp-overlay-top', root);
     this.toastEl = mkEl('div', 'pp-toast', this.topOverlayEl);
     this.toastEl.setAttribute('aria-live', 'polite');
@@ -225,7 +221,7 @@ export class PenroseRenderer implements GameRenderer {
     if (snap.loadSeq !== this.lastLoadSeq) { this.lastLoadSeq = snap.loadSeq; this.rebuildForSnapshot(snap); }
     const built = this.built;
     if (!built) return;
-    this.fitCamera(snap.yawRad); this.aimCamera(snap.yawRad + snap.peekYawRad, snap.rollRad);
+    this.fitCamera(snap.yawRad); this.aimCamera(snap.yawRad + snap.peekYawRad);
     await warmScene(built.scene, () => R3.render(built.scene, camera), { cancelled: () => this.R3 !== R3 || this.built !== built || !R3.domElement.isConnected });
   }
 
@@ -283,13 +279,12 @@ export class PenroseRenderer implements GameRenderer {
     this.camera.updateProjectionMatrix();
   }
 
-  private aimCamera(yawRad: number, rollRad: number): void {
+  private aimCamera(yawRad: number): void {
     if (!this.camera || !this.built) return;
     const d = SD.clone().applyAxisAngle(Y_AXIS, yawRad);
     this.camera.position.copy(this.built.center).addScaledVector(d, 120);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.built.center);
-    if (rollRad) this.camera.rotateZ(rollRad);
     this.camera.updateMatrixWorld();
     this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
   }
@@ -473,7 +468,7 @@ export class PenroseRenderer implements GameRenderer {
     if (Math.abs(snap.yawRad - this.lastFitYaw) > 1e-4 || Number.isNaN(this.lastFitYaw)) {
       this.fitCamera(snap.yawRad);
     }
-    this.aimCamera(snap.yawRad + snap.peekYawRad, snap.rollRad);
+    this.aimCamera(snap.yawRad + snap.peekYawRad);
 
     this.built.sync(snap, dt, this.elapsed, this.camera, this.R3);
 

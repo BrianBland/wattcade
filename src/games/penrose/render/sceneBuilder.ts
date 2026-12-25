@@ -9,7 +9,7 @@
  */
 
 import * as THREE from 'three';
-import { clamp, DEG, lerp, mulberry, type Mat4, type Vec3 } from '../sim/math';
+import { clamp, DEG, lerp, mulberry, TAU, type Mat4, type Vec3 } from '../sim/math';
 import type { SimRoad } from '../sim/road';
 import type {
   FaceKey,
@@ -45,16 +45,13 @@ import {
   updateHazeForScene,
 } from './themes';
 
-const TAU = Math.PI * 2;
 const V3 = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, y);
 const W3 = (p: Vec3): THREE.Vector3 => new THREE.Vector3(p[0], p[1], p[2]);
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
+export const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 function applyMat4(obj: THREE.Object3D, m: Mat4): void {
-  const tm = new THREE.Matrix4();
-  tm.fromArray(m);
   obj.matrixAutoUpdate = false;
-  obj.matrix.copy(tm);
+  obj.matrix.fromArray(m);
   obj.matrixWorldNeedsUpdate = true;
 }
 
@@ -149,7 +146,7 @@ void main() {
 
 /* ---------- Public BuiltScene Contract ---------- */
 
-export interface CapAnchor {
+interface CapAnchor {
   id: string;
   key: FaceKey;
   name: string;
@@ -163,7 +160,6 @@ export interface BuiltScene {
   scene: THREE.Scene;
   theme: ThemeDef;
   center: THREE.Vector3;
-  bounds: [number, number, number, number];
   pad: number;
   caps: CapAnchor[];
   /** Smoothly interpolated framing bounds for any camera yaw (prevents cropping on camera-crank levels). */
@@ -181,7 +177,7 @@ export interface BuiltScene {
 
 /* ---------- Dynamic Updater Helpers ---------- */
 
-type MachineUpdater = (m: MachineSnapshot, snap: PenroseSnapshot, dt: number, t: number) => void;
+type MachineUpdater = (m: MachineSnapshot, dt: number, t: number) => void;
 type PortalUpdater = (
   snap: PenroseSnapshot,
   dt: number,
@@ -192,7 +188,7 @@ type PortalUpdater = (
 
 const SR = new THREE.Vector3(1, 0, -1).normalize();
 const SU = new THREE.Vector3(-1, 2, -1).normalize();
-const SD = new THREE.Vector3(1, 1, 1).normalize();
+export const SD = new THREE.Vector3(1, 1, 1).normalize();
 
 interface YawFrame {
   yawRad: number;
@@ -250,9 +246,6 @@ interface RoadRig {
   road: SimRoad;
   parent: THREE.Object3D;
   mat: THREE.Material;
-  w: number;
-  th: number;
-  cull: boolean;
   variants: Map<CapKey, THREE.Mesh>;
   activeKey: CapKey;
   activeMesh: THREE.Mesh;
@@ -292,12 +285,11 @@ export function buildLevelScene(
   };
 
   // 1. Build Roads with Open-Cap Variant Support & Double-Sided Lane Dashes
-  const deckPal = th.path ?? th.deck ?? sp(th, 1);
+  const deckPal = sp(th, 1);
   // Double-sided lane material ensures vertical walls, inverted ceilings & Möbius roads always show crisp dashes
   const laneMat = D.tri(tone(th.lane), { side: true });
   const roadMatDefault = D.tri(deckPal, { side: true });
   const goalRoadMat = D.tri(mixPal(deckPal, tone(th.goal), 0.14), { side: true });
-  const waterRoadMat = D.tri(tone('#A8DCFA', 0.88, 0.72), { opacity: 0.55, side: true });
   const dynamicRoadMats = new Map<string, THREE.ShaderMaterial>();
 
   const roadRigs: RoadRig[] = [];
@@ -306,7 +298,7 @@ export function buildLevelScene(
     const existing = rig.variants.get(key);
     if (existing) return existing;
     const open: [boolean, boolean] = [key[0] === '1', key[1] === '1'];
-    const mesh = makeRibbon(rig.road, rig.w, rig.th, rig.mat, D, { cull: rig.cull, open });
+    const mesh = makeRibbon(rig.road, rig.road.w, rig.road.th, rig.mat, D, { open });
     mesh.visible = false;
     rig.parent.add(mesh);
     rig.variants.set(key, mesh);
@@ -318,9 +310,9 @@ export function buildLevelScene(
     for (const s of r.localS) {
       if (s.p[1] < minRoadY) minRoadY = s.p[1];
     }
-    if (r.noDeck && r.noLane) continue;
+    if (r.isReflection) continue;
     const parent = getGroup(r.groupId);
-    let mat: THREE.Material = r.goal ? goalRoadMat : r.isReflection ? waterRoadMat : roadMatDefault;
+    let mat: THREE.Material = r.goal ? goalRoadMat : roadMatDefault;
     if (r.groupId && r.groupId.startsWith('g_')) {
       const mId = r.groupId.slice(2);
       let dm = dynamicRoadMats.get(mId);
@@ -331,10 +323,7 @@ export function buildLevelScene(
       mat = dm;
     }
 
-    const rw = r.w ?? 0.96;
-    const rth = r.th ?? 0.24;
-    const cull = !r.isReflection;
-    const slab = makeRibbon(r, rw, rth, mat, D, { cull });
+    const slab = makeRibbon(r, r.w, r.th, mat, D);
     parent.add(slab);
 
     const variants = new Map<CapKey, THREE.Mesh>([['00', slab]]);
@@ -342,19 +331,13 @@ export function buildLevelScene(
       road: r,
       parent,
       mat,
-      w: rw,
-      th: rth,
-      cull,
       variants,
       activeKey: '00',
       activeMesh: slab,
     };
     roadRigs.push(rig);
 
-    if (!r.isReflection && !r.noLane) {
-      const dash = makeRibbon(r, 0.048, 0, laneMat, D, { lift: 0.015, dash: [0.38, 0.18] });
-      parent.add(dash);
-    }
+    parent.add(makeRibbon(r, 0.048, 0, laneMat, D, { lift: 0.015, dash: [0.38, 0.18] }));
   }
 
   // Each marked turnout shows one arrow, on the lane the wheel will actually take.
@@ -379,7 +362,7 @@ export function buildLevelScene(
   };
   for (const road of built.roads) {
     for (const fork of road.forks) {
-      if (!fork.marked || typeof fork.to === 'function') continue;
+      if (!fork.marked) continue;
       const stay = laneArrow(road, fork.s + fork.dir * 0.95, fork.dir);
       const exit = laneArrow(fork.to, 0.95, 1);
       routeCues.push(() => {
@@ -397,7 +380,7 @@ export function buildLevelScene(
     machineUpdaters.set(id, arr);
   };
   const portalUpdaters: PortalUpdater[] = [];
-  const generalUpdaters: Array<(t: number, dt: number, snap: PenroseSnapshot) => void> = [];
+  const generalUpdaters: Array<(t: number) => void> = [];
 
   // Cube body visual group (synced from cubeRotY & cubeSink)
   let cubeGroup: THREE.Group | null = null;
@@ -405,8 +388,8 @@ export function buildLevelScene(
   const rng = mulberry(1337 + def.id.length * 97);
   for (const prop of built.visuals) {
     buildVisualProp(prop, {
-      root, getGroup, th, D, tex, rng,
-      addMachUpd, portalUpdaters, generalUpdaters,
+      root, getGroup, th, D, tex,
+      addMachUpd, portalUpdaters,
       onCubeGroup: (cg) => { cubeGroup = cg; },
     });
   }
@@ -435,7 +418,7 @@ export function buildLevelScene(
       for (let k = 0; k < 4; k++) {
         const stripe = new THREE.Mesh(
           D.unitBox,
-          D.basic(k % 2 ? (th.trim ?? '#FFFFFF') : (th.mechDark?.l ?? th.goal)),
+          D.basic(k % 2 ? '#FFFFFF' : (th.mechDark?.l ?? th.goal)),
         );
         stripe.scale.set(w / 4 - 0.02, 0.1, 0.14);
         stripe.position.set(-w / 2 + w / 8 + (k * w) / 4, 0, d - 0.07);
@@ -527,7 +510,6 @@ export function buildLevelScene(
 
   // 3. Machine Blooms (3D interactive ornaments at capPos) + Focus Hint Ring
   interface BloomInst {
-    id: string;
     holder: THREE.Group;
     rig: BloomRig;
     ripple: THREE.Mesh;
@@ -574,7 +556,6 @@ export function buildLevelScene(
 
     root.add(holder);
     blooms.set(m.id, {
-      id: m.id,
       holder,
       rig,
       ripple,
@@ -749,7 +730,7 @@ export function buildLevelScene(
   const bounds = boundsAtYaw(0);
 
   // 9. Gentle Sky Clouds & Theme Drift Particles (honors prefers-reduced-motion)
-  if (!reduceMotion && def.ambient !== false) {
+  if (!reduceMotion) {
     const dark = lum(skyAt(th.sky, 0.5)) < 0.35;
     const cloudColor = dark ? mixHex(skyAt(th.sky, 0.1), '#FFFFFF', 0.2) : mixHex('#FFFFFF', skyAt(th.sky, 0.05), 0.08);
     const W = bounds[1] - bounds[0] + pad * 2;
@@ -819,7 +800,7 @@ export function buildLevelScene(
       }
       const ends: OpenEnd[] = [];
       for (const rig of roadRigs) {
-        if (rig.road.closed || rig.road.isReflection || rig.road.localS.length < 2) continue;
+        if (rig.road.closed || rig.road.localS.length < 2) continue;
         for (const k of [0, 1] as const) {
           const e = rig.road.end(k);
           const p = new THREE.Vector3(e.p[0], e.p[1], e.p[2]);
@@ -867,7 +848,7 @@ export function buildLevelScene(
 
       // Swap visible cap variant on any road whose open-cap state changed
       for (const rig of roadRigs) {
-        if (rig.road.closed || rig.road.isReflection) continue;
+        if (rig.road.closed) continue;
         const st = openState.get(rig) ?? [false, false];
         const key: CapKey = `${st[0] ? '1' : '0'}${st[1] ? '1' : '0'}` as CapKey;
         if (key !== rig.activeKey) {
@@ -909,12 +890,10 @@ export function buildLevelScene(
       cubeGroup.rotation.y = s.cubeRotY;
       cubeGroup.position.y = -s.cubeSink;
     }
-    const upperRoadsGrp = groups.get('cube_upper');
-    if (upperRoadsGrp) upperRoadsGrp.visible = showCubeUpper;
-    const sailGrp = groups.get('g_cube_sail');
-    if (sailGrp) sailGrp.visible = showCubeUpper;
-    const armGrp = groups.get('g_cube_arm');
-    if (armGrp) armGrp.visible = showCubeUpper;
+    for (const id of ['cube_upper', 'g_cube_sail', 'g_cube_arm']) {
+      const g = groups.get(id);
+      if (g) g.visible = showCubeUpper;
+    }
 
     // Sync dynamic road & machine groups (including roadless machines like awning!)
     for (const [gid, mat] of Object.entries(s.roadTransforms)) {
@@ -973,7 +952,7 @@ export function buildLevelScene(
 
       const upds = machineUpdaters.get(m.id);
       if (upds) {
-        for (const fn of upds) fn(m, s, dt, elapsed);
+        for (const fn of upds) fn(m, dt, elapsed);
       }
     }
 
@@ -990,9 +969,8 @@ export function buildLevelScene(
     for (const gt of s.gates) {
       const gm = gateMeshes.get(gt.id);
       if (!gm) continue;
-      const rad = gt.angle;
-      gm.left.rotation.y = rad;
-      gm.right.rotation.y = -rad;
+      gm.left.rotation.y = gt.angle;
+      gm.right.rotation.y = -gt.angle;
     }
 
     for (let i = 0; i < ghostGaps.length && i < s.hiddenGaps.length; i++) {
@@ -1017,13 +995,9 @@ export function buildLevelScene(
       const b = bounceEase(clamp(w.t / 0.7, 0, 1));
       wheelRig.root.position.copy(p).addScaledVector(n, (1 - b) * 3.2);
       wheelRig.root.scale.setScalar(1);
-    } else if (w.mode === 'win') {
-      wheelRig.root.position.set(w.pos[0], w.pos[1], w.pos[2]);
-      const sc = Math.max(0.01, 1 - clamp(w.t / 0.9, 0, 1));
-      wheelRig.root.scale.setScalar(sc);
     } else {
       wheelRig.root.position.set(w.pos[0], w.pos[1], w.pos[2]);
-      wheelRig.root.scale.setScalar(1);
+      wheelRig.root.scale.setScalar(w.mode === 'win' ? Math.max(0.01, 1 - clamp(w.t / 0.9, 0, 1)) : 1);
     }
 
     wY.set(w.normal[0], w.normal[1], w.normal[2]).normalize();
@@ -1050,7 +1024,7 @@ export function buildLevelScene(
     }
 
     // Update clouds, particles, sea, etc.
-    for (const fn of generalUpdaters) fn(elapsed, dt, s);
+    for (const fn of generalUpdaters) fn(elapsed);
 
     // Update throttled portal render targets
     for (const fn of portalUpdaters) fn(s, dt, elapsed, camera, renderer);
@@ -1060,7 +1034,6 @@ export function buildLevelScene(
     scene,
     theme: th,
     center,
-    bounds,
     pad,
     caps,
     boundsAtYaw,
@@ -1125,7 +1098,6 @@ function buildArchitecturalGrounding(
     const hw = Math.max(0.9, (x1 - x0) / 2 + 0.52);
     const hh = Math.max(0.9, (y1 - y0) / 2 + 0.52);
 
-    // Subtle coping cap cleanly beneath the road's underside (-0.25)
     addBox(root, cx - hw, cy - hh, zAvg - 0.65, cx + hw, cy + hh, zAvg - 0.25, plinthMat, D);
     placedCenters.push([cx, cy]);
 
@@ -1166,10 +1138,8 @@ interface PropContext {
   th: ThemeDef;
   D: LevelDisposer;
   tex: SharedTextures;
-  rng: () => number;
   addMachUpd: (id: string, fn: MachineUpdater) => void;
   portalUpdaters: PortalUpdater[];
-  generalUpdaters: Array<(t: number, dt: number, snap: PenroseSnapshot) => void>;
   onCubeGroup: (cg: THREE.Group) => void;
 }
 
@@ -1188,9 +1158,8 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
     case 'cyl': {
       const parent = getGroup(prop.groupId);
       const pal = resolvePalette(th, prop.pal);
-      const m = addCyl(parent, prop.x, prop.y, prop.r, prop.z0, prop.z1, D.tri(pal, { polyOff: 1 }), D, prop.seg ?? 20, prop.rTop);
+      const m = addCyl(parent, prop.x, prop.y, prop.r, prop.z0, prop.z1, D.tri(pal, { polyOff: 1 }), D, prop.seg ?? 20);
       if (prop.rotX) m.rotation.x = prop.rotX;
-      if (prop.rotZ) m.rotation.z = prop.rotZ;
       break;
     }
 
@@ -1299,7 +1268,7 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         hub.add(arm);
       }
       root.add(hub);
-      addMachUpd(prop.machineId, (ms, _snap, dt) => {
+      addMachUpd(prop.machineId, (ms, dt) => {
         hub.rotation.x += (0.8 + ms.progress * 3.8) * dt;
       });
       break;
@@ -1316,7 +1285,7 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       addCyl(root, prop.gaugeX, prop.gaugeY, 0.11, -0.4, prop.hi + 0.55, D.tri(th.stone), D, 12);
       addCyl(root, prop.gaugeX, prop.gaugeY, 0.145, prop.hi - 0.08, prop.hi + 0.08, D.basic(th.goal), D, 12);
 
-      addMachUpd(prop.machineId, (ms, _snap, _dt, t) => {
+      addMachUpd(prop.machineId, (ms, _dt, t) => {
         const z = Number(ms.extra?.z ?? 0);
         plane.position.y = z + Math.sin(t * 2.2) * 0.03;
       });
@@ -1386,7 +1355,7 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         root.add(refBar);
       }
 
-      addMachUpd(prop.machineId, (ms, _snap, _dt, t) => {
+      addMachUpd(prop.machineId, (ms, _dt, t) => {
         const wind = Number(ms.extra?.wind ?? 0);
         const still = Boolean(ms.extra?.still);
         waterMat.color.set(still ? '#A8E6F7' : '#78BED8');
@@ -1570,7 +1539,7 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         root.add(post);
       }
 
-      addMachUpd(prop.machineId, (ms, _snap, _dt, t) => {
+      addMachUpd(prop.machineId, (ms, _dt, t) => {
         const len = Math.max(0.08, Number(ms.extra?.len ?? 0));
         const warn = Boolean(ms.extra?.warn);
         const locked = Boolean(ms.extra?.locked);
@@ -1590,7 +1559,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
     case 'conveyorVisual': {
       const beltLen = Math.abs(prop.dy) * (prop.laneCount + 0.4);
       const signY = Math.sign(prop.dy) || -1;
-      const midY = prop.y0 + signY * (beltLen / 2);
 
       const bedMat = D.tri(th.mechDark ?? th.idle, { polyOff: 1 });
       addBox(root, prop.x - 0.52, Math.min(prop.y0, prop.y0 + signY * beltLen), -0.26, prop.x + 0.52, Math.max(prop.y0, prop.y0 + signY * beltLen), -0.02, bedMat, D);
@@ -1607,10 +1575,9 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const hlMat = D.basic('#FFD84D', { opacity: 0.75, side: true });
       const hl = new THREE.Mesh(D.unitBox, hlMat);
       hl.scale.set(1.16, 0.05, 0.96);
-      hl.position.copy(V3(prop.x, midY, 0.02));
       root.add(hl);
 
-      addMachUpd(prop.machineId, (ms, _snap, _dt, t) => {
+      addMachUpd(prop.machineId, (ms, _dt, t) => {
         const off = Number(ms.extra?.off ?? 0);
         const shift = Number(ms.extra?.shift ?? 1);
         slats.forEach((m, i) => {
@@ -1698,7 +1665,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const [px, py, pz] = prop.pivot;
       // Stationary pedestal column cleanly beneath the turntable drum
       addCyl(root, px, py, prop.rad * 0.46, pz - 2.6, pz - 0.4, D.tri(th.stone), D, 18);
-      // Rotating drum sits cleanly underneath the road's -0.24 underside (top at -0.25 -> zero z-fighting!)
       const grp = getGroup(`g_${prop.machineId}`);
       const disc = new THREE.Mesh(
         D.geo(new THREE.CylinderGeometry(prop.rad * 0.98, prop.rad * 1.04, 0.16, 28)),
@@ -1713,7 +1679,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const [cx, cy, cz] = prop.center;
       addCyl(root, cx, cy, prop.rad * 0.65, cz - 2.6, cz - 0.4, D.tri(th.stone), D, 24);
       const grp = getGroup(`g_${prop.machineId}`);
-      // Drum sits cleanly underneath the cross-disc road curves (top at -0.25) with a stepped bevel rim
       const disc = new THREE.Mesh(
         D.geo(new THREE.CylinderGeometry(prop.rad * 1.04, prop.rad * 1.08, 0.18, 36)),
         D.tri(th.mechDark ?? th.mech, { polyOff: 1 }),
@@ -1768,7 +1733,7 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         sock.add(seg);
       }
       root.add(sock);
-      addMachUpd(prop.machineId, (ms, _snap, _dt, t) => {
+      addMachUpd(prop.machineId, (ms, _dt, t) => {
         const ang = Number(ms.extra?.ang ?? 0);
         sock.rotation.y = -(ang * DEG) + Math.sin(t * 5) * 0.06;
       });

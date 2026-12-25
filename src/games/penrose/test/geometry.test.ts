@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_DT } from '../../../contracts';
+import { TuningRegistry } from '../../../core';
 import { makeRibbon } from '../render/blooms';
 import { createHazeUniforms, LevelDisposer, tone } from '../render/themes';
 import { getLevelDef, LEVEL_CATALOG } from '../sim/catalog';
 import { SimWorld } from '../sim/world';
-import type { BikeInput, SimTunables } from '../sim/types';
+import { bindTunables } from '../sim/types';
+import type { BikeInput } from '../sim/types';
 
-const TUN: SimTunables = {
-  gradeBase: 1, gradePerLoad: 4.5, gradeSlopeMax: 3, gradeWindHead: 2.5, gradeWindTail: 1.5,
-  effortAtFtp: 160, seesawHoldFtp: 0.68, seesawPeakFtp: 1.02, beamPushFtp: 0.96, surgeRpm: 86,
-  wheelSpeedBase: 1.85, wheelSpeedMin: 0.78, wheelSpeedMax: 1.3, autoLatch: true,
-};
+const TUN = bindTunables(new TuningRegistry({ storage: null }).scoped('penrose'))();
 
 describe('penrose art, alignment & occlusion geometry', () => {
   it('exports roadless Cube awning transform matching its OBB occluder and unit wall bases for wall machines', () => {
@@ -18,7 +16,7 @@ describe('penrose art, alignment & occlusion geometry', () => {
     const def = getLevelDef(cubeIdx);
     const built = def.build();
     const world = new SimWorld(def, built, { onWon: () => {}, onFell: () => {} });
-    const bike: BikeInput = { cadence: 80, ftpFraction: 0.75, sprinting: false, gearScale: 1, ergMode: false, nudge: 0 };
+    const bike: BikeInput = { cadence: 80, ftpFraction: 0.75, gearScale: 1, ergMode: false };
     world.step(FIXED_DT, bike, 0, TUN);
 
     const transforms = world.roadTransforms();
@@ -51,14 +49,14 @@ describe('penrose art, alignment & occlusion geometry', () => {
     const D = new LevelDisposer(createHazeUniforms());
     const mat = D.tri(tone('#ECE6F6'));
 
-    const capped = makeRibbon(openRoad, 0.96, 0.24, mat, D, { cull: true, open: [false, false] });
-    const uncapped = makeRibbon(openRoad, 0.96, 0.24, mat, D, { cull: true, open: [true, true] });
+    const capped = makeRibbon(openRoad, 0.96, 0.24, mat, D, { open: [false, false] });
+    const uncapped = makeRibbon(openRoad, 0.96, 0.24, mat, D, { open: [true, true] });
     const cappedVerts = capped.geometry.attributes.position.count;
     const uncappedVerts = uncapped.geometry.attributes.position.count;
     // Removing 2 end-caps removes exactly 2 quads = 12 vertices
     expect(cappedVerts - uncappedVerts).toBe(12);
 
-    const loopMesh = makeRibbon(closedRoad, 0.96, 0.24, mat, D, { cull: true });
+    const loopMesh = makeRibbon(closedRoad, 0.96, 0.24, mat, D);
     expect(loopMesh.geometry.attributes.position.count).toBeGreaterThan(24);
     D.dispose();
   });

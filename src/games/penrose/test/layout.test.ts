@@ -12,7 +12,7 @@ describe('penrose layout vs HUD insets', () => {
     });
   }
   it('fills the surface with no insets', () => {
-    const { stage, status } = layout(1000, 600, { top: 0, right: 0, bottom: 0, left: 0 });
+    const { stage } = layout(1000, 600, { top: 0, right: 0, bottom: 0, left: 0 });
     expect(stage.h).toBe(600);
     expect(stage.w).toBe(1000);
   });

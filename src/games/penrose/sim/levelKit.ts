@@ -1,14 +1,14 @@
 /**
  * Pure strict-TypeScript helpers shared by hand-built Penrose levels:
- * studyKit (arms, pockets, keys, homeGate), doorStation, and skyRoad visual helper.
+ * studyKit (arms, pockets, keys, homeGate) and doorStation.
  */
 
-import { DEG, UP_SKETCH, V, type Vec3 } from './math';
+import { DEG, UP_SKETCH, type Vec3 } from './math';
 import { filletPath, L3, sAt, SimRoad, turtle } from './road';
 import { createTurntable, type TurntableHandle } from './machines';
 import type { FaceKey, SimGate, SimKey, SimMachine, VisualProp } from './types';
 
-export interface StudyKit {
+interface StudyKit {
   keys: SimKey[];
   gates: SimGate[];
   arm(id: string, a: Vec3, b: Vec3): SimRoad;
@@ -26,6 +26,12 @@ export function createStudyKit(roads: SimRoad[], visuals: VisualProp[]): StudyKi
     visuals.push({ kind: 'cyl', x, y, r: 0.14, z0: Math.min(-2.4, z - 2.4), z1: z - 0.25, pal: 'deck', seg: 10 });
   const pier = (x: number, y: number, z: number) =>
     visuals.push({ kind: 'cyl', x, y, r: 0.5, z0: Math.min(-2.6, z - 2.6), z1: z - 0.3, pal: 'stone', seg: 20 });
+
+  const addKey = (id: string, pos: Vec3): SimKey => {
+    const key: SimKey = { id: `key_${id}`, pos, got: false, anim: 0 };
+    keys.push(key);
+    return key;
+  };
 
   return {
     keys,
@@ -46,13 +52,7 @@ export function createStudyKit(roads: SimRoad[], visuals: VisualProp[]): StudyKi
       roads.push(road);
       const hr = hDeg * DEG;
       pier(x + 2.5 * Math.cos(hr), y + 2.5 * Math.sin(hr), z);
-      let key: SimKey | undefined;
-      if (hasKey) {
-        const p = road.at((60 + 150) * DEG * 1.1 + 0.6).p;
-        key = { id: `key_${id}`, pos: p, got: false, anim: 0 };
-        keys.push(key);
-      }
-      return { road, key };
+      return { road, key: hasKey ? addKey(id, road.at((60 + 150) * DEG * 1.1 + 0.6).p) : undefined };
     },
     siding(id, x, y, hDeg, z = 0, hasKey = false) {
       // A single rail and a raised end stop read as a return siding from either direction.
@@ -66,13 +66,7 @@ export function createStudyKit(roads: SimRoad[], visuals: VisualProp[]): StudyKi
       const hh = 0.14 + 0.34 * Math.abs(Math.cos(hr));
       visuals.push({ kind: 'box', x0: bx - hw, x1: bx + hw, y0: by - hh, y1: by + hh,
         z0: z - 0.25, z1: z + 0.35, pal: 'mech' });
-      let key: SimKey | undefined;
-      if (hasKey) {
-        const p = road.at(road.L - 0.8).p;
-        key = { id: `key_${id}`, pos: p, got: false, anim: 0 };
-        keys.push(key);
-      }
-      return { road, key };
+      return { road, key: hasKey ? addKey(id, road.at(road.L - 0.8).p) : undefined };
     },
     gatedExit(id, arm) {
       const f = arm.at(arm.L);
@@ -99,7 +93,6 @@ export function createStudyKit(roads: SimRoad[], visuals: VisualProp[]): StudyKi
         to: gt,
         toK: 0,
         when: () => keys.every((k) => k.got),
-        text: 'All keys collected — gate open',
       });
       const gq = gt.at(2);
       gates.push({ id: `gate_${id}`, pos: gq.p, dir: gq.d, open: false, angle: 0 });
@@ -108,7 +101,7 @@ export function createStudyKit(roads: SimRoad[], visuals: VisualProp[]): StudyKi
   };
 }
 
-export interface DoorStation {
+interface DoorStation {
   R1: SimRoad;
   R2: SimRoad;
   S1: SimRoad;
@@ -142,8 +135,8 @@ export function createDoorStation(
   roads.push(R1, R2, S1, S2, T1.road, T2.road);
   machines.push(T1.m, T2.m);
   visuals.push(
-    { kind: 'turntableVisual', machineId: T1.m.id, pivot: P(4, 0), rad: 0.8, baseDeg: 0 },
-    { kind: 'turntableVisual', machineId: T2.m.id, pivot: P(0, 3), rad: 0.8, baseDeg: -90 },
+    { kind: 'turntableVisual', machineId: T1.m.id, pivot: P(4, 0), rad: 0.8 },
+    { kind: 'turntableVisual', machineId: T2.m.id, pivot: P(0, 3), rad: 0.8 },
   );
 
   return {
@@ -153,5 +146,3 @@ export function createDoorStation(
     join: (x, y) => ({ to: R1, s: sAt(R1, P(x, y)), dir: 1 }),
   };
 }
-
-export const worldPoint = (x: number, y: number, z: number): Vec3 => V(x, y, z);

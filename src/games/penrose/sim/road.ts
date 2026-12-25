@@ -1,6 +1,6 @@
 /**
  * Pure strict-TypeScript roads and path builders for Penrose Pedals.
- * Matches the prototype's sketch coordinate system (x, y = depth, z = up) -> world (x, z, y).
+ * Sketch coordinates (x, y = depth, z = up) -> world (x, z, y).
  */
 
 import {
@@ -9,73 +9,60 @@ import {
   type IsoBasis, type Mat4, type Vec2, type Vec3,
 } from './math';
 
-export interface SketchSample {
+interface SketchSample {
   p: Vec3;
   n: Vec3;
 }
 
-export interface WorldSample {
+interface WorldSample {
   p: Vec3;
   n: Vec3;
   d: Vec3;
 }
 
-export interface RoadJoin {
+interface RoadJoin {
   k: 0 | 1;
   to: SimRoad;
   s: number;
   dir: 1 | -1;
 }
 
-export interface RoadFork {
+interface RoadFork {
   /** Mark the outgoing lane at a flat, directional turnout. */
   marked?: boolean;
   s: number;
   dir: 1 | -1;
-  to: SimRoad | (() => SimRoad);
+  to: SimRoad;
   toK?: 0 | 1;
   toS?: number | (() => number);
-  toDir?: 1 | -1;
   slide?: number;
   when: () => boolean;
-  text?: string;
 }
 
-export interface RoadGap {
+interface RoadGap {
   k: 0 | 1;
   to: SimRoad;
   toK: 0 | 1;
   when: () => boolean;
+  /** Shown as a toast when the wheel crosses a hidden gap. */
   text?: string;
-  /** Optional tag for visual/audio cue when a hidden gap or bridge opens. */
-  kind?: 'hidden' | 'bridge' | 'dark';
 }
 
-export interface SimRoadOpts {
+interface SimRoadOpts {
   id?: string;
   closed?: boolean;
   goal?: boolean;
   turntable?: boolean;
-  bounce?: boolean | string;
-  selfCatch?: boolean;
-  selfCross?: boolean;
+  bounce?: boolean;
   landDir?: 1 | -1;
   edgeText?: string | (() => string);
-  goneText?: string;
   turnBack?: string;
   solid?: () => boolean;
-  blowBack?: (dir: 1 | -1) => boolean;
-  blowText?: string;
   transform?: () => Mat4;
   /** Visual hints preserved for the Three.js renderer (sim never interprets colours). */
   w?: number;
   th?: number;
-  palHex?: string;
-  noDeck?: boolean;
-  noLane?: boolean;
-  flatDeck?: boolean;
   groupId?: string;
-  seam?: number;
   stationIndex?: number;
   /** True when the road is an invisible reflection path over water. */
   isReflection?: boolean;
@@ -95,27 +82,17 @@ export class SimRoad {
   closed: boolean;
   goal: boolean;
   turntable: boolean;
-  bounce?: boolean | string;
-  selfCatch: boolean;
-  selfCross: boolean;
+  bounce?: boolean;
   landDir?: 1 | -1;
   edgeText?: string | (() => string);
-  goneText?: string;
   turnBack?: string;
   solid?: () => boolean;
-  blowBack?: (dir: 1 | -1) => boolean;
-  blowText?: string;
   transform?: () => Mat4;
 
   // Visual metadata for the renderer
   w: number;
   th: number;
-  palHex?: string;
-  noDeck: boolean;
-  noLane: boolean;
-  flatDeck: boolean;
   groupId?: string;
-  seam?: number;
   stationIndex?: number;
   isReflection: boolean;
 
@@ -123,32 +100,20 @@ export class SimRoad {
   forks: RoadFork[] = [];
   gaps: RoadGap[] = [];
 
-  private lastProjKey = '';
-
   constructor(samples: readonly SketchSample[], opts: SimRoadOpts = {}) {
     this.id = opts.id ?? '';
     this.closed = !!opts.closed;
     this.goal = !!opts.goal;
     this.turntable = !!opts.turntable;
     this.bounce = opts.bounce;
-    this.selfCatch = !!opts.selfCatch;
-    this.selfCross = !!opts.selfCross;
     this.landDir = opts.landDir;
     this.edgeText = opts.edgeText;
-    this.goneText = opts.goneText;
     this.turnBack = opts.turnBack;
     this.solid = opts.solid;
-    this.blowBack = opts.blowBack;
-    this.blowText = opts.blowText;
     this.transform = opts.transform;
     this.w = opts.w ?? 1;
     this.th = opts.th ?? 0.5;
-    this.palHex = opts.palHex;
-    this.noDeck = !!opts.noDeck;
-    this.noLane = !!opts.noLane;
-    this.flatDeck = !!opts.flatDeck;
     this.groupId = opts.groupId;
-    this.seam = opts.seam;
     this.stationIndex = opts.stationIndex;
     this.isReflection = !!opts.isReflection;
 
@@ -171,15 +136,11 @@ export class SimRoad {
     }
     this.wp = this.localS.map((s) => [s.p[0], s.p[1], s.p[2]] as Vec3);
     this.wn = this.localS.map((s) => [s.n[0], s.n[1], s.n[2]] as Vec3);
-    this.q = this.localS.map(() => [0, 0] as Vec2);
-    this.qn = this.localS.map(() => [0, 1] as Vec2);
   }
 
-  /** Recompute world & screen coords. Static roads skip work when projection key is unchanged. */
-  refresh(basis: IsoBasis, projKey: string, force = false): void {
-    const isDynamic = !!this.transform;
-    if (!isDynamic && !force && this.lastProjKey === projKey) return;
-    this.lastProjKey = projKey;
+  /** Recompute world & screen coords. Static roads need it only when the view changed. */
+  refresh(basis: IsoBasis, viewChanged: boolean): void {
+    if (!this.transform && !viewChanged) return;
     const m = this.transform ? this.transform() : null;
     for (let i = 0; i < this.localS.length; i++) {
       const s = this.localS[i];
@@ -255,7 +216,7 @@ export function filletPath(P: readonly Vec3[], r: number, n: Vec3 = UP_SKETCH): 
   return out;
 }
 
-export interface FlatTurtle {
+interface FlatTurtle {
   x: number;
   y: number;
   z: number;
@@ -304,9 +265,6 @@ export function turtle(x: number, y: number, hDeg: number, z: number): FlatTurtl
   return t.add();
 }
 
-export const lollipop = (x: number, y: number, hDeg: number, z: number, stick = 1, r = 1): SketchSample[] =>
-  turtle(x, y, hDeg, z).fwd(stick).teardrop(r).fwd(stick).pts;
-
 export const lollipopLen = (stick = 1, r = 1): number => 2 * stick + r * 420 * DEG;
 
 export const loopPts = (x0: number, y0: number, x1: number, y1: number, z: number, r = 1): SketchSample[] =>
@@ -320,7 +278,7 @@ export interface FrameTurtle {
   curl(R: number, deg: number): FrameTurtle;
 }
 
-/** 3D frame turtle for roads climbing walls, ceilings, and corners (matches gravity.ts `ftur`). */
+/** 3D frame turtle for roads climbing walls, ceilings, and corners. */
 export function ftur(p: Vec3, d: Vec3, n: Vec3): FrameTurtle {
   const st = { p: [...p] as Vec3, d: [...d] as Vec3, n: [...n] as Vec3 };
   const pts: SketchSample[] = [{ p: [...p] as Vec3, n: [...n] as Vec3 }];

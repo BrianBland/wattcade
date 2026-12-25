@@ -10,11 +10,10 @@ import { CH1_TO_4_LEVELS } from './levelsCh1to4';
 import { CH5_TO_8_LEVELS } from './levelsCh5to8';
 import type { SimLevelDef } from './types';
 
-export interface CatalogEntry {
+interface CatalogEntry {
   index: number;
   chapterIndex: number;
   chapterName: string;
-  vibe: string;
   item: string;
   id: string;
 }
@@ -35,7 +34,6 @@ CAMPAIGN.forEach((ch, ci) => {
       index: flatEntries.length,
       chapterIndex: ci,
       chapterName: ch.name,
-      vibe: ch.vibe,
       item,
       id,
     });

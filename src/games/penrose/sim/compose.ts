@@ -6,7 +6,7 @@
  */
 
 import {
-  clamp, DEG, makeIsoBasis, mulberry, UP_SKETCH, V,
+  DEG, makeIsoBasis, mulberry, UP_SKETCH, V,
   type OccluderBox, type Vec2, type Vec3,
 } from './math';
 import { L3, loopPts, sAt, SimRoad, turtle } from './road';
@@ -14,12 +14,12 @@ import {
   addLiveGap, createCameraCrank, createClutchBridge, createDoors, createPool, createSeesaw,
   DOOR_BANNERS,
 } from './machines';
-import type { BuiltSimLevel, FaceKey, SimLevelDef, SimMachine, ThemeId, VisualProp } from './types';
+import { FACE_KEYS, type BuiltSimLevel, type FaceKey, type SimLevelDef, type SimMachine, type ThemeId, type VisualProp } from './types';
 
-export type BeatKind = 'gate' | 'mirror' | 'clutch' | 'seesaw' | 'camjoin' | 'curtain' | 'doors';
-export type DirKey = 'e' | 'n' | 'w' | 's';
+type BeatKind = 'gate' | 'mirror' | 'clutch' | 'seesaw' | 'camjoin' | 'curtain' | 'doors';
+type DirKey = 'e' | 'n' | 'w' | 's';
 
-export interface BeatSpec {
+interface BeatSpec {
   gap: number;
   dz: number;
   keys: number;
@@ -36,7 +36,6 @@ export const BEATS: Record<BeatKind, BeatSpec> = {
   doors: { gap: 6.5, dz: 0, keys: 1 },
 };
 
-const KEYS: readonly FaceKey[] = ['y', 'a', 'b', 'z'];
 const THEMES_POOL: readonly ThemeId[] = ['dusk', 'garden', 'town', 'prism', 'brass'];
 const ADJ = ['Quiet', 'Tilted', 'Folded', 'Hidden', 'Mirror', 'Lantern', 'Hollow', 'Slow', 'Turning', 'Borrowed', 'Paper', 'Second', 'Sleeping', 'Painted', 'Drifting', 'Patient', 'Silver', 'Crooked', 'Glass', 'Distant'];
 const NOUN = ['Causeway', 'Cloister', 'Weir', 'Rampart', 'Terrace', 'Mill', 'Stair', 'Quay', 'Arbour', 'Gallery', 'Landing', 'Basin', 'Belfry', 'Orchard', 'Spillway', 'Court', 'Passage', 'Viaduct', 'Mooring', 'Watch'];
@@ -45,7 +44,7 @@ const DIRS: Record<DirKey, Vec2> = { e: [1, 0], n: [0, 1], w: [-1, 0], s: [0, -1
 const OPP: Record<DirKey, DirKey> = { e: 'w', w: 'e', n: 's', s: 'n' };
 const LOOP_HEADING: Record<DirKey, number> = { e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2, s: 0 };
 
-const HX = 2.6, HY = 1.8, ENTRY = 1.6, GOAL = 4, KR = 2.6, KA = 4.8;
+const ENTRY = 1.6, GOAL = 4, KR = 2.6, KA = 4.8;
 const camDir = (yaw: number): Vec2 => (yaw === 90 ? [1, -1] : yaw === -90 ? [-1, 1] : [1, 1]);
 
 const exitOf = (c: Vec2, h: Vec2, dir: DirKey): Vec2 =>
@@ -191,7 +190,7 @@ const stationPart = (c: Vec2, h: Vec2, z: number, k: number): LayoutPart => ({
   z0: z, z1: z + 0.3, k,
 });
 
-export interface PlannedBeat {
+interface PlannedBeat {
   kind: BeatKind;
   dir: DirKey;
   z: number;
@@ -311,10 +310,10 @@ export function composePlan(seed: number): ComposePlan | null {
 /** Build a SimLevelDef for a composed seed (`bc:<seed>`). */
 export function makeComposeLevelDef(plan: ComposePlan, chapter: string, chapterIndex: number): SimLevelDef {
   let kn = 0;
-  const camKey: FaceKey | null = plan.cam ? KEYS[kn++] : null;
+  const camKey: FaceKey | null = plan.cam ? FACE_KEYS[kn++] : null;
   const beatKeys = plan.beats.map((b) => ({
     ...b,
-    key: BEATS[b.kind].keys ? KEYS[kn++] : (BEATS[b.kind].cam ? camKey : null),
+    key: BEATS[b.kind].keys ? FACE_KEYS[kn++] : (BEATS[b.kind].cam ? camKey : null),
   }));
 
   const shortOf = (b: typeof beatKeys[number]): string => {
@@ -332,13 +331,11 @@ export function makeComposeLevelDef(plan: ComposePlan, chapter: string, chapterI
 
   return {
     id: `bc-${plan.seed}`,
-    item: `bc:${plan.seed}`,
     name: plan.name,
     chapter,
     chapterIndex,
     theme: plan.theme,
     yaws: plan.cam ? [0, plan.yaw] : [0],
-    cruise: [62, 95],
     hints: {
       nudge: `Station 1: ${shortOf(beatKeys[0])}.`,
       explain: beatKeys.map((b, i) => `${i + 1}. ${shortOf(b)}.`).join(' '),
@@ -346,9 +343,7 @@ export function makeComposeLevelDef(plan: ComposePlan, chapter: string, chapterI
     center: [0, 0, 0],
     pts: [[0, 0, 0]],
     pad: 0.8,
-    terrain: { strip: true, carve: true },
-    scenery: false,
-    ambient: true,
+    terrain: true,
     build: () => buildComposedLevel(plan, beatKeys, camKey),
   };
 }
@@ -363,15 +358,12 @@ function buildComposedLevel(
   const occluders: OccluderBox[] = [];
   const visuals: VisualProp[] = [];
   const anchors: Array<[number, number, number]> = [];
-  const carves: Array<[number, number, number]> = [];
-  const terrainIgnoreRoadIds = new Set<string>();
   const hiddenGapChecks: Array<{ a: () => Vec3; b: () => Vec3; hidden: () => boolean }> = [];
 
   const stations: Array<{ r: SimRoad; c: Vec3; h: Vec2 }> = [];
-  const sz = (i: number): Vec2 => plan.sizes[i] ?? [HX, HY];
 
   const addStation = (cx: number, cy: number, z: number, idx: number) => {
-    const [hx, hy] = sz(idx);
+    const [hx, hy] = plan.sizes[idx];
     const r = new SimRoad(loopPts(cx - hx, cy - hy, cx + hx, cy + hy, z, 0.8), {
       id: `st_${idx}`, closed: true, stationIndex: idx,
     });
@@ -384,17 +376,17 @@ function buildComposedLevel(
   let curSt = addStation(0, 0, beats[0].z, 0);
   const cam = camKey
     ? createCameraCrank({
-        id: 'cam', key: camKey, name: 'Camera',
-        at: [-Math.min(1.2, sz(0)[0] - 1.3), 0, beats[0].z],
+        id: 'cam', key: camKey,
+        at: [-Math.min(1.2, plan.sizes[0][0] - 1.3), 0, beats[0].z],
         detents: [0, plan.yaw],
       })
     : null;
   if (cam) {
     machines.push(cam.m);
-    visuals.push({ kind: 'cameraDial', machineId: cam.m.id, pos: [-Math.min(1.2, sz(0)[0] - 1.3), 0, beats[0].z], detents: [0, plan.yaw] });
+    visuals.push({ kind: 'cameraDial', machineId: cam.m.id, pos: [-Math.min(1.2, plan.sizes[0][0] - 1.3), 0, beats[0].z] });
   }
 
-  const getViewD = () => makeIsoBasis([0, 0, 0], (cam ? cam.ang() : 0) * DEG, 0).D;
+  const getViewD = () => makeIsoBasis([0, 0, 0], (cam ? cam.ang() : 0) * DEG).D;
 
   interface BuiltBeat {
     kind: BeatKind;
@@ -430,8 +422,7 @@ function buildComposedLevel(
         F = ks.F; z2 = ks.z2;
         const t = turtle(from[0], from[1], Math.atan2(d[1], d[0]) / DEG, zz);
         t.fwd(KA - KR).gr(kn.dz / (KR + 1.5 * Math.PI * KR)).fwd(KR).arc(KR, kn.side * 270).gr(0).fwd(KR + 2 + ENTRY);
-        entry = new SimRoad(t.pts, { id: `knot_${i}`, selfCross: true });
-        terrainIgnoreRoadIds.add(entry.id);
+        entry = new SimRoad(t.pts, { id: `knot_${i}` });
         for (let s = 0.8; s < entry.L - 0.4; s += 2.4) {
           const q = entry.at(s).p;
           if (Math.hypot(q[0] - ks.cross[0], q[2] - ks.cross[1]) < 1.4) continue;
@@ -453,8 +444,8 @@ function buildComposedLevel(
       }
     };
 
-    const fork = (to: SimRoad, when: () => boolean, text: string) => {
-      curSt.r.forks.push({ s: sAt(curSt.r, [E[0], E[1], z]), dir: 1, to, toK: 0, when, text });
+    const fork = (to: SimRoad, when: () => boolean) => {
+      curSt.r.forks.push({ s: sAt(curSt.r, [E[0], E[1], z]), dir: 1, to, toK: 0, when });
     };
 
     if (b.kind === 'gate' || b.kind === 'mirror') {
@@ -477,15 +468,15 @@ function buildComposedLevel(
           gate: { pos: W(ug, 0, z), axis: d[0] ? 'x' : 'y', h0, h1 },
         });
         finishFrom(X);
-        fork(X, () => pool.ruffled(), 'The ruffled pool broke the gate');
+        fork(X, () => pool.ruffled());
       } else {
-        const Wt = new SimRoad(L3(W(0), W(G), UP_SKETCH), { id: `mirror_${i}`, noDeck: true, noLane: true, isReflection: true });
+        const Wt = new SimRoad(L3(W(0), W(G), UP_SKETCH), { id: `mirror_${i}`, isReflection: true });
         roads.push(Wt); st.roads.push(Wt);
         const p0 = W(0, 0, 0.006), p1 = W(G, 0, 0.006);
         anchors.push([p0[0] - 5, p0[1] - 5, 1.1], [p1[0] - 5, p1[1] - 5, 1.1]);
         visuals.push({ kind: 'pool', machineId: pool.m.id, pool: poolBox, wz, skyRoadPts: [p0, p1], skyRoadH: 5 });
         finishFrom(Wt);
-        fork(Wt, () => pool.still(), 'The still pool formed a road');
+        fork(Wt, () => pool.still());
       }
     } else if (b.kind === 'clutch') {
       const G = BEATS.clutch.gap;
@@ -499,50 +490,47 @@ function buildComposedLevel(
       visuals.push({ kind: 'cyl', x: bp[0], y: bp[1], r: 0.55, z0: z - 2.4, z1: z - 0.02, pal: 'stone', seg: 24 });
       visuals.push({ kind: 'clutchVisual', machineId: br.m.id, from: X1.end(1).p, to: X2.end(0).p, maxLen: br.max });
       finishFrom(X2);
-      fork(X1, () => br.locked(), 'Bridge locked — rolling across');
+      fork(X1, () => br.locked());
     } else if (b.kind === 'seesaw') {
       const a = Math.asin(1 / 2.5), X2 = 5 * Math.cos(a);
       const base = Math.atan2(-d[1], -d[0]) / DEG;
       const A1 = new SimRoad(L3(W(0), W(3), UP_SKETCH), { id: `ssA_${i}` });
       const brRad = base * DEG;
       const sd: 1 | -1 = Math.sin(brRad) - Math.cos(brRad) > 0 ? -1 : 1;
-      const ss = createSeesaw({ id: `seesaw_${i}`, key: b.key!, name: 'Spring', P: W(3 + X2), baseDeg: base, side: sd });
+      const ss = createSeesaw({ id: `seesaw_${i}`, key: b.key!, P: W(3 + X2), baseDeg: base, side: sd });
       machines.push(ss.m);
-      const fe = W(3 + X2);
-      carves.push([fe[0], fe[1], 1.5]);
       const B1 = new SimRoad(L3(W(3 + X2, 0, z + 2), W(BEATS.seesaw.gap, 0, z + 2), UP_SKETCH), { id: `ssB_${i}` });
       roads.push(A1, ss.beam, B1);
       st.roads.push(A1, ss.beam, B1);
       st.ss = ss;
-      visuals.push({ kind: 'seesawVisual', machineId: ss.m.id, pivot: W(3 + X2), baseDeg: base, side: sd });
+      visuals.push({ kind: 'seesawVisual', machineId: ss.m.id, pivot: W(3 + X2) });
       finishFrom(B1, z + 2);
-      fork(A1, () => ss.tip() > 0.95, 'See-saw tipped — climbing up');
+      fork(A1, () => ss.tip() > 0.95);
     } else if (b.kind === 'camjoin') {
       const [vx, vy] = camDir(plan.yaw), La = 3.5;
       const A1 = new SimRoad(L3(W(0), W(La), UP_SKETCH), { id: `cjA_${i}`, edgeText: 'From here the road stops in mid-air' });
       const e = W(La), lo: Vec2 = [e[0] - 2 * vx, e[1] - 2 * vy];
       const lane = new SimRoad(L3([lo[0], lo[1], z - 2], [lo[0] + d[0] * 2, lo[1] + d[1] * 2, z - 2], UP_SKETCH), { id: `cjB_${i}` });
       roads.push(A1, lane); st.roads.push(A1, lane);
-      carves.push([e[0] - 0.5 * vx, e[1] - 0.5 * vy, 1.4]);
       st.yaw = plan.yaw;
       finishFrom(lane, z - 2);
-      fork(A1, () => !!cam?.at(plan.yaw), 'View aligned with the lane below');
+      fork(A1, () => !!cam?.at(plan.yaw));
     } else if (b.kind === 'curtain') {
       const G = BEATS.curtain.gap;
       const X1 = new SimRoad(L3(W(0), W(2.4), UP_SKETCH), { id: `cuA_${i}` });
       const X2 = new SimRoad(L3(W(3.6), W(G), UP_SKETCH), { id: `cuB_${i}` });
       roads.push(X1, X2); st.roads.push(X1, X2);
       const [vx, vy] = camDir(plan.yaw), hc = W(3), tc: Vec2 = [hc[0] + 2.4 * vx, hc[1] + 2.4 * vy];
-      visuals.push({ kind: 'box', x0: tc[0] - 0.7, y0: tc[1] - 0.7, z0: z - 2.4, x1: tc[0] + 0.7, y1: tc[1] + 0.7, z1: z + 3.6, pal: 'stone', keep: true });
-      visuals.push({ kind: 'box', x0: tc[0] - 0.85, y0: tc[1] - 0.85, z0: z + 3.6, x1: tc[0] + 0.85, y1: tc[1] + 0.85, z1: z + 3.8, pal: 'roof', keep: true });
+      visuals.push({ kind: 'box', x0: tc[0] - 0.7, y0: tc[1] - 0.7, z0: z - 2.4, x1: tc[0] + 0.7, y1: tc[1] + 0.7, z1: z + 3.6, pal: 'stone' });
+      visuals.push({ kind: 'box', x0: tc[0] - 0.85, y0: tc[1] - 0.85, z0: z + 3.6, x1: tc[0] + 0.85, y1: tc[1] + 0.85, z1: z + 3.8, pal: 'roof' });
       anchors.push([tc[0], tc[1], 1.4]);
       const occ: OccluderBox = { min: V(tc[0] - 0.7, tc[1] - 0.7, z - 2.4), max: V(tc[0] + 0.7, tc[1] + 0.7, z + 3.8) };
       occluders.push(occ);
-      const gap = addLiveGap(X1, 1, X2, 0, () => [occ], getViewD, { text: 'Behind the tower — hole vanished' });
+      const gap = addLiveGap(X1, 1, X2, 0, () => [occ], getViewD, 'Behind the tower — hole vanished');
       hiddenGapChecks.push(gap);
       st.yaw = plan.yaw;
       finishFrom(X2);
-      fork(X1, () => gap.hidden(), 'Tower hides the hole ahead');
+      fork(X1, () => gap.hidden());
     } else if (b.kind === 'doors') {
       const far = W(3);
       const X = new SimRoad(L3(far, W(BEATS.doors.gap), UP_SKETCH), { id: `dr_${i}` });
@@ -591,8 +579,6 @@ function buildComposedLevel(
     occluders,
     visuals,
     anchors,
-    carves,
-    terrainIgnoreRoadIds,
     frameOverride,
     spawn: () => ({ road: stations[0].r, s: 1, dir: 1 }),
     hiddenGaps: () => hiddenGapChecks.map((g) => ({ a: g.a(), b: g.b(), hidden: g.hidden() })),
@@ -611,7 +597,6 @@ function buildComposedLevel(
     solve(wheel, out) {
       out.cad = 78;
       out.ftp = 0.78;
-      out.gearScale = 1.0;
       const bi = builtBeats.findIndex((st) => st.S === wheel.road || st.roads.includes(wheel.road));
       const st = builtBeats[bi];
       const onS = !!st && st.S === wheel.road;

@@ -6,17 +6,17 @@
  */
 
 import {
-  clamp, DEG, makeIsoBasis, matFromPosRotY, matMul, UP_SKETCH, V, v3Dot, v3Norm,
+  clamp, DEG, makeIsoBasis, matFromBasisPos, matFromPosRotY, matMul, UP_SKETCH, V, v3AddScaled, v3Cross, v3Dot, v3Neg, v3Norm,
   type Mat4, type OccluderBox, type Vec3,
 } from './math';
 import { ftur, L3, sAt, samplePolylineLen, SimRoad, wallFrame, wallLoopPts, type FrameTurtle, type WallFrame } from './road';
 import { addLiveGap, createAwning, createWallArm, createWallLift } from './machines';
 import type { BuiltSimLevel, SimLevelDef, SimMachine, VisualProp } from './types';
 
-export const CUBE_H = 3;
-export const CUBE_Z = 12;
-export const CUBE_CR = 0.6;
-export const CUBE_STOREY = 6.2;
+const CUBE_H = 3;
+const CUBE_Z = 12;
+const CUBE_CR = 0.6;
+const CUBE_STOREY = 6.2;
 const EDGE_U = CUBE_H + 0.02 - CUBE_CR;
 
 const WALLS: ReadonlyArray<{ n: Vec3; u: Vec3 }> = [
@@ -26,7 +26,6 @@ const WALLS: ReadonlyArray<{ n: Vec3; u: Vec3 }> = [
   { n: [0, 1, 0], u: [1, 0, 0] },
 ];
 
-const addV = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const tuck = (pts: ReadonlyArray<{ p: Vec3; n: Vec3 }>) =>
   pts.map((q) => ({ p: [q.p[0] - q.n[0] * 0.012, q.p[1] - q.n[1] * 0.012, q.p[2] - q.n[2] * 0.012] as Vec3, n: q.n }));
 
@@ -57,13 +56,11 @@ const WALL_NUDGES = [
 export function makeCubeLevelDef(chapter: string, chapterIndex: number): SimLevelDef {
   return {
     id: 'x-cube',
-    item: 'x-cube',
     name: 'The Cube',
     chapter,
     chapterIndex,
     theme: 'cube',
     yaws: [0],
-    cruise: [70, 92],
     hints: {
       nudge: WALL_NUDGES[0],
       explain: WALL_NUDGES.join(' '),
@@ -71,8 +68,6 @@ export function makeCubeLevelDef(chapter: string, chapterIndex: number): SimLeve
     center: [0, 0, 3.4],
     pts: [[3, -3, 0], [3, 3, 0], [-3, 3, 0], [-3, -3, 0], [3, -3, 8.4], [-3, 3, 6.2], [3, 3, 8.4], [0, 0, -3]],
     pad: 0.9,
-    scenery: false,
-    ambient: true,
     build: () => buildCubeLevel(),
   };
 }
@@ -100,7 +95,7 @@ function buildCubeLevel(): BuiltSimLevel {
     return r;
   };
 
-  const getViewD = () => makeIsoBasis([0, 0, 0], 0, 0).D;
+  const getViewD = () => makeIsoBasis([0, 0, 0], 0).D;
 
   // Wall 0: wall turntable
   const L0 = addRoad('cube_L0', wallLoopPts(F[0], -2.2, 0.6, 1.0, 2.8, 0.45, 0.02), { closed: true });
@@ -110,7 +105,7 @@ function buildCubeLevel(): BuiltSimLevel {
     edgeText: 'The arm pointed up into the air',
   });
   roads.push(disc.road); machines.push(disc.m);
-  L0.forks.push({ s: sAt(L0, F[0].at(0.6, 1.9, 0.02)), dir: 1, to: disc.road, toK: 0, when: () => disc.at(0), text: 'Arm level — heading round the corner' });
+  L0.forks.push({ s: sAt(L0, F[0].at(0.6, 1.9, 0.02)), dir: 1, to: disc.road, toK: 0, when: () => disc.at(0) });
   const c0 = cornerPts(F, 0, 1.8, 1.9, -1.2);
   const E0 = addRoad('cube_E0', c0.pts);
 
@@ -121,10 +116,10 @@ function buildCubeLevel(): BuiltSimLevel {
   const X1 = addRoad('cube_X1', x1.pts);
   const c1 = cornerPts(F, 1, 2.0, 4.5, -0.9);
   const E1 = addRoad('cube_E1', c1.pts);
-  const aw = createAwning({ id: 'cube_aw', F: F[1], parentMat: cubeMat, u0: 0.5, u1: 2.4, z: 4.95, depth: 1.0, key: 'a', name: 'Awning', at: [-1.0, 4.6] });
+  const aw = createAwning({ id: 'cube_aw', F: F[1], parentMat: cubeMat, u0: 0.5, u1: 2.4, z: 4.95, depth: 1.0, key: 'a', at: [-1.0, 4.6] });
   machines.push(aw.m);
-  const hole1 = addLiveGap(X1, 1, E1, 0, () => [aw.occluder], getViewD, { text: 'Behind the awning — hole vanished' });
-  L1.forks.push({ s: sAt(L1, F[1].at(0.4, 2.4, 0.02)), dir: 1, to: X1, toK: 0, when: () => hole1.hidden(), text: 'Road ahead looks whole' });
+  const hole1 = addLiveGap(X1, 1, E1, 0, () => [aw.occluder], getViewD, 'Behind the awning — hole vanished');
+  L1.forks.push({ s: sAt(L1, F[1].at(0.4, 2.4, 0.02)), dir: 1, to: X1, toK: 0, when: () => hole1.hidden() });
 
   // Wall 2: cadence wall lift
   const L2 = addRoad('cube_L2', wallLoopPts(F[2], -1.8, -0.2, 4.5, 5.6, 0.4, 0.02), { closed: true });
@@ -132,11 +127,11 @@ function buildCubeLevel(): BuiltSimLevel {
   const lift = createWallLift({ id: 'cube_lift', F: F[2], parentMat: cubeMat, u: [0.5, 1.9], h: 1.0, lo: 3.38, hi: 4.5 });
   roads.push(lift.loop); machines.push(lift.m);
   const C2 = addRoad('cube_C2', L3(F[2].at(-0.9, 4.5, 0.02), F[2].at(1.2, 4.5, 0.02), F[2].n), { edgeText: 'The lift deck was not aligned' });
-  L2.forks.push({ s: sAt(L2, F[2].at(-0.9, 4.5, 0.02)), dir: 1, to: C2, toK: 0, when: () => lift.z() === 4.5 && !lift.moving(), text: 'Deck aligned with loop' });
-  C2.forks.push({ s: C2.L - 0.06, dir: 1, to: lift.loop, toK: 0, when: () => lift.z() === 4.5, text: 'Onto the lift deck' });
+  L2.forks.push({ s: sAt(L2, F[2].at(-0.9, 4.5, 0.02)), dir: 1, to: C2, toK: 0, when: () => lift.z() === 4.5 && !lift.moving() });
+  C2.forks.push({ s: C2.L - 0.06, dir: 1, to: lift.loop, toK: 0, when: () => lift.z() === 4.5 });
   const c2 = cornerPts(F, 2, 1.6, 3.38, -1.65);
   const E2 = addRoad('cube_E2', c2.pts);
-  lift.loop.forks.push({ s: sAt(lift.loop, F[2].at(1.6, 0, 0.02)), dir: 1, to: E2, toK: 0, when: () => lift.z() === 3.38, text: 'Deck lowered to exit' });
+  lift.loop.forks.push({ s: sAt(lift.loop, F[2].at(1.6, 0, 0.02)), dir: 1, to: E2, toK: 0, when: () => lift.z() === 3.38 });
 
   // Wall 3: hard-push beam up to second storey
   const L3w = addRoad('cube_L3', wallLoopPts(F[3], -2.2, 0.4, 1.58, 3.38, 0.5, 0.02, true), { closed: true });
@@ -147,11 +142,11 @@ function buildCubeLevel(): BuiltSimLevel {
     hardPush: true, edgeText: 'The beam leaned away',
   });
   roads.push(beam.road); machines.push(beam.m);
-  L3w.forks.push({ s: sAt(L3w, F[3].at(-1.2, 3.38, 0.02)), dir: 1, to: beam.road, toK: 0, when: () => beam.at(75), text: 'Climbing to the second storey' });
+  L3w.forks.push({ s: sAt(L3w, F[3].at(-1.2, 3.38, 0.02)), dir: 1, to: beam.road, toK: 0, when: () => beam.at(75) });
 
   const a75 = 75 * DEG;
   const tip3 = F[3].at(-1.2 + 4.8 * Math.cos(a75), 3.38 + 4.8 * Math.sin(a75), 0.02);
-  const t3 = ftur(tip3, addV([F[3].u[0] * Math.cos(a75), F[3].u[1] * Math.cos(a75), F[3].u[2] * Math.cos(a75)], UP_SKETCH, Math.sin(a75)), F[3].n).turn(0.6, 75);
+  const t3 = ftur(tip3, v3AddScaled([F[3].u[0] * Math.cos(a75), F[3].u[1] * Math.cos(a75), F[3].u[2] * Math.cos(a75)], UP_SKETCH, Math.sin(a75)), F[3].n).turn(0.6, 75);
   const zA = t3.st.p[2];
   const s3 = roundEdge(t3, F, 3, -1.55);
   const U3 = addRoad('cube_U3', t3.pts, { groupId: 'cube_upper' });
@@ -166,21 +161,15 @@ function buildCubeLevel(): BuiltSimLevel {
     edgeText: 'The bridge dropped beneath the wheel',
   });
   roads.push(sail.road); machines.push(sail.m);
-  A0.forks.push({ s: sAt(A0, F[0].at(-0.9, pz, 0.02)), dir: 1, to: sail.road, toK: 0, when: () => sail.at(90), text: 'Riding up the sail bridge' });
+  A0.forks.push({ s: sAt(A0, F[0].at(-0.9, pz, 0.02)), dir: 1, to: sail.road, toK: 0, when: () => sail.at(90) });
 
   // Sail plate OBB attached to sail arm
   const bxS = v3Norm(V(F[0].u[0], F[0].u[1], F[0].u[2]));
   const byS: Vec3 = [0, 1, 0];
   const bzS = v3Norm(V(F[0].n[0], F[0].n[1], F[0].n[2]));
-  const crossS: Vec3 = [byS[1] * bzS[2] - byS[2] * bzS[1], byS[2] * bzS[0] - byS[0] * bzS[2], byS[0] * bzS[1] - byS[1] * bzS[0]];
-  const xBS: Vec3 = v3Dot(crossS, bxS) < 0 ? [-bxS[0], -bxS[1], -bxS[2]] : bxS;
+  const xBS = v3Dot(v3Cross(byS, bzS), bxS) < 0 ? v3Neg(bxS) : bxS;
   const scLocal = V(F[0].u[0] * 0.85 + F[0].n[0] * 0.475, F[0].u[1] * 0.85 + F[0].n[1] * 0.475, -0.3 + F[0].n[2] * 0.475);
-  const sailPlateMat: Mat4 = [
-    xBS[0], xBS[1], xBS[2], 0,
-    byS[0], byS[1], byS[2], 0,
-    bzS[0], bzS[1], bzS[2], 0,
-    scLocal[0], scLocal[1], scLocal[2], 1,
-  ];
+  const sailPlateMat = matFromBasisPos(xBS, byS, bzS, scLocal);
   const sailOcc: OccluderBox = {
     min: [-0.65, -0.03, -0.475],
     max: [0.65, 0.03, 0.475],
@@ -200,8 +189,8 @@ function buildCubeLevel(): BuiltSimLevel {
   const s4 = roundEdge(xb, F, 0, -1.55);
   const Xb = addRoad('cube_Xb', xb.pts, { groupId: 'cube_upper' });
   const zB = xb.st.p[2];
-  const hole4 = addLiveGap(Xa, 1, Xb, 0, () => [sailOcc], getViewD, { text: 'Under the sail — hole vanished', edge: 'The hole was in plain sight' });
-  Q0.forks.push({ s: sAt(Q0, F[0].at(1.9, xz, 0.02)), dir: 1, to: Xa, toK: 0, when: () => hole4.hidden(), text: 'Way down looks whole' });
+  const hole4 = addLiveGap(Xa, 1, Xb, 0, () => [sailOcc], getViewD, 'Under the sail — hole vanished');
+  Q0.forks.push({ s: sAt(Q0, F[0].at(1.9, xz, 0.02)), dir: 1, to: Xa, toK: 0, when: () => hole4.hidden() });
 
   // Wall 5 (upstairs wall 1): tall arm meeting roof road
   const F1l = addRoad('cube_F1', wallLoopPts(F[1], -2.2, -0.7, zB, zB + 3.2, 0.45, 0.02), { closed: true, groupId: 'cube_upper' });
@@ -213,11 +202,11 @@ function buildCubeLevel(): BuiltSimLevel {
     edgeText: 'The arm led nowhere from here',
   });
   roads.push(arm.road); machines.push(arm.m);
-  F1l.forks.push({ s: sAt(F1l, F[1].at(-0.7, apz, 0.02)), dir: 1, to: arm.road, toK: 0, when: () => arm.at(90), text: 'Climbing the tall arm to the roof' });
+  F1l.forks.push({ s: sAt(F1l, F[1].at(-0.7, apz, 0.02)), dir: 1, to: arm.road, toK: 0, when: () => arm.at(90) });
 
   // Roof road
   const KF = 5, sk = (KF * Math.PI) / 2, zt = apz + alen + 0.08;
-  const pA = addV(F[1].at(-0.7, zt, 0.008), F[1].n, -BS / 2);
+  const pA = v3AddScaled(F[1].at(-0.7, zt, 0.008), F[1].n, -BS / 2);
   const kOff = zt - (H + 0.16);
   const rotZ = (p: Vec3, a: number): Vec3 => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a), p[2]];
   const back = rotZ([1, 1, 1], -sk);
@@ -252,7 +241,7 @@ function buildCubeLevel(): BuiltSimLevel {
       { a: hole1.a(), b: hole1.b(), hidden: hole1.hidden() },
       { a: hole4.a(), b: hole4.b(), hidden: hole4.hidden() },
     ],
-    cameraState: () => ({ yawDeg: 0, rollDeg: 0, cubeRotY, cubeSink: sink, wallIndex: turn.k }),
+    cameraState: () => ({ yawDeg: 0, cubeRotY, cubeSink: sink, wallIndex: turn.k }),
     onTick(dt, wheel, _bike, emit) {
       if (wheel.mode === 'road') {
         edges.forEach(([E, sE], i) => {
@@ -297,7 +286,7 @@ function buildCubeLevel(): BuiltSimLevel {
     },
     solve(wheel, out) {
       const k = turn.k;
-      out.cad = 80; out.ftp = 0.8; out.gearScale = 1.0;
+      out.cad = 80; out.ftp = 0.8;
       disc.driveTo(k === 0 ? 0 : null);
       aw.driveTo(k === 1 ? 0 : null);
       if (k === 2) out.cad = wheel.road === lift.loop ? 50 : 90;

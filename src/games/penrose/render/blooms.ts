@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { clamp, lerp } from '../sim/math';
+import { clamp, easeOut3, lerp, TAU } from '../sim/math';
 import type { SimRoad } from '../sim/road';
 import type { ThemeId } from '../sim/types';
 import {
@@ -18,8 +18,8 @@ import {
   tone,
 } from './themes';
 
-const TAU = Math.PI * 2;
-const easeOut3 = (t: number): number => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+
+
 
 export function gearGeo(r: number, teeth: number, h: number, depth = 0.2, hole = 0): THREE.ExtrudeGeometry {
   const s = new THREE.Shape();
@@ -739,11 +739,9 @@ export function makeGoal(th: ThemeDef, D: LevelDisposer, tex: SharedTextures): G
   };
 }
 
-export interface RibbonOpts {
+interface RibbonOpts {
   lift?: number;
-  x0?: number;
   dash?: [number, number];
-  cull?: boolean;
   open?: [boolean, boolean];
 }
 
@@ -760,7 +758,6 @@ export function makeRibbon(
     pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z);
   };
   const lift = o.lift ?? 0;
-  const x0 = o.x0 ?? 0;
 
   const mid = (qs: THREE.Vector3[]): THREE.Vector3 => {
     const m = new THREE.Vector3();
@@ -793,7 +790,7 @@ export function makeRibbon(
     const side = new THREE.Vector3().crossVectors(d, n);
     if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
     else side.normalize();
-    const top = p.clone().addScaledVector(n, lift).addScaledVector(side, x0);
+    const top = p.clone().addScaledVector(n, lift);
     const bot = top.clone().addScaledVector(n, -th);
     return [
       top.clone().addScaledVector(side, w / 2),
@@ -837,8 +834,7 @@ export function makeRibbon(
     for (const [i, e] of ends) {
       if (o.open && o.open[e]) continue;
       const c = cross(i);
-      if (o.cull) oquad(c[0], c[1], c[2], c[3], c, cross(e ? i - 1 : i + 1));
-      else quad(c[0], c[1], c[2], c[3]);
+      oquad(c[0], c[1], c[2], c[3], c, cross(e ? i - 1 : i + 1));
     }
   }
 

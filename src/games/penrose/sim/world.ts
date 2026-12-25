@@ -6,7 +6,7 @@
 
 import {
   cameraDepth, clamp, DEG, lerp, makeIsoBasis, projectDir, projectPoint, segHit2D,
-  unprojectCam, V, v2Add, v2Dist, v2Dot, v2Norm, v2Scale, v2Sub, v3Dist, v3Lerp, v3Neg, v3Norm, v3Sub,
+  unprojectCam, V, v2Add, v2Dist, v2Dot, v2Scale, v2Sub, v3Dist, v3Lerp, v3Neg, v3Norm, v3Sub,
   type IsoBasis, type Mat4, type Vec2, type Vec3,
 } from './math';
 import type { SimRoad } from './road';
@@ -19,7 +19,7 @@ const GRAV = 13;
 const WHEEL_RADIUS = 0.37;
 const MAX_EVENTS = 64;
 
-export interface WorldCallbacks {
+interface WorldCallbacks {
   onWon: (solvedByAutopilot: boolean) => void;
   onFell: () => void;
 }
@@ -35,7 +35,6 @@ export class SimWorld {
   autopilot = false;
 
   yawDeg = 0;
-  rollDeg = 0;
   peekYawRad = 0;
   cubeRotY = 0;
   cubeSink = 0;
@@ -43,8 +42,6 @@ export class SimWorld {
 
   spawnPos: Vec3 = [0, 0, 0];
   spawnNormal: Vec3 = [0, 1, 0];
-  speedRatio = 1;
-  inCruiseBand = false;
   lastLoad = 0;
   lastSlopeGrade = 0;
   lastCadence = 0;
@@ -63,7 +60,7 @@ export class SimWorld {
     const fr = built.frameOverride ?? def;
     this.centerW = V(fr.center[0], fr.center[1], fr.center[2]);
     this.yawDeg = def.yaws[0] ?? 0;
-    this.basis = makeIsoBasis(this.centerW, this.yawDeg * DEG, 0);
+    this.basis = makeIsoBasis(this.centerW, this.yawDeg * DEG);
     this.projKey = this.makeProjKey();
     this.refreshRoads(true);
 
@@ -97,31 +94,28 @@ export class SimWorld {
   }
 
   private makeProjKey(): string {
-    return `${this.yawDeg.toFixed(3)}|${this.rollDeg.toFixed(3)}`;
+    return this.yawDeg.toFixed(3);
   }
 
   private refreshRoads(force = false): void {
     const cam = this.built.cameraState?.();
     if (cam) {
       this.yawDeg = cam.yawDeg;
-      this.rollDeg = cam.rollDeg;
       this.cubeRotY = cam.cubeRotY ?? 0;
       this.cubeSink = cam.cubeSink ?? 0;
       this.wallIndex = cam.wallIndex ?? 0;
     } else {
       const camM = this.built.machines.find((m) => m.kind === 'camera');
-      const gyroM = this.built.machines.find((m) => m.kind === 'gyro');
       if (camM) this.yawDeg = camM.value;
-      if (gyroM) this.rollDeg = gyroM.value;
     }
     const key = this.makeProjKey();
     const changed = force || key !== this.projKey;
     if (changed) {
       this.projKey = key;
-      this.basis = makeIsoBasis(this.centerW, this.yawDeg * DEG, this.rollDeg * DEG);
+      this.basis = makeIsoBasis(this.centerW, this.yawDeg * DEG);
     }
     for (const r of this.built.roads) {
-      r.refresh(this.basis, this.projKey, changed);
+      r.refresh(this.basis, changed);
     }
   }
 
@@ -140,7 +134,7 @@ export class SimWorld {
     return list.find((m) => !m.live || m.live()) ?? list[0];
   }
 
-  toggleMachine(key: FaceKey, dirHint: -1 | 0 | 1, tun: SimTunables): boolean {
+  toggleMachine(key: FaceKey, dirHint: -1 | 0 | 1): boolean {
     const m = this.machineFor(key);
     if (!m) return false;
     this.autopilot = false;
@@ -161,37 +155,25 @@ export class SimWorld {
     // Apply autopilot overrides cleanly without touching external bike state
     const bike: BikeInput = { ...rawBike };
     if (this.autopilot && this.state === 'play' && this.wheel.mode !== 'win') {
-      const out = { cad: 80, ftp: 0.78, gearScale: 1.0 };
+      const out = { cad: 80, ftp: 0.78 };
       this.built.solve(this.wheel, out);
       bike.cadence = out.cad;
       bike.ftpFraction = out.ftp;
-      bike.gearScale = out.gearScale;
-      bike.sprinting = out.ftp >= 1.15;
+      bike.gearScale = 1;
     }
     this.lastCadence = bike.cadence;
-
-    // 1. Refresh road transforms & iso projections
-    this.refreshRoads(false);
 
     // 2. Step machines & accumulate signed load
     let load = 0;
     for (const m of this.built.machines) {
       const drive = m.on && bike.cadence > 5 ? (bike.cadence / 60) * dt * bike.gearScale : 0;
-      const ld = m.tick(dt, drive, bike, tun, this.emit);
+      const ld = m.tick(dt, drive, bike, tun, this.emit, this.wheel);
       load += ld;
     }
     this.lastLoad = clamp(load, -0.5, 1.5);
 
     // Re-refresh dynamic roads moved by machines before wheel step
-    this.refreshRoads(false);
-
-    // 3. Cruise band tracking
-    if (this.def.cruise && this.state === 'play') {
-      const [lo, hi] = this.def.cruise;
-      this.inCruiseBand = bike.cadence >= lo && bike.cadence <= hi;
-    } else {
-      this.inCruiseBand = false;
-    }
+    this.refreshRoads();
 
     // 4. Cadence-coupled wheel speed (pauses gracefully when stopped pedaling!)
     const targetScale = this.autopilot
@@ -200,7 +182,6 @@ export class SimWorld {
         ? 0
         : lerp(tun.wheelSpeedMin, tun.wheelSpeedMax, clamp((bike.cadence - 50) / 50, 0, 1));
     this.wheelSpeedScale += (targetScale - this.wheelSpeedScale) * Math.min(1, dt * 6);
-    this.speedRatio = this.wheelSpeedScale;
 
     // 5. Substep wheel movement (max 10ms substeps for exact fork/end detection)
     if (this.state === 'play') {
@@ -321,7 +302,7 @@ export class SimWorld {
         W.hopB = gp.to.end(gp.toK).p;
         W.hopLen = Math.max(0.01, v3Dist(W.hopA, W.hopB));
         W.hopTo = { road: gp.to, k: gp.toK };
-        if (gp.kind === 'hidden') this.emit({ kind: 'gapHidden', pos: e.p, text: gp.text });
+        if (gp.text) this.emit({ kind: 'gapHidden', pos: e.p, text: gp.text });
         return;
       }
     }
@@ -391,34 +372,28 @@ export class SimWorld {
         if (f.dir !== W.dir) continue;
         const crossed = W.dir > 0 ? prev < f.s && W.s >= f.s : prev > f.s && W.s <= f.s;
         if (!crossed || !f.when()) continue;
-        const tgt = typeof f.to === 'function' ? f.to() : f.to;
         if (f.toS !== undefined) {
           const ts = typeof f.toS === 'function' ? f.toS() : f.toS;
-          const tDir = f.toDir ?? W.dir;
           if (f.slide) {
             W.mode = 'hop';
             W.t = 0;
             W.hopA = r.at(W.s).p;
-            W.hopB = tgt.at(ts).p;
+            W.hopB = f.to.at(ts).p;
             W.hopLen = Math.max(0.01, v3Dist(W.hopA, W.hopB)) / f.slide;
-            W.hopTo = { road: tgt, s: ts, dir: tDir };
+            W.hopTo = { road: f.to, s: ts, dir: W.dir };
           } else {
-            this.attach(tgt, ts, tDir);
-            if (f.text?.includes('door')) this.emit({ kind: 'portal', pos: tgt.at(ts).p, text: f.text });
+            this.attach(f.to, ts, W.dir);
+            this.emit({ kind: 'portal', pos: f.to.at(ts).p });
           }
         } else {
-          this.enter(tgt, f.toK ?? 0);
+          this.enter(f.to, f.toK ?? 0);
         }
         return;
       }
 
       if (r.solid && !r.solid()) {
         const f = r.at(W.s);
-        this.startFall({ p: f.p, out: W.dir > 0 ? f.d : v3Neg(f.d) }, r.goneText, speed);
-        return;
-      }
-      if (r.blowBack && r.blowBack(W.dir)) {
-        W.dir = (W.dir * -1) as 1 | -1;
+        this.startFall({ p: f.p, out: W.dir > 0 ? f.d : v3Neg(f.d) }, undefined, speed);
         return;
       }
       if (r.closed) {
@@ -446,10 +421,9 @@ export class SimWorld {
 
       let hit: { t: number; B: SimRoad; s: number; dir: 1 | -1 } | null = null;
       for (const B of this.built.roads) {
-        if (B === W.fallFrom && W.t < 0.3 && !B.selfCatch) continue;
+        if (B === W.fallFrom && W.t < 0.3) continue;
         if (B.solid && !B.solid()) continue;
         for (let j = 0; j < B.q.length - 1; j++) {
-          if (B === W.fallFrom && W.t < 0.3 && B.cum[j + 1] > B.L - 1.5) continue;
           const h = segHit2D(prev, W.fallPos, B.q[j], B.q[j + 1]);
           if (!h || (hit && h[0] >= hit.t)) continue;
           if (v2Dot(B.qn[j], gv) < -0.25) {
@@ -534,7 +508,6 @@ export class SimWorld {
     return this.built.machines.map((m) => ({
       id: m.id,
       kind: m.kind,
-      mode: m.mode,
       key: m.key,
       name: m.name,
       on: m.on,
@@ -542,11 +515,9 @@ export class SimWorld {
       value: m.value,
       progress: m.progress,
       ready: m.ready,
-      status: m.status,
       capPos: m.capPos,
       capNormal: m.capNormal,
       size: m.size,
-      transform: m.transform?.(),
       extra: m.extra?.(),
     }));
   }
@@ -571,9 +542,5 @@ export class SimWorld {
   computeGradePct(tun: SimTunables): number {
     const g = tun.gradeBase + tun.gradePerLoad * this.lastLoad + this.lastSlopeGrade;
     return Math.round(clamp(g, -2, 12) * 10) / 10;
-  }
-
-  getViewDirD(): Vec3 {
-    return this.basis.D;
   }
 }

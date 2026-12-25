@@ -4,9 +4,10 @@
  */
 
 import * as THREE from 'three';
+import { TAU } from '../sim/math';
 import type { FaceKey, ThemeId } from '../sim/types';
 
-export interface TriPalette {
+interface TriPalette {
   t: string;
   l: string;
   r: string;
@@ -16,12 +17,10 @@ export type BloomKind = 'iris' | 'flower' | 'helm' | 'crystal' | 'lantern' | 'cl
 
 export interface ThemeDef {
   id: ThemeId;
-  name: string;
   bloom: BloomKind;
   sky: string;
   stone: TriPalette;
   deck?: TriPalette;
-  path?: TriPalette;
   idle: TriPalette;
   mech: TriPalette;
   mechLight?: TriPalette;
@@ -30,16 +29,12 @@ export interface ThemeDef {
   leaf?: TriPalette;
   turf?: TriPalette;
   roof?: TriPalette;
-  blue?: TriPalette;
-  win?: TriPalette;
-  pipe?: TriPalette;
   ramp?: readonly TriPalette[];
   ink: string;
   lane: string;
   goal: string;
   spark: string;
   glow?: string;
-  trim?: string;
   hazeK?: number;
 }
 
@@ -92,14 +87,12 @@ export function lum(h: string): number {
 export const THEMES: Record<ThemeId, ThemeDef> = {
   dusk: {
     id: 'dusk',
-    name: 'Dusk Monument',
     bloom: 'iris',
     sky: 'linear-gradient(180deg,#B9B1E3 0%,#E5C9E2 52%,#FBD3BC 100%)',
     stone: { t: '#ECE6F6', l: '#B2A9D2', r: '#8D82B6' },
     idle: { t: '#D6CFE6', l: '#A8A0C0', r: '#878099' },
     mech: { t: '#FFAE93', l: '#E57A62', r: '#BF5A49' },
     mechDark: { t: '#C98A7E', l: '#A86A5E', r: '#87504A' },
-    win: { t: '#7C72A6', l: '#6A609A', r: '#544B80' },
     ink: '#2A2640',
     lane: '#6E6596',
     goal: '#FF8E6E',
@@ -107,7 +100,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
   },
   garden: {
     id: 'garden',
-    name: 'Garden Terraces',
     bloom: 'flower',
     sky: 'linear-gradient(180deg,#BFE8F0 0%,#DDF3DA 55%,#F7F2CF 100%)',
     stone: { t: '#8FD66A', l: '#E5CFA0', r: '#C2A574' },
@@ -124,7 +116,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
   },
   town: {
     id: 'town',
-    name: 'Painted Town',
     bloom: 'helm',
     sky: 'linear-gradient(180deg,#9FD6F2 0%,#D3EEF7 55%,#FFF2DC 100%)',
     stone: { t: '#FFFBF2', l: '#EEDFC4', r: '#D7BE97' },
@@ -132,7 +123,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     mech: { t: '#E9864F', l: '#C8643B', r: '#A24C2B' },
     accent: { t: '#4F86D6', l: '#3268B5', r: '#234F92' },
     roof: { t: '#E58A5A', l: '#C8643B', r: '#A14A2A' },
-    blue: { t: '#5B8FDB', l: '#3A6DBA', r: '#2A5398' },
     ink: '#2B2A33',
     lane: '#B7A27E',
     goal: '#3268B5',
@@ -140,7 +130,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
   },
   prism: {
     id: 'prism',
-    name: 'Sunset Prism',
     bloom: 'crystal',
     sky: 'linear-gradient(180deg,#3A1670 0%,#8A2E9C 40%,#F0658A 72%,#FFC24A 100%)',
     ramp: [
@@ -158,7 +147,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
   },
   night: {
     id: 'night',
-    name: 'Lantern Night',
     bloom: 'lantern',
     sky: 'linear-gradient(180deg,#0D1130 0%,#1D1E4C 55%,#3A2A5E 100%)',
     stone: { t: '#474C84', l: '#30346A', r: '#232652' },
@@ -173,7 +161,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
   },
   brass: {
     id: 'brass',
-    name: 'Clockwork Brass',
     bloom: 'clock',
     sky: 'linear-gradient(180deg,#1E140B 0%,#3E2914 50%,#7A5222 100%)',
     stone: { t: '#CFA45A', l: '#9C7034', r: '#734F22' },
@@ -182,7 +169,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     mech: { t: '#FFE28E', l: '#F7BE3E', r: '#CF9216' },
     mechLight: { t: '#FFF0BE', l: '#FFD86E', r: '#E4AE3A' },
     mechDark: { t: '#C99A4A', l: '#A37630', r: '#7C5820' },
-    pipe: { t: '#D9925A', l: '#B4703C', r: '#8A5228' },
     ink: '#2A1A08',
     lane: '#6B4A1E',
     goal: '#FFE28E',
@@ -190,11 +176,9 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
   },
   cube: {
     id: 'cube',
-    name: 'The Cube',
     bloom: 'helm',
     sky: 'linear-gradient(180deg,#F3C9C4 0%,#F9DFD3 48%,#FFF3E6 100%)',
     stone: { t: '#FFF3EC', l: '#F8D8CB', r: '#E8B3A6' },
-    path: { t: '#FFFAF2', l: '#FBEBD8', r: '#ECCDB0' },
     deck: { t: '#FFFAF2', l: '#FBEBD8', r: '#ECCDB0' },
     idle: { t: '#FBE9E1', l: '#EFC6BA', r: '#D9A396' },
     roof: { t: '#F1CFC2', l: '#F6DED3', r: '#E3B9AC' },
@@ -205,7 +189,6 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     lane: '#D9B79C',
     goal: '#2A7E78',
     spark: '#FFFFFF',
-    trim: '#FFFFFF',
     hazeK: 0.35,
   },
 };
@@ -218,7 +201,7 @@ export function sp(th: ThemeDef, k: number): TriPalette {
 
 export function resolvePalette(th: ThemeDef, pal?: string): TriPalette {
   if (!pal || pal === 'stone') return th.stone;
-  if (pal === 'deck') return th.deck ?? th.path ?? th.stone;
+  if (pal === 'deck') return th.deck ?? th.stone;
   if (pal === 'idle') return th.idle;
   if (pal === 'mech') return th.mech;
   if (pal === 'mechDark') return th.mechDark ?? th.idle;
@@ -308,11 +291,7 @@ export function updateHazeForScene(
 const TRI_VS = `
 varying vec3 vW;
 void main() {
-  #ifdef USE_INSTANCING
-    vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
-  #else
-    vec4 w = modelMatrix * vec4(position, 1.0);
-  #endif
+  vec4 w = modelMatrix * vec4(position, 1.0);
   vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
@@ -350,8 +329,7 @@ void main() {
   gl_FragColor = vec4(applyHaze(c, vW.y), opacity);
 }`;
 
-export interface TriMatOpts {
-  grad?: number;
+interface TriMatOpts {
   side?: boolean;
   opacity?: number;
   fresh?: boolean;
@@ -369,7 +347,6 @@ export function setTri(mat: THREE.ShaderMaterial, p: TriPalette): void {
 export class LevelDisposer {
   private readonly geos = new Set<THREE.BufferGeometry>();
   private readonly mats = new Set<THREE.Material>();
-  private readonly texs = new Set<THREE.Texture>();
   private readonly rts = new Set<THREE.WebGLRenderTarget>();
   private readonly triCache = new Map<string, THREE.ShaderMaterial>();
   readonly unitBox: THREE.BoxGeometry;
@@ -388,22 +365,16 @@ export class LevelDisposer {
     return m;
   }
 
-  tex<T extends THREE.Texture>(t: T): T {
-    this.texs.add(t);
-    return t;
-  }
-
   rt<T extends THREE.WebGLRenderTarget>(r: T): T {
     this.rts.add(r);
     return r;
   }
 
   tri(p: TriPalette, opt: TriMatOpts = {}): THREE.ShaderMaterial {
-    const grad = opt.grad ?? 0.07;
     const opacity = opt.opacity ?? 1;
     const side = opt.side ? 1 : 0;
     const po = opt.polyOff ?? 0;
-    const key = opt.fresh ? null : `${p.t}|${p.l}|${p.r}|${grad}|${side}|${opacity}|${po}`;
+    const key = opt.fresh ? null : `${p.t}|${p.l}|${p.r}|${side}|${opacity}|${po}`;
     if (key) {
       const hit = this.triCache.get(key);
       if (hit) return hit;
@@ -417,7 +388,7 @@ export class LevelDisposer {
         ct: { value: new THREE.Color(p.t) },
         cl: { value: new THREE.Color(p.l) },
         cr: { value: new THREE.Color(p.r) },
-        grad: { value: grad },
+        grad: { value: 0.07 },
         opacity: { value: opacity },
       },
       vertexShader: TRI_VS,
@@ -436,7 +407,7 @@ export class LevelDisposer {
 
   basic(
     color: string | number,
-    opt: { opacity?: number; add?: boolean; side?: boolean; map?: THREE.Texture | null; depthTest?: boolean } = {},
+    opt: { opacity?: number; add?: boolean; side?: boolean } = {},
   ): THREE.MeshBasicMaterial {
     const m = new THREE.MeshBasicMaterial({
       color,
@@ -444,9 +415,7 @@ export class LevelDisposer {
       opacity: opt.opacity ?? 1,
       side: opt.side ? THREE.DoubleSide : THREE.FrontSide,
       depthWrite: !opt.add && opt.opacity === undefined,
-      depthTest: opt.depthTest ?? true,
       blending: opt.add ? THREE.AdditiveBlending : THREE.NormalBlending,
-      map: opt.map ?? null,
     });
     return this.mat(m);
   }
@@ -478,11 +447,9 @@ export class LevelDisposer {
   dispose(): void {
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) m.dispose();
-    for (const t of this.texs) t.dispose();
     for (const r of this.rts) r.dispose();
     this.geos.clear();
     this.mats.clear();
-    this.texs.clear();
     this.rts.clear();
     this.triCache.clear();
   }
@@ -492,12 +459,9 @@ export class LevelDisposer {
 
 export interface SharedTextures {
   glow: THREE.CanvasTexture;
-  dot: THREE.CanvasTexture;
-  puff: THREE.CanvasTexture;
   cloud: THREE.CanvasTexture;
   petal: THREE.CanvasTexture;
   diamond: THREE.CanvasTexture;
-  ring: THREE.CanvasTexture;
   shaft: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -511,8 +475,6 @@ function makeCanvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   return new THREE.CanvasTexture(c);
 }
 
-const TAU = Math.PI * 2;
-
 export function createSharedTextures(): SharedTextures {
   const glow = makeCanvasTex(64, 64, (g) => {
     const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -521,20 +483,6 @@ export function createSharedTextures(): SharedTextures {
     r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r;
     g.fillRect(0, 0, 64, 64);
-  });
-  const dot = makeCanvasTex(32, 32, (g) => {
-    g.fillStyle = '#fff';
-    g.beginPath();
-    g.arc(16, 16, 14, 0, TAU);
-    g.fill();
-  });
-  const puff = makeCanvasTex(64, 64, (g) => {
-    g.fillStyle = '#fff';
-    for (const [x, y, r] of [[32, 36, 20], [20, 38, 13], [44, 38, 13], [32, 24, 14]] as const) {
-      g.beginPath();
-      g.arc(x, y, r, 0, TAU);
-      g.fill();
-    }
   });
   const cloud = makeCanvasTex(256, 96, (g) => {
     const v = g.createLinearGradient(0, 8, 0, 96);
@@ -565,13 +513,6 @@ export function createSharedTextures(): SharedTextures {
     g.lineTo(8, 16);
     g.fill();
   });
-  const ring = makeCanvasTex(64, 64, (g) => {
-    g.strokeStyle = '#fff';
-    g.lineWidth = 5;
-    g.beginPath();
-    g.arc(32, 32, 26, 0, TAU);
-    g.stroke();
-  });
   const shaft = makeCanvasTex(4, 128, (g) => {
     const v = g.createLinearGradient(0, 0, 0, 128);
     v.addColorStop(0, 'rgba(255,255,255,0)');
@@ -581,15 +522,12 @@ export function createSharedTextures(): SharedTextures {
     g.fillRect(0, 0, 4, 128);
   });
 
-  const all = [glow, dot, puff, cloud, petal, diamond, ring, shaft];
+  const all = [glow, cloud, petal, diamond, shaft];
   return {
     glow,
-    dot,
-    puff,
     cloud,
     petal,
     diamond,
-    ring,
     shaft,
     dispose: () => {
       for (const t of all) t.dispose();

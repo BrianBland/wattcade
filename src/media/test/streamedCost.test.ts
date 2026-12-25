@@ -2,15 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeRng } from '../../core/rng';
 import type { MediaOnset } from '../../contracts';
 import { footeNovelty, structureFromBeats, type BeatFeature } from '../analysis/structure';
-import { KeptMap, percentile } from '../analysis/util';
-import { planMix, type MixItem } from '../mix/plan';
-import { buildTimeline, TimelineMemo } from '../mix/timeline';
-import { rhythmConfidence } from '../online/freeze';
-import { estimatedAnalysis, mergeWindow } from '../online/rolling';
+import { percentile } from '../analysis/util';
+import { autoAt, planMix, progTime, songTime, type MixItem } from '../mix/plan';
+import { buildTimeline } from '../mix/timeline';
+import { freezeMerge, rhythmConfidence } from '../online/freeze';
+import { estimatedAnalysis, mergeWindow, RollingQueue } from '../online/rolling';
+import { scoreAnalysis } from '../synth/truth';
+import { synthScores } from '../synth/queue';
 import { CURVE_HZ, type SongAnalysis } from '../types';
 
 /**
- * A streamed mix is analysed on the main thread, 30 s at a time, while the rider rides. These hold the two halves of that
+ * A streamed mix is put together on the main thread, 30 s at a time, while the rider rides. These hold the two halves of that
  * together: the answer is what the plain way gives, to the last digit, and the work follows the music, not its square.
  */
 afterEach(() => vi.restoreAllMocks());
@@ -38,18 +40,6 @@ describe('the answer is the plain one', () => {
     for (let n = 0; n < 400; n++) {
       const xs = Array.from({ length: Math.floor(rng() * 40) }, () => (rng() < 0.4 ? odd[Math.floor(rng() * odd.length)] : (rng() - 0.5) * 10));
       for (const list of [xs, Float32Array.from(xs)]) for (const p of [0, 0.02, 0.5, 0.95, 1]) expect(Object.is(percentile(list, p), plain(list, p))).toBe(true);
-    }
-  });
-
-  it('a kept map, through random cuts and insertions, asking again only near them', () => {
-    const rng = makeRng(6), near = (xs: readonly number[]) => (x: number, i: number) => `${xs[i - 2]} ${xs[i - 1]} ${x} ${xs[i + 1]} ${xs[i + 2]}`;
-    const kept = new KeptMap<number, string>(2); let list = Array.from({ length: 200 }, () => Math.floor(rng() * 5)), asked = 0, changed = 0;
-    for (let n = 0; n < 300; n++) {
-      const f = near(list); asked = 0;
-      expect(kept.map(list, (x, i) => { asked++; return f(x, i); })).toEqual(list.map(f));
-      if (n) expect(asked).toBeLessThanOrEqual(changed + 4);
-      const at = Math.floor(rng() * (list.length + 1)), gone = Math.floor(rng() * 6), fresh = Array.from({ length: Math.floor(rng() * 6) }, () => Math.floor(rng() * 5));
-      list = [...list.slice(0, at), ...fresh, ...list.slice(at + gone)]; changed = fresh.length;
     }
   });
 
@@ -81,26 +71,50 @@ describe('the answer is the plain one', () => {
     expect(seen.size).toBeGreaterThan(2);
   });
 
-  it('merging and the timeline, with windows landing late, out of order, silent or without a beat', () => {
-    const rng = makeRng(11);
-    for (const durations of [[330.0325], [95, 200.5, 14, 61.25]]) for (const mode of ['crossfade', 'continuous'] as const) {
-      const items = durations.map((d, i) => song(`s${i}`, d)), plan = planMix(items, mode), memo = new TimelineMemo();
-      const lists = items.map(() => ({ onsets: [] as MediaOnset[], done: 0 }));
-      const landing = durations.flatMap((d, i) => Array.from({ length: Math.ceil(d / 30) }, (_, k) => ({ i, t0: k * 30, t1: Math.min(d, k * 30 + 30) }))).map((w) => ({ w, at: rng() })).sort((a, b) => a.at - b.at);
-      const plainOnsets = (old: MediaOnset[], fresh: MediaOnset[], t0: number, t1: number) => {
-        const inside = (o: MediaOnset) => o.t >= t0 - 1e-6 && o.t < t1 - 1e-6; return [...old.filter((o) => !inside(o)), ...fresh.filter(inside)].sort((x, y) => x.t - y.t);
-      };
-      for (const { w: { i, t0, t1 } } of landing) {
-        const from = Math.max(0, t0 - 2), { analysis, feats } = window30(rng, Math.min(durations[i], t1 + 2) - from, rng() < 0.2 ? 'silent' : rng() < 0.3 ? 'loose' : 'music');
-        lists[i].onsets = plainOnsets(lists[i].onsets, analysis.onsets.map((o) => ({ ...o, t: o.t + from })), t0, t1);
-        mergeWindow(items[i].analysis, analysis, from, t0, t1, rng() < 0.9 ? feats : undefined);
-        expect(items[i].analysis.onsets).toEqual(lists[i].onsets);
-        const kept = buildTimeline(plan, items, memo);
-        expect(kept).toEqual(buildTimeline(plan, items));
-        kept.intensity.fill(9); kept.bands[1].fill(9); kept.beats.length = 0; kept.onsets.length = 0; // a consumer may write into its timeline
-      }
-      expect(buildTimeline(plan, items).onsets.length).toBeGreaterThan(100);
+  /** Streamed songs of these lengths, all their music there, with a beat at the very start and end too. */
+  const streamed = (durations: number[], rng = makeRng(11)) => durations.map((d, i) => {
+    const it = song(`s${i}`, d); for (let t = 0; t < d; t += 30) { const from = Math.max(0, t - 2), w = window30(rng, Math.min(d, t + 32) - from, rng() < 0.2 ? 'silent' : 'music'); mergeWindow(it.analysis, w.analysis, from, t, Math.min(d, t + 30)); }
+    it.analysis.beats.push(0, d - 1e-7, d); it.analysis.beats.sort((a, b) => a - b); return it;
+  });
+
+  it('the timeline, with every event searched for and every curve blended a sample at a time', () => {
+    const r3 = (x: number) => Math.round(x * 1000) / 1000;
+    const queues = { // whole seconds, half milliseconds, songs of a few seconds; and full songs beat-matched, where the rate changes
+      crossfade: streamed([130, 95.0005, 100.0325, 14, 61.25]), continuous: streamed([120.0005, 90.1234567, 3]),
+      automix: synthScores({ style: 'mixed', songs: 4, seed: 1 }).map((s, i) => ({ id: `${i}`, title: '', artist: '', analysis: scoreAnalysis(s) })),
+    };
+    for (const mode of ['crossfade', 'continuous', 'automix'] as const) {
+      const items = queues[mode], plan = planMix(items, mode), tl = buildTimeline(plan, items);
+      if (mode === 'automix') expect(plan.entries.some((e) => e.segs.length > 1)).toBe(true);
+      const mapped = <T>(list: (a: SongAnalysis) => T[], t: (x: T) => number) => plan.entries.flatMap((e) => list(items[e.index].analysis).map((x) => ({ x, p: progTime(e.segs, t(x)) })).filter(({ p }) => p >= e.own[0] - 1e-6 && p < e.own[1] - 1e-6));
+      expect(tl.onsets).toEqual(mapped((a) => a.onsets, (o) => o.t).map(({ x, p }) => ({ ...x, t: r3(p) })).sort((a, b) => a.t - b.t || a.band - b.band));
+      expect(tl.beats).toEqual(mapped((a) => a.beats, (t) => t).map(({ p }) => r3(p)).sort((a, b) => a - b).filter((t, i, all) => i + 1 >= all.length || all[i + 1] - t >= 0.06));
+      const at = (c: number[], d: number, s: number) => { if (s < 0 || s > d) return 0; const x = s * CURVE_HZ, a = Math.min(c.length - 1, Math.floor(x)), f = x - Math.floor(x); return c[a] * (1 - f) + c[Math.min(c.length - 1, a + 1)] * f; };
+      [tl.intensity, ...tl.bands].forEach((curve, c) => expect(curve).toEqual(curve.map((_, k) => {
+        const p = k / CURVE_HZ; let w = 0, v = 0;
+        for (const e of plan.entries) { const g = Math.max(0, autoAt(e.gain, p)), a = items[e.index].analysis; if (p < e.startP || p > e.endP || g <= 0) continue; v += g * at([a.intensity, ...a.bands][c], a.durationS, songTime(e.segs, p)); w += g; }
+        return w > 0 ? r3(v / w) : 0;
+      })));
     }
+  });
+
+  it('built only from the frozen point on, the timeline merges to the same: at the ends, around handovers, on an event and anywhere', () => {
+    for (const mode of ['crossfade', 'continuous'] as const) {
+      const items = streamed([95.0005, 100.0325, 14, 61.25]), plan = planMix(items, mode), tl = buildTimeline(plan, items), rng = makeRng(13);
+      for (const h of [0, 0.05, 3, ...plan.entries.flatMap((e) => [...e.own, e.endP]), ...tl.beats.slice(20, 23), ...Array.from({ length: 12 }, () => rng() * tl.durationS)].map((t) => Math.min(t, tl.durationS)))
+        expect(JSON.stringify(freezeMerge(tl, buildTimeline(plan, items, h), h))).toBe(JSON.stringify(freezeMerge(tl, tl, h)));
+    }
+  });
+
+  it('nothing is kept between arrivals: whatever was edited in place counts from the next one on', () => {
+    const rng = makeRng(12), items = [song('a', 240), song('b', 240)], q = new RollingQueue(items, 'crossfade', 60, async () => { throw new Error('not asked'); });
+    const land = (i: number, k: number) => { const w = window30(rng, 32); q.seed(i, [{ startS: k * 30, endS: k * 30 + 30, bufferStartS: Math.max(0, k * 30 - 2), analysis: w.analysis, beats: w.feats }]); };
+    for (let k = 0; k < 7; k++) { land(0, k); land(1, k); }
+    const a = items[1].analysis, o = a.onsets[40], old = { ...o }; o.s = 0.123; a.intensity[600] = 0.987; q.timeline.onsets.forEach((x) => { x.s = -1; }); q.timeline.intensity.fill(-1);
+    land(0, 7);
+    const fresh = buildTimeline(q.plan, items), h = q.timeline.frozenUntilS ?? 0;
+    expect(q.timeline.onsets.filter((x) => x.t >= h)).toEqual(fresh.onsets.filter((x) => x.t >= h)); expect(q.timeline.intensity.slice(Math.ceil(h * CURVE_HZ))).toEqual(fresh.intensity.slice(Math.ceil(h * CURVE_HZ)));
+    expect(fresh.onsets.some((x) => x.s === 0.123)).toBe(true); expect(fresh.intensity).toContain(0.987); expect(old.s).not.toBe(0.123); expect(h).toBeLessThan(10);
   });
 });
 
@@ -115,19 +129,12 @@ describe('the work follows the music', () => {
     expect(work(1600)).toBeLessThan(short * 4.5);
   });
 
-  it('a window that lands maps only its own events, however long the queue already is', () => {
-    const landing = (minutes: number) => {
-      const rng = makeRng(4), items = [song('a', minutes * 60), song('b', minutes * 60)], plan = planMix(items, 'crossfade'), memo = new TimelineMemo(); let reads = 0;
-      for (let t = 0; t < minutes * 60 - 30; t += 30) for (const it of items) { const w = window30(rng, 30); mergeWindow(it.analysis, w.analysis, t, t, t + 30); }
-      buildTimeline(plan, items, memo);
-      // every event and every curve sample that is worked out asks the deck's program map or its gain
-      plan.entries.forEach((e) => { for (const key of ['segs', 'gain'] as const) { const v = e[key]; Object.defineProperty(e, key, { get: () => { reads++; return v; } }); } });
-      const w = window30(rng, 30); mergeWindow(items[1].analysis, w.analysis, minutes * 60 - 30, minutes * 60 - 30, minutes * 60);
-      const events = w.analysis.beats.length + w.analysis.downbeats.length + w.analysis.phrases.length + w.analysis.onsets.length;
-      buildTimeline(plan, items, memo); return { reads, events };
-    };
-    const short = landing(5), long = landing(40);
-    expect(short.reads).toBeGreaterThan(300); // 30 s of curve at 10 Hz, at least
-    expect(long.reads).toBeLessThan(short.reads + 4 * Math.abs(long.events - short.events) + 50);
+  it('an event is placed in the queue in a few steps, not a search', () => {
+    const rng = makeRng(4), items = [song('a', 300.25), song('b', 300)], plan = planMix(items, 'crossfade'); let reads = 0;
+    for (const it of items) for (let t = 0; t < 300; t += 30) mergeWindow(it.analysis, window30(rng, 30).analysis, t, t, t + 30);
+    for (const e of plan.entries) e.segs = e.segs.map((g) => new Proxy(g, { get: (o, k) => { reads++; return Reflect.get(o, k); } }));
+    const { intensity } = buildTimeline(plan, items), whole = reads, events = items.reduce((n, { analysis: a }) => n + a.beats.length + a.downbeats.length + a.phrases.length + a.onsets.length, 0);
+    expect(events).toBeGreaterThan(1500); expect(whole).toBeLessThan((events + intensity.length) * 40); // a search takes 60 looks of ten reads each
+    buildTimeline(plan, items, 540); expect(reads - whole).toBeLessThan(whole / 3); // and those the rider has passed are not placed again
   });
 });

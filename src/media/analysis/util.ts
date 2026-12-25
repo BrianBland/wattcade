@@ -59,30 +59,10 @@ export function resampleSeries(xs: ArrayLike<number>, rateIn: number, rateOut: n
 
 export const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
-/**
- * `list.map(f)` for a list that is mapped again each time a little of it changes: results are kept for the items that are still
- * there (the same number or object) before and after the change. `f` may look at up to `reach` neighbours on each side.
- */
-export class KeptMap<T, U> {
-  private from: readonly T[] = [];
-  private to: U[] = [];
-  constructor(private reach = 0) {}
-  map(list: readonly T[], f: (x: T, i: number) => U): U[] {
-    const { from, to: old } = this, n = list.length, m = from.length; let a = 0, z = 0;
-    while (a < n && a < m && list[a] === from[a]) a++;
-    if (a === n && a === m) return old;
-    while (z < n - a && z < m - a && list[n - 1 - z] === from[m - 1 - z]) z++;
-    const to = new Array<U>(n);
-    for (let i = 0; i < n; i++) to[i] = i < a - this.reach ? old[i] : i >= n - z + this.reach ? old[i - n + m] : f(list[i], i);
-    this.from = list.slice(); this.to = to;
-    return to;
-  }
-}
-
-/** Index of the first of the ordered `xs` whose time `at` is `t` or later (their number when all are earlier). */
-export function firstFrom<T>(xs: readonly T[], t: number, at: (x: T) => number): number {
-  let lo = 0, hi = xs.length;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (at(xs[m]) < t) lo = m + 1; else hi = m; }
+/** Index of the first value in a sorted array that is `x` or more (its length when all are less). */
+export function firstFrom(sorted: ArrayLike<number>, x: number): number {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < x) lo = m + 1; else hi = m; }
   return lo;
 }
 

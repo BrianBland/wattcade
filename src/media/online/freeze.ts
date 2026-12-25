@@ -23,8 +23,7 @@ export function freezeHorizon(prev: number, playheadS: number, announced: Iterab
 export function freezeMerge(prev: MediaTimeline, next: MediaTimeline, horizon: number): MediaTimeline {
   const h = Math.min(horizon, next.durationS, prev.durationS);
   if (h <= 0) return { ...next };
-  const join = <T>(a: T[], b: T[], at: (x: T) => number) => a.slice(0, firstFrom(a, h, at)).concat(b.slice(firstFrom(b, h, at)));
-  const ev = (a: number[], b: number[]) => join(a, b, (t) => t);
+  const ev = (a: number[], b: number[]) => [...a.filter((t) => t < h), ...b.filter((t) => t >= h)];
   const kept: MediaSection[] = prev.sections.filter((s) => s.t0 < h).map((s) => ({ ...s }));
   const rest = next.sections.filter((s) => s.t0 >= h).map((s) => ({ ...s }));
   if (kept.length) {
@@ -33,11 +32,11 @@ export function freezeMerge(prev: MediaTimeline, next: MediaTimeline, horizon: n
     last.t1 = rest.length ? rest[0].t0 : Math.max(h, next.durationS);
   }
   const n = Math.min(next.intensity.length, prev.intensity.length, Math.ceil(h * next.hz));
-  const curve = (a: number[], b: number[]) => a.slice(0, n).concat(b.slice(n));
+  const curve = (a: number[], b: number[]) => [...a.slice(0, n), ...b.slice(n)];
   return {
     ...next,
     beats: ev(prev.beats, next.beats), downbeats: ev(prev.downbeats, next.downbeats), phrases: ev(prev.phrases, next.phrases),
-    onsets: join(prev.onsets, next.onsets, (o) => o.t),
+    onsets: [...prev.onsets.filter((o) => o.t < h), ...next.onsets.filter((o) => o.t >= h)],
     sections: [...kept, ...rest],
     intensity: curve(prev.intensity, next.intensity),
     bands: [curve(prev.bands[0], next.bands[0]), curve(prev.bands[1], next.bands[1]), curve(prev.bands[2], next.bands[2])],
@@ -58,9 +57,9 @@ export function unionSpans(spans: Array<[number, number]>): Array<[number, numbe
  * and how close the local tempo is to the song tempo. 0 with fewer than 4 beats.
  */
 export function rhythmConfidence(a: SongAnalysis, t0: number, t1: number): number {
-  const b = a.beats.slice(firstFrom(a.beats, t0, (t) => t), firstFrom(a.beats, t1, (t) => t));
+  const b = a.beats.slice(firstFrom(a.beats, t0), firstFrom(a.beats, t1)); // looked up, not filtered: every window of a song asks
   if (b.length < 4) return 0;
-  const ibi = Float64Array.from({ length: b.length - 1 }, (_, i) => b[i + 1] - b[i]).sort(), med = ibi[ibi.length >> 1];
+  const ibi = b.slice(1).map((t, i) => t - b[i]).sort((x, y) => x - y), med = ibi[ibi.length >> 1];
   const run = ibi.filter((d) => d < 1.5 * med);
   const mean = run.reduce((s, d) => s + d, 0) / run.length;
   const cv = Math.sqrt(run.reduce((s, d) => s + (d - mean) ** 2, 0) / run.length) / mean;

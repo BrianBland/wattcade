@@ -40,7 +40,7 @@ CONTRACT-REQUEST: (#64) add optional `MediaCoverage {t0,t1,rhythm,structure}` an
 `npx vitest run src/media src/core/media.test.ts src/shell/media`. Streaming clock/reserve behavior uses inert audio nodes in unit tests;
 the engine's Web Audio scheduling is checked with Playwright in the Music Lab.
 Online: ≤12 h, app-wide config; `RollingQueue` loads/merges overlapping 30s windows, evicts PCM, fixes estimated crossfades.
-A landed window is merged on the main thread mid-ride, so it redoes only what it can change: `TimelineMemo` / `KeptMap` compare with the last build and keep the rest, novelty compares only nearby bars. Keep new steps in line with the song's length, never its square (`test/streamedCost.test.ts` counts).
+Every landed window rebuilds song structure, road and the timeline past the frozen point from scratch on the main thread, mid-ride. Keep each step in line with the music's length, never its square (`test/streamedCost.test.ts` counts), and keep no results between windows: kept ones go stale as soon as an event is edited in place.
 The default analyzed buffer is 180s (120–240s); old shorter preferences migrate to 120s.
 `MixEngine.load(plan, ranges)` schedules chunks, holds clocks below 90s analyzed lead, and resumes at 120s (clipped at queue end).
 Game FX (`setFx`): smooth lowpass (`degrade`) and a band split (`bands`, `player/bandSplit.ts`: LR4 at 250 Hz / 3.5 kHz, −36 dB floor, dry bypass while all bands are full). Setup: docs/CADENZA_STREAMING.md.

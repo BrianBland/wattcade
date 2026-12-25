@@ -1,12 +1,12 @@
 // Shared by the scripts that look at pages in headless Chromium.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 
-/** Flags for WebGL without a GPU. */
+/** Flags for WebGL without a GPU. Scripts that time frames or measure pictures keep these, so their numbers compare between runs. */
 export const SOFT_GL = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
 /** A Chromium on this machine, for when Playwright's own version is not installed. */
@@ -35,6 +35,26 @@ export async function launch(args: string[] = []): Promise<Browser> {
     if (!executablePath) throw e;
     return chromium.launch({ ...o, executablePath });
   }
+}
+
+const GPU_GL = ['--use-angle=gl-egl', '--ignore-gpu-blocklist'];
+
+/** A browser that draws on this machine's GPU, or null: none here, on CI, no WebGL from the driver, or SOFT_GL=1 is set. */
+export async function launchOnGpu(args: string[] = []): Promise<Browser | null> {
+  if (process.platform !== 'linux' || process.env.CI || process.env.SOFT_GL) return null;
+  try { accessSync('/dev/dri/renderD128', constants.R_OK | constants.W_OK); } catch { return null; }
+  const browser = await launch([...GPU_GL, ...args]).catch(() => null);
+  const page = await browser?.newPage().catch(() => null);
+  const works = await page?.evaluate(() => !!document.createElement('canvas').getContext('webgl2')).catch(() => false);
+  await page?.close().catch(() => {});
+  if (works) return browser;
+  await browser?.close().catch(() => {});
+  return null;
+}
+
+/** A browser for pictures: on the GPU when there is one, which draws frames many times faster than SOFT_GL. */
+export async function launchForPictures(args: string[] = []): Promise<Browser> {
+  return await launchOnGpu(args) ?? launch([...SOFT_GL, ...args]);
 }
 
 /** A Vite server of this repo on a free port, deaf to file changes so an edit cannot reload the page under review. */

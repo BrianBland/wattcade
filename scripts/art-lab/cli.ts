@@ -316,7 +316,7 @@ const SIZES: Record<string, [number, number]> = { phone: [390, 844], tablet: [11
  *   --sheet                   also compose everything into one labelled contact sheet (rows: variant/view; cols: the rest)
  */
 async function capture(id: string) {
-  const { chromium } = await import('playwright-core');
+  const { launchForPictures } = await import('../browser');
   const study = await info(id);
   const seen = flags.fresh ? null : reviewConditions(readLog(ROOT, id));
   // reuse a running dev server that serves this study (several agents capturing at once share it); else start one
@@ -342,7 +342,7 @@ async function capture(id: string) {
   const stamp = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23)}-${process.pid}`; // unique per concurrent run
   const out = resolve(ROOT, str('out', `.cache/art-lab/${id}/${stamp}`));
   mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await launchForPictures();
   const shots: Array<{ file: string; row: string; col: string }> = [], errors: string[] = [];
   const costs = new Map<string, { calls: number; tris: number }>();
   const variants = str('variants').split(',').filter(Boolean);

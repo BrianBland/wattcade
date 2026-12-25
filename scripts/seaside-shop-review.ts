@@ -1,7 +1,7 @@
 // Reproducible browser checks and uncommitted PR stills: npx tsx scripts/seaside-shop-review.ts
 // OUT defaults to /tmp/seaside-shop-review. CHROMIUM_PATH selects a local browser when needed.
 import type { Page } from 'playwright-core';
-import { launch, serve, SOFT_GL } from './browser';
+import { launchForPictures, serve } from './browser';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import type { SeasideSnapshot } from '../src/games/seaside/sim/types';
 
 const out = process.env.OUT ?? '/tmp/seaside-shop-review'; mkdirSync(out, { recursive: true });
 const { base, close } = await serve();
-const browser = await launch(SOFT_GL);
+const browser = await launchForPictures();
 const errors: string[] = [], results: string[] = [];
 const snap = (p: Page): Promise<SeasideSnapshot> => p.evaluate(() => (window as any).__session.sim.snapshot());
 const step = (p: Page, n = 1) => p.evaluate((n) => (window as any).__session.step(n), n);

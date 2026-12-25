@@ -4,15 +4,14 @@ import { createTrauma, damp, isReducedMotion, motionScale } from '../../../core/
 import { fmtDur, fmtJ, fmtW } from '../sim/econ';
 import type { HamsterSnapshot } from '../sim/sim';
 import { COMIC, FONT, FURS, TAU, glow, hamster, rr } from './draw';
-import { SCENES, type Box, type SceneState } from './scenes';
-import { clearLayers } from './backdrop';
+import { SCENES, type SceneState } from './scenes';
+import { clearLayers, type Rect } from './backdrop';
 import { layout, TICKER_H } from './layout';
 import { inventoryArt } from './art';
 import { NewsTicker } from './ticker';
 import { nextFrame } from '../../kit/sliced';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: 'confetti' | 'spark' | 'text' | 'seed' | 'fw'; color: string; text?: string; size: number; rot: number }
-interface Rect { x: number; y: number; w: number; h: number }
 type Font = (px: number, weight?: number) => string;
 
 const CUE_GAP: Partial<Record<SfxName, number>> = { select: 0.05, buy: 0.05, shrine: 0.4, potion: 0.2 };
@@ -24,25 +23,11 @@ const EFFECT_ICON: Record<string, string> = { seeds: '🌻', bpc: '🩹', tb: '�
 const monoFace = (m: number) => (m < 1.5 ? '🙂' : m < 3 ? '😐' : m < 5 ? '😑' : m < 8 ? '😶' : '🫥');
 const ease = (k: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
 
-/** Honest subtitle + on-target state for Golden Hamster and Roid Rage event cards (matches personal power profile targets). */
-export function burstEventCopy(
-  kind: 'golden' | 'rage',
-  ev: { progress: number; need: number; targetW?: number | null; active?: boolean },
-  hardZone: number,
-): { sub: string; onTarget: boolean } {
-  const onTarget = ev.active ?? (hardZone >= 4);
-  const prog = `${Math.floor(ev.progress)}/${ev.need}s`;
-  const target = ev.targetW != null ? `${ev.targetW} W+` : 'Power Z4+';
-  if (kind === 'golden') {
-    return {
-      onTarget,
-      sub: onTarget ? `ON TARGET! Keep sprinting!  ·  ${prog}` : `Sprint ${target} for ${ev.need}s  ·  ${prog}`,
-    };
-  }
-  return {
-    onTarget,
-    sub: onTarget ? `ON TARGET! Out-pedal Gerald!  ·  ${prog}` : `Sprint ${target} for ${ev.need}s  ·  ${prog}  ·  Gerald found reverse.`,
-  };
+/** Honest subtitle for Golden Hamster and Roid Rage event cards (matches personal power profile targets). */
+export function burstEventCopy(kind: 'golden' | 'rage', ev: { progress: number; need: number; targetW: number | null; active: boolean }): string {
+  const rage = kind === 'rage', prog = `${Math.floor(ev.progress)}/${ev.need}s`;
+  if (ev.active) return `ON TARGET! ${rage ? 'Out-pedal Gerald' : 'Keep sprinting'}!  ·  ${prog}`;
+  return `Sprint ${ev.targetW != null ? `${ev.targetW} W+` : 'Power Z4+'} for ${ev.need}s  ·  ${prog}${rage ? '  ·  Gerald found reverse.' : ''}`;
 }
 
 export class HamsterRenderer implements GameRenderer {
@@ -238,7 +223,7 @@ export class HamsterRenderer implements GameRenderer {
     if (this.lastCue < 0) { this.lastCue = s.cues.length ? s.cues[s.cues.length - 1].id : 0; return; }
     for (const c of s.cues) if (c.id > this.lastCue) { this.lastCue = c.id; play(c.name as SfxName, { minGapS: CUE_GAP[c.name as SfxName] }); }
   }
-  private spawn(s: HamsterSnapshot, scene: Box, panel: Box, vibes: Set<string>, stopped: boolean, dt: number) {
+  private spawn(s: HamsterSnapshot, scene: Rect, panel: Rect, vibes: Set<string>, stopped: boolean, dt: number) {
     if (this.lastBuy < 0) this.lastBuy = s.buySeq;
     const hired = this.lastOwned >= 0 && s.totalOwned > this.lastOwned;
     if (hired) this.deliveredAt = this.time;
@@ -299,7 +284,7 @@ export class HamsterRenderer implements GameRenderer {
   }
 
   // ---------- scene overlays ----------
-  private breakOverlay(g: CanvasRenderingContext2D, b: Box, F: Font) {
+  private breakOverlay(g: CanvasRenderingContext2D, b: Rect, F: Font) {
     g.fillStyle = 'rgba(6,4,14,0.55)'; g.fillRect(b.x, b.y, b.w, b.h);
     const w = Math.min(420, b.w - 40), x = b.x + (b.w - w) / 2, y = b.y + b.h * 0.4;
     this.glass(g, x, y, w, 96, 18);
@@ -309,11 +294,11 @@ export class HamsterRenderer implements GameRenderer {
     g.fillStyle = C.dim; g.font = F(13); g.fillText('They only run when you run. Pedal to resume.', b.x + b.w / 2, y + 86);
     g.textAlign = 'left';
   }
-  private goldenPos(s: HamsterSnapshot, b: Box) {
+  private goldenPos(s: HamsterSnapshot, b: Rect) {
     const gd = s.golden!, p = (this.time * 0.16 + gd.x) % 1;
     return { x: b.x + b.w * (0.1 + 0.8 * (p < 0.5 ? p * 2 : 2 - p * 2)), y: b.y + b.h * 0.42 + Math.sin(this.time * 7) * 8, flip: p >= 0.5 };
   }
-  private drawGolden(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Box) {
+  private drawGolden(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Rect) {
     const gp = this.goldenPos(s, b), gd = s.golden!;
     g.save(); g.globalCompositeOperation = 'lighter'; glow(g, gp.x, gp.y, 70, 'rgba(255,210,80,A)', 0.45); g.restore();
     for (let i = 0; i < 8; i++) { const a = this.time * 1.5 + (i / 8) * TAU; g.strokeStyle = 'rgba(255,230,140,0.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(gp.x + Math.cos(a) * 34, gp.y + Math.sin(a) * 34); g.lineTo(gp.x + Math.cos(a) * 54, gp.y + Math.sin(a) * 54); g.stroke(); }
@@ -322,7 +307,7 @@ export class HamsterRenderer implements GameRenderer {
     g.strokeStyle = 'rgba(255,255,255,0.2)'; g.lineWidth = 6; g.beginPath(); g.arc(gp.x, gp.y, 44, 0, TAU); g.stroke();
     g.strokeStyle = C.gold; g.beginPath(); g.arc(gp.x, gp.y, 44, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, gd.progress / gd.need)); g.stroke();
   }
-  private vibeOverlays(g: CanvasRenderingContext2D, b: Box, s: HamsterSnapshot, v: Set<string>) {
+  private vibeOverlays(g: CanvasRenderingContext2D, b: Rect, s: HamsterSnapshot, v: Set<string>) {
     const t = this.time;
     if (v.has('disco')) {
       const cx = b.x + b.w / 2, cy = b.y + 140;
@@ -360,7 +345,7 @@ export class HamsterRenderer implements GameRenderer {
       g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = 'rgba(255,0,60,0.03)'; g.fillRect(b.x + 1, b.y, b.w, b.h); g.fillStyle = 'rgba(0,120,255,0.03)'; g.fillRect(b.x - 1, b.y, b.w, b.h); g.restore();
     }
   }
-  private pepOverlays(g: CanvasRenderingContext2D, b: Box, s: HamsterSnapshot) {
+  private pepOverlays(g: CanvasRenderingContext2D, b: Rect, s: HamsterSnapshot) {
     const has = (id: string) => s.effects.some((e) => e.id === id);
     if (has('pre') && !this.reducedMotion) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2; for (let i = 0; i < 16; i++) { const y = b.y + ((i * 97 + this.time * 30) % b.h), x = b.x + b.w - ((this.time * 1400 + i * 211) % (b.w + 300)); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 120, y); g.stroke(); } }
     if (has('crash')) { g.fillStyle = 'rgba(60,60,70,0.4)'; g.fillRect(b.x, b.y, b.w, b.h); }
@@ -389,7 +374,7 @@ export class HamsterRenderer implements GameRenderer {
     g.fillStyle = fill; rr(g, x, y, fw, h, h / 2); g.fill(); g.restore();
     g.fillStyle = 'rgba(255,255,255,0.25)'; rr(g, x + 2, y + 1, fw - 4, h * 0.35, h * 0.2); g.fill();
   }
-  private drawHeader(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Box, F: Font) {
+  private drawHeader(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Rect, F: Font) {
     const pad = 12, narrow = b.w < 560;
     const lw = narrow ? b.w - pad * 2 : Math.min(360, b.w * 0.5 - pad * 1.5), lx = b.x + pad, ly = b.y + pad;
     // bank card
@@ -450,7 +435,7 @@ export class HamsterRenderer implements GameRenderer {
     }
   }
 
-  private drawEvents(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Box, F: Font) {
+  private drawEvents(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Rect, F: Font) {
     this.acceptRect = null;
     let y = b.y + (b.w < 560 ? 240 : 140);
     const w = Math.min(460, b.w - 24), x = b.x + (b.w - w) / 2;
@@ -469,12 +454,12 @@ export class HamsterRenderer implements GameRenderer {
       const r = { x, y, w, h }; y += h + 8; return r;
     };
     if (s.rage) {
-      const { sub, onTarget } = burstEventCopy('rage', s.rage, s.hardZone);
-      card(onTarget ? 'rgb(109,255,176)' : 'rgb(255,70,90)', '😡', `ROID RAGE — ${Math.ceil(s.rage.left)}s`, sub, s.rage.progress / s.rage.need, !onTarget);
+      const onTarget = s.rage.active;
+      card(onTarget ? 'rgb(109,255,176)' : 'rgb(255,70,90)', '😡', `ROID RAGE — ${Math.ceil(s.rage.left)}s`, burstEventCopy('rage', s.rage), s.rage.progress / s.rage.need, !onTarget);
     }
     if (s.golden) {
-      const { sub, onTarget } = burstEventCopy('golden', s.golden, s.hardZone);
-      card(onTarget ? 'rgb(109,255,176)' : 'rgb(255,207,74)', '🌟', `GOLDEN HAMSTER — ${Math.ceil(s.golden.left)}s`, sub, s.golden.progress / s.golden.need, !onTarget);
+      const onTarget = s.golden.active;
+      card(onTarget ? 'rgb(109,255,176)' : 'rgb(255,207,74)', '🌟', `GOLDEN HAMSTER — ${Math.ceil(s.golden.left)}s`, burstEventCopy('golden', s.golden), s.golden.progress / s.golden.need, !onTarget);
     }
     if (s.spin) {
       const on = s.cadence >= s.spin.rpm;
@@ -495,7 +480,7 @@ export class HamsterRenderer implements GameRenderer {
       } else card('rgb(79,180,255)', '🧪', `TRIAL IN PROGRESS — ${Math.ceil(s.trial.left)}s`, `ERG holds the watts. Keep the cranks turning · compliance ${Math.round(s.trial.compliance * 100)}%`, s.trial.compliance);
     }
   }
-  private drawToasts(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Box, F: Font) {
+  private drawToasts(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Rect, F: Font) {
     const list = s.toasts.slice(b.w >= 560 ? -2 : -1);
     let y = b.y + b.h - 50 - list.length * 34;
     for (const t of list) {
@@ -510,7 +495,7 @@ export class HamsterRenderer implements GameRenderer {
     }
     g.globalAlpha = 1;
   }
-  private drawTicker(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Box, F: Font, dt: number) {
+  private drawTicker(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Rect, F: Font, dt: number) {
     const h = TICKER_H, y = b.y + b.h - h, badge = b.w < 480 ? 106 : 116;
     this.tickerRect = { x: b.x, y, w: b.w, h };
     g.fillStyle = '#171323'; g.fillRect(b.x, y, b.w, h);
@@ -532,7 +517,7 @@ export class HamsterRenderer implements GameRenderer {
       else { g.fillRect(cx - 5, y + 16, 3, 12); g.fillRect(cx + 2, y + 16, 3, 12); }
     }
   }
-  private drawEraBanner(g: CanvasRenderingContext2D, b: Box, F: Font) {
+  private drawEraBanner(g: CanvasRenderingContext2D, b: Rect, F: Font) {
     if (!this.eraBanner || this.time - this.eraBanner.t0 > 4.5) return;
     const p = (this.time - this.eraBanner.t0) / 4.5, a = p < 0.08 ? p / 0.08 : p > 0.8 ? (1 - p) * 5 : 1;
     const cx = b.x + b.w / 2, cy = b.y + b.h * 0.45;
@@ -554,7 +539,7 @@ export class HamsterRenderer implements GameRenderer {
   }
 
   // ---------- shop panel ----------
-  private drawPanel(g: CanvasRenderingContext2D, s: HamsterSnapshot, p: Box, F: Font, dt: number) {
+  private drawPanel(g: CanvasRenderingContext2D, s: HamsterSnapshot, p: Rect, F: Font, dt: number) {
     const bg = g.createLinearGradient(0, p.y, 0, p.y + p.h); bg.addColorStop(0, C.panel); bg.addColorStop(1, C.panel2);
     g.fillStyle = bg; g.fillRect(p.x, p.y, p.w, p.h);
     g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(p.x, p.y, 1, p.h);

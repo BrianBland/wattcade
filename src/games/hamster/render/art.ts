@@ -3,8 +3,7 @@ import { satellite } from './orbital';
 import { gerbil, guineaPig, treadmill } from './critters';
 import { gymStation } from './gym';
 import { ferretRunIcon } from './turbine';
-import { FONT, FURS, STEEL, TAU, hamster, hash, rr, wheelWith } from './draw';
-type G = CanvasRenderingContext2D;
+import { FONT, FURS, STEEL, TAU, hamster, rr, wheelWith, type G } from './draw';
 
 export function inventoryArt(g: G, key: string, x: number, y: number, size: number) {
   g.save(); g.translate(x, y); g.scale(size / 56, size / 56);
@@ -27,11 +26,8 @@ export function inventoryArt(g: G, key: string, x: number, y: number, size: numb
       gymStation(g, 28, 53, 31, 'press', 1.6, { mat: false });
     } else if (idx === 4) {
       ferretRunIcon(g, 0.9);
-    } else if (idx < 6) {
-      wheel(27, 27, 22);
-      g.save(); if (idx === 4) { g.translate(-8, 0); g.scale(1.25, .9); }
-      hamster(g, 25, 45, idx === 5 ? 40 : 36, 0, { fur: [FURS.gerald, FURS.gerbil, FURS.guinea, FURS.grey, FURS.white, FURS.guinea][idx], noShadow: true, swole: idx === 3 ? .7 : 0 }); g.restore();
-      if (idx === 3) { box(8, 31, 39, 4, '#c4c1cb'); box(8, 25, 6, 16, '#666071'); box(41, 25, 6, 16, '#666071'); }
+    } else if (idx < 6) { // 0 or 5
+      wheel(27, 27, 22); hamster(g, 25, 45, idx === 5 ? 40 : 36, 0, { fur: idx === 5 ? FURS.guinea : FURS.gerald, noShadow: true });
       if (idx === 5) { box(4, 41, 48, 11, '#8f6447'); g.fillStyle = '#79d1cf'; g.fillRect(7, 41, 42, 3); }
     } else if (idx === 6) {
       box(6, 10, 44, 39, '#b99971'); box(11, 15, 34, 25, '#393044');
@@ -120,7 +116,7 @@ export function inventoryArt(g: G, key: string, x: number, y: number, size: numb
     box(17, 37, 23, 10, '#e6d3ad');
   } else if (kind === 'pep' || key === 'tab:market') {
     // Brown-glass stock bottle, crooked paper label and a tamper seal (already broken).
-    box(19, 4, 19, 9, '#b8b0a6'); box(14, 14, 29, 38, ['tb', 'mk', 'bpc'].includes(value) ? '#557d73' : '#86552d', 7);
+    box(19, 4, 19, 9, '#b8b0a6'); box(14, 14, 29, 38, value === 'tb' ? '#557d73' : '#86552d', 7);
     g.fillStyle = '#d4ab57'; rr(g, 18, 29, 21, 19, 4); g.fill();
     g.fillStyle = '#f4e4ba'; g.save(); g.translate(28, 31); g.rotate(-.1); g.fillRect(-15, -8, 30, 18);
     g.fillStyle = '#54403b'; g.font = `900 8px ${FONT}`; g.textAlign = 'center'; g.fillText(value === 'tb' ? 'OT' : 'LOT ?' , 0, 0); g.fillRect(-9, 4, 18, 1); g.restore();
@@ -162,7 +158,7 @@ export function inventoryArt(g: G, key: string, x: number, y: number, size: numb
   g.restore();
 }
 
-export function placard(g: G, x: number, y: number, w: number, title: string, sub: string, angle = -.035) {
+export function placard(g: G, x: number, y: number, w: number, title: string, sub: string, angle: number) {
   g.save(); g.translate(x, y); g.rotate(angle);
   g.fillStyle = 'rgba(24,16,18,.25)'; rr(g, -w / 2 + 3, -21 + 4, w, 48, 3); g.fill();
   g.fillStyle = '#e8d6a7'; rr(g, -w / 2, -21, w, 48, 3); g.fill();

@@ -1,7 +1,6 @@
 // The rest of Gerald's workforce: gerbils, guinea pigs and ferrets, each with its own silhouette.
 // Same conventions as `hamster()`: side view facing right, feet at (x, y), `s` ≈ body length, `p` = gait phase.
-import { FONT, TAU, haunch, limb, paw, quirk, rodentLeg, rr, shadow, shiftColor, type LegSpec, type Look } from './draw';
-type G = CanvasRenderingContext2D;
+import { TAU, haunch, limb, paw, picket, quirk, rodentLeg, rr, shadow, shiftColor, zzz, type LegSpec, type Look, type G } from './draw';
 
 export interface Gear { hardhat?: boolean; vest?: boolean; sweatband?: boolean }
 
@@ -17,28 +16,12 @@ function whiskers(g: G, x: number, y: number, len: number, s: number, color = 'r
   g.strokeStyle = color; g.lineWidth = lw(s, 0.007, 0.6);
   for (let i = -1; i <= 1; i++) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y + len * (-0.05 + i * 0.3)); g.stroke(); }
 }
-function zzz(g: G, x: number, y: number, s: number, time: number) {
-  const a0 = g.globalAlpha;
-  g.fillStyle = '#fff'; g.font = `700 ${s * 0.2}px ${FONT}`;
-  const k = time % 1.5 / 1.5; g.globalAlpha = a0 * (1 - k);
-  g.fillText('z', x, y - k * s * 0.3); g.fillText('Z', x + s * 0.12, y - s * 0.16 - k * s * 0.3); g.globalAlpha = a0;
-}
 function hardhat(g: G, x: number, y: number, r: number, tilt: number) {
   g.save(); g.translate(x, y); g.rotate(tilt);
   g.fillStyle = '#ffc43a'; g.beginPath(); g.arc(0, 0, r, Math.PI, TAU); g.fill();
   g.fillStyle = '#e8a412'; rr(g, -r * 1.3, -r * 0.08, r * 2.6, r * 0.28, r * 0.12); g.fill();
   g.fillStyle = '#fff3c0'; g.fillRect(-r * 0.12, -r * 0.95, r * 0.24, r * 0.9);
   g.restore();
-}
-
-/** The strike placard from `hamster()`, held on a post above the back. */
-function picket(g: G, px: number, s: number, text: string, time: number) {
-  g.strokeStyle = '#8a6440'; g.lineWidth = Math.max(1.5, s * 0.035); g.beginPath(); g.moveTo(px, -s * 0.28); g.lineTo(px, -s * 1.15); g.stroke();
-  g.save(); g.translate(px, -s * 1.33); g.rotate(Math.sin(time * 4) * 0.08);
-  g.fillStyle = '#fbf6e6'; rr(g, -s * 0.55, -s * 0.2, s * 1.1, s * 0.4, s * 0.04); g.fill();
-  g.strokeStyle = '#c8b890'; g.lineWidth = 1; g.stroke();
-  g.fillStyle = '#c0161a'; g.font = `900 ${Math.max(6, s * 0.14)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 0, 0); g.restore(); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
 }
 
 const GERBIL_HIND: LegSpec = { hind: true, foot: 0.22, h: 0.035, l1: 0.11, l2: 0.11, w: [0.11, 0.065, 0.045], reach: 0.1, stride: 0.12, lift: 0.08 };
@@ -101,7 +84,7 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   g.restore();
 }
 
-export const GUINEA = { base: '#fbf3e6', shade: '#e4d3bd', ginger: '#dc8b3e', brown: '#4f321d', line: '#3f2715' };
+const GUINEA = { base: '#fbf3e6', shade: '#e4d3bd', ginger: '#dc8b3e', brown: '#4f321d', line: '#3f2715' };
 /** A tailless loaf: tricolour patches, petal ears, almost no visible legs. */
 export function guineaPig(g: G, x: number, y: number, s: number, p: number, look: Look & Gear = {}, time = 0, seed = 0) {
   const a0 = g.globalAlpha;
@@ -153,17 +136,16 @@ export function guineaPig(g: G, x: number, y: number, s: number, p: number, look
   g.restore();
 }
 
-export const FERRET = { cream: '#f6ead3', fawn: '#c9a27a', sable: '#7a5236', dark: '#3a2518', mask: '#4f3424', line: '#24160d' };
-/**
- * A long bounding ferret. `p` drives the arch of the gallop. Feet at (x, y), nose near x + 0.6s, tail to x − 0.75s.
- * Draw rotated to send it along a tube.
- */
+const FERRET = { cream: '#f6ead3', fawn: '#c9a27a', sable: '#7a5236', dark: '#3a2518', mask: '#4f3424', line: '#24160d' };
 const FERRET_MORPHS = [FERRET,
   { ...FERRET, fawn: '#d9c0a0', sable: '#a98868', dark: '#6e5440', mask: '#8a6c54' },
   { ...FERRET, cream: '#efe4d0', fawn: '#6a5040', sable: '#3e2c22', dark: '#1e140e', mask: '#2a1c14' },
   { ...FERRET, fawn: '#f4ecdc', sable: '#e8dcc6', dark: '#cdbda4', mask: '#f0e6d4' },
 ];
-/** `seed` picks a coat: sable, champagne, black sable or a nearly white "albino". */
+/**
+ * A long bounding ferret. `p` drives the arch of the gallop. Feet at (x, y), nose near x + 0.6s, tail to x − 0.75s.
+ * Draw rotated to send it along a tube. `seed` picks a coat: sable, champagne, black sable or a nearly white "albino".
+ */
 export function ferret(g: G, x: number, y: number, s: number, p: number, look: Look = {}, time = 0, seed = 0) {
   const a0 = g.globalAlpha;
   const c = FERRET_MORPHS[seed % FERRET_MORPHS.length], still = !!look.sleep;

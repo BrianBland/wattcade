@@ -66,11 +66,11 @@ it('pauses and resumes the news without sending a game action', () => {
 it('spawns panel buy sparks into uiParts and suppresses camera trauma under reducedMotion', () => {
   const mkSnap = (buySeq: number) => ({
     t: 1, bank: 1000, rate: 100, hamRate: 10, legRate: 90, k: -0.4, equiv: '', mono: 1, monoCap: 2, monoTrend: 0,
-    era: 0, eraName: 'The Shoebox', eraBlurb: '', gens: [{ name: 'Hamster', owned: 1 }], totalOwned: buySeq,
+    era: 0, eraName: 'The Shoebox', eraBlurb: '', gens: [{ owned: 1 }], totalOwned: buySeq,
     tabs: [{ id: 'gens', label: 'Hamsters', badge: false }], tab: 'gens', row: 0, items: [],
     toasts: [], cues: [], news: { id: 0, text: 'hi' }, effects: [], golden: null, strike: null, trial: null, rage: null, spin: null,
-    cadence: 85, power: 130, zone: 2, hardZone: 2, unionOn: true, pepUses: 0, giant: false, glow: false,
-    vibesOn: ['shake'], buySeq, rebirths: 0, seeds: 0, potentialSeeds: 0, armed: false, hooks: { storm: false, golden: false },
+    cadence: 85, zone: 2, hardZone: 2, unionOn: true, pepUses: 0, giant: false, glow: false,
+    vibesOn: ['shake'], buySeq, seeds: 0, armed: false, hooks: { storm: false },
   });
   type FeelState = {
     uiParts: unknown[]; motion: number; trauma: { offset(t: number, s?: number): { x: number; y: number } };

@@ -10,7 +10,7 @@ CONTRACT-REQUESTs: none. Also touched `src/games/registry.ts` (added the module)
 
 ## Rules (all numbers are `hamster.*` tunables)
 - Output = (hamsters × zoneEff × union gate + your watts × 2^legs) × Mind-Numbing × milestones (+1% each) × karmic seeds (+5% each) × active effects.
-- Union rule: hamsters produce nothing when cadence3s < `unionCadence` (35 rpm). There is no offline progress.
+- Union rule: hamsters produce nothing when your cadence < `unionCadence` (35 rpm). There is no offline progress.
 - Mind-Numbing: builds `monoGainPerMin` in steady Z2 (40% rate if cadence wobbles more than `steadyRpm`). Decays below or above Z2. Frozen during events and BPC-157. Cap is 2 plus boredom upgrades (max 10).
 - Golden hamster every 150–300 s, 25 s window, 6 s at Z4+ to catch → frenzy ×7, lucky lump, quad storm (legs ×777), or a free vial.
 - Short events (golden, strike, rage) use `max(effortZone, powerZone)` because HR lags too much, and their `hud().targetZone` has `source: 'power'` so the shell bar switches to power and shows the watts needed.

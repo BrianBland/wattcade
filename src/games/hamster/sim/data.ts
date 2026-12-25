@@ -1,7 +1,7 @@
 // Static content for HAMSTERGRID: generators, upgrades, peptides, vibes, milestones, news.
 // Pure data + tiny helpers; no DOM, no randomness.
 
-export interface GenDef { id: string; name: string; flavor: string; upg: [string, string, string, string, string] }
+interface GenDef { id: string; name: string; flavor: string; upg: [string, string, string, string, string] }
 
 /** 24 generators, 3 per era. Output/cost follow a geometric ladder (see econ.ts). */
 export const GENS: GenDef[] = [
@@ -72,7 +72,7 @@ export const UPG_TIERS = [
   { own: 1, costX: 10 }, { own: 10, costX: 60 }, { own: 25, costX: 600 }, { own: 50, costX: 2.5e4 }, { own: 100, costX: 2e6 },
 ] as const;
 
-/** Leg upgrades: ×legX your own watts each. */
+/** Leg upgrades: each doubles your own watts. */
 export const LEGS = [
   'Chamois Cream', 'Clipless Pedals', 'Shaved Legs', 'Carbon Everything', 'Aero Socks', 'Marginal Gains',
   'Bib Shorts of Destiny', 'Legs of a God', 'Tour de France (Doped)', 'Quadzilla',
@@ -110,7 +110,7 @@ export const PEPTIDES: PeptideDef[] = [
   { id: 'stack', name: 'The Shenzhen Stack', label: 'DO NOT', desc: 'Everything ×4 for 3 min. Gerald glows.', era: 5, costSec: 400, dur: 180 },
 ];
 
-export interface VibeDef { id: string; name: string; desc: string; era: number }
+interface VibeDef { id: string; name: string; desc: string; era: number }
 export const VIBES: VibeDef[] = [
   { id: 'shades', name: 'Hamster Sunglasses', desc: 'Gerald is too cool to look at you.', era: 0 },
   { id: 'confetti', name: 'Confetti Cannons', desc: 'Every purchase is a celebration.', era: 0 },

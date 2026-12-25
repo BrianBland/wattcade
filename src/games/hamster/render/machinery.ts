@@ -1,6 +1,5 @@
 // Foreground equipment for the middle eras, drawn in the same 2D workshop materials.
-import { FONT, FURS, TAU, hamster, rr } from './draw';
-type G = CanvasRenderingContext2D;
+import { FONT, FURS, TAU, hamster, rr, type G } from './draw';
 
 /** A bolted control cabinet. Motion follows the wheel clock, so it rests when the rider rests. */
 export function switchboard(g: G, x: number, y: number, scale: number, phase: number, running: boolean) {
@@ -32,7 +31,7 @@ export function switchboard(g: G, x: number, y: number, scale: number, phase: nu
 }
 
 /** A seated administrator whose only job appears to be approving more administrators. */
-export function dispatchDesk(g: G, x: number, y: number, scale: number, phase: number, running: boolean, delivery = 0) {
+export function dispatchDesk(g: G, x: number, y: number, scale: number, phase: number, running: boolean, delivery: number) {
   g.save(); g.translate(x, y); g.scale(scale, scale);
   hamster(g, -12, -10, 32, 0, { fur: FURS.grey, sleep: !running, noShadow: true }, phase);
   // Shirt collar and bureaucratic tie.

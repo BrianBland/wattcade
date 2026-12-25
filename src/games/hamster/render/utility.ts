@@ -1,7 +1,6 @@
 // Utility-era hardware: dusk backdrop, the Hamster Dam, ridge wind turbines, the Gerbil-to-Grid substation and lattice pylons.
-import { FONT, FURS, TAU, glow, hamster, hash, rr, shadow } from './draw';
+import { FONT, FURS, TAU, glow, hamster, hash, rr, shadow, type G } from './draw';
 import { haze, layer, puff, ridge, type Rect } from './backdrop';
-type G = CanvasRenderingContext2D;
 
 /** Dusk clouds, hills and a lit skyline; static per `lit` state, so it is cached. */
 export function duskBackdrop(g: G, b: Rect, hz: number, lit: boolean) {
@@ -66,7 +65,7 @@ export function windTurbine(g: G, x: number, base: number, H: number, ang: numbe
   if (Math.sin(time * 2.6 + seed) > 0.4) { g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, top - H * 0.045, H * 0.05, 'rgba(255,50,40,A)', 0.9); g.restore(); }
 }
 
-/** A lattice transmission pylon with two cross-arms; returns the three insulator tips for stringing wire. */
+/** A lattice transmission pylon with two cross-arms; returns the four insulator tips for stringing wire. */
 export function pylon(g: G, x: number, base: number, H: number): Array<[number, number]> {
   const top = base - H, wb = H * 0.22, wt = H * 0.05;
   g.strokeStyle = '#5c5a70'; g.lineWidth = Math.max(1, H * 0.012); g.lineCap = 'round';

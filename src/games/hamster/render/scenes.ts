@@ -1,6 +1,7 @@
 // Era scenes. Pure Canvas 2D drawing; all state comes in via SceneState.
 import { satellite, shippingLabel, cargoArrival } from './orbital';
 import { switchboard, dispatchDesk, deliveryCrate } from './machinery';
+import type { Rect } from './backdrop';
 import { duskBackdrop, hamsterDam, pylon, substation, windTurbine, wire } from './utility';
 import { armPoint, bigSpin, blackHole, collector, continentalWheel, coreCutaway, deepSpace, globe, mercury, moonColony, spiralGalaxy, sun, swarm } from './cosmos';
 import { beanbag, geraldTV, hedgeRoom, influencerSet, kombuchaBar, neonSign, officeShell, wheelDesk } from './startup';
@@ -11,14 +12,12 @@ import { gerbil, guineaPig, treadmill } from './critters';
 import { gymStation, mirror, type GymKind } from './gym';
 import { ferretRun } from './turbine';
 import { garageStage, geraldStage, sceneFloorMaxY } from './layout';
-import { quirk, varyFur } from './draw';
+import { quirk, varyFur, type G } from './draw';
 import { FONT, FURS, STEEL, TAU, glow, hamster, hash, rr, shadow, wheelWith, type Fur, type Look, type WheelStyle } from './draw';
 
-export interface Box { x: number; y: number; w: number; h: number }
 export interface SceneState {
-  delivery?: number; s: HamsterSnapshot; time: number; spin: number; speed: number; vibes: Set<string>; strikeOn: boolean; stopped: boolean; hue: number;
+  delivery: number; s: HamsterSnapshot; time: number; spin: number; speed: number; vibes: Set<string>; strikeOn: boolean; stopped: boolean; hue: number;
 }
-type G = CanvasRenderingContext2D;
 
 const own = (st: SceneState, i: number) => st.s.gens[i]?.owned ?? 0;
 function style(st: SceneState, idx = 0, base: WheelStyle = STEEL): WheelStyle {
@@ -37,7 +36,7 @@ function geraldLook(st: SceneState): Look {
   };
 }
 /** Gerald in his wheel; (x, y) is the wheel centre. */
-export function geraldWheel(g: G, x: number, y: number, r: number, st: SceneState) {
+function geraldWheel(g: G, x: number, y: number, r: number, st: SceneState) {
   const dir = st.s.rage ? -1 : 1, giant = st.s.giant ? 2.1 : 1;
   if (st.s.glow) glow(g, x, y, r * 1.8, 'rgba(255,210,80,A)', 0.35);
   const run = (fx: number, fy: number) => hamster(g, fx - (giant > 1 ? r * 0.35 : 0), fy, r * 0.78 * giant, st.spin * 4 * dir, geraldLook(st), st.time);
@@ -62,14 +61,14 @@ function minion(g: G, x: number, y: number, r: number, st: SceneState, idx: numb
 }
 
 // ---------- shared backgrounds ----------
-function stars(g: G, b: Box, n: number, time: number, seed = 1) {
+function stars(g: G, b: Rect, n: number, time: number, seed = 1) {
   for (let i = 0; i < n; i++) {
     const x = b.x + hash(i * 3 + seed) * b.w, y = b.y + hash(i * 7 + seed) * b.h, tw = 0.5 + 0.5 * Math.sin(time * (1 + hash(i) * 3) + i);
     const sz = hash(i + 50) > 0.92 ? 2.2 : 1.3;
     g.fillStyle = `rgba(255,255,255,${0.25 + 0.7 * tw * hash(i + 9)})`; g.fillRect(x, y, sz, sz);
   }
 }
-function vapor(g: G, b: Box, time: number) {
+function vapor(g: G, b: Rect, time: number) {
   const gr = g.createLinearGradient(0, b.y, 0, b.y + b.h);
   gr.addColorStop(0, '#2b0a4a'); gr.addColorStop(0.5, '#ff4fa3'); gr.addColorStop(0.62, '#ffb36b'); gr.addColorStop(0.62, '#1a0630'); gr.addColorStop(1, '#0a0220');
   g.fillStyle = gr; g.fillRect(b.x, b.y, b.w, b.h);
@@ -81,7 +80,7 @@ function vapor(g: G, b: Box, time: number) {
   for (let i = 0; i < 12; i++) { const y = hy + Math.pow((i + (time * 0.5) % 1) / 12, 2) * (b.y + b.h - hy); g.beginPath(); g.moveTo(b.x, y); g.lineTo(b.x + b.w, y); g.stroke(); }
   for (let i = -10; i <= 10; i++) { g.beginPath(); g.moveTo(cx + i * 8, hy); g.lineTo(cx + i * b.w * 0.15, b.y + b.h); g.stroke(); }
 }
-function hypno(g: G, b: Box, time: number) {
+function hypno(g: G, b: Rect, time: number) {
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = Math.hypot(b.w, b.h) / 2;
   g.save(); g.globalAlpha = 0.16;
   for (let i = 0; i < 12; i++) {
@@ -94,7 +93,7 @@ function hypno(g: G, b: Box, time: number) {
   g.restore();
 }
 /** Sky gradient unless a vibe replaces it. Returns true when the vapor vibe took over. */
-function sky(g: G, b: Box, stops: string[], st: SceneState): boolean {
+function sky(g: G, b: Rect, stops: string[], st: SceneState): boolean {
   if (st.vibes.has('vapor')) { vapor(g, b, st.time); if (st.vibes.has('hypno')) hypno(g, b, st.time); return true; }
   const gr = g.createLinearGradient(0, b.y, 0, b.y + b.h);
   stops.forEach((c, i) => gr.addColorStop(i / (stops.length - 1), c));
@@ -102,21 +101,21 @@ function sky(g: G, b: Box, stops: string[], st: SceneState): boolean {
   if (st.vibes.has('hypno')) hypno(g, b, st.time);
   return false;
 }
-function motes(g: G, b: Box, t: number, n: number, color = '255,240,200') {
+function motes(g: G, b: Rect, t: number, n: number, color = '255,240,200') {
   for (let i = 0; i < n; i++) {
     const x = b.x + ((hash(i) * b.w + t * (6 + hash(i + 3) * 10)) % b.w), y = b.y + b.h * (0.15 + 0.7 * hash(i + 7)) + Math.sin(t * 0.7 + i) * 12;
     g.fillStyle = `rgba(${color},${0.15 + 0.35 * hash(i + 11) * (0.5 + 0.5 * Math.sin(t + i))})`;
     g.beginPath(); g.arc(x, y, 1 + hash(i + 2) * 1.5, 0, TAU); g.fill();
   }
 }
-function crowd(g: G, list: Array<[number, Fur]>, st: SceneState, place: (k: number) => { x: number; y: number; r: number } | null, limit: number) {
+/** The three smallest generators in slots 0..limit-1; returns how many did not fit. */
+function crowd(g: G, st: SceneState, limit: number, place: (k: number) => { x: number; y: number; r: number }) {
   let k = 0;
-  for (const [i, fur] of list) for (let n = 0; n < own(st, i); n++, k++) {
-    if (k >= limit) return k;
-    const p = place(k); if (!p) return k;
-    minion(g, p.x, p.y, p.r, st, k, fur, {}, i);
+  for (let i = 0; i < 3; i++) for (let n = 0; n < own(st, i); n++, k++) if (k < limit) {
+    const p = place(k);
+    minion(g, p.x, p.y, p.r, st, k, FURS.gerald, {}, i);
   }
-  return k;
+  return k - limit;
 }
 function plusMore(g: G, x: number, y: number, n: number) {
   if (n <= 0) return;
@@ -126,7 +125,7 @@ function plusMore(g: G, x: number, y: number, n: number) {
 }
 
 // ---------- era 0: the shoebox ----------
-function shoebox(g: G, b: Box, st: SceneState) {
+function shoebox(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b;
   g.fillStyle = '#140d10'; g.fillRect(x, y, w, h);
   const bw = { x: x + w * 0.1, y: y + h * 0.14, w: w * 0.8, h: h * 0.5 };
@@ -196,22 +195,19 @@ function shoebox(g: G, b: Box, st: SceneState) {
   g.fillStyle = '#5a3a20'; g.beginPath(); g.ellipse(fx, fy - 3, 40, 10, 0, 0, TAU); g.fill();
   for (let i = 0; i < 24; i++) { g.save(); g.translate(fx + (hash(i) - 0.5) * 70, fy - 4 + (hash(i + 4) - 0.5) * 12); g.rotate(hash(i + 9) * 3); g.fillStyle = '#2a2420'; g.beginPath(); g.ellipse(0, 0, 4, 2, 0, 0, TAU); g.fill(); g.fillStyle = '#ddd'; g.fillRect(-3, -0.5, 6, 1); g.restore(); }
   // the crew: two rows on the floor
-  const crewList: Array<[number, Fur]> = [[0, FURS.gerald], [1, FURS.gerbil], [2, FURS.guinea]];
-  const total = own(st, 0) + own(st, 1) + own(st, 2);
-  const drawn = crowd(g, crewList, st, (k) => {
+  const hidden = crowd(g, st, 12, (k) => {
     const row = k < 6 ? 0 : 1, col = row ? k - 6 : k;
-    if (col >= 6) return null;
     const r = row ? h * 0.05 : h * 0.04;
     return { x: x + w * (0.5 + col * (row ? 0.075 : 0.062) + (row ? -0.01 : 0.02)), y: row ? y + h * 0.84 - r * 1.12 : floorY + h * 0.03 - r * 1.12, r };
-  }, 12);
-  plusMore(g, x + w * 0.7, floorY - h * 0.1, total - drawn);
+  });
+  plusMore(g, x + w * 0.7, floorY - h * 0.1, hidden);
   const gw = geraldStage(b, 0);
   geraldWheel(g, gw.x, gw.y, gw.r, st);
   motes(g, b, st.time, 30);
 }
 
 // ---------- era 1: the garage ----------
-function garage(g: G, b: Box, st: SceneState) {
+function garage(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b;
   const wallH = h * 0.7;
   if (!sky(g, { x, y, w, h: wallH }, ['#3a3f4c', '#4a505e', '#555b68'], st)) {
@@ -241,13 +237,11 @@ function garage(g: G, b: Box, st: SceneState) {
   // shelves of small wheels (the shoebox crew moved in)
   const gs = garageStage(b);
   for (const sy of gs.shelfYs) { g.fillStyle = '#7a5a3a'; g.fillRect(x + w * 0.03, sy, w * 0.52, 8); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + w * 0.03, sy + 8, w * 0.52, 5); }
-  const crewList: Array<[number, Fur]> = [[0, FURS.gerald], [1, FURS.gerbil], [2, FURS.guinea]];
-  const total = own(st, 0) + own(st, 1) + own(st, 2);
-  const drawn = crowd(g, crewList, st, (k) => {
-    const row = Math.floor(k / 8), col = k % 8; if (row > 1) return null;
+  const hidden = crowd(g, st, 16, (k) => {
+    const row = Math.floor(k / 8), col = k % 8;
     const r = h * 0.035; return { x: x + w * (0.07 + col * 0.063), y: gs.shelfYs[row] - r * 1.12, r };
-  }, 16);
-  plusMore(g, x + w * 0.42, gs.shelfYs[1] + 28, total - drawn);
+  });
+  plusMore(g, x + w * 0.42, gs.shelfYs[1] + 28, hidden);
   // ferret turbines: full-width coiled pipes, each with an inline turbine
   const tw = Math.max(14, h * 0.025);
   for (let k = Math.min(4, own(st, 4)) - 1; k >= 0; k--) ferretRun(g, x - tw, w + tw * 2, y + h * (0.6 + k * 0.03), tw, st.time, st.speed > 0 ? Math.min(1.6, 0.6 + st.speed * 0.4) : 0, st.stopped, k);
@@ -277,7 +271,7 @@ function garage(g: G, b: Box, st: SceneState) {
 }
 
 // ---------- era 2: the startup ----------
-function startup(g: G, b: Box, st: SceneState) {
+function startup(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b, run = !st.stopped;
   const wallY = y + h * 0.56;
   if (!sky(g, { x, y, w, h: wallY - y + 4 }, ['#060818', '#121a3a', '#2a2050'], st)) stars(g, { x, y, w, h: h * 0.3 }, 40, st.time, 2);
@@ -314,11 +308,11 @@ function startup(g: G, b: Box, st: SceneState) {
   g.fillStyle = '#c8b8e0'; rr(g, px - 16, py - 30, 32, 30, 4); g.fill();
   const gw = geraldStage(b, 2);
   geraldWheel(g, gw.x, gw.y, gw.r, st);
-  deliveryCrate(g, x + w * .44, Math.min(y + h * .91, sceneFloorMaxY(b)), Math.min(1, w / 650), st.delivery ?? 0);
+  deliveryCrate(g, x + w * .44, Math.min(y + h * .91, sceneFloorMaxY(b)), Math.min(1, w / 650), st.delivery);
 }
 
 // ---------- era 3: the utility ----------
-function city(g: G, b: Box, st: SceneState) {
+function city(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b, run = !st.stopped;
   const hz = y + h * 0.6;
   const vib = sky(g, { x, y, w, h: hz - y + 6 }, ['#080a24', '#22194a', '#5e3266', '#c86a5a'], st);
@@ -375,7 +369,7 @@ function city(g: G, b: Box, st: SceneState) {
     dispatchDesk(g, x + w * .74, Math.min(y + h * .89, sceneFloorMaxY(b, 44)), Math.min(.7, w / 900), st.spin, run, st.delivery);
     placard(g, x + w * .22, y + h * .24, Math.min(205, w * .33), 'RENEWABLE. QUESTIONABLE.', 'Please report unscheduled squeaks.', -.025);
   }
-  deliveryCrate(g, x + w * .5, Math.min(y + h * .94, sceneFloorMaxY(b)), Math.min(.85, w / 700), st.delivery ?? 0);
+  deliveryCrate(g, x + w * .5, Math.min(y + h * .94, sceneFloorMaxY(b)), Math.min(.85, w / 700), st.delivery);
 }
 
 /** Dashed outline where something not yet bought will go. */
@@ -398,7 +392,7 @@ function ringedEarth(g: G, cx: number, cy: number, r: number, st: SceneState) {
   band(0, Math.PI, true);
 }
 /** Space backdrop unless a vibe replaces it; twinkling stars on top either way. */
-function spaceSky(g: G, b: Box, st: SceneState, seed: number, tint: string, tint2: string) {
+function spaceSky(g: G, b: Rect, st: SceneState, seed: number, tint: string, tint2: string) {
   if (st.vibes.has('vapor')) vapor(g, b, st.time); else deepSpace(g, b, seed, tint, tint2);
   if (st.vibes.has('hypno')) hypno(g, b, st.time);
   stars(g, b, 50, st.time, seed);
@@ -408,18 +402,18 @@ const SPACE_LABELS = [
   ['THE SUN IS ON THE PAYROLL', 'Benefits include unlimited daylight.'],
   ['REGIONAL OFFICE: EVERYWHERE', 'Head office is still a cardboard box.'],
 ];
-function spaceLabels(g: G, b: Box, st: SceneState, sat: 'station' | 'solar' | null) {
+function spaceLabels(g: G, b: Rect, st: SceneState, sat: 'station' | 'solar' | null) {
   const { x, y, w, h } = b;
   if (w <= 480) return;
   const [t, sub] = SPACE_LABELS[Math.max(0, Math.min(2, st.s.era - 5))];
   shippingLabel(g, x + w * .48, y + h * .79, w * .48 - 14, t, sub);
   const a = st.spin * .035;
   if (sat) satellite(g, x + w * (.2 + Math.cos(a) * .05), y + h * (.3 + Math.sin(a) * .03), 46, -.3, sat);
-  cargoArrival(g, x + w * .60, y + h * .74, st.delivery ?? 0);
+  cargoArrival(g, x + w * .60, y + h * .74, st.delivery);
 }
 
 // ---------- era 4: the megaproject ----------
-function mega(g: G, b: Box, st: SceneState) {
+function mega(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b, run = !st.stopped;
   const hz = y + h * 0.4;
   const vib = sky(g, { x, y, w, h: hz - y + 6 }, ['#04070f', '#0c1730', '#262a4a', '#6a4a5e'], st);
@@ -466,11 +460,11 @@ function mega(g: G, b: Box, st: SceneState) {
   const gw = geraldStage(b, 4);
   geraldWheel(g, gw.x, gw.y, gw.r, st);
   if (w > 480 && collider_) shippingLabel(g, x + w * .04, y + h * .18, Math.min(w * .36, 240), 'CERN HAS LEFT 14 MESSAGES', 'Gerald has put his phone on silent.');
-  deliveryCrate(g, x + w * .52, road, .85, st.delivery ?? 0);
+  deliveryCrate(g, x + w * .52, road, .85, st.delivery);
 }
 
 // ---------- era 5: the planet ----------
-function planet(g: G, b: Box, st: SceneState) {
+function planet(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b, run = !st.stopped;
   spaceSky(g, b, st, 3, '90,120,255', '255,120,200');
   const o = { cx: x + w * 0.5, cy: y + h * 0.5, R: Math.min(w, h) * 0.27, rot: 0.4 + st.spin * 0.008, tilt: 0.38 };
@@ -479,7 +473,7 @@ function planet(g: G, b: Box, st: SceneState) {
   globe(g, o, st.time);
   const wheels = Math.min(3, own(st, 15));
   for (let k = 0; k < wheels; k++) { const [lon, lat] = [[0.35, 0.62], [-1.75, 0.7], [2.3, -0.42]][k]; continentalWheel(g, o, lon, lat, 0.4, st.spin, st.time, run); }
-  if (own(st, 16)) coreCutaway(g, o, st.spin, st.speed, st.time, run, style(st, 2));
+  if (own(st, 16)) coreCutaway(g, o, st.spin, st.speed, st.time, run);
   ring(true);
   const mr = o.R * 0.24, mx = x + w * 0.85, my = y + h * 0.3 + Math.sin(st.time * 0.2) * 4;
   moonColony(g, mx, my, mr, Math.min(4, own(st, 17)), st.spin, st.speed, st.time, run, style(st, 3));
@@ -488,7 +482,7 @@ function planet(g: G, b: Box, st: SceneState) {
 }
 
 // ---------- era 6: the star ----------
-function star(g: G, b: Box, st: SceneState) {
+function star(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b, run = !st.stopped, rgb = st.vibes.has('rgb');
   spaceSky(g, b, st, 5, '255,120,80', '200,90,255');
   const cx = x + w * 0.5, cy = y + h * 0.48, R = Math.min(w, h) * 0.12;
@@ -515,11 +509,11 @@ function star(g: G, b: Box, st: SceneState) {
 }
 
 // ---------- era 7: the galaxy ----------
-function galaxy(g: G, b: Box, st: SceneState) {
+function galaxy(g: G, b: Rect, st: SceneState) {
   const { x, y, w, h } = b, run = !st.stopped, rgb = st.vibes.has('rgb');
   spaceSky(g, b, st, 8, '120,60,220', '40,140,220');
   const cx = x + w * 0.5, cy = y + h * 0.47, R = Math.min(w, h) * 0.44, squash = 0.5, ang = st.spin * 0.02;
-  if (own(st, 23)) bigSpin(g, cx, cy, R * 1.05, st.spin, st.time, run, rgb, st.hue);
+  if (own(st, 23)) bigSpin(g, cx, cy, R * 1.05, st.spin, run, rgb, st.hue);
   spiralGalaxy(g, cx, cy, R, ang, squash);
   if (rgb) { g.save(); g.globalCompositeOperation = 'color'; g.fillStyle = `hsla(${st.hue % 360},90%,60%,0.45)`; g.beginPath(); g.ellipse(cx, cy, R, R * squash, 0, 0, TAU); g.fill(); g.restore(); }
   // galactic arm wheels: stations along the arms, piped to the core
@@ -537,7 +531,7 @@ function galaxy(g: G, b: Box, st: SceneState) {
 }
 
 /** Picture-in-picture: Gerald is still down there, powering all of it. */
-function gerCam(g: G, b: Box, st: SceneState) {
+function gerCam(g: G, b: Rect, st: SceneState) {
   const w = Math.min(190, b.w * 0.26), h = w * 0.72, x = b.x + 14, y = b.y + b.h - h - 46;
   g.save();
   g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 16; g.fillStyle = '#000'; rr(g, x, y, w, h, 10); g.fill(); g.shadowBlur = 0;
@@ -559,7 +553,7 @@ export const SCENES = [shoebox, garage, startup, city, mega, planet, star, galax
 
 const KINDS: GymKind[] = ['press', 'squat', 'deadlift', 'curl', 'press'];
 /** Hamster Gym: one lifting station per gym (up to five) in front of a mirror strip. */
-function gymCorner(g: G, b: Box, st: SceneState, fy: number) {
+function gymCorner(g: G, b: Rect, st: SceneState, fy: number) {
   const { x, w, h } = b, ng = Math.min(5, own(st, 3));
   if (!ng) return;
   const s = h * 0.058, gy = fy + h * 0.08, gap = Math.min(w * 0.095, s * 2.1), startX = x + w * 0.57;

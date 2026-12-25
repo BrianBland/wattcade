@@ -1,8 +1,7 @@
 // Space-era hardware: a rotating globe (continental wheels, core cutaway), the Moon colony, the Sun and its Dyson
 // swarm, a chomped Mercury, a cached spiral galaxy, a Kerr black hole and the Big Spin itself.
-import { FONT, FURS, STEEL, TAU, glow, hamster, hash, rr, wheelWith, type WheelStyle } from './draw';
+import { FURS, TAU, glow, hamster, hash, rr, wheelWith, type WheelStyle, type G } from './draw';
 import { blit, haze, layer, starfield, type Rect } from './backdrop';
-type G = CanvasRenderingContext2D;
 type V3 = [number, number, number];
 
 /** Starfield, a Milky Way band and tinted nebulae; cached per era. */
@@ -30,7 +29,7 @@ export function deepSpace(g: G, b: Rect, seed: number, tint: string, tint2: stri
 // ---------- globe ----------
 /** Earth-frame unit vector for a longitude/latitude. */
 const ll = (lon: number, lat: number): V3 => [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
-export interface Globe { cx: number; cy: number; R: number; rot: number; tilt: number }
+interface Globe { cx: number; cy: number; R: number; rot: number; tilt: number }
 /** Rotate about the axis, tip toward the viewer, then project: [screenX, screenY, depth]. */
 function view(o: Globe, v: V3): V3 {
   const c = Math.cos(o.rot), s = Math.sin(o.rot), x = v[0] * c + v[2] * s, z = -v[0] * s + v[2] * c;
@@ -50,11 +49,11 @@ const LANDS: Land[] = [
   { lon: 2.35, lat: -0.45, rx: 0.38, ry: 0.22, col: '#c89a5a', seed: 5 }, // Australia
   { lon: 1.4, lat: 0.35, rx: 0.32, ry: 0.22, col: '#8aac6a', seed: 6 },
 ];
-const outline = (L: Land, n = 26): V3[] => Array.from({ length: n }, (_, i) => {
-  const a = (i / n) * TAU, k = 0.72 + hash(L.seed * 37 + i) * 0.28 + Math.sin(a * 3 + L.seed) * 0.08;
+const outline = (L: Land): V3[] => Array.from({ length: 26 }, (_, i) => {
+  const a = (i / 26) * TAU, k = 0.72 + hash(L.seed * 37 + i) * 0.28 + Math.sin(a * 3 + L.seed) * 0.08;
   return ll(L.lon + Math.cos(a) * L.rx * k / Math.max(0.3, Math.cos(L.lat)), Math.max(-1.5, Math.min(1.5, L.lat + Math.sin(a) * L.ry * k)));
 });
-const OUTLINES = LANDS.map((l) => outline(l));
+const OUTLINES = LANDS.map(outline);
 /** Fill a set of Earth-frame points, clamping hidden ones to the limb so shapes wrap around the edge. */
 function patch(g: G, o: Globe, pts: V3[]) {
   let any = false; g.beginPath();
@@ -153,7 +152,7 @@ export function continentalWheel(g: G, o: Globe, lon: number, lat: number, rho: 
 }
 
 /** Planetary Core Wheel: a wedge cut out of the globe showing crust, mantle, core, and the wheel in the middle. */
-export function coreCutaway(g: G, o: Globe, spin: number, speed: number, time: number, running: boolean, style: WheelStyle = STEEL) {
+export function coreCutaway(g: G, o: Globe, spin: number, speed: number, time: number, running: boolean) {
   const { cx, cy, R } = o, a0 = -Math.PI * 0.5 - 0.08, a1 = 0.12;
   g.save();
   g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); g.moveTo(cx + 3, cy + 4); g.arc(cx + 3, cy + 4, R * 0.99, a0, a1); g.closePath(); g.fill();
@@ -172,13 +171,13 @@ export function coreCutaway(g: G, o: Globe, spin: number, speed: number, time: n
   // the wheel itself, clipped to the cut
   g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R * 0.3, a0 - 0.6, a1 + 0.6); g.closePath(); g.clip();
   const wr = R * 0.15, wx = cx + R * 0.13, wy = cy - R * 0.13;
-  wheelWith(g, wx, wy, wr, spin * 1.5, { ...style, rim: '#fff2c0', rimDark: '#c07020', glow: 'rgba(255,200,80,1)' }, speed, (fx, fy) =>
+  wheelWith(g, wx, wy, wr, spin * 1.5, { rim: '#fff2c0', rimDark: '#c07020', glow: 'rgba(255,200,80,1)' }, speed, (fx, fy) =>
     hamster(g, fx, fy, wr * 0.75, spin * 6, { fur: FURS.golden, noShadow: true, sleep: !running }, time), false);
   g.restore();
 }
 
-/** The Moon with the colony: glass domes, lit corridors and its own little wheel tower. */
-export function moonColony(g: G, mx: number, my: number, mr: number, domes: number, spin: number, speed: number, time: number, running: boolean, style: WheelStyle = STEEL) {
+/** The Moon with the colony: glass domes on grey corridors and its own little wheel tower. */
+export function moonColony(g: G, mx: number, my: number, mr: number, domes: number, spin: number, speed: number, time: number, running: boolean, style: WheelStyle) {
   const mg = g.createRadialGradient(mx - mr * 0.35, my - mr * 0.35, mr * 0.1, mx, my, mr);
   mg.addColorStop(0, '#f4f2ea'); mg.addColorStop(0.7, '#b0aea6'); mg.addColorStop(1, '#5a5a58');
   g.fillStyle = mg; g.beginPath(); g.arc(mx, my, mr, 0, TAU); g.fill();
@@ -270,7 +269,7 @@ export function swarm(g: G, cx: number, cy: number, R: number, n: number, time: 
   }
 }
 /** A hexagonal collector with a hamster wheel at its hub: the Dyson Swarm Wheel up close. */
-export function collector(g: G, x: number, y: number, s: number, ang: number, spin: number, speed: number, time: number, running: boolean, style: WheelStyle = STEEL) {
+export function collector(g: G, x: number, y: number, s: number, ang: number, spin: number, speed: number, time: number, running: boolean, style: WheelStyle) {
   g.save(); g.translate(x, y); g.rotate(ang);
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * TAU, hx = Math.cos(a) * s * 0.95, hy = Math.sin(a) * s * 0.95;
@@ -300,7 +299,7 @@ export function mercury(g: G, x: number, y: number, r: number, tx: number, ty: n
   g.save(); g.globalCompositeOperation = 'lighter'; glow(g, r * 0.5, -r * 0.2, r * 1.1, 'rgba(255,130,50,A)', 0.4); g.restore();
   const mg = g.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.1, 0, 0, r); mg.addColorStop(0, '#d8ccc0'); mg.addColorStop(0.7, '#8a7a6e'); mg.addColorStop(1, '#4a3e38');
   g.fillStyle = mg; g.beginPath(); g.moveTo(0, 0);
-  g.arc(0, 0, r, -bite * 0.5 + 0.0, TAU - bite * 0.5 - bite);
+  g.arc(0, 0, r, -bite * 0.5, TAU - bite * 0.5 - bite);
   // jagged bite edge
   for (let i = 0; i <= 8; i++) { const t = i / 8, a = TAU - bite * 1.5 + t * bite, d = r * (0.35 + (i % 2) * 0.18 + Math.sin(t * Math.PI) * 0.2); g.lineTo(Math.cos(a) * d, Math.sin(a) * d); }
   g.closePath(); g.fill();
@@ -381,7 +380,7 @@ export function armPoint(cx: number, cy: number, R: number, ang: number, squash:
 }
 
 /** Kerr black hole: lensed back disk, shadow, photon ring, Doppler-bright front disk and a wheel riding the ergosphere. */
-export function blackHole(g: G, x: number, y: number, r: number, spin: number, speed: number, time: number, running: boolean, style: WheelStyle = STEEL) {
+export function blackHole(g: G, x: number, y: number, r: number, spin: number, speed: number, time: number, running: boolean, style: WheelStyle) {
   const tilt = -0.18, k = 0.26;
   const wheelAt = (front: boolean) => {
     const a = spin * 0.08, sa = Math.sin(a); if ((sa > 0) !== front) return;
@@ -423,7 +422,7 @@ export function blackHole(g: G, x: number, y: number, r: number, spin: number, s
 }
 
 /** The Big Spin: the universe's own wheel around everything, with a ghostly Gerald on the tread. */
-export function bigSpin(g: G, cx: number, cy: number, R: number, spin: number, time: number, running: boolean, rgb: boolean, hue: number) {
+export function bigSpin(g: G, cx: number, cy: number, R: number, spin: number, running: boolean, rgb: boolean, hue: number) {
   const col = (a: number) => rgb ? `hsla(${hue % 360},90%,70%,${a})` : `rgba(255,220,150,${a})`;
   // ghost Gerald, enormous and faint, running behind the galaxy: eight cached frames of his stride
   const gs = R * 1.15, frame = running ? Math.floor((spin * 0.5) % 8 + 8) % 8 : 0;

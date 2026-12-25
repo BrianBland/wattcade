@@ -1,7 +1,6 @@
 // Ferret Turbines: a real ferret in a real tube, turning something you can see turn.
-import { TAU, rr } from './draw';
+import { TAU, rr, type G } from './draw';
 import { ferret } from './critters';
-type G = CanvasRenderingContext2D;
 type P = { x: number; y: number };
 
 function rotor(g: G, x: number, y: number, r: number, ang: number, blades = 6, color = '#d9dde6') {

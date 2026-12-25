@@ -10,24 +10,24 @@ import { equivalence, fmtJ, fmtW, genBaseCost, genCost, genOut, kardashev, legCo
 export interface HamsterOpts { seed?: number; autopilot?: boolean; preset?: { gens?: number[]; bank?: number } }
 
 export interface HamsterSave {
-  v: 1; gens: number[]; upg: string[]; bank: number; life: number; all: number; seeds: number; rebirths: number;
-  vibes: string[]; vibesOn: string[]; miles: string[]; peakW: number; rideS: number;
+  v: 1; gens: number[]; upg: string[]; bank: number; life: number; seeds: number; rebirths: number;
+  vibes: string[]; vibesOn: string[]; miles: string[]; rideS: number;
   pepUses: number; goldens: number; strikes: number; trials: number; maxEra: number; unlocks: string[]; lastPep?: string;
 }
 
-export type TabId = 'gens' | 'upgrades' | 'market' | 'vibes' | 'rebirth';
-export interface ShopItem {
+type TabId = 'gens' | 'upgrades' | 'market' | 'vibes' | 'rebirth';
+interface ShopItem {
   key: string; name: string; desc: string; cost: number; costLabel: string; can: boolean;
   benefit?: string; flavor?: string; owned?: number | boolean; tag?: string; locked?: boolean; on?: boolean;
   ten?: { cost: number; costLabel: string; can: boolean }; // generators only: the B (×10) price
 }
-export interface Toast { id: number; t: number; text: string; kind: 'info' | 'milestone' | 'era' | 'event' | 'bad' }
-export interface Cue { id: number; name: string }
-export interface EffectView { id: string; label: string; left: number; total: number; kind: string; mult: number }
+interface Toast { id: number; t: number; text: string; kind: 'info' | 'milestone' | 'era' | 'event' | 'bad' }
+interface Cue { id: number; name: string }
+interface EffectView { id: string; label: string; left: number; total: number; kind: string; mult: number }
 export interface HamsterSnapshot {
   t: number; bank: number; rate: number; hamRate: number; legRate: number; k: number; equiv: string;
   mono: number; monoCap: number; monoTrend: number; era: number; eraName: string; eraBlurb: string;
-  gens: Array<{ name: string; owned: number }>; totalOwned: number;
+  gens: Array<{ owned: number }>; totalOwned: number;
   tabs: Array<{ id: TabId; label: string; badge: boolean }>; tab: TabId; row: number; items: ShopItem[];
   toasts: Toast[]; cues: Cue[]; news: { id: number; text: string };
   effects: EffectView[];
@@ -36,10 +36,9 @@ export interface HamsterSnapshot {
   trial: { phase: 'offer' | 'active'; left: number; compliance: number; duration: number; ftpFraction: number } | null;
   rage: { left: number; progress: number; need: number; targetW: number | null; active: boolean } | null;
   spin: { left: number; progress: number; need: number; rpm: number } | null;
-  cadence: number; power: number; zone: number; hardZone: number; unionOn: boolean;
-  pepUses: number; giant: boolean; glow: boolean; vibesOn: string[]; buySeq: number; rebirths: number; seeds: number;
-  potentialSeeds: number; armed: boolean;
-  hooks: { storm: boolean; golden: boolean };
+  cadence: number; zone: number; hardZone: number; unionOn: boolean;
+  pepUses: number; giant: boolean; glow: boolean; vibesOn: string[]; buySeq: number; seeds: number; armed: boolean;
+  hooks: { storm: boolean };
 }
 
 type EffKind = 'all' | 'ham' | 'leg' | 'cheap' | 'nodecay';
@@ -109,8 +108,8 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
 
   // ---------- persistent state ----------
   const fresh = (): HamsterSave => ({
-    v: 1, gens: GENS.map(() => 0), upg: [], bank: 0, life: 0, all: 0, seeds: 0, rebirths: 0, vibes: [], vibesOn: [], miles: [],
-    peakW: 0, rideS: 0, pepUses: 0, goldens: 0, strikes: 0, trials: 0, maxEra: 0, unlocks: [],
+    v: 1, gens: GENS.map(() => 0), upg: [], bank: 0, life: 0, seeds: 0, rebirths: 0, vibes: [], vibesOn: [], miles: [],
+    rideS: 0, pepUses: 0, goldens: 0, strikes: 0, trials: 0, maxEra: 0, unlocks: [],
   });
   const loaded = ctx.load<HamsterSave>();
   const S: HamsterSave = { ...fresh(), ...(loaded && loaded.v === 1 ? loaded : {}) };
@@ -136,7 +135,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   let rage: { until: number; progress: number } | null = null;
   let spin: { until: number; progress: number } | null = null, nextSpin = Infinity;
   const pending: Array<{ type: string; i?: number }> = [];
-  const sess = { energy: 0, peakW: 0, peakK: -0.6, gens: 0, upgs: 0, maxMono: 1, goldens: 0, peps: 0, strikesWon: 0, strikesLost: 0, trials: 0, miles: 0, z2S: 0, startEra: S.maxEra };
+  const sess = { energy: 0, peakW: 0, peakK: -0.6, gens: 0, upgs: 0, maxMono: 1, goldens: 0, peps: 0, strikesWon: 0, strikesLost: 0, trials: 0, miles: 0, z2S: 0 };
 
   ctx.resistance.useVirtualGears(true);
 
@@ -222,16 +221,9 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   }
 
   // ---------- shop ----------
-  function tabs(): TabId[] {
-    const out: TabId[] = ['gens'];
-    if (unlocks.has('upgrades')) out.push('upgrades');
-    if (unlocks.has('market')) out.push('market');
-    if (unlocks.has('vibes')) out.push('vibes');
-    if (unlocks.has('rebirth')) out.push('rebirth');
-    return out;
-  }
+  const tabs = (): TabId[] => ['gens', ...(['upgrades', 'market', 'vibes', 'rebirth'] as const).filter((id) => unlocks.has(id))];
   function upgradeItems(): ShopItem[] {
-    const e = econ(), items: ShopItem[] = [];
+    const items: ShopItem[] = [];
     GENS.forEach((g, i) => UPG_TIERS.forEach((tier, k) => {
       const id = `g:${i}:${k}`;
       if (upg.has(id) || S.gens[i] < tier.own) return;
@@ -248,7 +240,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       const c = specialCost(sp);
       items.push({ key: `sp:${sp.id}`, name: sp.name, desc: sp.desc, cost: c, costLabel: fmtJ(c), can: S.bank >= c, tag: 'SPECIAL' });
     }
-    void e;
     return items.sort((a, b) => a.cost - b.cost);
   }
   function items(tb: TabId): ShopItem[] {
@@ -365,7 +356,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
         const r = ctx.rng();
         if (r < 0.3) { addEffect('vial', 'Vial #4: ×50', 'all', 50, 10); toast('🧪 Vial #4: ×50 for 10 s. Gerald can see sounds.', 'event'); }
         else if (r < 0.55) { addEffect('vial', 'Vial #4: ×3', 'all', 3, 120); toast('🧪 Vial #4: ×3 for 2 min. Gerald is vibrating.', 'event'); }
-        else if (r < 0.75) { const pick = pickFreePeptide('vial'); if (pick) { toast(`🧪 Vial #4 was actually ${pick.name}!`, 'event'); inject(pick, true); } }
+        else if (r < 0.75) { const pick = freePeptide(); toast(`🧪 Vial #4 was actually ${pick.name}!`, 'event'); inject(pick, true); }
         else if (r < 0.9) { toast('🧪 Nothing happens. Gerald is now fluent in Mandarin.', 'event'); }
         else { addEffect('vial', 'Vial #4: ×0.5', 'all', 0.5, 30); toast('🧪 Vial #4: Gerald is just lying there. ×0.5 for 30 s.', 'bad'); }
         break;
@@ -373,10 +364,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       case 'stack': addEffect('stack', 'THE SHENZHEN STACK', 'all', k(4), p.dur); break;
     }
   }
-  function pickFreePeptide(exclude?: string): PeptideDef | null {
-    const pool = PEPTIDES.filter((p) => p.era <= era() && p.id !== exclude && p.id !== 'vial');
-    return pool.length ? pool[Math.floor(ctx.rng() * pool.length)] : null;
-  }
+  const freePeptide = () => { const pool = PEPTIDES.filter((p) => p.era <= era() && p.id !== 'vial'); return pool[Math.floor(ctx.rng() * pool.length)]; };
 
   // ---------- events ----------
   function updateEvents(dt: Seconds, zone: number, cadence: number, ftpFraction: number) {
@@ -413,9 +401,9 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
           ctx.resistance.clear('trial');
           if (done) {
             const pay = rate * 600 * (has('trialpro') ? 3 : 1);
-            S.bank += pay; S.life += pay; S.all += pay; S.trials++; sess.trials++;
+            S.bank += pay; S.life += pay; S.trials++; sess.trials++;
             toast(`💉 Trial complete! +${fmtJ(pay)} and a free sample.`, 'event'); cue('reward');
-            const p = pickFreePeptide(); if (p) inject(p, true);
+            inject(freePeptide(), true);
           } else toast('💉 Trial failed: participant "stopped pedaling". No payment.', 'bad');
           ctx.emit({ type: 'clinicalTrial', data: { completed: done } });
           trial = null; nextTrial = t + randIn(tun.trialMinS(), tun.trialMaxS());
@@ -459,7 +447,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     if (won) {
       S.strikes++; sess.strikesWon++;
       const pay = (rate + hamBase() * globalMult()) * 120 * (has('union') ? 2 : 1);
-      S.bank += pay; S.life += pay; S.all += pay;
+      S.bank += pay; S.life += pay;
       addEffect('solidarity', 'Solidarity ×3', 'ham', 3, 180);
       toast(`🤝 Strike broken! Hamsters return inspired: ×3 for 3 min, +${fmtJ(pay)}.`, 'event'); cue('reward');
     } else { sess.strikesLost++; toast('Management caved. Hamsters got dental. They return... eventually.', 'bad'); }
@@ -471,9 +459,9 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     ctx.emit({ type: 'goldenHamster' });
     const r = ctx.rng();
     if (r < 0.45) { addEffect('frenzy', 'HAMSTER FRENZY ×7', 'all', 7, 60); toast('🌟 HAMSTER FRENZY! ×7 for 60 s!', 'event'); }
-    else if (r < 0.7) { const pay = Math.max(50, Math.min(S.bank * 0.15, rate * 900)); S.bank += pay; S.life += pay; S.all += pay; toast(`🌟 Lucky! +${fmtJ(pay)}`, 'event'); }
+    else if (r < 0.7) { const pay = Math.max(50, Math.min(S.bank * 0.15, rate * 900)); S.bank += pay; S.life += pay; toast(`🌟 Lucky! +${fmtJ(pay)}`, 'event'); }
     else if (r < 0.85) { addEffect('quads', 'QUAD STORM ×777 legs', 'leg', 777, 13); toast('🌟 QUAD STORM! Your legs ×777 for 13 s. PEDAL!', 'event'); }
-    else { const p = pickFreePeptide(); if (p) { toast(`🌟 The golden hamster dropped a vial: ${p.name}!`, 'event'); inject(p, true); } else addEffect('frenzy', 'HAMSTER FRENZY ×7', 'all', 7, 60); }
+    else { const p = freePeptide(); toast(`🌟 The golden hamster dropped a vial: ${p.name}!`, 'event'); inject(p, true); }
   }
 
   function updateMono(dt: Seconds, zone: number, hard: number, cadence: number) {
@@ -489,7 +477,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       const r = (zone >= 3 ? tun.monoDecayHighPerMin() : tun.monoDecayLowPerMin()) * (has('zen') ? 0.5 : 1);
       mono = Math.max(1, mono - (r / 60) * dt);
     }
-    if (mono > cap) mono = Math.max(cap, mono - dt); // cap lowered (rebirth)
+    if (mono > cap) mono = Math.max(cap, mono - dt); // cap lowered (tunable monoBase)
     monoTrend = mono - prev;
     sess.maxMono = Math.max(sess.maxMono, mono);
   }
@@ -575,9 +563,9 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     updateMono(dt, zone, hard, cadence);
     const gain = rate * dt;
     S.bank = Math.max(0, S.bank + gain);
-    if (gain > 0) { S.life += gain; S.all += gain; sess.energy += gain; }
+    if (gain > 0) { S.life += gain; sess.energy += gain; }
     if (cadence > 20) S.rideS += dt;
-    S.peakW = Math.max(S.peakW, rate); sess.peakW = Math.max(sess.peakW, rate);
+    sess.peakW = Math.max(sess.peakW, rate);
     if (rate > 0) sess.peakK = Math.max(sess.peakK, kardashev(rate));
     if (t >= milesAt) { milesAt = t + 0.5; checkMilestones(); }
     if (t >= autoAt) { autoAt = t + 2; autoBuy(); }
@@ -594,7 +582,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     ctx.debug('era', era()); ctx.debug('bank', fmtJ(S.bank));
   }
 
-  const hooks = () => ({ storm: !!(strike || golden || rage), golden: !!golden });
+  const hooks = () => ({ storm: !!(strike || golden || rage) });
   function snapshot(): HamsterSnapshot {
     const b = ctx.bike(), e = era(), tl = tabs();
     // "something affordable here" dots: rebuilding every tab is costly, so refresh twice a second
@@ -605,7 +593,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     return {
       t, bank: S.bank, rate, hamRate, legRate, k: kardashev(rate), equiv: equivalence(rate),
       mono, monoCap: monoCap(), monoTrend, era: e, eraName: ERAS[e].name, eraBlurb: ERAS[e].blurb,
-      gens: GENS.map((g, i) => ({ name: g.name, owned: S.gens[i] })), totalOwned: S.gens.reduce((a, n) => a + n, 0),
+      gens: S.gens.map((owned) => ({ owned })), totalOwned: S.gens.reduce((a, n) => a + n, 0),
       tabs: tl.map((id) => ({ id, label: TAB_LABEL[id], badge: id !== tab && !!badges[id] })),
       tab, row, items: list,
       toasts: toasts.filter((x) => t - x.t < 7), cues: cues.slice(), news,
@@ -615,9 +603,9 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       trial: trial ? { phase: trial.phase, left: trial.until - t, duration: tun.trialS(), ftpFraction: tun.trialFtp(), compliance: trial.total > 0 ? trial.ok / trial.total : 1 } : null,
       rage: rage ? { left: rage.until - t, progress: rage.progress, need: tun.rageNeedS(), targetW: burstTargetW(tun.rageNeedS()), active: bursting(tun.rageNeedS(), hard, b.ftpFraction) } : null,
       spin: spin ? { left: spin.until - t, progress: spin.progress, need: tun.spinNeedS(), rpm: tun.spinRpm() } : null,
-      cadence: t > 0 ? fastCad : b.raw.cadence, power: b.power3s, zone: b.effortZone, hardZone: hard, unionOn,
+      cadence: t > 0 ? fastCad : b.raw.cadence, zone: b.effortZone, hardZone: hard, unionOn,
       pepUses: S.pepUses, giant: effects.some((x) => x.id === 'mk'), glow: effects.some((x) => x.id === 'stack' || x.id === 'frenzy'),
-      vibesOn: [...vibesOn], buySeq, rebirths: S.rebirths, seeds: S.seeds, potentialSeeds: potentialSeeds(), armed: t < armedUntil,
+      vibesOn: [...vibesOn], buySeq, seeds: S.seeds, armed: t < armedUntil,
       hooks: hooks(),
     };
   }

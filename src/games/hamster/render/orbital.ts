@@ -1,8 +1,7 @@
 // The same homemade power company, at increasingly unreasonable scales.
-import { FONT, TAU, rr } from './draw';
-type G = CanvasRenderingContext2D;
+import { FONT, TAU, rr, type G } from './draw';
 
-export function satellite(g: G, x: number, y: number, size: number, angle: number, kind: 'solar' | 'cargo' | 'station' = 'solar') {
+export function satellite(g: G, x: number, y: number, size: number, angle: number, kind: 'solar' | 'cargo' | 'station') {
   g.save(); g.translate(x, y); g.rotate(angle); g.scale(size / 60, size / 60);
   g.strokeStyle = '#c7bca4'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(-25, 0); g.lineTo(25, 0); g.stroke();

@@ -1,8 +1,7 @@
 // Startup-era office: floor-to-ceiling windows on the night city, a treadmill-desk open plan, a glass hedge-fund room,
 // an influencer set and a kombucha bar. Static architecture is cached through `layer`.
-import { FONT, FURS, TAU, glow, hamster, hash, rr, shadow } from './draw';
+import { FONT, FURS, TAU, glow, hamster, hash, rr, shadow, type G } from './draw';
 import { layer, type Rect } from './backdrop';
-type G = CanvasRenderingContext2D;
 
 /** Night skyline through the window wall, mullions, ceiling beam and a polished plank floor (cached). */
 export function officeShell(g: G, b: Rect, wallY: number, lit: boolean) {
@@ -66,7 +65,7 @@ export function geraldTV(g: G, x: number, y: number, w: number, h: number, time:
   g.fillStyle = '#2a2a34'; g.fillRect(x + w / 2 - 2, y - 30, 4, 25);
 }
 
-/** Kombucha bar: counter, taps, jars and a beanbag. */
+/** Kombucha bar: counter, taps and jars. */
 export function kombuchaBar(g: G, x: number, y: number, w: number, time: number, running: boolean) {
   const h = w * 0.36;
   shadow(g, x + w / 2, y, w * 0.6, 6, 0.4);

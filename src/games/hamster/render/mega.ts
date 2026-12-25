@@ -1,11 +1,8 @@
 // Megaproject hardware: the Alps, fission cooling towers, the Large Hadron Wheel (a glass tube with hamsters in it),
 // a tokamak with D-coils and a plasma window, a tower crane and a hard-hat crew. Same workshop materials as the garage.
-import { FONT, FURS, TAU, glow, hamster, hash, rr, shadow } from './draw';
+import { FONT, FURS, TAU, glow, hamster, hash, rr, shadow, type G } from './draw';
 import { gerbil } from './critters';
 import { haze, layer, puff, ridge, type Rect } from './backdrop';
-type G = CanvasRenderingContext2D;
-
-
 
 /** Mountains, valley fields, hedgerows and village lights; static, so it is cached. */
 export function alps(g: G, b: Rect, hz: number) {
@@ -70,7 +67,7 @@ export function alps(g: G, b: Rect, hz: number) {
   });
 }
 
-/** Hyperboloid cooling tower with banding, a red beacon and (from `steam`) a drifting plume. Base at (x, base). */
+/** Hyperboloid cooling tower with a red band and (from `steam`) a drifting plume. Base at (x, base). */
 export function coolingTower(g: G, x: number, base: number, tw: number, th: number) {
   const top = base - th, waist = tw * 0.34, rim = tw * 0.4, foot = tw * 0.52;
   shadow(g, x, base, foot * 1.25, foot * 0.18, 0.35);
@@ -92,7 +89,7 @@ export function coolingTower(g: G, x: number, base: number, tw: number, th: numb
   g.fillStyle = '#3a3e48'; g.beginPath(); g.ellipse(x, top, rim, rim * 0.18, 0, 0, TAU); g.fill();
   g.fillStyle = 'rgba(255,190,120,0.35)'; g.beginPath(); g.ellipse(x, top + 1, rim * 0.8, rim * 0.1, 0, 0, TAU); g.fill();
 }
-/** Billowing plume: puffs rise, swell, drift right and fade; lit warm from below. */
+/** Billowing plume: puffs rise, swell, drift right and fade; lit from the upper left. */
 export function steam(g: G, x: number, top: number, tw: number, time: number, seed: number, running: boolean) {
   const n = 7, rate = running ? 0.11 : 0.03;
   for (let i = n - 1; i >= 0; i--) {
@@ -242,7 +239,6 @@ export function tokamak(g: G, cx: number, cy: number, R: number, spin: number, t
       g.strokeStyle = '#d9aa5a'; g.lineWidth = tr * 0.08; g.beginPath(); g.ellipse(px, py - tr * 0.05, cw, tr * 1.22, 0, Math.PI * 1.15, Math.PI * 1.65); g.stroke();
     }
   }
-  if (!soleDrawn) solenoid();
   // plasma through the window: a hot pink core with hamsters jogging in it
   g.save(); g.globalCompositeOperation = 'lighter';
   for (let a = Math.PI * 0.5 - 0.6; a <= Math.PI * 0.5 + 0.6; a += 0.06) {
@@ -254,7 +250,7 @@ export function tokamak(g: G, cx: number, cy: number, R: number, spin: number, t
   g.restore();
   for (let j = 0; j < 3; j++) {
     const a = Math.PI * 0.5 + 0.42 - (((spin * 0.25 + j / 3) % 1) * 0.84), px = cx + Math.cos(a) * R, py = cy + Math.sin(a) * R * k;
-    hamster(g, px, py + tr * 0.4, tr * 0.95, spin * 7 + j, { fur: FURS.pink, noShadow: true, sleep: !running, flip: true, halo: false }, time);
+    hamster(g, px, py + tr * 0.4, tr * 0.95, spin * 7 + j, { fur: FURS.pink, noShadow: true, sleep: !running, flip: true }, time);
   }
   // window frame
   g.strokeStyle = '#c99a4a'; g.lineWidth = Math.max(2, tr * 0.16);
@@ -278,7 +274,7 @@ export function tokamakSite(g: G, cx: number, cy: number, R: number) {
 }
 
 /** Yellow lattice tower crane; the hook carries a coil segment and sways with the work. */
-export function towerCrane(g: G, x: number, base: number, top: number, jib: number, time: number, running: boolean, trolley = 0.62) {
+export function towerCrane(g: G, x: number, base: number, top: number, jib: number, time: number, running: boolean, trolley: number) {
   const mw = Math.max(8, jib * 0.05);
   g.strokeStyle = '#e8b030'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(x - mw / 2, base); g.lineTo(x - mw / 2, top); g.moveTo(x + mw / 2, base); g.lineTo(x + mw / 2, top); g.stroke();
@@ -353,5 +349,3 @@ export function signpost(g: G, x: number, y: number, w: number, title: string, s
   g.fillStyle = '#2a5ab8'; g.font = `900 9px ${FONT}`; g.textAlign = 'center'; g.fillText(title, x, by + 12, w - 8);
   g.fillStyle = '#4a4050'; g.font = `600 8px ${FONT}`; g.fillText(sub, x, by + 24, w - 8); g.textAlign = 'left';
 }
-
-

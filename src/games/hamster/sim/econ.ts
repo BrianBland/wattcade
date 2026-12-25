@@ -22,7 +22,7 @@ export const monoCost = (k: number) => 2e4 * Math.pow(60, k);
 export const kardashev = (w: number) => (w > 0 ? (Math.log10(w) - 6) / 10 : -0.6);
 
 const SI = ['', 'k', 'M', 'G', 'T', 'P', 'E', 'Z', 'Y', 'R', 'Q'];
-export function fmt(x: number, unit = ''): string {
+function fmt(x: number, unit = ''): string {
   if (!Number.isFinite(x)) return `∞ ${unit}`.trim();
   const neg = x < 0; x = Math.abs(x);
   let s: string;

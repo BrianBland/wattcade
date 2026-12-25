@@ -1,7 +1,6 @@
 // Static scene layers (mountains, nebulae, granulation…) are painted once per size into an offscreen
 // canvas and blitted each frame, so the late eras can carry far more detail than a per-frame budget allows.
-import { TAU, hash } from './draw';
-type G = CanvasRenderingContext2D;
+import { TAU, hash, type G } from './draw';
 export interface Rect { x: number; y: number; w: number; h: number }
 
 type Surface = HTMLCanvasElement | OffscreenCanvas;
@@ -19,24 +18,13 @@ function surface(w: number, h: number): Surface | null {
  * Falls back to painting directly when no canvas is available (Node tests).
  */
 export function layer(g: G, b: Rect, key: string, paint: (c: G) => void) {
-  const s = Math.min(2, globalThis.devicePixelRatio ?? 1);
-  const k = `${key}|${Math.round(b.w)}x${Math.round(b.h)}@${s}`;
-  let c = cache.get(k);
-  if (!c) {
-    const pw = Math.max(1, Math.ceil(b.w * s)), ph = Math.max(1, Math.ceil(b.h * s)), made = surface(pw, ph);
-    const cx = made?.getContext('2d') as G | null | undefined;
-    if (!made || !cx) { paint(g); return; }
-    cx.scale(s, s); cx.translate(-b.x, -b.y); paint(cx);
-    if (cache.size >= MAX) cache.delete(cache.keys().next().value as string);
-    cache.set(k, made); c = made;
-  } else { cache.delete(k); cache.set(k, c); }
-  g.drawImage(c as CanvasImageSource, b.x, b.y, b.w, b.h);
+  blit(g, key, b.x, b.y, b.w, b.h, (c) => { c.translate(-b.x, -b.y); paint(c); });
 }
 /** Release every cached layer (renderer unmount). */
-export function clearLayers() { cache.clear(); sprites.clear(); }
+export function clearLayers() { cache.clear(); }
 
 /** A ridge line: fills from a noisy silhouette down to `bottom`. */
-export function ridge(g: G, x: number, w: number, base: number, amp: number, bottom: number, seed: number, fill: string | CanvasGradient, steps = 48, sharp = 0.5) {
+export function ridge(g: G, x: number, w: number, base: number, amp: number, bottom: number, seed: number, fill: string | CanvasGradient, steps: number, sharp: number) {
   g.fillStyle = fill; g.beginPath(); g.moveTo(x, bottom);
   for (let i = 0; i <= steps; i++) {
     const t = i / steps, n = Math.sin(t * 7.1 + seed) * 0.35 + Math.sin(t * 13.3 + seed * 2.1) * 0.2 + (hash(i + seed * 17) - 0.5) * sharp;
@@ -68,7 +56,7 @@ export function starfield(g: G, b: Rect, n: number, seed: number) {
 }
 
 /** A puffy cartoon cloud lit from one side (steam plumes, weather). */
-export function puff(g: G, x: number, y: number, r: number, light: string, shade: string, a = 1) {
+export function puff(g: G, x: number, y: number, r: number, light: string, shade: string, a: number) {
   g.save(); g.globalAlpha *= a;
   g.fillStyle = shade; g.beginPath(); g.arc(x, y + r * 0.12, r, 0, TAU); g.fill();
   const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
@@ -77,20 +65,19 @@ export function puff(g: G, x: number, y: number, r: number, light: string, shade
   g.restore();
 }
 
-const sprites = new Map<string, Surface>();
 /**
  * Paint a w×h sprite once (local coords 0..w, 0..h) and draw it at (x, y) under the current transform,
  * so cached art can still be rotated or squashed per frame. Paints directly when no canvas exists.
  */
 export function blit(g: G, key: string, x: number, y: number, w: number, h: number, paint: (c: G) => void) {
   const s = Math.min(2, globalThis.devicePixelRatio ?? 1), k = `${key}|${Math.round(w)}x${Math.round(h)}@${s}`;
-  let c = sprites.get(k);
+  let c = cache.get(k);
   if (!c) {
     const made = surface(Math.max(1, Math.ceil(w * s)), Math.max(1, Math.ceil(h * s))), cx = made?.getContext('2d') as G | null | undefined;
     if (!made || !cx) { g.save(); g.translate(x, y); paint(g); g.restore(); return; }
     cx.scale(s, s); paint(cx);
-    if (sprites.size >= MAX) sprites.delete(sprites.keys().next().value as string);
-    sprites.set(k, made); c = made;
-  }
+    if (cache.size >= MAX) cache.delete(cache.keys().next().value as string);
+    cache.set(k, made); c = made;
+  } else { cache.delete(k); cache.set(k, c); }
   g.drawImage(c as CanvasImageSource, x, y, w, h);
 }

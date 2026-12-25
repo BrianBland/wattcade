@@ -1,12 +1,11 @@
 // Hamster Gym stations: barbells that are held, racked or resting on the floor, never floating.
 // Lifters stand up and face the camera, so the bar reads end to end like a real gym poster.
-import { FONT, FURS, TAU, quirk, rr, shadow, varyFur, type Fur } from './draw';
-type G = CanvasRenderingContext2D;
+import { FURS, TAU, quirk, rr, shadow, varyFur, zzz, type Fur, type G } from './draw';
 type P = { x: number; y: number };
 
 export type GymKind = 'press' | 'squat' | 'deadlift' | 'curl';
-export interface GymOpts { fur?: Fur; stopped?: boolean; phase?: number; mat?: boolean; plate?: string; rack?: boolean }
-export interface UprightLook { fur?: Fur; sleep?: boolean; swole?: number; squash?: number; sweat?: boolean; band?: string }
+interface GymOpts { fur?: Fur; stopped?: boolean; phase?: number; mat?: boolean; rack?: boolean }
+interface UprightLook { fur?: Fur; sleep?: boolean; swole?: number; squash?: number; sweat?: boolean; }
 
 const PLATES = ['#d8443c', '#3c7bd8', '#e0a326', '#3aa865'];
 
@@ -31,7 +30,6 @@ export function uprightHamster(g: G, x: number, y: number, s: number, hands: [P,
     g.beginPath(); g.arc(-s * 0.08, by - s * 0.15, s * 0.08, 0.2, Math.PI - 0.4); g.stroke();
     g.beginPath(); g.arc(s * 0.08, by - s * 0.15, s * 0.08, 0.4, Math.PI - 0.2); g.stroke();
   }
-  if (look.band) { g.fillStyle = look.band; rr(g, -brx * 0.95, by + s * 0.12, brx * 1.9, s * 0.08, s * 0.03); g.fill(); }
   // head
   const hy = -s * 0.86, hr = s * 0.25;
   for (const k of [-1, 1]) {
@@ -70,14 +68,12 @@ export function uprightHamster(g: G, x: number, y: number, s: number, hands: [P,
     g.fillStyle = '#f7b3bf'; g.beginPath(); g.arc(h.x, h.y, s * 0.055, 0, TAU); g.fill();
   }
   if (look.sweat && !sleep) { g.fillStyle = '#9ad8ff'; for (let i = 0; i < 2; i++) { const k = (time * 1.6 + i * 0.5) % 1; g.globalAlpha = 1 - k; g.beginPath(); g.ellipse(x + (i ? 1 : -1) * s * (0.3 + k * 0.1), y - s * (1.05 - k * 0.3), s * 0.025, s * 0.035, 0, 0, TAU); g.fill(); } g.globalAlpha = 1; }
-  if (sleep) {
-    g.fillStyle = '#fff'; g.font = `700 ${s * 0.22}px ${FONT}`; const k = time % 1.5 / 1.5; g.globalAlpha = 1 - k;
-    g.fillText('z', x + s * 0.3, y - s * 1.1 - k * s * 0.3); g.fillText('Z', x + s * 0.45, y - s * 1.3 - k * s * 0.3); g.globalAlpha = 1;
-  }
+  if (sleep) zzz(g, x + s * 0.3, y - s * 1.1, s * 1.1, time);
 }
 
-/** A barbell seen from the front, centred at (x, y). `half` is half the bar length. */
-export function barbell(g: G, x: number, y: number, s: number, color: string, half = s * 0.72) {
+/** A barbell seen from the front, centred at (x, y). */
+export function barbell(g: G, x: number, y: number, s: number, color: string) {
+  const half = s * 0.72;
   g.strokeStyle = '#c7cbd6'; g.lineWidth = Math.max(1.5, s * 0.045); g.lineCap = 'round';
   g.beginPath(); g.moveTo(x - half - s * 0.06, y); g.lineTo(x + half + s * 0.06, y); g.stroke();
   g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = Math.max(0.6, s * 0.012); g.beginPath(); g.moveTo(x - half, y - s * 0.012); g.lineTo(x + half, y - s * 0.012); g.stroke();
@@ -97,10 +93,10 @@ function dumbbell(g: G, x: number, y: number, s: number) {
   g.fillStyle = '#4a4e59'; for (const k of [-1, 1]) { rr(g, x + k * s * 0.11 - s * 0.04, y - s * 0.09, s * 0.08, s * 0.18, s * 0.025); g.fill(); }
   g.fillStyle = 'rgba(255,255,255,0.22)'; for (const k of [-1, 1]) g.fillRect(x + k * s * 0.11 - s * 0.025, y - s * 0.07, s * 0.012, s * 0.14);
 }
-function mat(g: G, x: number, y: number, s: number, w = 1) {
-  shadow(g, x, y + s * 0.02, s * 0.95 * w, s * 0.12, 0.35);
-  g.fillStyle = '#26282e'; rr(g, x - s * 0.9 * w, y - s * 0.04, s * 1.8 * w, s * 0.1, s * 0.04); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(x - s * 0.85 * w, y - s * 0.04, s * 1.7 * w, s * 0.02);
+function mat(g: G, x: number, y: number, s: number) {
+  shadow(g, x, y + s * 0.02, s * 0.95, s * 0.12, 0.35);
+  g.fillStyle = '#26282e'; rr(g, x - s * 0.9, y - s * 0.04, s * 1.8, s * 0.1, s * 0.04); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(x - s * 0.85, y - s * 0.04, s * 1.7, s * 0.02);
 }
 function rackPost(g: G, x: number, top: number, y: number, s: number, hookY: number, side: number) {
   g.fillStyle = '#5b5f6b'; rr(g, x - s * 0.035, top, s * 0.07, y - top, s * 0.02); g.fill();
@@ -108,11 +104,11 @@ function rackPost(g: G, x: number, top: number, y: number, s: number, hookY: num
   g.strokeStyle = '#2f3138'; g.lineWidth = s * 0.035; g.lineCap = 'round';
   g.beginPath(); g.moveTo(x, hookY + s * 0.04); g.lineTo(x - side * s * 0.1, hookY + s * 0.04); g.lineTo(x - side * s * 0.12, hookY - s * 0.04); g.stroke();
 }
-const rep = (o: GymOpts, t: number, rate = 2.2) => o.stopped ? 0 : 0.5 - 0.5 * Math.cos(t * rate + (o.phase ?? 0));
+const rep = (o: GymOpts, t: number, rate = 2.2) => 0.5 - 0.5 * Math.cos(t * rate + (o.phase ?? 0));
 
 /** One gym station with its feet on the floor at (x, y). `s` ≈ the lifter's size (like `hamster()`'s `s`). */
 export function gymStation(g: G, x: number, y: number, s: number, kind: GymKind, t: number, o: GymOpts = {}) {
-  const fur = varyFur(o.fur ?? FURS.gerald, quirk(Math.round((o.phase ?? 0) * 7) + 31)), stopped = !!o.stopped, color = o.plate ?? PLATES[['press', 'squat', 'deadlift', 'curl'].indexOf(kind)];
+  const fur = varyFur(o.fur ?? FURS.gerald, quirk(Math.round((o.phase ?? 0) * 7) + 31)), stopped = !!o.stopped, color = PLATES[['press', 'squat', 'deadlift', 'curl'].indexOf(kind)];
   const look: UprightLook = { fur, sleep: stopped, sweat: !stopped };
   g.save();
   if (o.mat !== false) mat(g, x, y, s);
@@ -136,7 +132,7 @@ export function gymStation(g: G, x: number, y: number, s: number, kind: GymKind,
     g.fillStyle = '#4a4d58'; rr(g, x - s * 0.9, y - s * 0.035, s * 1.8, s * 0.05, s * 0.02); g.fill();
   } else if (kind === 'deadlift') {
     const k = rep(o, t, 1.6), rest = y - s * 0.26;
-    const by = stopped ? rest : rest - k * s * 0.18;
+    const by = rest - k * s * 0.18;
     if (stopped) { barbell(g, x, rest, s, color); uprightHamster(g, x - s * 0.02, y - s * 0.02, s * 0.9, null, look, t); }
     else {
       uprightHamster(g, x, y, s, [{ x: x - s * 0.26, y: by }, { x: x + s * 0.26, y: by }], { ...look, squash: (1 - k) * 0.55, swole: 0.9 }, t);
@@ -144,7 +140,7 @@ export function gymStation(g: G, x: number, y: number, s: number, kind: GymKind,
     }
   } else {
     // alternating dumbbell curls
-    const k = rep(o, t, 2.8), k2 = o.stopped ? 0 : 0.5 + 0.5 * Math.cos(t * 2.8 + (o.phase ?? 0));
+    const k = rep(o, t, 2.8), k2 = 0.5 + 0.5 * Math.cos(t * 2.8 + (o.phase ?? 0));
     if (stopped) { dumbbell(g, x - s * 0.55, y - s * 0.09, s); dumbbell(g, x + s * 0.55, y - s * 0.09, s); uprightHamster(g, x, y - s * 0.02, s * 0.9, null, look, t); }
     else {
       const hand = (side: number, kk: number) => ({ x: x + side * s * (0.36 - kk * 0.12), y: y - s * (0.36 + kk * 0.34) });
@@ -157,12 +153,12 @@ export function gymStation(g: G, x: number, y: number, s: number, kind: GymKind,
 }
 
 /** A wall mirror; `scene` draws a faint reflection inside it. */
-export function mirror(g: G, x: number, y: number, w: number, h: number, scene?: () => void) {
+export function mirror(g: G, x: number, y: number, w: number, h: number, scene: () => void) {
   g.fillStyle = '#8a8f9c'; rr(g, x - 3, y - 3, w + 6, h + 6, 4); g.fill();
   const mg = g.createLinearGradient(x, y, x + w, y + h); mg.addColorStop(0, '#9fb3c4'); mg.addColorStop(0.5, '#7d93a6'); mg.addColorStop(1, '#a3b6c6');
   g.fillStyle = mg; g.fillRect(x, y, w, h);
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
-  if (scene) { g.globalAlpha = 0.3; scene(); g.globalAlpha = 1; }
+  g.globalAlpha = 0.3; scene(); g.globalAlpha = 1;
   for (const [a, b, al] of [[0.15, 0.3, 0.3], [0.38, 0.44, 0.18], [0.7, 0.8, 0.22]] as const) {
     g.fillStyle = `rgba(255,255,255,${al})`; g.beginPath(); g.moveTo(x + w * a, y); g.lineTo(x + w * b, y); g.lineTo(x + w * b - h * 0.5, y + h); g.lineTo(x + w * a - h * 0.5, y + h); g.closePath(); g.fill();
   }

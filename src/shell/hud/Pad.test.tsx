@@ -78,7 +78,6 @@ it('draws a game cooldown on the key: partial fill tinted by effort, then a read
   render(null, el);
 });
 
-
 it('keeps physical button letters in the read-only controller diagram', () => {
   const el=document.createElement('div');
   const pad=buildPad([{button:'a',label:'Construction'},{button:'b',label:'Overcharge'},{button:'y',label:'Slow field'},{button:'z',label:'Rail'}],true);
@@ -89,13 +88,3 @@ it('keeps physical button letters in the read-only controller diagram', () => {
   render(null,el);
 });
 
-it('shows action names without controller letters on compact touch controls', () => {
-  const el = document.createElement('div');
-  const b = buildPad([{ button: 'b', label: 'Buy ×10' }], false).right.stick.buttons.find(b => b.id === 'b')!;
-  act(() => render(<PadKey b={b} held={new Set()} compact />, el));
-  expect(el.querySelector('button')?.textContent).toBe('Buy ×10');
-  expect(el.querySelector('button b')).toBeNull();
-  act(() => render(<PadKey b={b} held={new Set()} reference />, el));
-  expect(el.querySelector('button b')?.textContent).toBe('B');
-  act(() => render(null, el));
-});

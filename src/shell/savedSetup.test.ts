@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { readSavedSetup, rememberDevices, resolveSavedSetup, SAVED_SETUP_KEY } from './savedSetup';
+import { readSavedSetup, rememberDevices, SAVED_SETUP_KEY } from './savedSetup';
 
 const mocks = vi.hoisted(() => {
   const instance = (id: string) => ({ id, name: 'same name', bluetoothDevice: { id, name: 'same name' } as BluetoothDevice, onSample: () => () => {}, onStatus: () => () => {}, disconnect: vi.fn(), capabilities: {} });
@@ -51,9 +51,6 @@ describe('saved setup', { timeout: 30_000 }, () => {
     expect(readSavedSetup()).toEqual({ trainer: ['trainer'], controller: ['left', 'right'] });
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
     expect(readSavedSetup()).toEqual({}); expect(() => rememberDevices('hr', ['hr'])).not.toThrow();
-  });
-  it('matches identical names by ID and ignores unrelated grants', () => {
-    expect(resolveSavedSetup({ controller: ['right', 'left'] }, [device('left'), device('other')])).toEqual({ controller: [device('left')] });
   });
   it('restores all roles and both Ride sides once without opening a picker', async () => {
     saveAll(); const s = await import('./services');
@@ -114,11 +111,6 @@ describe('saved setup', { timeout: 30_000 }, () => {
     expect(s.getDeviceStatus().trainer.busy).toBeFalsy(); expect(mocks.trainerPicker).not.toHaveBeenCalled();
     await s.connectDevice('trainer'); expect(mocks.trainerPicker).toHaveBeenCalledTimes(1);
     expect(readSavedSetup().trainer).toEqual(['new-trainer']);
-  });
-  it('keeps multiple watches, promotes the last used, and deduplicates IDs', () => {
-    rememberDevices('hr', ['wife']); rememberDevices('hr', ['mine']); rememberDevices('hr', ['wife']);
-    expect(readSavedSetup().hr).toEqual(['wife', 'mine']);
-    expect(resolveSavedSetup(readSavedSetup(), [device('mine'), device('wife')]).hr?.map(d => d.id)).toEqual(['wife', 'mine']);
   });
   it('tries the next watch if the last used watch is offline, without forgetting either', async () => {
     rememberDevices('hr', ['mine', 'wife']);

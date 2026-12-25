@@ -581,6 +581,8 @@ export class PrismLens {
   /** the beam now, its charge already spent (the game fires on the sim's schedule) */
   fireNow(target: () => THREE.Vector3) { this.shot = { t: PRISM_CHARGE, target, hit: () => {}, fired: true }; }
   get busy() { return !!this.shot; }
+  /** the light where the beam strikes (dark while none burns) */
+  get beamLight() { return this.beam.light; }
   update(t: number, dt: number, camera: THREE.Camera) {
     // the glow: a heart that pulses at rest; charging, it swells out through the crystal; firing, it engulfs it and
     // spills beyond as a halo; afterwards it ebbs back into the heart

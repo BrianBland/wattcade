@@ -45,7 +45,7 @@ const baseCache = new Map<string, HTMLCanvasElement>();
 /** Rotations, hit flashes and mirrors, capped so long iPad/Bluefy rides never leak unbounded VRAM/RAM. */
 const derivedCache = new CanvasCache(512);
 /** Drop derived canvases (called on renderer unmount). */
-export function clearDerivedArtCache(): void { derivedCache.clear(); }
+export function clearDerivedArtCache(): void { derivedCache.clear(); releaseSheets(); }
 
 /** A frame from a sheet as its own canvas (cached). */
 export function cut(sheet: string, name: string): HTMLCanvasElement | null {
@@ -59,7 +59,19 @@ export function cut(sheet: string, name: string): HTMLCanvasElement | null {
   const c = canvas(r[2], r[3]); c.getContext('2d', { willReadFrequently: true })!.drawImage(im, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
   baseCache.set(key, c); return c;
 }
-export const sheetImage = (sheet: string) => (artReady() ? imgs[sheet] : undefined);
+/** Sheets as canvases, 6-9 MB each: WebKit takes far longer to draw from a picture. Every floor hands its sheet back and
+ *  copies it afresh, so one zone is held at a time and a copy wiped by a graphics restart is gone by the next floor. */
+const sheetCache = new CanvasCache(4);
+export function releaseSheets(): void { sheetCache.clear(); }
+/** A whole sheet to draw from. */
+export function sheetImage(sheet: string): HTMLCanvasElement | undefined {
+  const hit = sheetCache.get(sheet), im = imgs[sheet];
+  if (hit || !im || !artReady()) return hit;
+  const c = canvas(im.width, im.height), copy = () => c.getContext('2d')!.drawImage(im, 0, 0);
+  c.addEventListener('contextrestored', copy); // where the browser says so, a wiped copy is made again at once
+  copy();
+  return sheetCache.set(sheet, c);
+}
 export const zoneRect = (z: ZoneId, name: string) => ATLAS.zones[z].rects[name];
 
 /** Character animation frame i of `anim` (wraps). */

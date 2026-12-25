@@ -1,7 +1,7 @@
 // The dungeon floor in the 32 px zone art: floors, damp wall bases, 1.5-tile wall faces, capstone wall tops with lit trims,
 // pits, pools/mud/lava, baked decor and wall hangings. Rasterised lazily in chunks (same scheme as the 16 px background).
 import { TILE, type World } from '../sim/world';
-import { ATLAS, sheetImage, zoneOf, type ZoneId, type Rect } from './art32';
+import { ATLAS, releaseSheets, sheetImage, zoneOf, type ZoneId, type Rect } from './art32';
 import { BAY, hash } from './fx32';
 
 const T32 = 32;
@@ -264,7 +264,7 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
         for (let cx = Math.max(0, Math.floor(sx / S)); cx <= Math.min(cw - 1, Math.floor((sx + sw) / S)); cx++)
           g.drawImage(chunks[cy * cw + cx] ?? make(cy * cw + cx), cx * S, cy * S);
     },
-    release() { for (let i = 0; i < chunks.length; i++) { const c = chunks[i]; if (c) { if (chunkPool.length < 200) chunkPool.push(c); chunks[i] = null; } } built = 0; },
+    release() { for (let i = 0; i < chunks.length; i++) { const c = chunks[i]; if (c) { if (chunkPool.length < 200) chunkPool.push(c); chunks[i] = null; } } built = 0; releaseSheets(); },
     prefill(budgetMs, fx = 0, fy = 0) {
       const t0 = performance.now();
       while (built < chunks.length && performance.now() - t0 < budgetMs) {

@@ -19,7 +19,7 @@ import { SquadronPost } from './post';
 import { kitWork } from './kit';
 import { SquadronHud, bigPerfect } from './hud';
 import { WING_OFFSETS } from '../sim/progression';
-import { disposeTree } from '../../kit/dispose';
+import { disposeTree, releaseRenderer } from '../../kit/dispose';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
@@ -296,7 +296,7 @@ export class SfRenderer implements GameRenderer {
     this.enemyFire?.dispose();
     for (const w of this.warm) disposeModel(w); this.warm = [];
     this.combat?.dispose(); this.space?.dispose();
-    this.post?.dispose(); this.webgl?.dispose(); this.webgl?.domElement.remove(); this.overlay?.remove();
+    this.post?.dispose(); releaseRenderer(this.webgl); this.webgl = undefined; this.overlay?.remove();
     this.container?.querySelector('[data-squadron-backdrop]')?.remove();
   }
 }

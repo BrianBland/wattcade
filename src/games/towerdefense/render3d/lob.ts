@@ -133,6 +133,7 @@ export class Lobber {
   private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number; cool?: THREE.MeshStandardMaterial }> = [];
   private decals: THREE.Mesh[] = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
   private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
+  readonly lights = [this.flash, this.fireLight];
   private flashT = 0; private R = rng(909); private now = 0;
   /** how big the shells and lava bombs (and their trails) are drawn: the game's far camera wants them larger than the close-up test page */
   munitionScale = 1;

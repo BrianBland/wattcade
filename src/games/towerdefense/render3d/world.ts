@@ -33,6 +33,7 @@ import { START, Track, speciesOf } from './track';
 import { Outpost, type Head } from './outpost';
 import { Bolt, TeslaTower } from './tesla';
 import { Flamethrower, Mortar, PrismLens } from './towers';
+import { LightList } from './lightList';
 import { Lobber } from './lob';
 import { RailTrace } from './rail';
 import { Scorches } from './scorch';
@@ -80,6 +81,7 @@ export class World3D {
   /** picks what the camera frames (camera.ts) */
   readonly director = new Director();
   private environment: THREE.WebGLRenderTarget;
+  private lights: LightList;
   private composer: EffectComposer; private bloom: UnrealBloomPass;
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
@@ -146,6 +148,7 @@ export class World3D {
     const sun = this.sun; sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
     scene.add(this.hemi, sun, sun.target, this.trace.group);
     this.lob = new Lobber(scene, (x, z) => groundAt(x, z));
+    this.lights = new LightList(r, scene); this.lights.add(...this.lob.lights);
     this.telegraphs = new Telegraphs(scene);
     this.scorches = new Scorches(scene);
     this.lob.munitionScale = 2.4; // seen from the game's camera, the test page's shells and bombs read as specks
@@ -226,7 +229,7 @@ export class World3D {
     this.flights = Array.from({ length: geo.routes }, (_, r) => new Track(geo.flightLength(r), (d) => toWorld(geo.flightAt(r, d)), K));
     // the turret, exercised through every head and damage stage so its still parts merge
     const base = worldAt(level.turret.x, level.turret.y, 0.02), o = this.outpost = new Outpost(this.scene, base);
-    o.root.scale.setScalar(TURRET_S); o.root.updateMatrixWorld(true);
+    o.root.scale.setScalar(TURRET_S); o.root.updateMatrixWorld(true); this.lights.add(o.light);
     {
       const aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6)].map((q) => q.add(base));
       mergeStaticKind('outpost', o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as Head[]) for (let dmg = 0; dmg <= 2; dmg++) { o.setHead(h); o.setDamage(dmg); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } }, undefined, true);
@@ -258,14 +261,14 @@ export class World3D {
   private clearLevel() {
     this.stopGroundJob?.();
     this.resetRun();
-    if (this.outpost) { this.scene.remove(this.outpost.root); disposeTree(this.outpost.root); this.outpost = null; }
+    if (this.outpost) { this.lights.delete(this.outpost.light); this.scene.remove(this.outpost.root); disposeTree(this.outpost.root); this.outpost = null; }
     if (this.atmosphere) { this.scene.remove(this.atmosphere.mesh); this.atmosphere.dispose(); this.atmosphere = null; }
     if (this.padRings) { this.scene.remove(this.padRings.mesh); this.padRings.geo.dispose(); this.padRings.mat.dispose(); this.padRings = null; }
     if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.outer, T.props); for (const o of [T.ground, T.outer, T.props]) disposeTree(o); T.disposeMaterials(); this.terrain = null; }
     this.level = null;
   }
   private dropTower(tw: TowerEntry) {
-    if (tw.t instanceof PrismLens) tw.t.disposeExtras();
+    if (tw.t instanceof PrismLens) { this.lights.delete(tw.t.beamLight); tw.t.disposeExtras(); }
     this.scene.remove(tw.t.root); disposeTree(tw.t.root);
   }
 
@@ -494,7 +497,7 @@ export class World3D {
     const at = PADS[pad].clone(); at.y = groundAt(at.x, at.z) + 0.02;
     const scene = this.scene, t: AnyTower = kind === 'tesla' ? new TeslaTower(scene, at) : kind === 'flamer' ? new Flamethrower(scene, at) : kind === 'lens' ? new PrismLens(scene, at) : new Mortar(scene, at);
     t.root.scale.setScalar(TOWER_S); t.root.updateMatrixWorld(true);
-    if (t instanceof PrismLens) { t.staticReflections(); t.solidGlass(); }
+    if (t instanceof PrismLens) { t.staticReflections(); t.solidGlass(); this.lights.add(t.beamLight); }
     // merge its still parts: run it through every level and its firing cycle so anything that moves stays apart
     const R = rng(5), aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6), V(-1.6, 0.1, -0.4)].map((p) => p.add(at)), cam = this.camera;
     // (the first of each kind exercises; later ones replay what it showed: building mid-ride must not stall the ride)

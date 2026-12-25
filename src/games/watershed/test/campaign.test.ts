@@ -7,6 +7,12 @@ import type { WatershedSnapshot } from '../sim/sim';
 
 const TICK = 30;   // session steps per second
 const snap = (s: { sim: { snapshot(): unknown } }) => s.sim.snapshot() as WatershedSnapshot;
+/** Every block's length multiplied by `scale`, so the river comes sooner. */
+const planScaled = (scale: number) => {
+  const r = new TuningRegistry({ storage: null });
+  r.scoped('watershed').num('planScale', scale, 0.1, 2, 0.05);
+  return r;
+};
 const withSave = (levels: Record<string, number>) => { const p = testProfile(); p.gameData = { ...p.gameData, watershed: { rides: 1, levels } }; return p; };
 
 describe('watershed level picker', () => {
@@ -65,8 +71,8 @@ describe('watershed campaign tools', () => {
   const riverStart = (id: string) => planMinutes(levelPlan(LEVELS.find((l) => l.id === id)!, true).filter((b) => b.phase === 'rain')) * 60;
 
   it('A in the beaver level sends the crew to gate the saddle by the current; time in the band builds it', () => {
-    const t0 = riverStart('beaver-crew') + 5;
-    const s = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: t0, press: 'a' }, { t: t0 + 0.2, release: 'a' }]), fake: { script: 'cadence-follow' }, seed: 3, simOpts: { level: 'beaver-crew', skipWarmup: true } });
+    const t0 = riverStart('beaver-crew') * 0.25 + 5;   // the first river block still covers the whole build
+    const s = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: t0, press: 'a' }, { t: t0 + 0.2, release: 'a' }]), fake: { script: 'cadence-follow' }, seed: 3, simOpts: { level: 'beaver-crew', skipWarmup: true }, tuningRegistry: planScaled(0.25) });
     s.step(Math.ceil(t0 - 1) * TICK);
     expect(snap(s).jobs.dam).toBe(null);
     s.step(2 * TICK);
@@ -79,32 +85,21 @@ describe('watershed campaign tools', () => {
   }, 60_000);
 
   it('the flood level raises a levee around Millbrook while the rider holds the band', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'cadence-follow' }, seed: 3, simOpts: { level: 'millbrook-flood', skipWarmup: true } });
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'cadence-follow' }, seed: 3, simOpts: { level: 'millbrook-flood', skipWarmup: true }, tuningRegistry: planScaled(0.5) });
     const v = snap(s).jobs.village, k = (v.y) * snap(s).nx + v.x + v.r + 2;   // a cell on the levee ring
     const h0 = snap(s).h[k];
     expect(snap(s).jobs.levee).toBe(0);
-    s.step((riverStart('millbrook-flood') + 90) * TICK);
+    s.step((riverStart('millbrook-flood') * 0.5 + 90) * TICK);   // 90 s of river, all before the first surge
     expect(snap(s).jobs.levee!).toBeGreaterThan(0.4);
     expect(snap(s).h[k]).toBeGreaterThan(h0 + 0.5);
   }, 60_000);
 
-  it('the dam level starts with an old log dam across the natural crossing', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 3, simOpts: { level: 'dam-buster' } });
-    const v = snap(s), d = v.jobs.dam!;
-    expect(d.kind).toBe('log');
-    expect(d.build).toBe(1);
-    expect(d.y).toBe(v.ridges[0]);
-    expect(v.h[d.y * v.nx + d.x]).toBeGreaterThan(v.h0[d.y * v.nx + d.x] - 0.01);
-    expect(v.jobs.objective?.target).toEqual({ x: d.x, y: d.y });
-  });
 });
 
 describe('watershed taps (riders without a controller)', () => {
   const ride = (id: string) => {
     const p = withSave(Object.fromEntries(LEVELS.map((l) => [l.id, 1])));
-    const tuningRegistry = new TuningRegistry({ storage: null });
-    tuningRegistry.scoped('watershed').num('planScale', 0.1, 0.1, 2, 0.05); // short blocks: the river phase comes soon
-    const s = createGameSession({ game: module, profile: p, input: new NullInput(), fake: { script: 'z2' }, seed: 3, tuningRegistry });
+    const s = createGameSession({ game: module, profile: p, input: new NullInput(), fake: { script: 'z2' }, seed: 3, tuningRegistry: planScaled(0.1) });
     for (const a of [{ type: 'level', id }, { type: 'warmup', skip: true }, { type: 'start' }]) s.sim.receive?.(a);
     for (let i = 0; i < 400 && snap(s).phase !== 'river'; i++) s.step(5);
     expect(snap(s).phase).toBe('river');

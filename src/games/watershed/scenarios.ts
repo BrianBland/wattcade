@@ -5,18 +5,22 @@ import { planMinutes } from './sim/plan';
 const n = (s: Summary, k: string) => Number(s[k] ?? 0);
 const has = (run: Run, type: string) => run.events.some((e) => e.type === type);
 
-/** A campaign level ridden by the autopilot (it steers for the goal): it must clear the goal, plus level checks. */
+/**
+ * A campaign level ridden by the autopilot (it steers for the goal): it must clear the goal, plus level checks. A goal
+ * cleared stays cleared, so the ride ends there (these are the longest rides of the suite); level 1 is ridden to its end.
+ */
 function levelScenario(id: string, extra: (s: Summary, run: Run) => string[] = () => []): Scenario {
-  const def = LEVELS.find((l) => l.id === id)!;
+  const def = LEVELS.find((l) => l.id === id)!, toEnd = def.n === 1;
   return {
     name: `level ${def.n}: ${def.name}`, script: 'cadence-follow', minutes: planMinutes(levelPlan(def)) + 0.5, seed: 1, simOpts: { level: id, autopilot: true },
+    until: toEnd ? undefined : (s) => n(s, 'levelDrops') >= 2 && n(s, 'bandPct') >= 85,
     assert(s, _st, run) {
       const f: string[] = [];
-      if (!run.isOver) f.push('level did not finish');
+      if (toEnd && !run.isOver) f.push('level did not finish');
       if (s.level !== id) f.push(`played ${s.level}, not ${id}`);
       if (n(s, 'levelGoal') !== 1) f.push(`goal not cleared: ${def.goal.title}`);
       if (n(s, 'levelDrops') < 2) f.push(`only ${s.levelDrops} drops with an autopilot`);
-      if (!has(run, 'levelDone')) f.push('no levelDone event');
+      if (toEnd && !has(run, 'levelDone')) f.push('no levelDone event');
       if (n(s, 'bandPct') < 85) f.push(`bandPct ${s.bandPct} < 85 while following the band`);
       if (s.events !== 'none') f.push(`geological events in a level: ${s.events}`);
       if (has(run, 'beavers')) f.push('random beavers in a level');
@@ -59,11 +63,13 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'grind digs a gorge', script: 'grind', minutes: 16, seed: 2, simOpts: { length: 45 },
+    until: (s) => n(s, 'deepestCut') >= 8,
     assert(s) { return n(s, 'deepestCut') >= 8 ? [] : [`deepestCut ${s.deepestCut} < 8`]; },
   },
   {
     name: 'spin reaches the sea', script: 'spin', minutes: 22, seed: 3, simOpts: { length: 45 },
     // toSea is chaotic in the seed (seeds 1–4 at 22 min: 22–177); this guards a collapse
+    until: (s) => n(s, 'toSea') >= 25,
     assert(s) { return n(s, 'toSea') >= 25 ? [] : [`toSea ${s.toSea} < 25`]; },
   },
   {

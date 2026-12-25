@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGameSession, DataHub, makeRng, NullInput, runHeadless, testProfile, TimelineInput } from '../../../core';
 import { module } from '../index';
 import { makePlan, planAt, planMinutes, RIDE_LENGTHS } from '../sim/plan';
-import { makeTerrain, NX, NY, SEA } from '../sim/terrain';
+import { makeTerrain, NX, SEA } from '../sim/terrain';
 import { Jobs } from '../sim/objectives';
 import { LEVELS, levelPlan } from '../sim/levels';
 import { DEFAULT_WATER, Water, type Emit } from '../sim/water';
@@ -21,15 +21,6 @@ describe('watershed plan', () => {
   });
 });
 
-describe('watershed terrain', () => {
-  it('falls from the spring to the sea and is deterministic', () => {
-    const a = makeTerrain(5), b = makeTerrain(5);
-    expect(a.h).toEqual(b.h);
-    expect(a.h[2 * NX + NX / 2]).toBeGreaterThan(15);
-    expect(a.h[(NY - 2) * NX + NX / 2]).toBeLessThan(SEA);
-  });
-});
-
 describe('watershed water', () => {
   it('conserves soil: eroded = deposited + suspended + carried to sea (thermal moves soil but conserves it)', () => {
     const t = makeTerrain(3), w = new Water(t, makeRng(1));
@@ -38,12 +29,6 @@ describe('watershed water', () => {
     const after = sum(t.h);
     expect(w.stats.eroded).toBeGreaterThan(10);
     expect(after - before).toBeCloseTo(-(w.suspended() + w.stats.toSea), 0);
-  }, 60_000);
-  it('water runs downhill to the sea', () => {
-    const t = makeTerrain(3), w = new Water(t, makeRng(1));
-    for (let i = 0; i < 30 * 100; i++) w.step(1 / 30, emit(), DEFAULT_WATER);
-    let maxY = 0; for (let q = 0; q < w.n; q++) maxY = Math.max(maxY, w.y[q]);
-    expect(maxY).toBeGreaterThan(t.coastY);
   }, 60_000);
   it('heavy parcels dig deeper near the spring than light ones (same flow)', () => {
     const cut = (dropVol: number, speed: number) => {

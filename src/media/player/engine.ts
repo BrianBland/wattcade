@@ -64,7 +64,8 @@ class Deck {
     src.start(Math.max(this.ctx.currentTime, sch.when), Math.max(0, Math.min(sch.offset - bufferStartS, buf.duration - 0.01)));
     src.stop(endP === undefined ? sch.stopAt : toCtx(Math.min(endP, e.endP)));
     this.sources.add(src);
-    src.onended = () => { this.sources.delete(src); src.disconnect(); };
+    // let the decoded song go (88 MB at 4 minutes), unless the deck is already playing the next one
+    src.onended = () => { this.sources.delete(src); src.disconnect(); if (this.src === src) this.src = null; };
     this.src = src; this.entry = e.index;
   }
   stop() {

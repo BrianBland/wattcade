@@ -30,6 +30,7 @@ vi.mock('three', async (original) => {
 const games: Record<string, () => Promise<GameRenderer>> = {
   watershed: async () => new (await import('./watershed/render/renderer')).WatershedRenderer(),
   starfighter: async () => new (await import('./starfighter/render/renderer')).SfRenderer(),
+  cloudcup: async () => new (await import('./cloudcup/render/renderer')).Renderer(),
 };
 const mountIn = (r: GameRenderer) => {
   const host = document.body.appendChild(document.createElement('div'));

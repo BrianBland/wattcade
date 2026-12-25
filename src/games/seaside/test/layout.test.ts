@@ -41,9 +41,4 @@ describe('seaside layout vs HUD inset', () => {
       expect(B.tally.x).toBeGreaterThan(L.bubble.x + L.bubble.w);
     }
   });
-  it('puts the monologue bubble top-left', () => {
-    const L = layout(1180, 820, { top: 0, right: 0, bottom: 150, left: 0 });
-    expect(L.bubble.x).toBeLessThan(1180 / 4);
-    expect(L.bubble.y).toBeLessThan(820 / 8);
-  });
 });

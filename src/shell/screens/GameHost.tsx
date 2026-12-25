@@ -27,6 +27,7 @@ import { keepScreenAwake } from '../wakeLock';
 import { live, resolveLiveRun } from '../../live/client';
 import { LiveHost } from '../../live/host';
 import { LiveStore } from '../../live/store';
+import { buildBehind, roomForTwo } from '../game/liveSwap';
 import { LiveChip, LiveVersions } from '../../live/ui';
 import type { TuneDefault } from '../../live/types';
 
@@ -160,6 +161,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       const m = Math.floor(pv.activeS / MILESTONE_S);
       if (m > seen.milestone) { seen.milestone = m; toast(`⏱ ${(m * MILESTONE_S) / 60} min ridden · ${Math.round(pv.kj)} kJ`); play('milestone'); }
     };
+    let behind: AbortController | null = null; // a live update's new picture, being built out of sight
     (async () => {
       try {
         // Live updates (src/live): start from this game's pinned versions; back up the save when the logic changes
@@ -227,6 +229,18 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         // mid-ride swaps for live updates: tunables move at once; a renderer is swapped while the sim keeps running
         const dropRenderer = () => { const old = renderer; renderer = null; rendererRef.current = null; try { old?.unmount(); } catch { /* best effort */ } };
         const swapRenderer = async (mod: GameModule, dropNow = false) => {
+          behind?.abort(); behind = null; // the newest change wins
+          if (renderer && !dropNow && roomForTwo(game.id)) { // the old picture keeps drawing the ride until the new one can
+            const stop = behind = new AbortController();
+            const next = await mod.loadRenderer();
+            const built = await buildBehind(next, { ...mountCtx, insets: readInsets() }, () => session.sim.snapshot(), stop.signal);
+            if (!built) return;
+            if (disposed || phaseRef.current === 'ending') { built.drop(); return; } // the old one is playing the ride's ending
+            dropRenderer(); warmHost?.remove(); warmHost = built.show(el);
+            next.resize?.(el.clientWidth, el.clientHeight); next.setInsets?.(readInsets()); // the size may have changed while it loaded
+            renderer = next; rendererRef.current = next;
+            return;
+          }
           if (dropNow) dropRenderer(); // the sim's snapshots just changed shape: stop drawing them with the old renderer
           const next = await mod.loadRenderer();
           if (disposed) { next.unmount(); return; }
@@ -330,6 +344,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachStill(); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
       renderer?.unmount(); rendererRef.current = null; releaseWake(); setLiveHost(null);
       music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(); music.current = null; duckAmbient('music', false);
+      behind?.abort();
     };
   }, [game]);
 

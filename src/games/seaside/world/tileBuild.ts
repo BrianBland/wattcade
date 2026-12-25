@@ -3,8 +3,8 @@
 //   road  — a stretch of the path corridor along route distance [s0, s0 + len) at a fixed voxel size
 //   props — the route scatter for [s0, s0 + len) (live-shadow casters)
 import { VoxelGrid } from '../voxel/grid';
-import { meshChunkGreedy } from '../voxel/greedy';
-import { mergeMeshData } from '../voxel/merge';
+import { greedyRects } from '../voxel/greedy';
+import { rectMesh } from '../voxel/rects';
 import type { MeshData, MeshOpts } from '../voxel/mesh';
 import { corridorCarve, fillCorridor, fillScatter } from './corridor';
 import { lodOf, type CorridorCarve, type LodDef, type WorldDef } from './def';
@@ -89,13 +89,13 @@ export class TileBuilder {
     return out;
   }
 
-  /** Greedy-mesh the voxels passing `include` into one part (baked sun visibility when `baked` and the world has a sun). */
+  /** Greedy-mesh the voxels passing `include` into one part, held as rectangles (baked sun visibility when `baked` and the world has a sun). */
   private mesh(g: VoxelGrid, sz: number, baked: boolean, include: (v: number) => boolean, role: PartRole, out: TilePart[]) {
     const w = this.world, sun = baked ? this.sun : null;
     const pal = role === 'glow' ? w.palette.linear.map((x) => x * (w.glowIntensity ?? 2.2)) : w.palette.linear;
     const opts: MeshOpts = { palette: pal, greedy: true, remap: w.fold, flatAO: sz >= this.lod.flatAOFrom || role === 'glow', include,
       ...(sun ? { sunVis: (x: number, y: number, z: number) => sun.vis(x, y + sz, z, Math.max(2 * sz, 0.25), sz) } : {}) };
-    const m = mergeMeshData([...g.chunks.keys()].map((k) => meshChunkGreedy(g, k, opts)));
-    if (m) out.push({ role, voxel: sz, mesh: m });
+    const m = rectMesh(greedyRects(g, g.chunks.keys(), opts));
+    if (m.faces) out.push({ role, voxel: sz, mesh: m });
   }
 }

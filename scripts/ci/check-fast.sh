@@ -34,7 +34,8 @@ side() { # name, command...: runs in the background, quiet unless it fails
 side "typecheck" npm run -s typecheck
 side "generated media" scripts/ci/check-generated-media.sh
 side "build, Tower Defense assets and built previews" build
-side "cross-game invariants" npx vitest run src/games/invariants.test.ts src/games/insets.test.ts
+invariants=(src/games/invariants.test.ts src/games/insets.test.ts) # nearly every change reaches them, so they run here and not again below
+side "cross-game invariants" npx vitest run "${invariants[@]}"
 failed=0
 for i in "${!pids[@]}"; do
   if wait "${pids[$i]}"; then step "${names[$i]}: ok"
@@ -43,7 +44,7 @@ done
 [ "$failed" = 0 ] || exit 1
 
 step "tests reached from changes since $(git rev-parse --short "$BASE")" # (file filters would narrow --changed, so a run of its own)
-npx vitest run --changed "$BASE"
+npx vitest run --changed "$BASE" "${invariants[@]/#/--exclude=}"
 # (not if a file changed while it ran)
 if [ "$(content) ${key#* }" = "$key" ]; then { tail -n 19 "$passes" 2>/dev/null || true; echo "$key"; } >"$passes.new"; mv "$passes.new" "$passes"; fi
 printf '\n\033[32mcheck:fast passed in %ss\033[0m\n' "$((SECONDS - start))"

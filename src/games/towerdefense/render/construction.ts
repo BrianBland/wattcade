@@ -2,6 +2,7 @@
 import type { RowStat, TdSnapshot } from '../sim/types';
 import type { Box, TdLayout } from './layout';
 import { geoOf } from '../sim/level';
+import { effortFlourish, effortTint } from '../../../core/cooldown';
 import type { Hit } from './panels';
 import { TD, TOWER_TINT } from './theme';
 

@@ -1,7 +1,6 @@
 import type { GameModule } from '../../contracts';
 import { createPenroseSim } from './sim/sim';
 import type { PenroseSave } from './sim/types';
-import { drawCard } from './card';
 import { achievements } from './achievements';
 
 export const module: GameModule = {
@@ -13,7 +12,6 @@ export const module: GameModule = {
   snapshotFormat: 3, // 3: a hidden reflection road is marked by isReflection alone
   liveCheckpoint: 'on a holding loop',
   achievements,
-  drawCard,
   progressLine(save) {
     const s = save as Partial<PenroseSave> | undefined;
     const n = Array.isArray(s?.done) ? s.done.length : 0;

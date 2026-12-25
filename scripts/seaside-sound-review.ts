@@ -23,20 +23,16 @@ try {
   await page.goto(`${base}/dev/seaside-play.html?scene=title&speed=0`);
   for (const cue of ['title', 'bigOne', 'island', 'earth', 'liftoff']) {
     const b64 = await page.evaluate(async ([cue, secs]) => {
-      const score = await import('/src/games/seaside/render/musicScore.ts' as string), music = await import('/src/games/seaside/render/music.ts' as string);
+      const score = await import('/src/games/seaside/render/musicScore.ts' as string), music = await import('/src/games/seaside/render/music.ts' as string), wav = await import('/src/media/player/wav.ts' as string);
       const sr = 44100, c = new OfflineAudioContext(1, sr * (secs as number), sr), bus = c.createGain();
       bus.gain.setValueAtTime(0, 0); bus.gain.linearRampToValueAtTime(1, 3); bus.gain.setValueAtTime(1, (secs as number) - 4); bus.gain.linearRampToValueAtTime(0, (secs as number) - 0.1);
       bus.connect(c.destination);
       const spb = score.beatS(cue);
       for (let beat = 0, t = 0.1; t < (secs as number) - 1; beat++, t += spb) for (const n of score.cueNotes(cue, beat)) music.playNote(c, bus, n, t + (n.at ?? 0) * spb, spb);
-      const pcm = (await c.startRendering()).getChannelData(0), wav = new DataView(new ArrayBuffer(44 + pcm.length * 2));
-      const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) wav.setUint8(o + i, s.charCodeAt(i)); };
-      str(0, 'RIFF'); wav.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVEfmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true);
-      wav.setUint16(22, 1, true); wav.setUint32(24, sr, true); wav.setUint32(28, sr * 2, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
-      str(36, 'data'); wav.setUint32(40, pcm.length * 2, true);
+      const pcm = (await c.startRendering()).getChannelData(0);
       let peak = 0;
-      for (let i = 0; i < pcm.length; i++) { peak = Math.max(peak, Math.abs(pcm[i])); wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true); }
-      const bytes = new Uint8Array(wav.buffer); let bin = '';
+      for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+      const bytes = wav.encodeWav(pcm, sr); let bin = '';
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return { data: btoa(bin), peak };
     }, [cue, CUE_S] as const);

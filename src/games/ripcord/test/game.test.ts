@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, DataHub, runHeadless, testProfile } from '../../../core';
-import { InputHub, ScriptedInput } from '../../../input';
+import { createGameSession, DataHub, runHeadless, testProfile, TimelineInput, type InputSource } from '../../../core';
+import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import { createBuild, draw, teeth, sockets, resolve } from '../sim/build';
 import { SOUL_LIST as souls } from '../sim/souls';
@@ -55,7 +55,7 @@ describe('RIPCORD', () => {
           }
     expect(counts).toEqual([24, 144, 36, 48, 4]);
   });
-  function play(input = new InputHub(), seed = 7) {
+  function play(input: InputSource = new InputHub(), seed = 7) {
     const events: Array<{ type: string; data?: Record<string, unknown> }> = [];
     const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' }, simOpts: { minutes: 12 }, onEmit: (e) => events.push(e) });
     const state = () => session.sim.snapshot() as State;
@@ -68,8 +68,7 @@ describe('RIPCORD', () => {
   for (const [index, slot] of sockets.entries())
     for (const button of [slot.arrow, slot.face]) {
       it('rerolls only ' + slot.face + ' once when holding ' + button, () => {
-        const input = new InputHub();
-        input.setScript(new ScriptedInput([{ t: 49, press: button }]));
+        const input = new TimelineInput([{ t: 49, press: button }]);
         const { session, state, events } = play(input);
         session.step(48 * 30);
         const before = state().slots;
@@ -85,13 +84,10 @@ describe('RIPCORD', () => {
       });
     }
   it('keeps a capture as a wild chip: rerolls still work, the L paddle arms a free placement', () => {
-    const input = new InputHub();
-    input.setScript(
-      new ScriptedInput([
-        { t: 302.8, paddleL: -1 },
-        { t: 303.2, paddleL: 0 },
-      ]),
-    );
+    const input = new TimelineInput([
+      { t: 302.8, paddleL: -1 },
+      { t: 303.2, paddleL: 0 },
+    ]);
     const { session, state, tap } = play(input);
     session.step(302 * 30);
     const { capture, slots, reserves } = state();
@@ -137,15 +133,12 @@ describe('RIPCORD', () => {
     session.finish();
   });
   it('sacrifices once on a held paddle and keeps draft input separate', () => {
-    const input = new InputHub();
-    input.setScript(
-      new ScriptedInput([
-        { t: 61, paddleR: 1 },
-        { t: 110, paddleR: 0 },
-        { t: 188, paddleR: 0.9 },
-        { t: 189, paddleR: 0 },
-      ]),
-    );
+    const input = new TimelineInput([
+      { t: 61, paddleR: 1 },
+      { t: 110, paddleR: 0 },
+      { t: 188, paddleR: 0.9 },
+      { t: 189, paddleR: 0 },
+    ]);
     const { session: s, state, tap } = play(input);
     s.step(60 * 30);
     expect(state().ready).toBe(true);

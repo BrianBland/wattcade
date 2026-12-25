@@ -11,7 +11,7 @@ import { newRoute, holdRoute, commandMove, movePending, missDistance, routeX, la
 import { createWeave } from './weave';
 import { createSegmenter, gradeSegment, isOpenBiome, type Segment } from './segments';
 import { WorldRoute, planTurns, toLocal, toWorld } from './route';
-import { mulberry } from './rng';
+import { makeRng as mulberry } from '../../../core/rng';
 import type { ArcView, BeamView, CraftId, EnemyView, RailView, ShellView, SfSnapshot, ShotView, BoltView, FxView, LaserView } from './types';
 const SHIP_Y = 84;
 /** Tempo Striker on gears (no ERG): power band [floor, ceiling] as FTP fractions per drive level. */

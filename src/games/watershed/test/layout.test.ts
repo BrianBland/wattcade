@@ -4,7 +4,8 @@ import { cloudAltitude, layout, menuBox } from '../render/layout';
 import { cameraMotionOffsets, fitOverhead, overheadPitch, project, valleyOutline } from '../render/camFit';
 import { rpmLine } from '../render/hud';
 import { Forest } from '../render/scenery';
-import { createGameSession, motionScale, NullInput, testProfile } from '../../../core';
+import { createGameSession, NullInput, testProfile } from '../../../core';
+import { motionScale } from '../../../core/feel';
 import { module } from '../index';
 import type { WatershedSnapshot } from '../sim/sim';
 

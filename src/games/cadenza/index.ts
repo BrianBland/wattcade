@@ -1,7 +1,7 @@
 import type { GameModule } from '../../contracts';
 import { achievements } from './achievements';
 import { createCadenzaSim, type CadenzaOpts } from './sim/sim';
-import { drawCard, mediaPreview, progressLine } from './card';
+import { mediaPreview, progressLine } from './card';
 
 export const module: GameModule = {
   achievements,
@@ -9,7 +9,7 @@ export const module: GameModule = {
   accent: '#ff2bd6',
   title: 'Cadenza',
   blurb: 'Ride your music. Builds climb, drops dive into sprints; steer through the beat and keep your shield up with your legs.',
-  progressLine, drawCard, mediaPreview,
+  progressLine, mediaPreview,
   tags: ['intervals', 'sprint'],
   requires: { media: ['pcm'] },
   chrome: {

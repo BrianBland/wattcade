@@ -33,6 +33,7 @@ describe('Spin-Fu calibrated resistance model', () => {
 
     expect(canObserve(lvl, rpm, trueFtp, 1.0)).toBe(false);
     expect(canObserve(lvl, rpm, trueFtp, 5.0)).toBe(true);
+    expect(canObserve(lvl, 30, trueFtp, 5.0)).toBe(false);
 
     for (let i = 0; i < 90; i++) {
       k = observeK(k, k0, lvl, rpm, trueFtp, 1, DEFAULT_CALIB);

@@ -6,17 +6,8 @@ import { deflateSync } from 'node:zlib';
 import { createGameSession, NullInput, testProfile } from '../src/core';
 import { module as watershed } from '../src/games/watershed';
 import type { WatershedSnapshot } from '../src/games/watershed/sim/sim';
+import { args } from './args';
 import { SEA } from '../src/games/watershed/sim/terrain';
-
-function args(argv: string[]): Record<string, string | true> {
-  const out: Record<string, string | true> = {};
-  for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith('--')) continue;
-    const k = argv[i].slice(2), v = argv[i + 1];
-    if (v === undefined || v.startsWith('--')) out[k] = true; else { out[k] = v; i++; }
-  }
-  return out;
-}
 
 const CRC = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
 function crc32(b: Uint8Array): number { let c = -1; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }
@@ -33,7 +24,7 @@ function png(w: number, h: number, rgb: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-export function renderSnap(s: WatershedSnapshot, S = 4): { w: number; h: number; rgb: Uint8Array } {
+function renderSnap(s: WatershedSnapshot, S = 4): { w: number; h: number; rgb: Uint8Array } {
   const { nx, ny, h, h0, hard, w } = s;
   const W = ny * S, H = nx * S * 2 + 4;
   const rgb = new Uint8Array(W * H * 3);

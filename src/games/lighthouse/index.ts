@@ -1,7 +1,7 @@
 import type { GameModule } from '../../contracts';
 import { achievements } from './achievements';
 import { createLighthouseSim, type SimOpts } from './sim/sim';
-import { drawCard, progressLine } from './card';
+import { progressLine } from './card';
 
 export const module: GameModule = {
   achievements,
@@ -9,7 +9,7 @@ export const module: GameModule = {
   accent: '#ffd23b',
   title: "Keeper's Light",
   blurb: 'Hold Zone 2 to keep the lamp bright, guide ships home, and watch your island town bloom. Survive the storms.',
-  progressLine, drawCard,
+  progressLine,
   tags: ['zone2', 'intervals'],
   createSim(ctx, opts) {
     return createLighthouseSim(ctx, opts as SimOpts | undefined);

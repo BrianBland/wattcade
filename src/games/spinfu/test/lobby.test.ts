@@ -1,8 +1,8 @@
 // Backstage lobby (PROMOTION.md §7 item 7): the show opens on the Studio Wall and starts when the rider pedals.
 import { describe, expect, it } from 'vitest';
 import type { Profile, TrainerCommand } from '../../../contracts';
-import { createGameSession, testProfile } from '../../../core';
-import { InputHub, ScriptedInput } from '../../../input';
+import { createGameSession, testProfile, TimelineInput, type InputSource } from '../../../core';
+import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
 import type { SpinFuCheckpoint, SpinFuSave, SpinFuSnapshot } from '../sim/types';
 
@@ -15,7 +15,7 @@ function profileWith(save?: SpinFuSave): Profile {
   const p = testProfile();
   return save ? { ...p, gameData: { ...p.gameData, spinfu: save } } : p;
 }
-function session(script: string | null, opts: { profile?: Profile; input?: InputHub; simOpts?: Record<string, unknown>; seed?: number } = {}) {
+function session(script: string | null, opts: { profile?: Profile; input?: InputSource; simOpts?: Record<string, unknown>; seed?: number } = {}) {
   return createGameSession({
     game: spinfu, profile: opts.profile ?? profileWith(veteran), input: opts.input ?? new InputHub(),
     fake: script ? { script } : {}, seed: opts.seed ?? 5, simOpts: opts.simOpts,
@@ -82,11 +82,9 @@ describe('Spin-Fu backstage lobby', () => {
   });
 
   it('A starts the show at once (the touch / controller Start show button)', () => {
-    const input = new InputHub();
-    const s = session('idle', { input });
+    const s = session('idle', { input: new TimelineInput([{ t: 1, press: 'a' }, { t: 1.2, release: 'a' }]) });
     s.step(30);
     expect(s.sim.inMenu?.()).toBe(true);
-    input.setScript(new ScriptedInput([{ t: 0, press: 'a' }, { t: 0.2, release: 'a' }]));
     s.step(3);
     expect(s.sim.inMenu?.()).toBe(false);
     expect(snap(s).phase).toBe('intro');

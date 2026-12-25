@@ -2,7 +2,6 @@ import type { GameModule } from '../../contracts';
 import type { SummaryDisplay } from '../../shell/summaryDisplay';
 import { createRipcord } from './sim/lobby';
 import { progressLine } from './sim/meta';
-import { drawCard } from './card';
 
 // The summary key keeps its old id (goldens, achievements); the rider reads the boss's cyber-metal name.
 const summaryDisplay: SummaryDisplay = { archbishop: { label: 'War Temple' }, ending: { label: "Temple's fate" } };
@@ -22,7 +21,6 @@ export const module: GameModule & { summaryDisplay: SummaryDisplay } = {
   blurb:
     "Ride 20, 32 or 45 minutes through the dead god's city, pay each district's toll, then topple the War Temple. Each button rerolls its matching soul. Keep the hand for repeated attacks or squeeze the right paddle to sacrifice all four for a finisher.",
   createSim: createRipcord,
-  drawCard,
   async loadRenderer() {
     const { Renderer } = await import('./render/renderer');
     return new Renderer();

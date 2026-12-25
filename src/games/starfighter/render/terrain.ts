@@ -1,5 +1,5 @@
 /** Pure, seeded terrain parameters shared by the ground shader and the instanced scenery (unit-tested). */
-import { mulberry } from '../sim/rng';
+import { makeRng as mulberry } from '../../../core/rng';
 export { mulberry };
 export interface BiomeParams { seed: number; u: [number, number, number, number]; a: number; highway: boolean; highwayX: number }
 /**

@@ -55,7 +55,7 @@ export function curveProfile(): Profile {
   return { ...p, power: { v: 1, bests, rides: 10, lastRideAt: 0 } };
 }
 
-export type RideResult = {
+type RideResult = {
   seed: number;
   gates: number;
   max: number;

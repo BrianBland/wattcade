@@ -1,5 +1,6 @@
 // Keeper's Light sim. Pure logic: no DOM, no three. Deterministic (ctx.rng / ctx.clock only).
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
+import { makeRng } from '../../../core/rng';
 import { personalFtp, powerCurve } from '../../../progression/powerProfile';
 import { HARBOUR, PLOTS, PLOT_COUNT, type DistrictId } from './layout';
 import {
@@ -137,8 +138,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   let festivalsHeld = saved?.festivals ?? FESTIVALS.filter((f) => meadow >= f.at).length;
   let festival: { n: number; name: string; at: number; until: number } | null = null;
   // cosmetic weather has its own seeded stream so it never shifts gameplay randomness (storms, ships)
-  let wseed = (rides * 2654435761 + 12345) >>> 0;
-  const wrng = () => { wseed = (wseed + 0x6d2b79f5) >>> 0; let z = wseed; z = Math.imul(z ^ (z >>> 15), z | 1); z ^= z + Math.imul(z ^ (z >>> 7), z | 61); return ((z ^ (z >>> 14)) >>> 0) / 4294967296; };
+  const wrng = makeRng(rides * 2654435761 + 12345);
   let weather: Weather = pickWeather(season, wrng()), prevWeather: Weather = weather, weatherAt = -999;
   let weatherIn = weatherMinS() + wrng() * Math.max(0, weatherMaxS() - weatherMinS());
   let shipsSinceVisitor = 0;

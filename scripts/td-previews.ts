@@ -20,7 +20,7 @@ function previewInputs() {
   return [...inputs, resolve('scripts/td-previews.ts'), resolve('package-lock.json')];
 }
 
-export function previewKey() {
+function previewKey() {
   const hash = createHash('sha256');
   for (const path of previewInputs()) {
     hash.update(relative(process.cwd(), path)).update('\0').update(readFileSync(path)).update('\0');

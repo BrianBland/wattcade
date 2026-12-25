@@ -2,23 +2,12 @@
 // Sweeps 50+ seeds, erratic cadence/power profiles, ERG-only fallback, and 20-minute endurance
 // asserting zero NaN/Infinity, bounded arrays, strict liveness, safe resistance bounds, and zero floating weapons.
 import { describe, expect, it } from 'vitest';
-import { createGameSession, DataHub, testProfile } from '../../../core';
+import { createGameSession, DataHub, makeRng, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
 import { createDirectorState, pickNextWave } from '../sim/director';
 import { ROSTER } from '../sim/roster';
 import type { SpinFuSnapshot } from '../sim/types';
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function assertSnapshotInvariants(snap: SpinFuSnapshot): void {
   // 1. Finite numeric state — zero NaN / Infinity anywhere in top-level & sub-objects
@@ -97,7 +86,7 @@ describe('Spin-Fu property-based & fuzz invariants (P2)', () => {
     const seenPairings = new Set<string>();
 
     for (let seed = 1; seed <= 80; seed++) {
-      const rng = mulberry32(seed * 9973);
+      const rng = makeRng(seed * 9973);
       const dir = createDirectorState();
       let prevId = '';
       for (let wave = 0; wave < 16; wave++) {

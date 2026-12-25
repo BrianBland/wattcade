@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeRng as mulberry } from '../../../core/rng';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 /**
  * Flagships: five distinct capital ships built from extruded hull plates, lathed/cylindrical machinery, greebles,
@@ -382,4 +383,3 @@ export function updateFlagship(g: THREE.Object3D, t: number, damage: number) {
   for (const u of g.userData.damage as Array<{ value: number }>) u.value = damage;
   for (const c of g.children) { if (c.name === 'spin') c.rotation.y = t * 0.55; else if (c.name === 'spinR') c.rotation.y = -t * 0.3; }
 }
-function mulberry(a: number) { return () => { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

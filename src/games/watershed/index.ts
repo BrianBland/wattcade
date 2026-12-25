@@ -1,7 +1,7 @@
 import type { GameModule } from '../../contracts';
 import { achievements } from './achievements';
 import { createWatershedSim, type WatershedOpts } from './sim/sim';
-import { drawCard, progressLine } from './card';
+import { progressLine } from './card';
 
 export const module: GameModule = {
   achievements,
@@ -9,7 +9,7 @@ export const module: GameModule = {
   accent: '#2de2a6',
   title: 'Watershed',
   blurb: 'You are the river. ERG sets how much water you are; your cadence decides if it carves gorges or races silt to the sea.',
-  progressLine, drawCard,
+  progressLine,
   tags: ['erg', 'intervals'],
   requires: { erg: true },
   chrome: {

@@ -129,7 +129,7 @@ Games never talk to devices. They read `ctx.bike()` and `ctx.input()`, and set *
 ## Make a new game
 
 1. **Copy a folder:** `cp -r src/games/towerdefense src/games/mygame` (2D Canvas), or start from `lighthouse` for Three.js.
-2. **Implement `GameModule`** in `index.ts`: `id`, `title`, `blurb`, `tags`, `createSim(ctx, opts)`, and `loadRenderer()`, which must use dynamic `import()`. Optional: `requires: { erg: true }` if the game can't run without ERG (the arcade then blocks it on a trainer that lacks ERG), `progressLine` for the arcade card, and `drawCard` (Canvas 2D art the card falls back to until the game has a recorded clip).
+2. **Implement `GameModule`** in `index.ts`: `id`, `title`, `blurb`, `tags`, `createSim(ctx, opts)`, and `loadRenderer()`, which must use dynamic `import()`. Optional: `requires: { erg: true }` if the game can't run without ERG (the arcade then blocks it on a trainer that lacks ERG) and `progressLine` for the arcade card.
 3. **Keep `sim/` pure:**
    - No DOM, `three`, Preact or `Math.random`/`Date.now`.
    - Use `ctx.rng()` and the `dt` passed to `update`.
@@ -141,7 +141,7 @@ Games never talk to devices. They read `ctx.bike()` and `ctx.input()`, and set *
    - `ctx.save(data)` / `ctx.load()` persist per-profile game data.
 6. **Scenarios:** in `scenarios.ts`, export `scenarios = [{ name, script, minutes, seed, simOpts, assert(summary, stats, run) }]`. Then `npm run sim:all` checks your balance headlessly, and an `autopilot` flag in `simOpts` lets the sim steer itself.
 7. **Register** the module in `src/games/registry.ts` (its position there is the picker's tie-break order).
-8. **Card clip:** add a shot to `CARD_SHOTS` in `src/shell/cards/shots.ts` (script, how far to fast-forward, crop); `shots.test.ts` checks every arcade game has one. The deploy workflow records the clip (and re-records it whenever the game's code changes, keyed by `scripts/cards-key.ts`); `npm run capture:cards -- --only mygame` records it locally. Without a clip the card shows `drawCard`.
+8. **Card clip:** add a shot to `CARD_SHOTS` in `src/shell/cards/shots.ts` (script, how far to fast-forward, crop); `shots.test.ts` checks every arcade game has one. The deploy workflow records the clip (and re-records it whenever the game's code changes, keyed by `scripts/cards-key.ts`); `npm run capture:cards -- --only mygame` records it locally. Without a clip the card shows a plain gradient in the game's accent colour.
 
 ## Cadenza online music
 

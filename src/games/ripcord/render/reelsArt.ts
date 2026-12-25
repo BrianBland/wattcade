@@ -18,7 +18,7 @@ export const IRON = ['#07090d', '#0d1117', '#151b24', '#1f2733', '#2c3746', '#3f
 export const STEEL = ['#1a1f27', '#38414f', '#7b8798', '#c3ccd8', '#eef2f7'] as const;
 /** Hazard yellow: warnings, the toll, the paddle prompt (never a soul). */
 export const HAZARD = '#ffc21a';
-/** Controller face-button colours (shell padModel.FACE_COLOR), by socket Y, Z, A, B. */
+/** Controller face-button colours (ui/tokens UI.controller), by socket Y, Z, A, B. */
 export const BUTTON = ['#23aee0', '#f0602e', '#3cc062', '#e23ca4'] as const;
 
 export { mix };

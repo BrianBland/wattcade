@@ -14,6 +14,7 @@ function booth() {
     sampleRate: 48000,
     createBuffer: () => ({ getChannelData: () => new Float32Array(0) }),
     createGain: () => ({ gain: { value: 0, setTargetAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() }),
+    createDynamicsCompressor: () => ({ threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect: vi.fn() }),
     createBufferSource: vi.fn(source),
     decodeAudioData: vi.fn(async () => ({})),
   };

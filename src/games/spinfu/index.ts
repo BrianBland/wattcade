@@ -2,7 +2,6 @@ import type { GameModule } from '../../contracts';
 import type { GameDetail } from '../../shell/gameDetail';
 import type { SummaryDisplay } from '../../shell/summaryDisplay';
 import { achievements, AQUARIUM } from './achievements';
-import { drawCard } from './card';
 import { ROSTER } from './sim/roster';
 import { createSpinFuSim } from './sim/sim';
 import type { SpinFuOpts, SpinFuSave } from './sim/types';
@@ -62,7 +61,6 @@ export const module: GameModule & { summaryDisplay: SummaryDisplay; detail: Game
   },
   liveCheckpoint: 'between waves',
   achievements,
-  drawCard,
   progressLine(raw) {
     const s = raw as Partial<SpinFuSave> | undefined;
     if (!s?.bestWaves && !s?.bestScore) return null;

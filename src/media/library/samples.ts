@@ -3,7 +3,7 @@
  * the library like the rider's own files. Picked for variety (tempo, genre) and licences that allow this use;
  * every one needs attribution, which the picker and title cards show.
  */
-export interface SampleTrack {
+interface SampleTrack {
   key: string; title: string; artist: string; album: string; genre: string;
   item: string; file: string;   // archive.org item id and file path
   sizeMb: number;
@@ -29,6 +29,6 @@ export const SAMPLE_TRACKS: SampleTrack[] = [
 ];
 
 export const sampleUrl = (s: SampleTrack) => `https://archive.org/download/${s.item}/${s.file.split('/').map(encodeURIComponent).join('/')}`;
-export const samplePage = (s: SampleTrack) => `https://archive.org/details/${s.item}`;
+const samplePage = (s: SampleTrack) => `https://archive.org/details/${s.item}`;
 export const sampleId = (s: SampleTrack) => `sample:${s.key}`;
 export const sampleCredit = (s: SampleTrack) => ({ text: `“${s.title}” by ${s.artist} · ${s.license.name} · via archive.org`, url: samplePage(s) });

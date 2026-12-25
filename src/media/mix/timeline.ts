@@ -1,8 +1,7 @@
 import type { MediaOnset, MediaSection, MediaTimeline } from '../../contracts';
+import { round3 as r3 } from '../analysis/util';
 import { CURVE_HZ } from '../types';
 import { autoAt, progTime, songTime, type MixItem, type MixPlan } from './plan';
-
-const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 function sampleCurve(curve: number[], durationS: number, s: number): number {
   if (!curve.length || s < 0 || s > durationS) return 0;

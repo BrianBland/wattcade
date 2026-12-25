@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { autoAt, KILL_DB, matchRate, planMix, progTime, rateAt, songTime, type Seg } from '../mix/plan';
 import { buildTimeline } from '../mix/timeline';
 import { synthQueue, synthScores, synthItem } from '../synth/queue';
-import { ProgramSync, SmoothedPosition } from '../clock';
+import { ProgramSync } from '../clock';
 
 describe('program↔song mapping', () => {
   const segs: Seg[] = [
@@ -125,18 +125,5 @@ describe('ProgramSync', () => {
     const s = new ProgramSync(); let audio = 0, sim = -0.3;
     for (let i = 0; i < 60 * 60; i++) { const dt = 1 / 60; audio += dt; sim += dt * s.update(audio, sim, true); }
     expect(Math.abs(s.errS)).toBeLessThan(0.01);
-  });
-});
-
-describe('SmoothedPosition', () => {
-  it('turns a steppy clock into a smooth one', () => {
-    const sp = new SmoothedPosition();
-    let worst = 0;
-    for (let i = 0; i < 600; i++) {
-      const fine = i / 120, coarse = Math.floor(fine / 0.25) * 0.25; // 250 ms steps
-      const v = sp.update(coarse, fine, 1, true);
-      if (i > 60) worst = Math.max(worst, Math.abs(v - fine));
-    }
-    expect(worst).toBeLessThan(0.3);
   });
 });

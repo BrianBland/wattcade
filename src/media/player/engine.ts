@@ -18,13 +18,13 @@ import { bandLevels, buildBandSplit, type BandSplit } from './bandSplit';
  * Deck: source → low shelf → peaking mid → high shelf → gain → master; echo send from the EQ into a feedback delay.
  * Master → game FX (band split, gentle lowpass) → out. FX are bypassed (flat) unless a game sets them.
  */
-export interface EngineOpts {
+interface EngineOpts {
   resolveUrl(id: string): Promise<string>;
   ctx?: AudioContext;
   /** Extra output-latency calibration in seconds (Settings). */
   latencyS?: () => number;
 }
-export type EngineState = 'idle' | 'starting' | 'playing' | 'paused' | 'buffering' | 'ended';
+type EngineState = 'idle' | 'starting' | 'playing' | 'paused' | 'buffering' | 'ended';
 
 const PRELOAD_S = 40, LOOKAHEAD_S = 1.5, TICK_MS = 100;
 
@@ -86,7 +86,7 @@ function apply(param: AudioParam, evs: ParamEvent[]) {
 export class MixEngine {
   readonly ctx: AudioContext;
   private master: GainNode;
-  private fx: { lp: BiquadFilterNode; split: BandSplit } | null = null;
+  private fx!: { lp: BiquadFilterNode; split: BandSplit };
   private fxDegrade = 0; private fxBands = '1.000,1.000,1.000';
   private decks: Deck[] = [];
   private plan: MixPlan | null = null;
@@ -106,10 +106,9 @@ export class MixEngine {
   stats = { decodes: 0, lateStarts: 0, starts: 0 };
 
   constructor(private o: EngineOpts) {
-    const Ctx: typeof AudioContext = (globalThis as any).AudioContext ?? (globalThis as any).webkitAudioContext;
-    this.ctx = o.ctx ?? new Ctx({ latencyHint: 'playback' });
+    this.ctx = o.ctx ?? new AudioContext({ latencyHint: 'playback' });
     this.master = this.ctx.createGain();
-    this.master.connect(this.buildFx() ?? this.ctx.destination);
+    this.master.connect(this.buildFx());
     for (let i = 0; i < 3; i++) this.decks.push(new Deck(this.ctx, this.master));
   }
 
@@ -138,7 +137,6 @@ export class MixEngine {
    *  the low / mid / high band out (a game's band meters); absent = all full. */
   setFx(o: { degrade: number; bands?: readonly [number, number, number] }): void {
     const fx = this.fx;
-    if (!fx) return;
     const now = this.ctx.currentTime, levels = bandLevels(o.bands), key = levels.map((l) => l.toFixed(3)).join();
     if (key !== this.fxBands) { this.fxBands = key; fx.split.setLevels(levels, now); }
     const d = Number.isFinite(o.degrade) ? Math.max(0, Math.min(1, o.degrade)) : 0;
@@ -146,9 +144,8 @@ export class MixEngine {
     this.fxDegrade = d;
     fx.lp.frequency.setTargetAtTime(20000 * Math.pow(3000 / 20000, d), now, 0.08);
   }
-  private buildFx(): AudioNode | null {
+  private buildFx(): AudioNode {
     const c = this.ctx;
-    if (typeof c.createBiquadFilter !== 'function') return null;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 20000; lp.Q.value = 0.7;
     lp.connect(c.destination);
     const split = buildBandSplit(c, lp);
@@ -224,10 +221,7 @@ export class MixEngine {
       p = (async () => {
         const url = await this.o.resolveUrl(e.id);
         const data = await (await fetch(url)).arrayBuffer();
-        const buf = await new Promise<AudioBuffer>((res, rej) => {
-          const r = this.ctx.decodeAudioData(data, res, (err) => rej(err ?? new Error('could not decode')));
-          if (r && typeof (r as Promise<AudioBuffer>).then === 'function') (r as Promise<AudioBuffer>).then(res, rej);
-        });
+        const buf = await this.ctx.decodeAudioData(data);
         if (gen === this.gen) { this.buffers.set(e.index, buf); this.stats.decodes++; }
       })().finally(() => this.loading.delete(e.index));
       this.loading.set(e.index, p);

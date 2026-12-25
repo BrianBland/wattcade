@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { writeFile, access } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { extractRange, extractAudio, mapTrack, search, trackUrl, type RunExtractor } from './service';
+import { extractRange, mapTrack, search, trackUrl, type RunExtractor } from './service';
 
 const id = 'BaW_jenozKc';
 describe('audio resolver', () => {
@@ -23,20 +23,6 @@ describe('audio resolver', () => {
     expect(calls[0].at(-1)).toBe('ytsearch10:song; $(echo nope)');
     expect(calls[0].at(-2)).toBe('--');
     await expect(search('soundcloud', `https://youtu.be/${id}`, run)).rejects.toThrow('matching');
-  });
-  it('returns MP3 and cleans temporary files on success and failure', async () => {
-    let dir = '';
-    const run: RunExtractor = async (args) => {
-      dir = dirname(args[args.indexOf('-o') + 1]);
-      expect(args).toContain('--max-filesize'); expect(args).toContain('--match-filters');
-      await writeFile(join(dir, 'track.mp3'), Buffer.from('test MP3')); return '';
-    };
-    expect((await extractAudio(`https://youtu.be/${id}`, run)).toString()).toBe('test MP3');
-    await expect(access(dir)).rejects.toThrow();
-    await expect(extractAudio(`https://youtu.be/${id}`, async (args) => {
-      dir = dirname(args[args.indexOf('-o') + 1]); throw new Error('source unavailable');
-    })).rejects.toThrow('source unavailable');
-    await expect(access(dir)).rejects.toThrow();
   });
 });
 

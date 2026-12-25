@@ -1,7 +1,7 @@
 import type { QueueMode } from '../../media';
 
 /** Controller focus in the media picker: a tab row, the song list, and the queue column (pure, tested). */
-export type Zone = 'tabs' | 'list' | 'queue';
+type Zone = 'tabs' | 'list' | 'queue';
 export interface PickerFocus { zone: Zone; tab: number; list: number; queue: number }
 /** Queue rows: 0 = play-mode chooser, 1..n = songs, n + 1 = Start. */
 export const queueRows = (songs: number) => songs + 2;
@@ -33,9 +33,9 @@ export const MODES: ReadonlyArray<{ value: QueueMode; label: string; hint: strin
   { value: 'continuous', label: 'Continuous', hint: 'Back to back, no gaps (albums)' },
   { value: 'crossfade', label: 'Crossfade', hint: 'Smooth fade between songs' },
 ];
-export const nextMode = (m: QueueMode, dir: 1 | -1 = 1): QueueMode => {
+export const nextMode = (m: QueueMode): QueueMode => {
   const i = MODES.findIndex((x) => x.value === m);
-  return MODES[(i + dir + MODES.length) % MODES.length].value;
+  return MODES[(i + 1) % MODES.length].value;
 };
 
 export function moveItem<T>(xs: readonly T[], i: number, dir: -1 | 1): T[] {
@@ -56,11 +56,6 @@ export const SECTION_COLORS: Record<string, string> = {
   intro: '#5b8cff', verse: '#2de2a6', build: '#ffb020', drop: '#ff2bd6', break: '#7a5cff', outro: '#3f6bd8',
 };
 
-export function fmtTime(s: number): string {
-  const m = Math.floor(s / 60), r = Math.floor(s % 60);
-  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
-}
-
 /** Songs with local, analyzed audio can be auditioned; online/unanalyzed songs cannot. */
 export const canPreview = (m: { status: string; sourceUrl?: string } | undefined): boolean => !!m && m.status === 'ready' && !m.sourceUrl;
 
@@ -68,10 +63,9 @@ export type PreviewTrigger = 'hover' | 'press' | 'focus';
 /** Hover/press/focus intent → debounced preview start, immediate stop on leave (pure; timers injectable). */
 export function previewIntent(o: {
   start: (id: string) => void; stop: () => void;
-  delays?: Partial<Record<PreviewTrigger, number>>;
   setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void;
 }) {
-  const delays: Record<PreviewTrigger, number> = { hover: 350, press: 250, focus: 600, ...o.delays };
+  const delays: Record<PreviewTrigger, number> = { hover: 350, press: 250, focus: 600 };
   const setT = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms)), clearT = o.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   let pending: { id: string; h: unknown } | null = null, playing: string | null = null;
   const cancel = () => { if (pending) { clearT(pending.h); pending = null; } };
@@ -94,7 +88,6 @@ export function previewIntent(o: {
     get playing() { return playing; }, get pending() { return pending?.id ?? null; },
   };
 }
-export type PreviewIntent = ReturnType<typeof previewIntent>;
 
 /** A queue/library removal that can still be undone. */
 export interface PendingRemoval { kind: 'queue' | 'library'; id: string; title: string; queueBefore: string[] }

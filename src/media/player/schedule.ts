@@ -6,7 +6,7 @@ import { autoAt, rateAt, songTime, type Auto, type PlanEntry } from '../mix/plan
  * segments are linear rate ramps in program time — exactly what linearRampToValueAtTime does.
  */
 export interface ParamEvent { t: number; v: number; ramp: boolean }
-export interface DeckSchedule {
+interface DeckSchedule {
   when: number;        // context time to start the source
   offset: number;      // song time to start from
   stopAt: number;      // context time to stop it

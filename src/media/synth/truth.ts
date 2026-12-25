@@ -1,4 +1,5 @@
 import type { MediaOnset, MediaSection } from '../../contracts';
+import { round3 as r3 } from '../analysis/util';
 import { ANALYSIS_VERSION, CURVE_HZ, type SongAnalysis } from '../types';
 import { findPhrases } from '../analysis/structure';
 import { barS, beatS, scoreBars, scoreDuration, scoreNotes, type SynthScore } from './score';
@@ -6,10 +7,9 @@ import { barS, beatS, scoreBars, scoreDuration, scoreNotes, type SynthScore } fr
 const NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const CAM_MAJOR = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1];
 const CAM_MINOR = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
-const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /** Section spans (seconds) of a score; the first starts at 0 and the last runs to the end of the file. */
-export function scoreSections(s: SynthScore): MediaSection[] {
+function scoreSections(s: SynthScore): MediaSection[] {
   const out: MediaSection[] = [];
   let bar = 0;
   const dur = scoreDuration(s);

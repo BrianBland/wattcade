@@ -1,13 +1,13 @@
 import { MAX_STREAM_DURATION_S } from '../../src/media/online/limits';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export type Provider = 'youtube' | 'soundcloud';
-export interface OnlineTrack { id: string; source: Provider; title: string; artist: string; durationS: number; pageUrl: string }
-const MAX_DURATION = 1800, MAX_BYTES = 64 * 1024 * 1024;
+interface OnlineTrack { id: string; source: Provider; title: string; artist: string; durationS: number; pageUrl: string }
+const MAX_BYTES = 64 * 1024 * 1024;
 
 /** Accept individual public track pages only; never arbitrary fetch destinations. */
 export function trackUrl(value: string): { provider: Provider; url: string } {
@@ -27,7 +27,7 @@ export function trackUrl(value: string): { provider: Provider; url: string } {
   throw new Error('Only individual YouTube and SoundCloud track links are supported.');
 }
 
-export type TrackProblem = 'invalid' | 'live' | 'drm' | 'missing-duration' | 'too-long';
+type TrackProblem = 'invalid' | 'live' | 'drm' | 'missing-duration' | 'too-long';
 const pageUrl = (t: Record<string, any>, provider: Provider) => provider === 'youtube' ? `https://www.youtube.com/watch?v=${t.id}` : t.webpage_url ?? t.url;
 export function trackProblem(t: unknown, provider: Provider): TrackProblem | null {
   if (!t || typeof t !== 'object') return 'invalid';
@@ -56,7 +56,7 @@ export function mapTrack(t: Record<string, any>, provider: Provider): OnlineTrac
 
 export type RunExtractor = (args: string[], timeoutMs: number, signal?: AbortSignal) => Promise<string>;
 const exec = promisify(execFile);
-export const runExtractor: RunExtractor = async (args, timeout, signal) => {
+const runExtractor: RunExtractor = async (args, timeout, signal) => {
   try {
     const result = await exec(process.env.YT_DLP_BIN ?? 'yt-dlp', args, { timeout, signal, maxBuffer: 8 * 1024 * 1024 });
     return result.stdout;
@@ -67,7 +67,7 @@ export const runExtractor: RunExtractor = async (args, timeout, signal) => {
   }
 };
 
-export const COMMON = ['--js-runtimes', 'node', '--no-plugin-dirs', '--ignore-config', '--no-warnings', '--no-playlist', '--socket-timeout', '20', '--retries', '1', '--no-progress'];
+const COMMON = ['--js-runtimes', 'node', '--no-plugin-dirs', '--ignore-config', '--no-warnings', '--no-playlist', '--socket-timeout', '20', '--retries', '1', '--no-progress'];
 export async function search(provider: Provider, query: string, run = runExtractor): Promise<OnlineTrack[]> {
   if (!['youtube', 'soundcloud'].includes(provider)) throw new Error('Unknown music source.');
   if (!query.trim() || query.length > 300) throw new Error('Enter a search or track URL (up to 300 characters).');
@@ -91,21 +91,6 @@ export async function search(provider: Provider, query: string, run = runExtract
     throw new Error(`No playable tracks among ${tracks.length} search results. ${details}. Try an individual song or another search.`);
   }
   return playable;
-}
-
-export async function extractAudio(value: string, run = runExtractor): Promise<Buffer> {
-  const { url } = trackUrl(value);
-  const dir = await mkdtemp(join(tmpdir(), 'cadenza-audio-'));
-  try {
-    await run([...COMMON, '--max-filesize', String(MAX_BYTES), '--match-filters', `duration <= ${MAX_DURATION} & !is_live`,
-      '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '192K',
-      '-o', join(dir, 'track.%(ext)s'), '--', url], 180000);
-    const files = await readdir(dir);
-    if (!files.includes('track.mp3')) throw new Error('No audio produced. Live streams and tracks over 30 minutes are unsupported.');
-    const audio = await readFile(join(dir, 'track.mp3'));
-    if (!audio.length || audio.length > MAX_BYTES) throw new Error('Extracted audio exceeds the 64 MB limit.');
-    return audio;
-  } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
 /** Download only the requested window; yt-dlp delegates range cutting to native ffmpeg. */

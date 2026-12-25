@@ -5,41 +5,20 @@
  *   sim ahead (or audio stalled / paused) → 0 (hold),
  *   sim far behind → `catchUp` (fast-forward).
  */
-export interface SyncOpts { gain?: number; maxTrim?: number; holdAheadS?: number; catchUpS?: number; catchUp?: number }
+const GAIN = 0.5, MAX_TRIM = 0.02, HOLD_AHEAD_S = 0.25, CATCH_UP_S = 0.5, CATCH_UP = 4;
 
 export class ProgramSync {
-  readonly gain: number; readonly maxTrim: number; readonly holdAheadS: number; readonly catchUpS: number; readonly catchUp: number;
   /** Last error (audio − sim), seconds; for the debug overlay. */
   errS = 0;
   trim = 1;
-  constructor(o: SyncOpts = {}) {
-    this.gain = o.gain ?? 0.5; this.maxTrim = o.maxTrim ?? 0.02;
-    this.holdAheadS = o.holdAheadS ?? 0.25; this.catchUpS = o.catchUpS ?? 0.5; this.catchUp = o.catchUp ?? 4;
-  }
 
   update(audioPosS: number | null, simPosS: number, playing: boolean): number {
     if (!playing || audioPosS === null) { this.trim = 0; return 0; }
     const err = audioPosS - simPosS;
     this.errS = err;
-    if (err < -this.holdAheadS) this.trim = 0;
-    else if (err > this.catchUpS) this.trim = this.catchUp;
-    else this.trim = 1 + Math.max(-this.maxTrim, Math.min(this.maxTrim, this.gain * err));
+    if (err < -HOLD_AHEAD_S) this.trim = 0;
+    else if (err > CATCH_UP_S) this.trim = CATCH_UP;
+    else this.trim = 1 + Math.max(-MAX_TRIM, Math.min(MAX_TRIM, GAIN * err));
     return this.trim;
   }
-}
-
-/**
- * Smooth a coarse, jittery media clock (currentTime) against a fine monotonic clock: a small phase-locked
- * estimate that advances at the playback rate, eases toward the readings, and snaps only on a real jump (seek).
- */
-export class SmoothedPosition {
-  private est = 0; private lastFine = 0; private has = false;
-  update(mediaS: number, fineS: number, rate: number, playing: boolean): number {
-    if (!this.has || !playing) { this.est = mediaS; this.lastFine = fineS; this.has = playing; return mediaS; }
-    this.est += Math.max(0, fineS - this.lastFine) * rate; this.lastFine = fineS;
-    const err = mediaS - this.est;
-    if (Math.abs(err) > 0.5) this.est = mediaS; else this.est += err * 0.08;
-    return this.est;
-  }
-  reset(): void { this.has = false; }
 }

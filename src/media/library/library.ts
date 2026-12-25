@@ -11,19 +11,16 @@ import { SAMPLE_TRACKS, sampleCredit, sampleId, sampleUrl } from './samples';
 export type { SongMeta } from './store';
 
 /** Turns a stored audio file into an analysis. Injected so tests can run without Web Audio. */
-export type FileAnalyzer = (blob: Blob, progress: (p: number, stage: string) => void) => Promise<SongAnalysis>;
+type FileAnalyzer = (blob: Blob, progress: (p: number, stage: string) => void) => Promise<SongAnalysis>;
 /** Renders a synth score to a playable audio blob. */
-export type SynthRenderer = (score: SynthScore) => Promise<Blob>;
+type SynthRenderer = (score: SynthScore) => Promise<Blob>;
 
-export interface LibraryOpts {
+interface LibraryOpts {
   storage: MediaStorage;
-  /** Fetch extracted online audio without persisting it to IndexedDB. */
-  loadOnlineAudio?: (song: SongMeta) => Promise<Blob>;
   analyze: FileAnalyzer;
   renderSynth?: SynthRenderer;
   /** Cover-art palette (browser: decode the image). */
   artPalette?: (blob: Blob) => Promise<string[]>;
-  hash?: (buf: ArrayBuffer) => Promise<string>;
   now?: () => number;
   /** Downloads sample tracks (default: global fetch). */
   fetch?: (url: string) => Promise<ArrayBuffer>;
@@ -58,9 +55,6 @@ export class MediaLibrary {
   private queue: string[] = [];
   private busy = false;
   private urls = new Map<string, string>();
-  private onlineBlobs = new Map<string, Blob>();
-  private onlineLoads = new Map<string, Promise<Blob>>();
-  private revisions = new Map<string, number>();
   /** Live analysis progress per song id (0..1 and the stage name). */
   readonly progress = new Map<string, { p: number; stage: string }>();
   private demos: SongMeta[];
@@ -104,7 +98,7 @@ export class MediaLibrary {
     const out: SongMeta[] = [];
     for (const f of Array.from(files)) {
       const buf = await f.arrayBuffer();
-      out.push(await this.addAudio(buf, f.name, f.type, `local:${await (this.o.hash ?? sha256Hex)(buf)}`, { source: 'local' }));
+      out.push(await this.addAudio(buf, f.name, f.type, `local:${await sha256Hex(buf)}`, { source: 'local' }));
     }
     this.changed();
     return out;
@@ -117,28 +111,6 @@ export class MediaLibrary {
     await this.o.storage.putMeta(meta); this.changed(); return meta;
   }
 
-  async prepareOnline(song: SongMeta): Promise<SongMeta> {
-    if (!['youtube', 'soundcloud'].includes(song.source) || !song.id.startsWith(`${song.source}:`) || !song.sourceUrl || !this.o.loadOnlineAudio) throw new Error('Online audio resolver is not configured.');
-    const existing = await this.o.storage.getMeta(song.id);
-    if (existing && existing.status !== 'error' && (existing.status !== 'ready' || await this.analysis(song.id))) return existing;
-    const m: SongMeta = { ...song, status: 'pending', error: undefined, addedAt: (this.o.now ?? Date.now)() };
-    await this.o.storage.putMeta(m); this.enqueue(m.id); this.changed(); return m;
-  }
-
-  private async audioBlob(id: string): Promise<Blob | undefined> {
-    if (!isOnline(id)) return this.o.storage.getBlob(`audio:${id}`);
-    const cached = this.onlineBlobs.get(id); if (cached) return cached;
-    const m = await this.o.storage.getMeta(id);
-    if (!m || !this.o.loadOnlineAudio) throw new Error('Online song or resolver is missing.');
-    const shared = this.onlineLoads.get(id); if (shared) return shared;
-    const revision = this.revisions.get(id) ?? 0;
-    const load = this.o.loadOnlineAudio(m).then(async (blob) => {
-      if ((this.revisions.get(id) ?? 0) !== revision || !await this.o.storage.getMeta(id)) throw new Error('Song was removed.');
-      this.onlineBlobs.set(id, blob); return blob;
-    }).finally(() => { if (this.onlineLoads.get(id) === load) this.onlineLoads.delete(id); });
-    this.onlineLoads.set(id, load); return load;
-  }
-
   private async addAudio(buf: ArrayBuffer, name: string, type: string, id: string, over: Partial<SongMeta>): Promise<SongMeta> {
     const existing = await this.o.storage.getMeta(id);
     if (existing) return existing;
@@ -148,7 +120,7 @@ export class MediaLibrary {
     if (tags.picture) await this.o.storage.putBlob(`art:${id}`, new Blob([tags.picture.data as BlobPart], { type: tags.picture.mime }));
     const m: SongMeta = {
       id, source: 'local', title: tags.title || name, artist: tags.artist || 'Unknown artist', album: tags.album, track: tags.track,
-      durationS: 0, addedAt: (this.o.now ?? Date.now)(), status: 'pending', isrc: tags.isrc, fileName: name, mime,
+      durationS: 0, addedAt: (this.o.now ?? Date.now)(), status: 'pending', isrc: tags.isrc,
       size: buf.byteLength, hasArt: !!tags.picture, ...over,
     };
     await this.o.storage.putMeta(m);
@@ -185,8 +157,6 @@ export class MediaLibrary {
   async remove(id: string): Promise<void> {
     if (!id.startsWith('local:') && !id.startsWith('sample:') && !isOnline(id)) return;
     this.queue = this.queue.filter((x) => x !== id);
-    this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1);
-    this.onlineBlobs.delete(id); this.onlineLoads.delete(id);
     await Promise.all([this.o.storage.delMeta(id), this.o.storage.delAnalysis(id), this.o.storage.delBlob(`audio:${id}`), this.o.storage.delBlob(`art:${id}`)]);
     const u = this.urls.get(id); if (u) { URL.revokeObjectURL(u); this.urls.delete(id); }
     this.changed();
@@ -218,7 +188,7 @@ export class MediaLibrary {
     if (s) {
       if (!this.o.renderSynth) throw new Error('No synth renderer');
       blob = await this.o.renderSynth(s);
-    } else blob = await this.audioBlob(id);
+    } else blob = await this.o.storage.getBlob(`audio:${id}`);
     if (!blob) throw new Error('Song file is missing');
     const sharedUrl = this.urls.get(id); if (sharedUrl) return sharedUrl;
     const u = URL.createObjectURL(blob); this.urls.set(id, u); return u;
@@ -245,8 +215,7 @@ export class MediaLibrary {
         const m = await this.o.storage.getMeta(id); if (!m) continue;
         try {
           await this.o.storage.putMeta({ ...m, status: 'analyzing', error: undefined }); this.changed();
-          if (isOnline(id) && !this.onlineBlobs.has(id)) { this.progress.set(id, { p: 0, stage: 'extracting' }); this.changed(); }
-          const blob = await this.audioBlob(id);
+          const blob = await this.o.storage.getBlob(`audio:${id}`);
           if (!blob) throw new Error('Song file is missing');
           const a = await this.o.analyze(blob, (p, stage) => { this.progress.set(id, { p, stage }); this.changed(); });
           let palette: string[] = [];

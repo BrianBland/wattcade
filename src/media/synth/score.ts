@@ -8,10 +8,10 @@ import { makeRng } from '../../core/rng';
 export type SynthStyle = 'edm' | 'rock' | 'ambient';
 export const SYNTH_STYLES: readonly SynthStyle[] = ['edm', 'rock', 'ambient'];
 
-export type Inst = 'kick' | 'snare' | 'hat' | 'crash' | 'bass' | 'pad' | 'lead' | 'riser';
+type Inst = 'kick' | 'snare' | 'hat' | 'crash' | 'bass' | 'pad' | 'lead' | 'riser';
 export interface Note { t: number; inst: Inst; f: number; dur: number; vel: number }
 
-export interface SynthSection {
+interface SynthSection {
   kind: SectionKind; bars: number; energy: number;
   kick: 'four' | 'rock' | 'half' | 'none'; snare: 'backbeat' | 'roll' | 'none'; hats: 'off' | '8th' | '16th' | 'none';
   bass: boolean; pad: boolean; lead: boolean; riser: boolean;

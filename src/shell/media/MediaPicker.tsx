@@ -1,6 +1,6 @@
 import '../chrome/chrome.css';
 import { ChromeHints } from '../chrome/ChromeHints';
-import { UiTabs, UiMessage } from '../../ui';
+import { UiSpinner, UiTabs, UiMessage } from '../../ui';
 import { createMediaTimings } from '../../media/online/timing';
 import { MediaTimingStats } from './MediaTimingStats';
 import { BufferProgress } from './BufferProgress';
@@ -9,13 +9,13 @@ import type { GameModule, MediaTimeline, Profile } from '../../contracts';
 import { buildTimeline, searchOnline, mediaServerConfig, subscribeMediaServer, estimatedAnalysis, type OnlineProvider, matchesQuery, planMix, rateQueue, type QueueMode, type SongAnalysis, type SongMeta, PreviewPrefetch, type PartialPreview } from '../../media';
 import { prepareStreamWindow, mediaLibrary, rollingMediaRun, unlockMedia } from '../services';
 import { onMenuPress } from '../menuInput';
-import { Spinner } from '../components/ui';
 import { Btn } from '../components/Bits';
 import { toast } from '../components/Toasts';
 import { duckAmbient, play as sfx } from '../../audio/sfx';
 import type { MediaRun } from '../types';
 import { loadQueue as loadPersistedQueue, queueIds, queueStorageKey, serializeQueue } from '../../media/queue';
-import { canPreview, fmtTime, MODES, moveItem, nextMode, pickerNav, previewIntent, previewStart, queueRows, SECTION_COLORS, UNDO_MS, type PendingRemoval, type PickerFocus, type PreviewTrigger } from './pickerModel';
+import { canPreview, MODES, moveItem, nextMode, pickerNav, previewIntent, previewStart, queueRows, SECTION_COLORS, UNDO_MS, type PendingRemoval, type PickerFocus, type PreviewTrigger } from './pickerModel';
+import { formatDuration } from '../format';
 import { useSearchKeyboard } from './useSearchKeyboard';
 
 const TABS = ['My music', 'Samples (CC)', 'Generated', 'Online music', '+ Add music'] as const;
@@ -94,7 +94,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   // Streamed songs: prepare playback on enqueue; hand completed audio and analysis to the ride at Start.
   const [, bumpPrefetch] = useState(0);
   const timings = useMemo(() => createMediaTimings(profile.settings), [profile.id, profile.settings.debugStats]);
-  const makePrefetch = () => new PreviewPrefetch({ load: (song, start, duration, signal) => prepareStreamWindow(song, start, duration, signal, timings), timings, concurrency: 2, firstTrackWindows: Math.ceil(resolver.bufferS / 30), firstTrackFirst: true, onChange: () => bumpPrefetch((x) => x + 1) });
+  const makePrefetch = () => new PreviewPrefetch({ load: (song, start, duration, signal) => prepareStreamWindow(song, start, duration, signal, timings), timings, concurrency: 2, firstTrackWindows: Math.ceil(resolver.bufferS / 30), onChange: () => bumpPrefetch((x) => x + 1) });
   const prefetch = useRef<PreviewPrefetch | null>(null);
   useEffect(() => {
     const worker = makePrefetch(); prefetch.current = worker;
@@ -166,7 +166,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
     if (!m) return;
     if (m.sourceUrl) { void lib.rememberOnline(m).catch((e) => toast(String(e))); setQueue((q) => [...q, m.id]); sfx('uiSelect'); return; }
     if (m.status === 'error') { lib.retry(m.id); toast(`Retrying analysis of ${m.title}`); return; }
-    if (m.status === 'remote') void (m.sourceUrl ? lib.prepareOnline(m) : lib.downloadSample(m.id)).catch((e) => toast(`Couldn't load ${m.title}: ${e instanceof Error ? e.message : e}`));
+    if (m.status === 'remote') void lib.downloadSample(m.id).catch((e) => toast(`Couldn't load ${m.title}: ${e instanceof Error ? e.message : e}`));
     setQueue((q) => [...q, m.id]); sfx('uiSelect');
   };
   // Removing from the queue and deleting from the library are separate actions; both can be undone for a few seconds.
@@ -313,7 +313,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
               <div class={`mp-qrow${zoneIs('queue') && focus.queue === i + 1 ? ' focused' : ''}`} onClick={() => setFocus({ ...focus, zone: 'queue', queue: i + 1 })}>
                 <span class="mp-swatch" style={{ background: m.palette?.[0] ?? '#444' }} />
                 <span class="mp-title"><b>{m.title}</b><small class="dim">{m.status === 'ready' ? `${m.artist} · ${Math.round(m.bpm ?? 0)} bpm` : <StatusChip m={m} progress={lib.progress.get(m.id)} partial={partialOf(m)} />}</small></span>
-                <span class="dim mp-num">{m.durationS ? fmtTime(m.durationS) : ''}</span>
+                <span class="dim mp-num">{m.durationS ? formatDuration(m.durationS) : ''}</span>
                 <button type="button" class="step" title="Move up" onClick={(e) => { e.stopPropagation(); setQueue((q) => moveItem(q, i, -1)); }}>▲</button>
                 <button type="button" class="btn small mp-qremove" aria-label={`Remove ${m.title} from the queue`} title="Remove from queue (the song stays in your library)" onClick={(e) => { e.stopPropagation(); removeAt(i); }}>✕ Remove</button>
               </div>
@@ -321,12 +321,12 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
           </div>
           {timeline && <QueueStrip timeline={timeline} />}
           {timeline && game.mediaPreview && <GamePreview game={game} timeline={timeline} profile={profile} />}
-          {rating && !streaming && <div class="mp-stats">{fmtTime(rating.durationS)} · {rating.songs} song{rating.songs === 1 ? '' : 's'} · {rating.drops} drop{rating.drops === 1 ? '' : 's'} · {rating.bpmMin === rating.bpmMax ? rating.bpmMin : `${rating.bpmMin}–${rating.bpmMax}`} bpm · <span class="mp-stars">{'★'.repeat(rating.stars)}<span class="dim">{'★'.repeat(5 - rating.stars)}</span></span></div>}
+          {rating && !streaming && <div class="mp-stats">{formatDuration(rating.durationS)} · {rating.songs} song{rating.songs === 1 ? '' : 's'} · {rating.drops} drop{rating.drops === 1 ? '' : 's'} · {rating.bpmMin === rating.bpmMax ? rating.bpmMin : `${rating.bpmMin}–${rating.bpmMax}`} bpm · <span class="mp-stars">{'★'.repeat(rating.stars)}<span class="dim">{'★'.repeat(5 - rating.stars)}</span></span></div>}
           {streaming && <div class="dim small">Estimated timing · duration-based crossfades · audio analyzed within the {resolver.bufferS}s buffer. Full-song difficulty is unknown until played.</div>}
           <MediaTimingStats timings={timings} />
           {starting && <BufferProgress read={() => prefetch.current?.progress() ?? null} />}
           <Btn primary focused={zoneIs('queue') && focus.queue === queueRows(queued.length) - 1} disabled={!ready || starting} onClick={() => void start()}>
-            {starting ? 'Preparing…' : ready ? 'Start ride →' : streaming && !resolver.enabled ? 'Enable media server on Connect' : queued.length ? <><Spinner /> Preparing music…</> : 'Queue is empty'}
+            {starting ? 'Preparing…' : ready ? 'Start ride →' : streaming && !resolver.enabled ? 'Enable media server on Connect' : queued.length ? <><UiSpinner /> Preparing music…</> : 'Queue is empty'}
           </Btn>
         </div>
       </div>
@@ -344,11 +344,9 @@ function StatusChip({ m, progress, partial }: { m: SongMeta; progress?: { p: num
   if (m.sourceUrl) return <PartialChip p={partial} />;
   if (m.status === 'ready') return <span class="mp-chip">{Math.round(m.bpm ?? 0)} bpm · {m.key}</span>;
   if (m.status === 'error') return <span class="mp-chip bad" title={m.error}>⚠ tap Add to retry</span>;
-  if (m.status === 'remote' && m.sourceUrl) return <span class="mp-chip">↓ load</span>;
-  if (progress?.stage === 'extracting') return <span class="mp-chip"><Spinner /> extracting audio</span>;
   if (m.status === 'remote') return <span class="mp-chip">{m.genre ? `${m.genre} · ` : ''}↓ {Math.round((m.size ?? 0) / 1e6)} MB</span>;
-  if (progress?.stage === 'downloading') return <span class="mp-chip"><Spinner /> downloading</span>;
-  return <span class="mp-chip"><Spinner /> {progress ? `${Math.round(progress.p * 100)}%` : m.status === 'pending' ? 'queued' : '…'}</span>;
+  if (progress?.stage === 'downloading') return <span class="mp-chip"><UiSpinner /> downloading</span>;
+  return <span class="mp-chip"><UiSpinner /> {progress ? `${Math.round(progress.p * 100)}%` : m.status === 'pending' ? 'queued' : '…'}</span>;
 }
 
 function SongRow({ m, focused, progress, partial, previewing, inQueue, onClick, onAdd, onPreviewEnter, onPreviewLeave, onDelete }: {
@@ -374,7 +372,7 @@ function SongRow({ m, focused, progress, partial, previewing, inQueue, onClick, 
       </span>
       <span class="mp-title"><b>{m.title}</b><small class="dim">{previewing ? <span class="mp-playing">♪ Previewing</span> : <>{m.artist}{m.album ? ` · ${m.album}` : ''}</>}</small>{m.credit && <a class="mp-credit" href={m.credit.url} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>{m.credit.text}</a>}</span>
       <StatusChip m={m} progress={progress} partial={partial} />
-      <span class="dim mp-num">{m.durationS ? fmtTime(m.durationS) : ''}</span>
+      <span class="dim mp-num">{m.durationS ? formatDuration(m.durationS) : ''}</span>
       {onDelete && <button type="button" class="mp-delete" aria-label={`Delete ${m.title} from your library`} title="Delete from library (you can undo)" onClick={(e) => { e.stopPropagation(); onDelete(); }}>🗑</button>}
       <button type="button" class={`btn small mp-add${inQueue ? ' queued' : ' primary'}`} aria-label={`Add ${m.title} to the queue`} onClick={(e) => { e.stopPropagation(); onAdd(); }}>
         {inQueue ? <>✓ Queued{inQueue > 1 ? ` ×${inQueue}` : ''} <span class="mp-again">+</span></> : '+ Add'}
@@ -393,12 +391,12 @@ function SongPreview({ m, analysis, partial }: { m: SongMeta; analysis: SongAnal
       <div class="mp-meta">
         <h3>{m.title}</h3>
         <div>{m.artist}{m.album ? <span class="dim"> · {m.album}</span> : null}</div>
-        {partial && partial.coveredS > 0 && <div class="dim">{fmtTime(m.durationS)} · ~{Math.round(partial.analysis.bpm)} bpm · key ~{partial.analysis.key.camelot || partial.analysis.key.name} <span class="mp-approx">(from first {fmtTime(partial.coveredS)})</span></div>}
-        {m.status === 'ready' && <div class="dim">{fmtTime(m.durationS)} · {Math.round(m.bpm ?? 0)} bpm · key {m.key} · {m.drops ?? 0} drop{m.drops === 1 ? '' : 's'}</div>}
+        {partial && partial.coveredS > 0 && <div class="dim">{formatDuration(m.durationS)} · ~{Math.round(partial.analysis.bpm)} bpm · key ~{partial.analysis.key.camelot || partial.analysis.key.name} <span class="mp-approx">(from first {formatDuration(partial.coveredS)})</span></div>}
+        {m.status === 'ready' && <div class="dim">{formatDuration(m.durationS)} · {Math.round(m.bpm ?? 0)} bpm · key {m.key} · {m.drops ?? 0} drop{m.drops === 1 ? '' : 's'}</div>}
         {pal.length > 0 && <div class="mp-pal">{pal.map((c) => <i style={{ background: c }} />)}</div>}
         {m.credit && <a class="mp-credit" href={m.credit.url} target="_blank" rel="noopener">{m.credit.text}</a>}
       </div>
-      {partial ? <PartialStrip p={partial} /> : analysis ? <SpecStrip a={analysis} /> : m.status === 'ready' ? <Spinner /> : <div class="dim">{m.status === 'remote' ? 'Press A (or Add) to queue it. Audio will be analyzed as it buffers.' : 'The preview appears once the song is analyzed.'}</div>}
+      {partial ? <PartialStrip p={partial} /> : analysis ? <SpecStrip a={analysis} /> : m.status === 'ready' ? <UiSpinner /> : <div class="dim">{m.status === 'remote' ? 'Press A (or Add) to queue it. Audio will be analyzed as it buffers.' : 'The preview appears once the song is analyzed.'}</div>}
     </div>
   );
 }
@@ -420,22 +418,26 @@ const useCanvas = (draw: (g: CanvasRenderingContext2D, w: number, h: number) => 
   return ref;
 };
 
-/** Spectrogram (mel, low at the bottom) with the section strip under it. */
+/** Paint a spectrum (mel, low at the bottom) into w × sh pixels at x0; `at` says which data column a pixel column shows. */
+function paintSpec(g: CanvasRenderingContext2D, spec: { data: string; bands: number }, x0: number, w: number, sh: number, at: (x: number, cols: number) => number) {
+  const bytes = atob(spec.data), nb = spec.bands, cols = Math.floor(bytes.length / Math.max(1, nb));
+  if (!cols) return;
+  const img = g.createImageData(w, sh);
+  for (let x = 0; x < w; x++) {
+    const c = Math.max(0, Math.min(cols - 1, Math.floor(at(x, cols))));
+    for (let y = 0; y < sh; y++) {
+      const b = Math.min(nb - 1, Math.floor(((sh - 1 - y) / sh) * nb)), v = bytes.charCodeAt(c * nb + b) / 255, i = (y * w + x) * 4;
+      img.data[i] = Math.min(255, 40 + 255 * v * 1.4); img.data[i + 1] = Math.min(255, 255 * v * v * 1.1); img.data[i + 2] = Math.min(255, 90 + 200 * v); img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, x0, 0);
+}
+
+/** Spectrogram with the section strip under it. */
 function SpecStrip({ a }: { a: SongAnalysis }) {
   const ref = useCanvas((g, w, h) => {
-    const bytes = atob(a.spec.data), nb = a.spec.bands, cols = Math.floor(bytes.length / nb);
     const sh = Math.round(h * 0.78), strip = h - sh;
-    const img = g.createImageData(w, sh);
-    for (let x = 0; x < w; x++) {
-      const c = Math.min(cols - 1, Math.floor((x / w) * cols));
-      for (let y = 0; y < sh; y++) {
-        const b = Math.min(nb - 1, Math.floor(((sh - 1 - y) / sh) * nb));
-        const v = bytes.charCodeAt(c * nb + b) / 255;
-        const i = (y * w + x) * 4;
-        img.data[i] = Math.min(255, 40 + 255 * v * 1.4); img.data[i + 1] = Math.min(255, 255 * v * v * 1.1); img.data[i + 2] = Math.min(255, 90 + 200 * v); img.data[i + 3] = 255;
-      }
-    }
-    g.putImageData(img, 0, 0);
+    paintSpec(g, a.spec, 0, w, sh, (x, cols) => (x / w) * cols);
     for (const s of a.sections) {
       g.fillStyle = SECTION_COLORS[s.kind] ?? '#888';
       const x0 = (s.t0 / a.durationS) * w, x1 = (s.t1 / a.durationS) * w;
@@ -453,12 +455,12 @@ function SpecStrip({ a }: { a: SongAnalysis }) {
 /** Streamed-song analysis state for chips: in progress, partial coverage, busy, or failed. */
 function PartialChip({ p }: { p?: PartialPreview }) {
   if (!p) return <span class="mp-chip">JIT analysis</span>;
-  const cov = `${fmtTime(p.coveredS)} / ${fmtTime(p.durationS)}`;
+  const cov = `${formatDuration(p.coveredS)} / ${formatDuration(p.durationS)}`;
   switch (p.state) {
     case 'waiting': return <span class="mp-chip">{p.coveredS ? `partial · ${cov}` : 'analysis queued'}</span>;
-    case 'loading': return <span class="mp-chip partial"><Spinner /> {p.coveredS ? `partial · ${cov}` : 'analyzing first 0:30'}</span>;
+    case 'loading': return <span class="mp-chip partial"><UiSpinner /> {p.coveredS ? `partial · ${cov}` : 'analyzing first 0:30'}</span>;
     case 'partial': return <span class="mp-chip partial" title="Approximate: only part of the song is analyzed. The rest is analyzed while riding.">partial · {cov}</span>;
-    case 'complete': return <span class="mp-chip">analyzed · {fmtTime(p.durationS)}</span>;
+    case 'complete': return <span class="mp-chip">analyzed · {formatDuration(p.durationS)}</span>;
     case 'busy': return <span class="mp-chip" title="The media server is busy; retrying shortly.">server busy · retrying</span>;
     case 'error': return <span class="mp-chip bad" title={p.error}>⚠ preview unavailable</span>;
   }
@@ -470,19 +472,8 @@ function PartialStrip({ p }: { p: PartialPreview }) {
     const sh = Math.round(h * 0.78), strip = h - sh, D = p.durationS, X = (t: number) => (t / D) * w;
     g.clearRect(0, 0, w, h);
     for (const win of p.windows) {
-      const bytes = atob(win.spec.data), nb = win.spec.bands, cols = Math.floor(bytes.length / Math.max(1, nb));
       const x0 = Math.floor(X(win.startS)), x1 = Math.ceil(X(win.endS)), ww = Math.max(1, x1 - x0);
-      if (!cols) continue;
-      const img = g.createImageData(ww, sh);
-      for (let x = 0; x < ww; x++) {
-        const t = win.startS + ((x + 0.5) / ww) * (win.endS - win.startS);
-        const c = Math.max(0, Math.min(cols - 1, Math.floor((t - win.bufferStartS) * win.spec.hz)));
-        for (let y = 0; y < sh; y++) {
-          const b = Math.min(nb - 1, Math.floor(((sh - 1 - y) / sh) * nb)), v = bytes.charCodeAt(c * nb + b) / 255, i = (y * ww + x) * 4;
-          img.data[i] = Math.min(255, 40 + 255 * v * 1.4); img.data[i + 1] = Math.min(255, 255 * v * v * 1.1); img.data[i + 2] = Math.min(255, 90 + 200 * v); img.data[i + 3] = 255;
-        }
-      }
-      g.putImageData(img, x0, 0);
+      paintSpec(g, win.analysis.spec, x0, ww, sh, (x) => (win.startS + ((x + 0.5) / ww) * (win.endS - win.startS) - win.bufferStartS) * win.analysis.spec.hz);
     }
     // unanalyzed remainder: grey with diagonal hatching
     const cx = X(p.coveredS);
@@ -502,9 +493,9 @@ function PartialStrip({ p }: { p: PartialPreview }) {
   const kinds = (['intro', 'verse', 'build', 'drop', 'break', 'outro'] as const).filter((k) => p.analysis.sections.some((s) => s.kind === k && s.t0 < p.coveredS));
   return (
     <div class="mp-spec">
-      <canvas ref={ref} aria-label={`Partial analysis: ${fmtTime(p.coveredS)} of ${fmtTime(p.durationS)} analyzed`} />
+      <canvas ref={ref} aria-label={`Partial analysis: ${formatDuration(p.coveredS)} of ${formatDuration(p.durationS)} analyzed`} />
       <div class="mp-legend">
-        <span class="mp-partial-label">{p.state === 'complete' ? `analyzed · ${fmtTime(p.durationS)}` : `partial · ${fmtTime(p.coveredS)} / ${fmtTime(p.durationS)}`}{p.state === 'loading' && <> · <Spinner /> analyzing</>}{p.state === 'busy' && ' · server busy, retrying'}</span>
+        <span class="mp-partial-label">{p.state === 'complete' ? `analyzed · ${formatDuration(p.durationS)}` : `partial · ${formatDuration(p.coveredS)} / ${formatDuration(p.durationS)}`}{p.state === 'loading' && <> · <UiSpinner /> analyzing</>}{p.state === 'busy' && ' · server busy, retrying'}</span>
         {kinds.map((k) => <span><i style={{ background: SECTION_COLORS[k] }} />{k}</span>)}
         {p.coveredS < p.durationS && <span><i class="mp-hatch" />not analyzed yet</span>}
       </div>

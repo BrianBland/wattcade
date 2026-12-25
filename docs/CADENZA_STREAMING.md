@@ -148,17 +148,13 @@ Audio still needs a tap or key gesture on iOS; Bluetooth compatibility is indepe
 
 POST `/health` advertises API version 2 and ranged-audio support. POST `/search` takes
 `{provider, query}`; POST `/chunk` takes `{url, startS, durationS}` and returns stereo 44.1 kHz WAV.
-POST `/playlist` takes `{url, choice?: 'playlist', limit?: 1–100 (MAX_PLAYLIST_ITEMS)}` for a public YouTube playlist and returns
-`{playlist, tracks[], skipped[], truncated, limit}` metadata only (no audio download); a watch URL with both `v` and
-`list` answers 409 `choice-required` unless `choice: 'playlist'`. `/health` advertises `capabilities.playlists`.
 All routes require `Authorization: Bearer TOKEN` when configured and allow only the configured
 browser origin. OPTIONS preflights do not require authorization. Responses use `no-store`.
 The server accepts only individual HTTPS YouTube/SoundCloud track destinations, runs subprocesses
 without a shell, and deletes temporary files after success or failure.
 
 Online metadata and queue order persist, but rolling PCM and window analysis stay in this run's
-memory. Reloading requires extraction again. There is no offline online-music cache. The older
-full-file `/audio` endpoint remains for full preparation callers; Cadenza online queues use `/chunk`.
+memory. Reloading requires extraction again. There is no offline online-music cache.
 
 Tests cover supported destinations, argument handling, temporary-file cleanup, authentication,
 CORS, range limits, overlapping analysis, buffer eviction/retry, transition stability and preservation

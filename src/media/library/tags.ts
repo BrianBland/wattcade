@@ -5,7 +5,6 @@
 export interface Tags {
   title?: string; artist?: string; album?: string; track?: number; isrc?: string;
   picture?: { mime: string; data: Uint8Array };
-  format?: 'mp3' | 'mp4' | 'flac' | 'wav' | 'unknown';
 }
 
 const latin1 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return s; };
@@ -44,14 +43,14 @@ function unsync(b: Uint8Array): Uint8Array {
   return Uint8Array.from(out);
 }
 
-export function readId3(buf: Uint8Array): Tags | null {
+function readId3(buf: Uint8Array): Tags | null {
   if (buf.length < 10 || latin1(buf.subarray(0, 3)) !== 'ID3') return null;
   const ver = buf[3], flags = buf[5], size = syncsafe(buf, 6);
   let tag = buf.subarray(10, Math.min(buf.length, 10 + size));
   if (flags & 0x80 && ver < 4) tag = unsync(tag);
   let o = 0;
   if (flags & 0x40) o = ver === 4 ? syncsafe(tag, 0) : be32(tag, 0) + 4;
-  const t: Tags = { format: 'mp3' };
+  const t: Tags = {};
   const idLen = ver === 2 ? 3 : 4, hdr = ver === 2 ? 6 : 10;
   while (o + hdr <= tag.length) {
     const id = latin1(tag.subarray(o, o + idLen));
@@ -85,9 +84,9 @@ export function readId3(buf: Uint8Array): Tags | null {
 }
 
 /** Walk MP4 boxes: moov/udta/meta/ilst. */
-export function readMp4(buf: Uint8Array): Tags | null {
+function readMp4(buf: Uint8Array): Tags | null {
   if (buf.length < 12 || latin1(buf.subarray(4, 8)) !== 'ftyp') return null;
-  const t: Tags = { format: 'mp4' };
+  const t: Tags = {};
   const walk = (start: number, end: number, path: string[]) => {
     let o = start;
     while (o + 8 <= end) {
@@ -119,9 +118,9 @@ export function readMp4(buf: Uint8Array): Tags | null {
   return t;
 }
 
-export function readFlac(buf: Uint8Array): Tags | null {
+function readFlac(buf: Uint8Array): Tags | null {
   if (buf.length < 8 || latin1(buf.subarray(0, 4)) !== 'fLaC') return null;
-  const t: Tags = { format: 'flac' };
+  const t: Tags = {};
   let o = 4;
   for (;;) {
     if (o + 4 > buf.length) break;
@@ -151,7 +150,7 @@ export function readFlac(buf: Uint8Array): Tags | null {
 
 /** Tags from any supported file, plus a filename fallback ("Artist - Title.mp3", "03 Title.m4a"). */
 export function readTags(buf: Uint8Array, filename = ''): Tags {
-  const t = readId3(buf) ?? readMp4(buf) ?? readFlac(buf) ?? { format: latin1(buf.subarray(0, 4)) === 'RIFF' ? 'wav' : 'unknown' } as Tags;
+  const t = readId3(buf) ?? readMp4(buf) ?? readFlac(buf) ?? {};
   const base = filename.replace(/^.*[\\/]/, '').replace(/\.[a-z0-9]{2,5}$/i, '');
   if (!t.title || !t.artist) {
     const m = base.match(/^(?:(\d{1,3})[\s.\-_]+)?(?:(.+?)\s+-\s+)?(.+)$/);

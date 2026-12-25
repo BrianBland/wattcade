@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { h, render } from 'preact';
+import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BufferProgress } from './BufferProgress';

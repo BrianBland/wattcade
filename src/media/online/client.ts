@@ -1,12 +1,10 @@
 import { MAX_STREAM_DURATION_S } from './limits';
 import type { SongMeta } from '../library/store';
 export type OnlineProvider = 'youtube' | 'soundcloud';
-export interface ResolverConfig { url: string; token: string }
-import { mediaServerConfig, saveMediaServerConfig } from './config';
-export const resolverConfig = mediaServerConfig;
-export function setResolverConfig(c: ResolverConfig): void { saveMediaServerConfig({ ...mediaServerConfig(), ...c }); }
+interface ResolverConfig { url: string; token: string }
+import { mediaServerConfig } from './config';
 
-export async function resolverRequest(config: ResolverConfig, route: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+async function resolverRequest(config: ResolverConfig, route: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   const base = new URL(config.url.replace(/\/$/, '') + '/', location.origin);
   if (!['https:', 'http:'].includes(base.protocol)) throw new Error('Use an HTTP or HTTPS resolver URL.');
   const r = await fetch(new URL(route, base), { method: 'POST', signal,
@@ -19,7 +17,7 @@ export async function resolverRequest(config: ResolverConfig, route: string, bod
   }
   return r;
 }
-export async function searchOnline(provider: OnlineProvider, query: string, config = resolverConfig(), signal?: AbortSignal): Promise<SongMeta[]> {
+export async function searchOnline(provider: OnlineProvider, query: string, config = mediaServerConfig(), signal?: AbortSignal): Promise<SongMeta[]> {
   let r: Response | undefined;
   for (let attempt = 0; ; attempt++) {
     try { r = await resolverRequest(config, 'search', { provider, query }, signal); break; }
@@ -42,19 +40,12 @@ export async function searchOnline(provider: OnlineProvider, query: string, conf
       sourceUrl: t.pageUrl, addedAt: 0, status: 'remote', credit: { text: `via ${provider === 'youtube' ? 'YouTube' : 'SoundCloud'}`, url: t.pageUrl } };
   });
 }
-export async function loadOnlineAudio(song: SongMeta): Promise<Blob> {
-  if (!song.sourceUrl) throw new Error('Online song is missing its source link.');
-  const r = await resolverRequest(resolverConfig(), 'audio', { url: song.sourceUrl });
-  if (!r.headers.get('Content-Type')?.startsWith('audio/')) throw new Error('Resolver did not return audio.');
-  return r.blob();
-}
-
-export async function checkMediaServer(config = mediaServerConfig()): Promise<{ name: string; range: boolean }> {
+export async function checkMediaServer(config = mediaServerConfig()): Promise<{ name: string }> {
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000);
   try {
     const r = await resolverRequest(config, 'health', {}, controller.signal), data = await r.json();
     if (data.api !== 2 || data.capabilities?.ranges !== true) throw new Error('Media server needs an update (ranged audio API v2).');
-    return { name: data.name, range: true };
+    return { name: data.name };
   } finally { clearTimeout(timer); }
 }
 export async function loadAudioRange(song: SongMeta, startS: number, durationS: number, config = mediaServerConfig(), signal?: AbortSignal): Promise<ArrayBuffer> {

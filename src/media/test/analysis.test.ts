@@ -6,17 +6,10 @@ import { renderScore } from '../synth/render';
 import { makeScore, type SynthStyle } from '../synth/score';
 import { scoreAnalysis } from '../synth/truth';
 import { ANALYSIS_SR } from '../types';
+import { matchEvents } from '../online/drift';
 
 /** F-measure of estimated vs reference event times within ±tol. */
-function fMeasure(est: number[], ref: number[], tol = 0.07): number {
-  const used = new Set<number>(); let hit = 0;
-  for (const t of est) {
-    const j = ref.findIndex((r, i) => !used.has(i) && Math.abs(r - t) <= tol);
-    if (j >= 0) { used.add(j); hit++; }
-  }
-  const p = hit / Math.max(1, est.length), r = hit / Math.max(1, ref.length);
-  return p + r ? (2 * p * r) / (p + r) : 0;
-}
+const fMeasure = (est: number[], ref: number[], tol?: number) => matchEvents(est, ref, tol).f;
 const camelotNum = (c: string) => Number(c.slice(0, -1));
 
 describe('FFT', () => {

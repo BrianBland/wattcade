@@ -2,7 +2,6 @@ import { measureMediaSync, type MediaTimings } from './timing';
 import { orderedPipeline } from './ordered';
 import type { SongMeta } from '../library/store';
 import type { SongAnalysis } from '../types';
-import type { BeatFeature } from '../analysis/structure';
 import { CHUNK_S, CONTEXT_S, estimatedAnalysis, mergeWindow, type SeedWindow } from './rolling';
 
 /**
@@ -10,26 +9,24 @@ import { CHUNK_S, CONTEXT_S, estimatedAnalysis, mergeWindow, type SeedWindow } f
  * per-window analysis and bounded decoded audio to the ride's RollingQueue.
  * At most two fetches at a time, with analysis committed in order; the first queued streamed track gets `firstTrackWindows`, the rest one window each.
  */
-export type PreviewState = 'waiting' | 'loading' | 'partial' | 'complete' | 'busy' | 'error';
-export interface PreviewWindow { startS: number; endS: number; bufferStartS: number; spec: SongAnalysis['spec']; /** Raw window analysis (times relative to bufferStartS) for seeding the ride. */ analysis?: SongAnalysis; beats?: BeatFeature[]; buffer?: AudioBuffer }
+type PreviewState = 'waiting' | 'loading' | 'partial' | 'complete' | 'busy' | 'error';
 export interface PartialPreview {
   id: string; durationS: number; state: PreviewState;
   /** Contiguous analyzed span from 0 s. */
   coveredS: number;
   /** Merged analysis; only [0, coveredS) is real. confidence stays 'metadata'. */
   analysis: SongAnalysis;
-  windows: PreviewWindow[];
+  windows: SeedWindow[];
   error?: string;
 }
 /**
- * Analyze `durationS` seconds of the song starting at `startS`; times in the result are relative to `startS`.
- * Returning `{ analysis, beats }` (the ride's window analysis) lets the ride reuse the window; a bare analysis is preview-only.
+ * Fetch `durationS` seconds of the song from `startS`, then (in order, with the tempo so far) analyze them; times in the
+ * result are relative to `startS`, in the ride's own window format.
  */
-export type PreviewResult = SongAnalysis | { analysis: SongAnalysis; beats?: BeatFeature[]; buffer?: AudioBuffer };
-export type PreviewLoader = (song: SongMeta, startS: number, durationS: number, signal: AbortSignal, hint?: { bpm: number }) =>
-  Promise<PreviewResult | ((hint?: { bpm: number }) => Promise<PreviewResult>)>;
+type PreviewLoader = (song: SongMeta, startS: number, durationS: number, signal: AbortSignal) =>
+  Promise<(hint?: { bpm: number }) => Promise<Pick<SeedWindow, 'analysis' | 'beats' | 'buffer'>>>;
 
-export const isBusyError = (e: unknown) => (e as { status?: number })?.status === 429 || /busy/i.test(e instanceof Error ? e.message : String(e));
+const isBusyError = (e: unknown) => (e as { status?: number })?.status === 429 || /busy/i.test(e instanceof Error ? e.message : String(e));
 
 export interface PrefetchOptions {
   load: PreviewLoader;
@@ -37,8 +34,6 @@ export interface PrefetchOptions {
   concurrency?: 1 | 2;
   onChange?: () => void;
   firstTrackWindows?: number;
-  /** Fill the opening buffer before spending extraction time on later songs. */
-  firstTrackFirst?: boolean;
   maxAudioBytes?: number;
   retryMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void;
@@ -58,14 +53,9 @@ export class PreviewPrefetch {
     this.setT = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms)); this.clearT = o.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   }
   get(id: string): PartialPreview | undefined { return this.previews.get(id); }
-  /** Reusable windows per song id (only those analysed with beat features, the ride's own format), in song order. */
+  /** Windows per song id, in song order. */
   seeds(): Map<string, SeedWindow[]> {
-    const out = new Map<string, SeedWindow[]>();
-    for (const [id, p] of this.previews) {
-      const ws = p.windows.filter((w) => w.analysis && w.beats).map((w) => ({ startS: w.startS, endS: w.endS, bufferStartS: w.bufferStartS, analysis: w.analysis!, beats: w.beats!, buffer: w.buffer }));
-      if (ws.length) out.set(id, ws);
-    }
-    return out;
+    return new Map([...this.previews].filter(([, p]) => p.windows.length).map(([id, p]) => [id, p.windows]));
   }
   /** Stop scheduling and transfer the in-flight window too, rather than aborting and downloading it again. */
   async takeSeeds(): Promise<Map<string, SeedWindow[]>> {
@@ -105,13 +95,11 @@ export class PreviewPrefetch {
   }
   private changed() { this.o.onChange?.(); }
   private wantWindows(i: number, m: SongMeta) { return Math.min(Math.ceil(m.durationS / CHUNK_S - 1e-6), i === 0 ? this.firstN : 1); }
-  /** Next (song, window) to fetch: queue order, first window of every track before the first track's extra windows. */
+  /** Next (song, window) to fetch, in queue order: the first track's opening buffer, then one window per later track. */
   private next(): { song: SongMeta; index: number } | null {
-    for (const pass of (this.o.firstTrackFirst ? [Infinity] : [1, Infinity])) for (const [i, m] of this.songs.entries()) {
-      const p = this.previews.get(m.id)!;
-      if (p.state === 'error') continue;
-      const have = p.windows.length, want = Math.min(pass, this.wantWindows(i, m));
-      if (have < want) return { song: m, index: have };
+    for (const [i, song] of this.songs.entries()) {
+      const p = this.previews.get(song.id)!;
+      if (p.state !== 'error' && p.windows.length < this.wantWindows(i, song)) return { song, index: p.windows.length };
     }
     return null;
   }
@@ -120,7 +108,7 @@ export class PreviewPrefetch {
     const job = this.next(); if (!job) return;
     const { song, index } = job, p = this.previews.get(song.id)!;
     const songIndex = this.songs.findIndex(m => m.id === song.id);
-    const count = this.o.firstTrackFirst ? this.wantWindows(songIndex, song) - index : Math.min(this.o.concurrency ?? 1, this.wantWindows(songIndex, song) - index);
+    const count = this.wantWindows(songIndex, song) - index;
     const batch = Array.from({ length: count }, (_, i) => {
       const start = (index + i) * CHUNK_S, end = Math.min(song.durationS, start + CHUNK_S);
       const bufferStart = Math.max(0, start - CONTEXT_S), bufferEnd = Math.min(song.durationS, end + CONTEXT_S);
@@ -138,17 +126,15 @@ export class PreviewPrefetch {
         if (w && this.running?.controller === controller) this.running.endS = w.end;
         return w ?? null;
       },
-      load: w => this.o.load(song, w.bufferStart, w.bufferEnd - w.bufferStart, controller.signal, hint()),
+      load: w => this.o.load(song, w.bufferStart, w.bufferEnd - w.bufferStart, controller.signal),
       consume: async ({ start, end, bufferStart }, loaded) => {
         if (this.running?.controller !== controller || this.previews.get(song.id) !== p) return;
-        const r = typeof loaded === 'function' ? await loaded(hint()) : loaded;
+        const { analysis, beats, buffer } = await loaded(hint());
         if (this.running?.controller !== controller || this.previews.get(song.id) !== p) return;
-        const a = 'analysis' in r ? r.analysis : r, beats = 'analysis' in r ? r.beats : undefined;
-        measureMediaSync(this.o.timings, 'commit', () => mergeWindow(p.analysis, a, bufferStart, start, end, beats));
-        const buffer = 'analysis' in r ? r.buffer : undefined;
+        measureMediaSync(this.o.timings, 'commit', () => mergeWindow(p.analysis, analysis, bufferStart, start, end, beats));
         const retainedBytes = [...this.previews.values()].reduce((sum, preview) => sum + preview.windows.reduce((n, w) => n + (w.buffer ? w.buffer.length * w.buffer.numberOfChannels * 4 : 0), 0), 0);
         const keepAudio = buffer && retainedBytes + buffer.length * buffer.numberOfChannels * 4 <= (this.o.maxAudioBytes ?? 128 * 1024 * 1024);
-        p.windows.push({ startS: start, endS: end, bufferStartS: bufferStart, spec: a.spec, ...(beats ? { analysis: a, beats, ...(keepAudio ? { buffer } : {}) } : {}) });
+        p.windows.push({ startS: start, endS: end, bufferStartS: bufferStart, analysis, beats, ...(keepAudio ? { buffer } : {}) });
         p.coveredS = end;
         this.changed();
       },

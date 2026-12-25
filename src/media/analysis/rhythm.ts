@@ -1,6 +1,6 @@
 import type { MediaOnset } from '../../contracts';
 import { frameTime, type Frames } from './features';
-import { median, percentile, smooth, std } from './util';
+import { median, percentile, smooth, std, round3 } from './util';
 
 /** One band's flux envelope (frame rate). */
 export function bandFlux(f: Frames, band: 0 | 1 | 2): Float32Array {
@@ -41,7 +41,7 @@ function movingMedian(x: Float32Array, half: number): Float32Array {
  * flux peaks that are not kicks (on synth ground truth every false low onset is below 0.14, every real kick above
  * 0.15): dropping them takes low-band precision from ~0.6 to ~1 at no cost in recall.
  */
-export const LOW_ONSET_FLOOR = 0.12;
+const LOW_ONSET_FLOOR = 0.12;
 
 /** Peak-picked onsets per band: adaptive threshold (moving median + k·MAD), local maximum, minimum gap. */
 export function detectOnsets(f: Frames, opts: { k?: number; minGapS?: number } = {}): MediaOnset[] {
@@ -171,7 +171,7 @@ export function trackBeats(env: Float32Array, rate: number, bpm: number, frameT:
  * Keep the tracked grid where the music is clear; where it isn't (breakdowns, quiet intros), lay beats evenly
  * between the confident ones so the grid can't drift, and extend it to cover the audible part of the song.
  */
-export function regularizeGrid(beats: Array<{ t: number; strong: boolean }>, period: number, span: [number, number]): number[] {
+function regularizeGrid(beats: Array<{ t: number; strong: boolean }>, period: number, span: [number, number]): number[] {
   const anchors = beats.filter((b) => b.strong).map((b) => b.t);
   if (anchors.length < 2) return beats.map((b) => round3(b.t));
   const out: number[] = [];
@@ -186,4 +186,3 @@ export function regularizeGrid(beats: Array<{ t: number; strong: boolean }>, per
   for (let k = 0; last + k * period <= span[1] + period * 0.25; k++) out.push(last + k * period);
   return out.filter((t) => t >= 0).map(round3);
 }
-const round3 = (x: number) => Math.round(x * 1000) / 1000;

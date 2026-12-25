@@ -4,7 +4,7 @@ import { detectOnsets, estimateTempo, onsetEnvelope, trackBeats } from './rhythm
 import { foldTempo } from './tempo';
 import { beatFeatures, bandCurves, detectKey, type BeatFeature, findDownbeats, findPhrases, findSections, intensityCurve, previewSpectrogram } from './structure';
 
-export interface AnalyzeOpts {
+interface AnalyzeOpts {
   /** Called with 0..1 between stages. */
   progress?: (p: number, stage: string) => void;
   /** Rolling windows: song tempo so far. The window's own estimate is folded onto its octave (no half/double flips). */
@@ -43,7 +43,7 @@ export function analyzePcm(pcm: Float32Array, sr: number, opts: AnalyzeOpts = {}
 }
 
 /** First and last moments that are within 50 dB of the loudest frame. */
-export function audibleSpan(f: Frames): [number, number] {
+function audibleSpan(f: Frames): [number, number] {
   let max = -Infinity; for (let i = 0; i < f.count; i++) max = Math.max(max, f.energy[i]);
   const floor = max - 5; // energy is log10(power): 5 = 50 dB
   let a = 0, b = f.count - 1;

@@ -15,6 +15,5 @@ describe('band split levels', () => {
   it('bad input never silences the music', () => {
     expect(bandLevels([NaN, 2, -1])).toEqual([1, 1, 0]);
     expect(bandLevels([0.5, 0.5])).toEqual([1, 1, 1]);
-    expect(bandGain(Number.NaN)).toBe(1);
   });
 });

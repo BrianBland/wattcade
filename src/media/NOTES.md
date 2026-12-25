@@ -14,7 +14,7 @@ CONTRACT-REQUEST: (#64) add optional `MediaCoverage {t0,t1,rhythm,structure}` an
   (≤ ±8 %, half/double allowed), bass swap at the midpoint, rate eased back over 16 bars; falls back to echo-out (tempo too far /
   no out point) or crossfade (no beat grid). `mix/timeline.ts`: `buildTimeline(plan, items)` → `MediaTimeline` (ownership switch at
   the bass swap / crossfade midpoint; curves gain-blended; near-duplicate beats merged).
-- `clock.ts`: `ProgramSync` (trim: 1 ± 2 %, 0 = hold when the sim is ahead / audio stalled, 4 = catch up), `SmoothedPosition`.
+- `clock.ts`: `ProgramSync` (trim: 1 ± 2 %, 0 = hold when the sim is ahead / audio stalled, 4 = catch up).
 - `library/tags.ts` (ID3v2.2–2.4, MP4 ilst, FLAC), `library/palette.ts` (k-means art palette, key fallback), `rating.ts` (`rateQueue`).
 
 - `online/freeze.ts`: rolling coverage and cue freezing (#64). `songCoverage` → `MediaTimeline.coverage` (one span per analysed window: `rhythm` = beat-grid regularity × tempo agreement × density, `structure` = least-seen share of the overlapped sections). `freezeMerge(prev, next, horizon)`: events/onsets/sections/curves before the horizon never change; `freezeHorizon` is monotonic, ≥ playhead + 3 s over analysed time, and past every `announce(id, t)` cue (first announcement of an id wins). `RollingQueue` applies both on every revision; whole-file timelines omit `coverage`/`frozenUntilS`.

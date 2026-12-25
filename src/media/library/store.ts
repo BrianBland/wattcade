@@ -12,9 +12,7 @@ export interface SongMeta extends SongRef {
   bpm?: number; key?: string; energy?: number; drops?: number;
   /** Online provider identity (optional; old records stay valid). Used for queue dedupe. */
   provider?: 'youtube' | 'soundcloud'; providerId?: string;
-  /** Set when an online source was found to be gone. */
-  unavailable?: { at: number; reason: string };
-  isrc?: string; fileName?: string; mime?: string; size?: number; hasArt?: boolean; genre?: string;
+  isrc?: string; size?: number; hasArt?: boolean; genre?: string;
 }
 
 /** Where the library keeps things. IndexedDB in the browser, memory in tests. */

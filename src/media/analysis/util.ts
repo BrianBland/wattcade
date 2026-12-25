@@ -49,7 +49,7 @@ export function resampleSeries(xs: ArrayLike<number>, rateIn: number, rateOut: n
   return out;
 }
 
-export const round = (x: number, d = 3) => { const k = 10 ** d; return Math.round(x * k) / k; };
+export const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /** Index of the nearest value in a sorted array. */
 export function nearestIndex(sorted: ArrayLike<number>, x: number): number {

@@ -1,18 +1,26 @@
 import type { MediaSection, SectionKind } from '../../contracts';
 import { MEL_BANDS, type Frames } from './features';
 import { bandFlux } from './rhythm';
-import { mean, nearestIndex, normalise, percentile, resampleSeries, smooth, std } from './util';
+import { mean, nearestIndex, normalise, percentile, resampleSeries, smooth, std, round3 } from './util';
 
-export const frameOf = (f: Frames, t: number) => Math.max(0, Math.min(f.count - 1, Math.round((t * f.sr - f.n / 2) / f.hop)));
+const frameOf = (f: Frames, t: number) => Math.max(0, Math.min(f.count - 1, Math.round((t * f.sr - f.n / 2) / f.hop)));
 
-export function chromaMean(f: Frames, t0: number, t1: number): number[] {
+function chromaMean(f: Frames, t0: number, t1: number): number[] {
   const a = frameOf(f, t0), b = Math.max(a + 1, frameOf(f, t1));
   const c = new Array(12).fill(0);
   for (let i = a; i < b; i++) for (let k = 0; k < 12; k++) c[k] += f.chroma[i * 12 + k];
   const nrm = Math.hypot(...c) || 1;
   return c.map((v) => v / nrm);
 }
-export const cosine = (a: number[], b: number[]) => { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); };
+const cosine = (a: number[], b: number[]) => { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); };
+
+const zscore = (xs: number[]) => { const m = mean(xs), s = std(xs) || 1; return xs.map((x) => (x - m) / s); };
+/** The best of four bar phases over beats [i0, i1), from z-scored low flux and harmonic change at each beat. */
+function barPhase(zl: number[], zh: number[], i0: number, i1: number): number {
+  let best = 0, bestS = -Infinity;
+  for (let ph = 0; ph < 4; ph++) { let s = 0, n = 0; for (let i = i0 + ph; i < i1; i += 4) { s += zl[i] + 1.5 * zh[i]; n++; } if (n && s / n > bestS) { bestS = s / n; best = ph; } }
+  return best;
+}
 
 /**
  * Which beat of four starts the bar: kicks land on 1 (and 3), and chords change on 1 (not 3),
@@ -26,14 +34,7 @@ export function findDownbeats(f: Frames, beats: number[]): number[] {
     if (i < 2 || i + 2 >= beats.length) return 0;
     return 1 - cosine(chromaMean(f, beats[i - 2], t), chromaMean(f, t, beats[i + 2]));
   });
-  const z = (xs: number[]) => { const m = mean(xs), s = std(xs) || 1; return xs.map((x) => (x - m) / s); };
-  const zl = z(lowAt), zh = z(harm);
-  let best = 0, bestS = -Infinity;
-  for (let ph = 0; ph < 4; ph++) {
-    let s = 0, n = 0;
-    for (let i = ph; i < beats.length; i += 4) { s += zl[i] + 1.5 * zh[i]; n++; }
-    if (n && s / n > bestS) { bestS = s / n; best = ph; }
-  }
+  const best = barPhase(zscore(lowAt), zscore(harm), 0, beats.length);
   return beats.filter((_, i) => i % 4 === best);
 }
 
@@ -96,14 +97,14 @@ export function bandCurves(f: Frames, durationS: number, hz: number): [number[],
 }
 
 /** DCT-II of a vector (MFCC from log mel). */
-export function dct(x: number[], keep: number): number[] {
+function dct(x: number[], keep: number): number[] {
   const N = x.length, out: number[] = [];
   for (let k = 0; k < keep; k++) { let s = 0; for (let n = 0; n < N; n++) s += x[n] * Math.cos((Math.PI / N) * (n + 0.5) * k); out.push(s); }
   return out;
 }
 
 /** Sample a 10 Hz curve over [t0, t1). */
-export function curveMean(curve: number[], hz: number, t0: number, t1: number): number {
+function curveMean(curve: number[], hz: number, t0: number, t1: number): number {
   const a = Math.max(0, Math.floor(t0 * hz)), b = Math.min(curve.length, Math.max(a + 1, Math.ceil(t1 * hz)));
   let s = 0; for (let i = a; i < b; i++) s += curve[i];
   return b > a ? s / (b - a) : 0;
@@ -131,7 +132,7 @@ export function findSections(f: Frames, downbeats: number[], intensity: number[]
  * The boundary search behind findSections, from per-bar features (12 timbre + 12 chroma·2) only. Rolling analysis
  * calls it with bar features accumulated across windows (no audio kept). `feats` is z-normalised in place.
  */
-export function sectionsFromBarFeatures(feats: number[][], downbeats: number[], intensity: number[], hz: number, durationS: number): MediaSection[] {
+function sectionsFromBarFeatures(feats: number[][], downbeats: number[], intensity: number[], hz: number, durationS: number): MediaSection[] {
   const bars = feats.length;
   if (bars < 8) return label([{ t0: 0, t1: durationS }], intensity, hz);
   const energy: number[] = [];
@@ -216,7 +217,6 @@ export function label(spans: Array<{ t0: number; t1: number }>, intensity: numbe
   }
   return out;
 }
-const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /** Phrase starts: each section start, then every 8 bars inside it. */
 export function findPhrases(downbeats: number[], sections: MediaSection[]): number[] {
@@ -271,8 +271,7 @@ export function structureFromBeats(bf: readonly BeatFeature[], windowIntensity: 
   if (beats.length < 8) { const downbeats = beats.filter((_, i) => i % 4 === 0), sections = label([{ t0: 0, t1: durationS }], intensity, hz); return { downbeats, sections, phrases: findPhrases(downbeats, sections) }; }
   const sumChroma = (i0: number, i1: number) => { const c = new Array(12).fill(0); for (let i = Math.max(0, i0); i < Math.min(bf.length, i1); i++) for (let k = 0; k < 12; k++) c[k] += bf[i].chroma[k]; const n = Math.hypot(...c) || 1; return c.map((v) => v / n); };
   const harm = bf.map((_, i) => (i < 2 || i + 2 >= bf.length ? 0 : 1 - cosine(sumChroma(i - 2, i), sumChroma(i, i + 2))));
-  const z = (xs: number[]) => { const m = mean(xs), sd = std(xs) || 1; return xs.map((x) => (x - m) / sd); };
-  const zl = z(bf.map((b) => b.low)), zh = z(harm);
+  const zl = zscore(bf.map((b) => b.low)), zh = zscore(harm);
   // Bar phase per beat run: a silence gap or a tempo change restarts the count (one global phase broke multi-song streams).
   const idx: number[] = [];
   const loud = Math.max(...bf.map((b) => b.energy)), silent = bf.map((b) => b.energy < loud - 4); // 40 dB below the loudest beat
@@ -280,9 +279,7 @@ export function structureFromBeats(bf: readonly BeatFeature[], windowIntensity: 
   for (let i = 0; i < bf.length; i++) { if (silent[i]) continue; let j = i; while (j < bf.length && !silent[j]) j++; audible.push([i, j]); i = j; }
   const runs = audible.flatMap(([a, b]) => beatRuns(beats.slice(a, b)).map(([x, y]) => [a + x, a + y] as [number, number]));
   for (const [r0, r1] of runs) {
-    let phase = 0, bestS = -Infinity;
-    for (let ph = 0; ph < 4; ph++) { let s = 0, n = 0; for (let i = r0 + ph; i < r1; i += 4) { s += zl[i] + 1.5 * zh[i]; n++; } if (n && s / n > bestS) { bestS = s / n; phase = ph; } }
-    for (let i = r0 + phase; i < r1; i += 4) idx.push(i);
+    for (let i = r0 + barPhase(zl, zh, r0, r1); i < r1; i += 4) idx.push(i);
   }
   const downbeats = idx.map((i) => beats[i]);
   const feats: number[][] = [];

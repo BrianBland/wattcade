@@ -23,7 +23,7 @@ describe('tags', () => {
   it('ID3v2.3 with UTF-16 text and a picture', () => {
     const apic = cat(Uint8Array.from([0]), latin('image/jpeg'), Uint8Array.from([0, 3]), latin('cover'), Uint8Array.from([0]), JPEG);
     const t = readTags(id3(3, [['TIT2', textFrame(1, 'Héllo')], ['TPE1', textFrame(0, 'Artist')], ['TALB', textFrame(0, 'LP')], ['TRCK', textFrame(0, '3/12')], ['TSRC', textFrame(0, 'USUM71703861')], ['APIC', apic]]));
-    expect(t).toMatchObject({ format: 'mp3', title: 'Héllo', artist: 'Artist', album: 'LP', track: 3, isrc: 'USUM71703861' });
+    expect(t).toMatchObject({ title: 'Héllo', artist: 'Artist', album: 'LP', track: 3, isrc: 'USUM71703861' });
     expect(t.picture?.mime).toBe('image/jpeg');
     expect([...t.picture!.data]).toEqual([...JPEG]);
   });
@@ -42,7 +42,7 @@ describe('tags', () => {
       box('trkn', data(0, Uint8Array.from([0, 0, 0, 7, 0, 10, 0, 0]))), box('covr', data(14, JPEG)));
     const meta = box('meta', be32(0), box('hdlr', new Uint8Array(25)), ilst);
     const file = cat(box('ftyp', latin('M4A '), be32(0)), box('moov', box('mvhd', new Uint8Array(100)), box('udta', meta)), box('mdat', new Uint8Array(16)));
-    expect(readTags(file)).toMatchObject({ format: 'mp4', title: 'Song', artist: 'Singer', album: 'Album', track: 7 });
+    expect(readTags(file)).toMatchObject({ title: 'Song', artist: 'Singer', album: 'Album', track: 7 });
     expect(readTags(file).picture?.mime).toBe('image/png');
   });
 
@@ -52,14 +52,13 @@ describe('tags', () => {
     const pic = cat(be32(3), be32(9), latin('image/png'), be32(0), be32(1), be32(1), be32(24), be32(0), be32(JPEG.length), JPEG);
     const block = (type: number, last: boolean, b: Uint8Array) => cat(Uint8Array.from([(last ? 0x80 : 0) | type, (b.length >> 16) & 255, (b.length >> 8) & 255, b.length & 255]), b);
     const file = cat(latin('fLaC'), block(0, false, new Uint8Array(34)), block(4, false, vc), block(6, true, pic));
-    expect(readTags(file)).toMatchObject({ format: 'flac', title: 'Flac Song', artist: 'Flac Artist', track: 5, isrc: 'GBAYE0000001' });
+    expect(readTags(file)).toMatchObject({ title: 'Flac Song', artist: 'Flac Artist', track: 5, isrc: 'GBAYE0000001' });
     expect(readTags(file).picture?.mime).toBe('image/png');
   });
 
   it('falls back to the file name', () => {
     expect(readTags(new Uint8Array(16), '03 - Daft Punk - One More Time.mp3')).toMatchObject({ track: 3, artist: 'Daft Punk', title: 'One More Time' });
     expect(readTags(new Uint8Array(16), 'Just A Title.m4a')).toMatchObject({ title: 'Just A Title' });
-    expect(readTags(latin('RIFF0000WAVE'), 'x.wav').format).toBe('wav');
   });
 
   it('ignores garbage without throwing', () => {

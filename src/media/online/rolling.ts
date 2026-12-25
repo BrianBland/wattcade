@@ -1,7 +1,7 @@
 import { measureMediaSync, type MediaTimings } from './timing';
 import { orderedPipeline } from './ordered';
 import type { MediaCoverage, MediaTimeline } from '../../contracts';
-import { freezeHorizon, freezeMerge, songCoverage } from './freeze';
+import { freezeHorizon, freezeMerge, songCoverage, unionSpans } from './freeze';
 import { ANALYSIS_VERSION, CURVE_HZ, type QueueMode, type SongAnalysis } from '../types';
 import { buildTimeline } from '../mix/timeline';
 import { foldTempo } from '../analysis/tempo';
@@ -9,7 +9,7 @@ import { structureFromBeats, type BeatFeature } from '../analysis/structure';
 import { planMix, progTime, songTime, type MixItem, type PlanEntry } from '../mix/plan';
 
 export const CHUNK_S = 30, CONTEXT_S = 2;
-export interface AudioWindow { startS: number; endS: number; bufferStartS: number; buffer: AudioBuffer }
+interface AudioWindow { startS: number; endS: number; bufferStartS: number; buffer: AudioBuffer }
 export interface RangeSource {
   prepare(p: number, targetS?: number): Promise<void>;
   windows(e: PlanEntry): AudioWindow[];
@@ -21,10 +21,10 @@ export interface RangeSource {
   /** Register a cue a game has shown (program time); later revisions never move it (MediaContext.announce). */
   announce?(id: string, t: number): void;
 }
-export interface WindowResult { buffer: AudioBuffer; analysis: SongAnalysis; /** Per-beat features (times relative to the buffer start). */ beats?: BeatFeature[] }
+interface WindowResult { buffer: AudioBuffer; analysis: SongAnalysis; /** Per-beat features (times relative to the buffer start). */ beats?: BeatFeature[] }
 /** A window already analysed elsewhere (picker preview), in the ride's own format; seeds analysis and, when retained, decoded audio. */
 export interface SeedWindow { startS: number; endS: number; bufferStartS: number; analysis: SongAnalysis; beats: BeatFeature[]; buffer?: AudioBuffer }
-export type WindowLoader = (index: number, startS: number, durationS: number, signal: AbortSignal, hint?: { bpm: number }) => Promise<WindowResult | ((hint?: { bpm: number }) => Promise<WindowResult>)>;
+type WindowLoader = (index: number, startS: number, durationS: number, signal: AbortSignal, hint?: { bpm: number }) => Promise<WindowResult | ((hint?: { bpm: number }) => Promise<WindowResult>)>;
 
 /** Honest placeholders: no invented beats or drops; only duration is known. */
 export function estimatedAnalysis(durationS: number): SongAnalysis {
@@ -37,7 +37,6 @@ export function estimatedAnalysis(durationS: number): SongAnalysis {
 /** Windows shorter than this (core seconds) never set song tempo/key on their own: too little audio. */
 export const MIN_ESTIMATE_S = 10;
 const songEstimates = new WeakMap<SongAnalysis, { bpmW: number; bpmSum: number; keys: Map<string, { w: number; key: SongAnalysis['key'] }> }>();
-export { foldTempo };
 /**
  * Song-level tempo/key from many windows: duration-weighted, half/double folded onto the running estimate,
  * short tail windows ignored (they used to overwrite the song's BPM, e.g. 108 → 58 from a 0.4 s final window).
@@ -81,10 +80,6 @@ export function mergeWindow(target: SongAnalysis, a: SongAnalysis, bufferStart: 
 
 interface SongStructure { beats: BeatFeature[]; spans: Array<[number, number]> }
 const songStructure = new WeakMap<SongAnalysis, SongStructure>();
-/** Contiguous analysed coverage from 0 s. */
-function coveredFromZero(spans: Array<[number, number]>): number {
-  let c = 0; for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) { if (a > c + 1e-6) break; c = Math.max(c, b); } return c;
-}
 /** Remove a duplicate or fill one missing beat where two windows meet (period from the song tempo). */
 export function stitchSeam(beats: BeatFeature[], seam: number, period: number): BeatFeature[] {
   if (!(period > 0)) return beats;
@@ -108,7 +103,7 @@ function mergeStructure(target: SongAnalysis, feats: readonly BeatFeature[], buf
   const period = target.bpm > 0 ? 60 / target.bpm : 0;
   st.beats = stitchSeam(stitchSeam(st.beats, start, period), end, period);
   target.beats = st.beats.map((b) => b.t);
-  const covered = coveredFromZero(st.spans);
+  const covered = unionSpans(st.spans).find(([a]) => a === 0)?.[1] ?? 0;
   if (covered <= 0) return;
   const s = structureFromBeats(st.beats.filter((b) => b.t < covered), target.intensity, CURVE_HZ, covered);
   const after = target.sections.filter((x) => x.t1 > covered).map((x) => ({ ...x, t0: Math.max(x.t0, covered) }));
@@ -136,8 +131,6 @@ export class RollingQueue implements RangeSource {
   constructor(readonly items: MixItem[], mode: QueueMode, readonly bufferS: number, private load: WindowLoader, private concurrency: 1 | 2 = 1, private timings?: MediaTimings) {
     this.wantedBufferS = bufferS;
     this.plan = planMix(items, mode === 'continuous' ? mode : 'crossfade');
-    this.plan.mode = mode;
-    for (const t of this.plan.transitions) t.why = 'Estimated from song duration; rolling analysis does not claim phrase or beat matching.';
     this.timeline = { ...buildTimeline(this.plan, items), revision: 0, updateFromS: 0 };
   }
   private key(index: number, start: number) { return `${index}:${start}`; }

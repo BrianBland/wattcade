@@ -26,20 +26,18 @@ export interface PlanEntry {
   own: [number, number];    // program span this song owns in the timeline
   beatS: number;            // the song's native beat length (echo timing)
 }
-export type TransitionKind = 'gapless' | 'beatmix' | 'echo' | 'crossfade';
-export interface Transition { kind: TransitionKind; from: number; to: number; p0: number; p1: number; rate: number; why?: string }
-export interface MixPlan { mode: QueueMode; entries: PlanEntry[]; transitions: Transition[]; durationS: number }
+type TransitionKind = 'gapless' | 'beatmix' | 'echo' | 'crossfade';
+export interface Transition { kind: TransitionKind; from: number; to: number; p0: number; p1: number }
+export interface MixPlan { entries: PlanEntry[]; transitions: Transition[]; durationS: number }
 
-export interface PlanOpts {
-  crossfadeS?: number;   // crossfade length (default 6)
-  mixBars?: number;      // automix overlap in bars (default 16)
-  maxStretch?: number;   // max tempo change for beat matching (default 0.08)
-  rampBars?: number;     // bars to ease the incoming tempo back to native (default 16)
-}
+const CROSSFADE_S = 6;
+const MIX_BARS = 16;       // automix overlap
+const MAX_STRETCH = 0.08;  // max tempo change for beat matching
+const RAMP_BARS = 16;      // ease the incoming tempo back to native
 
 export const KILL_DB = -24;
 
-export function segAt(segs: Seg[], p: number): Seg {
+function segAt(segs: Seg[], p: number): Seg {
   for (let i = segs.length - 1; i >= 0; i--) if (p >= segs[i].p0) return segs[i];
   return segs[0];
 }
@@ -89,7 +87,7 @@ function introBars(a: SongAnalysis): number {
 }
 
 /** Pick where the outgoing song starts mixing out: a phrase start in its last 25–90 s, quiet and outro-ish preferred. */
-export function pickOutPoint(a: SongAnalysis, bars: number): number | null {
+function pickOutPoint(a: SongAnalysis, bars: number): number | null {
   const bar = barOf(a), need = bars * bar, end = lastBeat(a);
   const cands = (a.phrases.length ? a.phrases : a.downbeats.filter((_, i) => i % 8 === 0))
     .filter((t) => t >= a.durationS - 90 && t >= a.durationS * 0.4 && t + need <= end + bar * 0.5 && a.durationS - t >= 25);
@@ -112,8 +110,7 @@ export function pickOutPoint(a: SongAnalysis, bars: number): number | null {
   return best;
 }
 
-export function planMix(items: MixItem[], mode: QueueMode, o: PlanOpts = {}): MixPlan {
-  const crossfadeS = o.crossfadeS ?? 6, mixBars = o.mixBars ?? 16, maxStretch = o.maxStretch ?? 0.08, rampBars = o.rampBars ?? 16;
+export function planMix(items: MixItem[], mode: QueueMode): MixPlan {
   const entries: PlanEntry[] = [], transitions: Transition[] = [];
   const flat = (p: number): Auto => [[p, 0]];
   items.forEach((it, i) => {
@@ -131,32 +128,32 @@ export function planMix(items: MixItem[], mode: QueueMode, o: PlanOpts = {}): Mi
       prev.endP = prevEndP; prev.own[1] = prevEndP;
       add({ startP: prevEndP, endP: prevEndP + a.durationS, segs: [{ p0: prevEndP, s0: 0, r0: 1, r1: 1, dur: a.durationS }],
         gain: [[prevEndP, 1]], low: flat(prevEndP), mid: flat(prevEndP), high: flat(prevEndP), own: [prevEndP, prevEndP + a.durationS] },
-      { kind: 'gapless', from: i - 1, to: i, p0: prevEndP, p1: prevEndP, rate: 1 });
+      { kind: 'gapless', from: i - 1, to: i, p0: prevEndP, p1: prevEndP });
       return;
     }
 
-    const crossfade = (why?: string) => {
-      const x = Math.min(crossfadeS, 0.25 * pa.durationS, 0.25 * a.durationS);
+    const crossfade = () => {
+      const x = Math.min(CROSSFADE_S, 0.25 * pa.durationS, 0.25 * a.durationS);
       const p0 = prevEndP - x, p1 = prevEndP;
       const steps = 8, out: Auto = [], inn: Auto = [];
       for (let k = 0; k <= steps; k++) { const f = k / steps, p = p0 + f * x; out.push([p, Math.cos((f * Math.PI) / 2)]); inn.push([p, Math.sin((f * Math.PI) / 2)]); }
       prev.gain = [...prev.gain.filter(([p]) => p < p0), ...out]; prev.endP = p1; prev.own[1] = p0 + x / 2;
       add({ startP: p0, endP: p0 + a.durationS, segs: [{ p0, s0: 0, r0: 1, r1: 1, dur: a.durationS }], gain: inn,
         low: flat(p0), mid: flat(p0), high: flat(p0), own: [p0 + x / 2, p0 + a.durationS] },
-      { kind: 'crossfade', from: i - 1, to: i, p0, p1, rate: 1, why });
+      { kind: 'crossfade', from: i - 1, to: i, p0, p1 });
     };
     if (mode === 'crossfade') return crossfade();
 
     // automix
     const rate = matchRate(pa.bpm, a.bpm);
     const gridOk = pa.beats.length >= 32 && a.beats.length >= 32 && pa.confidence === 'full' && a.confidence === 'full';
-    let bars = mixBars;
+    let bars = MIX_BARS;
     const ib = introBars(a);
     if (ib >= 4 && ib < bars) bars = Math.max(4, ib - (ib % 4));
     let tOut: number | null = null;
     for (const b of [bars, 8, 4]) { if (b > bars) continue; tOut = pickOutPoint(pa, b); if (tOut !== null) { bars = b; break; } }
-    if (!gridOk) return crossfade('no beat grid');
-    if (Math.abs(rate - 1) > maxStretch || tOut === null) {
+    if (!gridOk) return crossfade();
+    if (Math.abs(rate - 1) > MAX_STRETCH || tOut === null) {
       // fallback: echo-out the last phrase/bar, bring the next song in on its first downbeat
       const barA = barOf(pa);
       const tEcho = tOut ?? Math.max(0, lastBeat(pa) - 2 * barA);
@@ -166,13 +163,13 @@ export function planMix(items: MixItem[], mode: QueueMode, o: PlanOpts = {}): Mi
       prev.echoAtP = pEcho; prev.endP = pEcho + 3 * barA; prev.own[1] = pIn;
       add({ startP: pIn, endP: pIn + (a.durationS - d0), segs: [{ p0: pIn, s0: d0, r0: 1, r1: 1, dur: a.durationS - d0 }],
         gain: [[pIn, 0.2], [pIn + barA, 1]], low: flat(pIn), mid: flat(pIn), high: flat(pIn), own: [pIn, pIn + (a.durationS - d0)] },
-      { kind: 'echo', from: i - 1, to: i, p0: pEcho, p1: pIn + barA, rate: 1, why: Math.abs(rate - 1) > maxStretch ? `tempo ${pa.bpm}→${a.bpm}` : 'no out point' });
+      { kind: 'echo', from: i - 1, to: i, p0: pEcho, p1: pIn + barA });
       return;
     }
     const barA = barOf(pa), L = bars * barA, beat = barA / 4;
     const pIn = progTime(prev.segs, tOut), pSwap = pIn + Math.round(bars / 2) * barA, pEnd = pIn + L;
     const d0 = firstDownbeat(a);
-    const ramp = rampBars * barA;
+    const ramp = RAMP_BARS * barA;
     const s1 = d0 + rate * L, s2 = s1 + ((rate + 1) / 2) * ramp;
     const segs: Seg[] = [
       { p0: pIn, s0: d0, r0: rate, r1: rate, dur: L },
@@ -185,8 +182,8 @@ export function planMix(items: MixItem[], mode: QueueMode, o: PlanOpts = {}): Mi
     prev.endP = pEnd; prev.own[1] = pSwap;
     const endP = progTime(segs, a.durationS);
     add({ startP: pIn, endP, segs, gain: [[pIn, 0], [pIn + 0.25 * L, 1]], low: [[pSwap - beat, KILL_DB], [pSwap, 0]], mid: flat(pIn), high: flat(pIn), own: [pSwap, endP] },
-      { kind: 'beatmix', from: i - 1, to: i, p0: pIn, p1: pEnd, rate: Math.round(rate * 10000) / 10000 });
+      { kind: 'beatmix', from: i - 1, to: i, p0: pIn, p1: pEnd });
   });
   const last = entries[entries.length - 1];
-  return { mode, entries, transitions, durationS: last ? last.endP : 0 };
+  return { entries, transitions, durationS: last ? last.endP : 0 };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtTime, moveItem, nextMode, pickerNav, previewStart, type PickerFocus, previewIntent, canPreview } from './pickerModel';
+import { moveItem, nextMode, pickerNav, previewStart, type PickerFocus, previewIntent, canPreview } from './pickerModel';
 
 const size = { tabs: 3, list: 5, queue: 2 };
 const f0: PickerFocus = { zone: 'list', tab: 0, list: 0, queue: 0 };
@@ -32,14 +32,13 @@ describe('queue helpers', () => {
     expect(moveItem(['a', 'b', 'c'], 2, -1)).toEqual(['a', 'c', 'b']);
     expect(moveItem(['a', 'b'], 0, -1)).toEqual(['a', 'b']);
     expect(nextMode('automix')).toBe('continuous');
-    expect(nextMode('automix', -1)).toBe('crossfade');
+    expect(nextMode('crossfade')).toBe('automix');
   });
   it('previews from the first drop, else the loudest section', () => {
     expect(previewStart([{ t0: 0, kind: 'intro', energy: 0.2 }, { t0: 40, kind: 'drop', energy: 0.9 }], 200)).toBe(40);
     expect(previewStart([{ t0: 0, kind: 'intro', energy: 0.2 }, { t0: 60, kind: 'verse', energy: 0.5 }], 200)).toBe(60);
     expect(previewStart([], 120)).toBe(40);
   });
-  it('formats times', () => { expect(fmtTime(65)).toBe('1:05'); expect(fmtTime(3725)).toBe('1:02:05'); });
 });
 
 describe('preview intent', () => {

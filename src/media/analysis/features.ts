@@ -1,10 +1,10 @@
 import { FFT, hann } from './fft';
 
-export const FRAME_N = 2048;
-export const HOP = 512;
+const FRAME_N = 2048;
+const HOP = 512;
 export const MEL_BANDS = 40;
 /** Band edges in Hz: low < 150 ≤ mid < 2000 ≤ high. */
-export const BAND_EDGES = [150, 2000] as const;
+const BAND_EDGES = [150, 2000] as const;
 
 /** Per-frame features from one STFT pass. Frame i is centred at (i·hop + n/2) / sr seconds. */
 export interface Frames {

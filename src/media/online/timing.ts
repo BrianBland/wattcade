@@ -1,6 +1,6 @@
 import type { ProfileSettings } from '../../contracts';
 
-export const MEDIA_STAGES = ['fetch', 'decode', 'downmix', 'analysis', 'commit'] as const;
+const MEDIA_STAGES = ['fetch', 'decode', 'downmix', 'analysis', 'commit'] as const;
 export type MediaStage = typeof MEDIA_STAGES[number];
 export interface MediaTimingRow { stage: MediaStage; count: number; failed: number; active: number; peak: number; totalMs: number; lastMs: number; maxMs: number }
 /** Run-local aggregates only. No URLs, titles, sample arrays, console output or persistent telemetry. */

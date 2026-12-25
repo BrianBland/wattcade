@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { concatFixtures, driftReport, matchEvents, replayRolling, seamsOf, silence } from '../online/drift';
-import { estimatedAnalysis, foldTempo, mergeWindow, MIN_ESTIMATE_S, retainedFeatureBytes, stitchSeam } from '../online/rolling';
+import { estimatedAnalysis, mergeWindow, MIN_ESTIMATE_S, retainedFeatureBytes, stitchSeam } from '../online/rolling';
+import { foldTempo } from '../analysis/tempo';
 import { beatIntensity, beatRuns } from '../analysis/structure';
 import { renderScore } from '../synth/render';
 import { makeScore } from '../synth/score';
@@ -61,7 +62,7 @@ describe('rolling replay vs ground truth (short synth fixture)', () => {
   it('keeps beats and bar phase continuous across seams and the song BPM right', () => {
     const s = makeScore('rock', 1, { short: true }), truth = scoreAnalysis(s), pcm = renderScore(s, ANALYSIS_SR);
     const r = replayRolling(pcm, ANALYSIS_SR), dur = pcm.length / ANALYSIS_SR;
-    const rep = driftReport(r.merged, truth, seamsOf(dur), r.windows.map((w) => w.bpm));
+    const rep = driftReport(r.merged, truth, seamsOf(dur));
     expect(rep.beatF).toBeGreaterThan(0.95); expect(rep.seamBeatF).toBeGreaterThan(0.95);
     expect(rep.worstSeamIbiError).toBeLessThan(0.1);
     expect(rep.seams.every((x) => x.barPhaseKept !== false)).toBe(true);

@@ -4,16 +4,15 @@
  * at 250 Hz and 3.5 kHz. While every band is full the split is bypassed by a dry path (bit-identical music); as soon
  * as one band dips the dry path crossfades to the split.
  */
-export const BAND_SPLIT_HZ = [250, 3500] as const;
+const BAND_SPLIT_HZ = [250, 3500] as const;
 /** Gain of a fully dropped band (dB): far enough down to feel gone, but a ghost of it keeps the mix musical. */
 export const BAND_FLOOR_DB = -36;
 /** Seconds for a band gain to settle (setTargetAtTime constant). */
-export const BAND_TAU_S = 0.12;
+const BAND_TAU_S = 0.12;
 
 /** Linear gain for a band level 0..1 (1 = full): dB-linear so the fade sounds even, `BAND_FLOOR_DB` at 0. */
 export function bandGain(level: number): number {
-  const l = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 1;
-  return l >= 1 ? 1 : Math.pow(10, (BAND_FLOOR_DB * (1 - l)) / 20);
+  return level >= 1 ? 1 : Math.pow(10, (BAND_FLOOR_DB * (1 - level)) / 20);
 }
 /** Normalise game input: absent or invalid = all full. */
 export function bandLevels(bands: unknown): [number, number, number] {

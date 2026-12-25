@@ -223,8 +223,8 @@ export class RollingQueue implements RangeSource {
   /** Apply a new revision under the freeze horizon (playhead + 3 s floor over analysed time, plus every announced cue). */
   private revise(changedFromS: number) {
     const prev = this.timeline, revision = (prev.revision ?? 0) + 1;
-    const h = freezeHorizon(prev.frozenUntilS ?? 0, this.wantedP, this.announced.values(), prev.coverage ?? []);
-    const next = freezeMerge(prev, { ...buildTimeline(this.plan, this.items), coverage: this.coverage() }, h);
+    const h = Math.min(prev.durationS, freezeHorizon(prev.frozenUntilS ?? 0, this.wantedP, this.announced.values(), prev.coverage ?? []));
+    const next = freezeMerge(prev, { ...buildTimeline(this.plan, this.items, h), coverage: this.coverage() }, h);
     const from = Math.max(changedFromS, next.frozenUntilS ?? 0);
     const updateFromS = Math.min(prev.updateFromS ?? Infinity, from);
     Object.assign(prev, next, { revision, updateFromS });

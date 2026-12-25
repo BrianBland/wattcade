@@ -128,6 +128,37 @@ export function findSections(f: Frames, downbeats: number[], intensity: number[]
   return sectionsFromBarFeatures(feats, downbeats, intensity, hz, durationS);
 }
 
+/** Bars on each side of a boundary that novelty looks at. */
+const SIDE = 4;
+/**
+ * Foote novelty at each bar line: a checkerboard 2·SIDE bars wide slid along the diagonal of the bar-to-bar similarity. It only reaches
+ * bars less than 2·SIDE apart, so only those are compared (the whole table, bars × bars, froze a long streamed ride for a second).
+ */
+export function footeNovelty(feats: number[][]): number[] {
+  const bars = feats.length, near = 2 * SIDE;
+  const power = feats.map((v) => { let s = 0; for (const x of v) s += x * x; return s; });
+  const S = new Float64Array(bars * near); // S[i · near + j] = cosine of bars i and i + j; the cosine is the same both ways
+  for (let i = 0; i < bars; i++) for (let j = 0; j < near && i + j < bars; j++) {
+    const a = feats[i], b = feats[i + j]; let s = 0;
+    for (let d = 0; d < a.length; d++) s += a[d] * b[d];
+    S[i * near + j] = s / (Math.sqrt(power[i] * power[i + j]) || 1);
+  }
+  const kernel: number[] = [];
+  for (let u = -SIDE; u < SIDE; u++) for (let v = -SIDE; v < SIDE; v++)
+    kernel.push(((u < 0) === (v < 0) ? 1 : -1) * Math.exp(-0.5 * (((u + 0.5) / SIDE) ** 2 + ((v + 0.5) / SIDE) ** 2) * 2));
+  const foote = new Array(bars + 1).fill(0);
+  for (let i = 1; i < bars; i++) {
+    let s = 0, k = 0;
+    for (let u = -SIDE; u < SIDE; u++) for (let v = -SIDE; v < SIDE; v++, k++) {
+      const a = i + u, b = i + v;
+      if (a < 0 || b < 0 || a >= bars || b >= bars) continue;
+      s += kernel[k] * S[Math.min(a, b) * near + Math.abs(a - b)];
+    }
+    foote[i] = Math.max(0, s);
+  }
+  return foote;
+}
+
 /**
  * The boundary search behind findSections, from per-bar features (12 timbre + 12 chroma·2) only. Rolling analysis
  * calls it with bar features accumulated across windows (no audio kept). `feats` is z-normalised in place.
@@ -143,23 +174,10 @@ function sectionsFromBarFeatures(feats: number[][], downbeats: number[], intensi
     const col = feats.map((v) => v[d]), m = mean(col), s = std(col) || 1;
     for (const v of feats) v[d] = (v[d] - m) / s;
   }
-  const S = feats.map((a) => feats.map((b) => cosine(a, b)));
-  const K = 4;
-  const foote = new Array(bars + 1).fill(0);
-  for (let i = 1; i < bars; i++) {
-    let s = 0;
-    for (let u = -K; u < K; u++) for (let v = -K; v < K; v++) {
-      const a = i + u, b = i + v;
-      if (a < 0 || b < 0 || a >= bars || b >= bars) continue;
-      const sign = (u < 0) === (v < 0) ? 1 : -1;
-      const w = Math.exp(-0.5 * (((u + 0.5) / K) ** 2 + ((v + 0.5) / K) ** 2) * 2);
-      s += sign * w * S[a][b];
-    }
-    foote[i] = Math.max(0, s);
-  }
+  const foote = footeNovelty(feats);
   const en = new Array(bars + 1).fill(0);
   for (let i = 1; i < bars; i++) {
-    const prev = mean(energy.slice(Math.max(0, i - K), i)), next = mean(energy.slice(i, Math.min(bars, i + K)));
+    const prev = mean(energy.slice(Math.max(0, i - SIDE), i)), next = mean(energy.slice(i, Math.min(bars, i + SIDE)));
     en[i] = Math.abs(next - prev);
   }
   const nz = (xs: number[]) => { const hi = percentile(xs, 0.98) || 1; return xs.map((x) => Math.min(1, x / hi)); };
@@ -271,7 +289,8 @@ export function structureFromBeats(bf: readonly BeatFeature[], windowIntensity: 
   const intensity = bf.length >= 8 ? beatIntensity(bf, hz, durationS) : windowIntensity;
   if (beats.length < 8) { const downbeats = beats.filter((_, i) => i % 4 === 0), sections = label([{ t0: 0, t1: durationS }], intensity, hz); return { downbeats, sections, phrases: findPhrases(downbeats, sections) }; }
   const sumChroma = (i0: number, i1: number) => { const c = new Array(12).fill(0); for (let i = Math.max(0, i0); i < Math.min(bf.length, i1); i++) for (let k = 0; k < 12; k++) c[k] += bf[i].chroma[k]; const n = Math.hypot(...c) || 1; return c.map((v) => v / n); };
-  const harm = bf.map((_, i) => (i < 2 || i + 2 >= bf.length ? 0 : 1 - cosine(sumChroma(i - 2, i), sumChroma(i, i + 2))));
+  const pairs = bf.map((_, i) => sumChroma(i, i + 2)); // beats i and i + 1
+  const harm = bf.map((_, i) => (i < 2 || i + 2 >= bf.length ? 0 : 1 - cosine(pairs[i - 2], pairs[i])));
   const zl = zscore(bf.map((b) => b.low)), zh = zscore(harm);
   // Bar phase per beat run: a silence gap or a tempo change restarts the count (one global phase broke multi-song streams).
   const idx: number[] = [];

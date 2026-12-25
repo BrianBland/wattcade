@@ -1,4 +1,5 @@
 import type { MediaCoverage, MediaSection, MediaTimeline } from '../../contracts';
+import { firstFrom } from '../analysis/util';
 import type { SongAnalysis } from '../types';
 
 /** Minimum freeze ahead of the playhead (seconds). */
@@ -56,7 +57,7 @@ export function unionSpans(spans: Array<[number, number]>): Array<[number, numbe
  * and how close the local tempo is to the song tempo. 0 with fewer than 4 beats.
  */
 export function rhythmConfidence(a: SongAnalysis, t0: number, t1: number): number {
-  const b = a.beats.filter((t) => t >= t0 && t < t1);
+  const b = a.beats.slice(firstFrom(a.beats, t0), firstFrom(a.beats, t1)); // looked up, not filtered: every window of a song asks
   if (b.length < 4) return 0;
   const ibi = b.slice(1).map((t, i) => t - b[i]).sort((x, y) => x - y), med = ibi[ibi.length >> 1];
   const run = ibi.filter((d) => d < 1.5 * med);

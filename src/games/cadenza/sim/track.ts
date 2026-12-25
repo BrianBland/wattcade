@@ -182,11 +182,16 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
   // tunnels: breaks always, some verses; never longer than 45 s
   const tunnels: Array<{ t0: number; t1: number }> = [];
   for (const z of zones) if ((z.kind === 'break' || (z.kind === 'verse' && rng() < 0.45)) && z.t1 - z.t0 >= 6) tunnels.push({ t0: z.t0, t1: Math.min(z.t1, z.t0 + 45) });
+  for (const tu of tunnels) for (let i = Math.max(0, Math.floor(tu.t0 * hz) - 1); i < n && i / hz < tu.t1; i++) if (i / hz >= tu.t0) tunnel[i] = 1;
+  // The banks each sample may be in (one more on both sides, for rounding): the loop below visits every sample of the ride.
+  const banksAt: Array<typeof banks | undefined> = new Array(n);
+  for (const b of banks) for (let i = Math.max(0, Math.floor(b.t0 * hz) - 1); i < n && i <= (b.t0 + b.dur) * hz + 1; i++) (banksAt[i] ??= []).push(b);
   let ema = 0, g = 0, h = 0, head = 0, x = 0, slope = 0, slope1 = 0;
+  const kE = 1 - Math.exp(-1 / hz / 2), ks = 1 - Math.exp(-1 / hz / 0.18);
   const intensity = (p: number) => sampleAt(tl.intensity, hz, p);
   for (let i = 0; i < n; i++) {
     const p = i / hz, k = zoneAt(p), z = zones[k], prog = clamp((p - z.t0) / Math.max(1, z.t1 - z.t0), 0, 1);
-    ema += (intensity(p) - ema) * (i ? 1 - Math.exp(-1 / hz / 2) : 1);
+    ema += (intensity(p) - ema) * (i ? kE : 1);
     const v = vBase * (1 + 0.02 * Math.min(z.n - 1, 15)) * (0.85 + 0.3 * ema) * (z.kind === 'drop' ? 1.15 : 1);
     speed[i] = v;
     if (i) x += ((speed[i - 1] + v) / 2) / hz;
@@ -201,23 +206,22 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
       case 'intro': want = 1 + 0.8 * Math.sin(x / 90 + phase); break;
       default: want = 1.5 + 1.5 * Math.sin(x / 95 + phase);
     }
-    g += (Math.max(0, want) - g) * (i ? 1 - Math.exp(-1 / hz / 2) : 1);
+    g += (Math.max(0, want) - g) * (i ? kE : 1);
     // the visual track: climbs with the grade, dives in drops (downhill rush), rolls elsewhere
     let vis = z.kind === 'drop' ? -6 - 4 * ema : z.kind === 'build' ? g : g - 1.2;
     let r = 0, yaw = 0;
-    for (const b of banks) {
+    const near = banksAt[i];
+    if (near) for (const b of near) {
       const e = env(p, b); if (!e) continue;
       r += b.ang * e; yaw += (b.yaw ?? Math.sign(b.ang) * 0.4) * e;
       if (b.yaw) vis = Math.max(vis, 5 * e); // a helix climbs steeply enough to clear the coil below
     }
-    for (const c of rolls) r += c.ang * ease(p, c);
+    for (const c of rolls) { if (c.t0 >= p) break; r += p > c.t0 + c.dur + 1 ? c.ang : c.ang * ease(p, c); } // one that is over has turned all the way
     roll[i] = r;
-    // ease the visual slope (~0.35 s) so a drop's crest and floor curve instead of creasing 15–25° in one sample
-    const ks = 1 - Math.exp(-1 / hz / 0.18); // two poles: the turn starts gently too
+    // ease the visual slope (~0.35 s) so a drop's crest and floor curve instead of creasing 15–25° in one sample (two poles: the turn starts gently too)
     slope1 = i ? slope1 + (vis - slope1) * ks : vis; slope = i ? slope + (slope1 - slope) * ks : vis;
     if (i) h += (slope / 100) * (((speed[i - 1] + v) / 2) / hz);
     height[i] = h;
-    tunnel[i] = tunnels.some((tu) => p >= tu.t0 && p < tu.t1) ? 1 : 0;
     head += (0.0009 * Math.sin(x / 260 + curvePhase) + 0.0006 * Math.sin(x / 97 + 2 * curvePhase) * (0.5 + ema)) * (v / hz) + yaw / hz;
     curve[i] = head;
   }

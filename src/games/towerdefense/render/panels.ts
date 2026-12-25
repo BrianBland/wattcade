@@ -143,7 +143,9 @@ const CSS = `
   background:linear-gradient(90deg, #ff9a3c28 0%, #e8b24a0c 18%, transparent 34%), repeating-linear-gradient(90deg, #ffffff05 0 1px, transparent 1px 4px), radial-gradient(ellipse at 50% 50%, #15120e, #090705 90%); }
 .td-radar-well::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.45;
   background:linear-gradient(90deg, transparent 0%, #e8b24a20 48%, #ffdb8e44 50%, transparent 52%); background-size:240% 100%;
-  animation:td-radar-sweep-h 4.5s linear infinite; }
+  background-position:120% 0; animation:td-radar-sweep-h 4.5s linear .5s infinite; }
+/* The half second of standstill matters: a ride writes the radar anew four times a second, so its sweep starts over long
+   before the bright line comes into view. Moving from the start, it only had the browser repaint the radar every frame. */
 @keyframes td-radar-sweep-h { from { background-position:120% 0; } to { background-position:-120% 0; } }
 @media (prefers-reduced-motion: reduce) { .td-radar-well::before { animation:none; opacity:0; } }
 [data-reduced-motion="true"] .td-radar-well::before { animation:none; opacity:0; }
@@ -402,7 +404,9 @@ export class TdHud {
   private loadingCard = this.box('td-loading');
   /** Level pictures for the menus and the loading card (the renderer's LevelArt). */
   art?: ArtLookup;
-  private markup = new WeakMap<HTMLElement, string>();
+  private markup = new WeakMap<HTMLElement, string[]>();
+  /** the radar picture the panel was last written whole for */
+  private radar: TdSnapshot['radar'] = null;
   /** The counter weapon while the shell's Coach shows the wrong-weapon nudge (TdRenderer.coach), else null. */
   coachWeapon: Weapon | null = null;
   /** the sim's input epoch at the last update (weapon presses carry it, as the shell's buttons did) */
@@ -476,17 +480,22 @@ export class TdHud {
     Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
   }
   private scope?: ScopeSize;
-  private html(el: HTMLElement, html: string) {
-    if (this.markup.get(el) === html) return;
+  /** Writes a box if its markup changed. In `parts` (one element each), unless `whole`: only the parts that changed. */
+  private html(el: HTMLElement, html: string | string[], whole = true) {
+    const parts = [html].flat(), was = this.markup.get(el);
+    if (was && parts.every((p, i) => p === was[i])) return false;
     const focused = el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null;
     const scroll = el.scrollTop;
-    el.innerHTML = html; this.markup.set(el, html);
+    if (whole || !was) el.innerHTML = parts.join('');
+    else parts.forEach((p, i) => { if (p !== was[i]) el.children[i]!.outerHTML = p; });
+    this.markup.set(el, parts);
     // the radar lays blips out in real pixels: remember its scope's size for the next frame
     for (const sc of el.querySelectorAll<HTMLElement>('.td-radar > .td-radar-well > .td-scope')) {
       if (sc.clientWidth > 0 && sc.clientHeight > 0) this.scope = { w: sc.clientWidth, h: sc.clientHeight };
     }
     if (focused?.command) el.querySelector<HTMLElement>(`[data-command="${focused.command}"]${focused.index === undefined ? '' : `[data-index="${focused.index}"]`}`)?.focus({ preventScroll: true });
     el.scrollTop = scroll;
+    return true;
   }
   resize(L: TdLayout, W: number) {
     this.root.dataset.narrow = String(W < NARROW_W);
@@ -552,13 +561,17 @@ export class TdHud {
     const radarBay = incoming
       ? `<div class="td-bay td-bay-radar"><div class="td-bay-head"><small>Next wave</small><b>${esc(flowLabel(s))}</b></div><div class="td-bay-track"><div class="td-countdown-well"><strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>get ready</small></div></div></div>`
       : `<div class="td-bay td-bay-radar"><div class="td-next">${radarHtml(s, this.scope, this.coachWeapon)}</div></div>`;
-    this.html(this.current,
-      `<div class="td-bay td-bay-arms"><div class="td-brood"><div class="td-bay-head"><b>${WEAPON_NAME[s.weapon]}</b>${wSub}</div><div class="td-bay-track">${run ? armsHtml(s, this.coachWeapon) : ''}</div></div></div>`
-      + `<div class="td-bay td-bay-power" data-verdict="${v.cls}" aria-label="Tier ${roman(s.tier)} of ${s.tierCount}: ${v.word}">`
+    // Something here changes nearly every frame (the needle, the rail's charge): that writes its own part anew, not all
+    // three. Each new radar picture (four a second) does write all, so no animation in them (the sweep, a cued tier key)
+    // gets far enough to show.
+    if (this.html(this.current, [
+      `<div class="td-bay td-bay-arms"><div class="td-brood"><div class="td-bay-head"><b>${WEAPON_NAME[s.weapon]}</b>${wSub}</div><div class="td-bay-track">${run ? armsHtml(s, this.coachWeapon) : ''}</div></div></div>`,
+      `<div class="td-bay td-bay-power" data-verdict="${v.cls}" aria-label="Tier ${roman(s.tier)} of ${s.tierCount}: ${v.word}">`
       + `<div class="td-bay-head"><span class="td-metrics"><strong class="td-watts">${Math.round(bk.watts)} W</strong><span class="td-rpm${rpmOk ? ' ok' : ''}">${Math.round(bk.rpm)} rpm</span></span>`
       + `<span class="td-tier-meta"><b class="td-tier-name"${shiftK > 0.01 ? ` style="--shift:${shiftK.toFixed(2)}"` : ''}>Tier ${roman(s.tier)}</b><small aria-hidden="true">·</small><strong class="td-verdict">${esc(v.word)}</strong></span></div>`
-      + `<div class="td-bay-track">${tKey(-1)}<div class="td-ladder" role="meter" aria-label="Your watts on the tier ladder" aria-valuemin="${watts(s, lo)}" aria-valuemax="${watts(s, hi)}" aria-valuenow="${watts(s, s.power.nowFtp)}">${blocks}<b class="td-needle" style="left:${pPct(s.power.nowFtp)}"></b></div>${tKey(1)}</div></div>`
-      + radarBay);
+      + `<div class="td-bay-track">${tKey(-1)}<div class="td-ladder" role="meter" aria-label="Your watts on the tier ladder" aria-valuemin="${watts(s, lo)}" aria-valuemax="${watts(s, hi)}" aria-valuenow="${watts(s, s.power.nowFtp)}">${blocks}<b class="td-needle" style="left:${pPct(s.power.nowFtp)}"></b></div>${tKey(1)}</div></div>`,
+      radarBay,
+    ], s.radar !== this.radar)) this.radar = s.radar;
     const boss = s.boss, bn = s.banner;
     let headline = '', sub = '';
     if (boss) {

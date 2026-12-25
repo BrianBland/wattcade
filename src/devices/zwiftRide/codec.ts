@@ -1,7 +1,7 @@
 // Pure Zwift Ride V1 message codec. No Bluetooth / DOM access here.
 import type { Button, ControllerRawState } from '../../contracts';
 
-export const RIDE_BUTTON_BITS: Record<Button, number> = {
+const RIDE_BUTTON_BITS: Record<Button, number> = {
   left: 0x1, up: 0x2, right: 0x4, down: 0x8,
   a: 0x10, b: 0x20, y: 0x40, z: 0x80,
   shiftUpL: 0x100, shiftDnL: 0x200, powerUpL: 0x400, onOffL: 0x800,
@@ -24,7 +24,7 @@ export function identifyRideSide(state: ControllerRawState): RideSide | undefine
   return left === right ? undefined : left ? 'left' : 'right';
 }
 
-export type RideMessage =
+type RideMessage =
   | { kind: 'status'; buttonMapRaw: number | null; paddles: { 0?: number; 1?: number } }
   | { kind: 'battery'; pct: number }
   | { kind: 'other'; opcode: number; malformed?: boolean };
@@ -41,7 +41,7 @@ function readVarint(buf: Uint8Array, pos: number): Varint | null {
   }
   return null;
 }
-export function zigzagDecode(n: number): number { return n % 2 === 0 ? n / 2 : -(n + 1) / 2; }
+function zigzagDecode(n: number): number { return n % 2 === 0 ? n / 2 : -(n + 1) / 2; }
 
 type Field = { num: number; wire: number; value?: number; bytes?: Uint8Array };
 /** Parse a flat protobuf message; returns null if truncated/malformed. Unknown fields are returned (caller skips). */
@@ -164,9 +164,10 @@ export function startsWithRideOn(d: Uint8Array): boolean {
 }
 
 /** Pick characteristics by exact UUID, falling back to first notify / first write. */
-export interface CharInfo { uuid: string; notify: boolean; indicate: boolean; write: boolean; writeNoResp: boolean }
+interface CharInfo { uuid: string; properties: { notify?: boolean; write?: boolean; writeWithoutResponse?: boolean } }
+// 0xFC82 and the 128-bit form; Bluefy can reject numeric UUIDs before showing its picker.
+export const ZWIFT_SERVICES = ['0000fc82-0000-1000-8000-00805f9b34fb', '00000001-19ca-4651-86e5-fa29dcdd09d1'];
 export const RIDE_UUIDS = {
-  service: 0xfc82,
   async: '00000002-19ca-4651-86e5-fa29dcdd09d1',
   syncRx: '00000003-19ca-4651-86e5-fa29dcdd09d1',
   syncTx: '00000004-19ca-4651-86e5-fa29dcdd09d1',
@@ -177,7 +178,7 @@ export function pickCharacteristics(chars: CharInfo[]): { async?: string; syncRx
   let async = has(RIDE_UUIDS.async) ? RIDE_UUIDS.async : undefined;
   let syncRx = has(RIDE_UUIDS.syncRx) ? RIDE_UUIDS.syncRx : undefined;
   const syncTx = has(RIDE_UUIDS.syncTx) ? RIDE_UUIDS.syncTx : undefined;
-  if (!async) { async = chars.find((c) => c.notify)?.uuid; if (async) fallback.push('async=' + async); }
-  if (!syncRx) { syncRx = chars.find((c) => c.write || c.writeNoResp)?.uuid; if (syncRx) fallback.push('syncRx=' + syncRx); }
+  if (!async) { async = chars.find((c) => c.properties.notify)?.uuid; if (async) fallback.push('async=' + async); }
+  if (!syncRx) { syncRx = chars.find((c) => c.properties.write || c.properties.writeWithoutResponse)?.uuid; if (syncRx) fallback.push('syncRx=' + syncRx); }
   return { async, syncRx, syncTx, fallback };
 }

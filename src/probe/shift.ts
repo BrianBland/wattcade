@@ -1,8 +1,9 @@
 // Standalone hardware experiment: never imported by the arcade.
-import { SHIFT_SERVICES, SHIFT_CHARS, GEAR_RATIOS, encodeShiftHello, encodeGear, encodeRatioQuery } from '../devices/zwiftTrainer/codec';
+import { ZWIFT_SERVICES, RIDE_UUIDS } from '../devices/zwiftRide/codec';
+import { GEAR_RATIOS, encodeShiftHello, encodeGear, encodeRatioQuery } from '../devices/zwiftTrainer/codec';
 import { FTMS_SERVICE, CHAR, encodeRequestControl, encodeStart, encodeSetSim, parseControlPointResponse, parseIndoorBikeData } from '../devices/ftms/codec';
 import { withTimeout } from '../devices/ftms/steps';
-import { toHex } from './format';
+import { errorText, toHex } from './format';
 import { logExport } from './exportLog';
 
 const root = document.getElementById('shift-probe')!;
@@ -79,14 +80,11 @@ async function connect() {
   // Match the name-filter/full-UUID shape already used by the Ride controller.
   const options: RequestDeviceOptions = {
     filters: [{ namePrefix: 'KICKR' }],
-    optionalServices: ['00001826-0000-1000-8000-00805f9b34fb', ...SHIFT_SERVICES, '0000180a-0000-1000-8000-00805f9b34fb'],
+    optionalServices: ['00001826-0000-1000-8000-00805f9b34fb', ...ZWIFT_SERVICES, '0000180a-0000-1000-8000-00805f9b34fb'],
   };
   log('PICK', JSON.stringify(options));
   try { device = await navigator.bluetooth.requestDevice(options); }
-  catch (e) {
-    const detail = e instanceof Error ? `${e.name}: ${e.message}` : `non-Error rejection: ${String(e)} (${typeof e})`;
-    throw new Error(`Bluetooth picker failed before GATT connection: ${detail}`);
-  }
+  catch (e) { throw new Error(`Bluetooth picker failed before GATT connection: ${errorText(e)}`); }
   log('DEVICE', `${device.name ?? '(unnamed)'} ${device.id}`);
   const onDisconnect = () => { log('DISCONNECT', 'GATT disconnected'); reset(); };
   device.addEventListener('gattserverdisconnected', onDisconnect);
@@ -94,15 +92,15 @@ async function connect() {
   cleanups.push(() => selectedDevice.removeEventListener('gattserverdisconnected', onDisconnect));
   const server = await withTimeout(device.gatt!.connect(), 8000, 'GATT connection');
   let service: BluetoothRemoteGATTService | undefined;
-  for (const uuid of SHIFT_SERVICES) {
+  for (const uuid of ZWIFT_SERVICES) {
     try { service = await withTimeout(server.getPrimaryService(uuid), 5000, `service ${uuid}`); break; }
     catch (e) { log('SERVICE', `${uuid}: ${String(e)}`); }
   }
   if (!service) throw new Error('No native shifting service found; check CORE model and firmware');
   log('SERVICE', service.uuid);
-  writer = await withTimeout(service.getCharacteristic(SHIFT_CHARS.write), 5000, 'shift characteristic');
+  writer = await withTimeout(service.getCharacteristic(RIDE_UUIDS.syncRx), 5000, 'shift characteristic');
   if (!writer.properties.write && !writer.properties.writeWithoutResponse) throw new Error('Native characteristic is not writable');
-  for (const uuid of [SHIFT_CHARS.response, SHIFT_CHARS.data]) {
+  for (const uuid of [RIDE_UUIDS.syncTx, RIDE_UUIDS.async]) {
     const c = await withTimeout(service.getCharacteristic(uuid), 5000, `characteristic ${uuid}`);
     await subscribe(c, value => log('NATIVE-RX', `${uuid} ${toHex(value)}`));
   }

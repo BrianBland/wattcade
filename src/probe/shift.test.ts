@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { RIDE_UUIDS } from '../devices/zwiftRide/codec';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SHIFT_CHARS, encodeGear, encodeShiftHello } from '../devices/zwiftTrainer/codec';
+import { encodeGear, encodeShiftHello } from '../devices/zwiftTrainer/codec';
 
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); vi.resetModules(); });
 const click = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent === label)!.click();
@@ -12,14 +13,14 @@ async function fixture() {
   const bike = new EventTarget();
   for (const c of [control, response, data, bike]) Object.assign(c, { startNotifications: vi.fn().mockResolvedValue(c) });
   const write = vi.fn().mockResolvedValue(undefined);
-  const writer = { uuid: SHIFT_CHARS.write, properties: { write: true }, writeValueWithResponse: write };
+  const writer = { uuid: RIDE_UUIDS.syncRx, properties: { write: true }, writeValueWithResponse: write };
   const ftmsWrite = vi.fn().mockImplementation(async (bytes: Uint8Array) => {
     Object.assign(control, { value: new DataView(Uint8Array.of(0x80, bytes[0], 1).buffer) });
     control.dispatchEvent(new Event('characteristicvaluechanged'));
   });
   Object.assign(control, { uuid: 'ftms-control', properties: { write: true }, writeValueWithResponse: ftmsWrite });
   const nativeService = { uuid: 'native', getCharacteristic: async (uuid: string) => ({
-    [SHIFT_CHARS.write]: writer, [SHIFT_CHARS.response]: response, [SHIFT_CHARS.data]: data,
+    [RIDE_UUIDS.syncRx]: writer, [RIDE_UUIDS.syncTx]: response, [RIDE_UUIDS.async]: data,
   })[uuid] };
   const ftms = { getCharacteristic: async (uuid: number) => uuid === 0x2ad9 ? control : bike };
   const server = { getPrimaryService: async (uuid: number) => {

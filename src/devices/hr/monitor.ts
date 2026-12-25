@@ -8,7 +8,7 @@ const HR_CHAR_FULL = '00002a37-0000-1000-8000-00805f9b34fb';
 export class HeartRateMonitor implements HrDevice {
   private sampleCbs = new Set<(s: DeviceSample) => void>();
   private statusCbs = new Set<(s: { connected: boolean }) => void>();
-  private packets = 0; private lastPacketAt = 0;
+  private packets = 0;
   private lifecycle: ConnectionLifecycle;
   private characteristic?: BluetoothRemoteGATTCharacteristic;
   private onDisc = () => this.handleDisconnect();
@@ -17,10 +17,10 @@ export class HeartRateMonitor implements HrDevice {
     const hr = parseHeartRate((e.target as BluetoothRemoteGATTCharacteristic).value!);
     if (hr === undefined) return;
     if (this.firstBeat) bluetoothLog(`${this.name}: first valid HR packet`);
-    this.firstBeat?.(); this.firstBeat = null; this.packets++; this.lastPacketAt = performance.now();
+    this.firstBeat?.(); this.firstBeat = null; this.packets++;
     for (const cb of this.sampleCbs) cb({ hr });
   };
-  private logCbs = new Set<(l: string) => void>();
+  private log: (line: string) => void = () => {};
   private firstBeat: (() => void) | null = null;
   private progress: (step: string) => void = () => {};
   private constructor(private device: BluetoothDevice, options: ConnectionOptions) {
@@ -30,8 +30,6 @@ export class HeartRateMonitor implements HrDevice {
     this.characteristic?.removeEventListener('characteristicvaluechanged', this.onHr);
     this.characteristic = undefined; this.firstBeat = null;
   }
-  onLog(cb: (line: string) => void) { this.logCbs.add(cb); return () => { this.logCbs.delete(cb); }; }
-  private log(l: string) { for (const cb of this.logCbs) cb(l); }
   private lastStep = '';
   private step(s: string) { this.lastStep = s; this.log(s); this.progress(s); }
 
@@ -54,7 +52,7 @@ export class HeartRateMonitor implements HrDevice {
   /** Connect an already-authorized device without opening the picker. */
   static async connectDevice(device: BluetoothDevice, onProgress?: (step: string) => void, onLog?: (line: string) => void, options: ConnectionOptions = {}): Promise<HeartRateMonitor> {
     const m = new HeartRateMonitor(device, options);
-    if (onLog) m.onLog(onLog);
+    if (onLog) m.log = onLog;
     if (onProgress) m.progress = onProgress;
     device.addEventListener('gattserverdisconnected', m.onDisc);
     try {
@@ -65,7 +63,7 @@ export class HeartRateMonitor implements HrDevice {
     }
     return m;
   }
-  stats(): { packets: number; lastPacketAt: number } { return { packets: this.packets, lastPacketAt: this.lastPacketAt }; }
+  stats(): { packets: number } { return { packets: this.packets }; }
   get bluetoothDevice(): BluetoothDevice { return this.device; }
   get id(): string { return this.device.id; }
   get name(): string { return this.device.name ?? 'HR monitor'; }

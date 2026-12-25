@@ -3,10 +3,9 @@ CONTRACT-REQUEST: none.
 ## Public API
 - `src/devices/ftms/index.ts`: `FtmsTrainer` (static `connect()`, user gesture; implements `TrainerDevice`; also `stats()`, `name`),
   pure codecs `parseIndoorBikeData`, `encodeSetSim/SetPower/SetResistance(raw,'u8'|'s16')/RequestControl/Start`,
-  `parseControlPointResponse`, `parseResistanceRange` (real units, 0.1 applied), `parsePowerRange`, `resistancePctToRaw`,
-  `ControlPointQueue` (one in-flight write, coalesced per opcode, 3 s timeout), `reconnectLoop`/`backoffDelayS` (legacy exports; adapters use shared Bluetooth lifecycle).
+  `parseControlPointResponse`, `parseResistanceRange` (real units, 0.1 applied), `resistancePctToRaw`,
+  `ControlPointQueue` (one in-flight write, coalesced per opcode, 3 s timeout). Reconnecting is the shared Bluetooth lifecycle's job.
 - `src/devices/hr/index.ts`: `HeartRateMonitor` (static `connect()`; implements `HrDevice`; `stats()`), `parseHeartRate`.
-- `stats().lastPacketAt` uses `performance.now()` (ms).
 ## Behavior
 - connect: requestDevice -> notifications (CP, bike data) -> Request Control -> Start -> read 0x2AD6/0x2AD8 into `capabilities`.
 - Result 0x05 (not permitted): re-request control + start, retry the command once.

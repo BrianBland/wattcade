@@ -26,7 +26,6 @@ export function mergeRideStatuses(statuses: Status[]): Status {
     connected: statuses.some((s) => s.connected),
     firmware: firmwares.length ? firmwares.join(' / ') : undefined,
     battery: batteries.length ? Math.min(...batteries) : undefined,
-    detail: statuses.find(s => !s.connected && s.detail)?.detail,
     warning: statuses.find((s) => s.warning)?.warning,
   };
 }
@@ -41,7 +40,6 @@ export class RideControllerGroup implements ControllerDevice {
   get status() { return mergeRideStatuses(this.members.map(m => m.status)); }
   get count() { return this.members.filter(m => m.status.connected).length; }
   get ids() { return this.members.map((m) => m.dev.device.id); }
-  get names() { return this.members.map((m) => m.dev.device.name ?? m.dev.device.id); }
 
   /** Must be called from a user gesture. Picking an already-connected controller is rejected. */
   async addFromPicker(options: ConnectionOptions = {}, progress?: (s: string) => void): Promise<void> {
@@ -92,10 +90,8 @@ export class RideControllerGroup implements ControllerDevice {
   onLog(cb: (line: string) => void) { this.logCbs.add(cb); return () => { this.logCbs.delete(cb); }; }
   stats() {
     const st = this.members.map((m) => m.dev.stats());
-    const latest = [...st].sort((a, b) => b.lastPacketAt - a.lastPacketAt);
     return {
       packets: st.reduce((a, s) => a + s.packets, 0),
-      lastPacketAt: latest[0]?.lastPacketAt ?? 0,
       /** Last raw 0x23 status message per side, for diagnosing paddle/button layouts in the overlay. */
       lastStatusHex: st.map((s) => s.lastStatusHex || '--'),
     };

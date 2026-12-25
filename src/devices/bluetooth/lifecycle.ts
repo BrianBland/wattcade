@@ -30,7 +30,7 @@ export function bluetoothError(e: unknown): string {
 export class ConnectionCancelled extends Error {
   constructor() { super('Connection canceled'); this.name = 'AbortError'; }
 }
-export function pause(ms: number, signal?: AbortSignal): Promise<void> {
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new ConnectionCancelled()); return; }
     const cancel = () => { clearTimeout(timer); signal?.removeEventListener('abort', cancel); reject(new ConnectionCancelled()); };
@@ -97,7 +97,6 @@ export class ConnectionLifecycle {
   disconnected(): void { if (this.attempt) this.attempt.valid = false; }
   get isClosed(): boolean { return this.closed; }
   get isReady(): boolean { return this.ready && !this.closed && !this.active; }
-  get canRecover(): boolean { return this.isReady; }
   check(): void { if (this.closed) throw new ConnectionCancelled(); }
   connect(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void = () => {}, retries = 1): Promise<void> {
     if (this.active) return this.active;
@@ -108,7 +107,7 @@ export class ConnectionLifecycle {
     return work;
   }
   recover(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void): void {
-    if (!this.canRecover) return;
+    if (!this.isReady) return;
     void this.connect(setup, progress, 3).catch(e => {
       bluetoothLog(`${this.device.name ?? 'BLE'} recovery stopped: ${bluetoothError(e)}`);
       if (!this.closed) progress('Reconnect failed — tap to retry');

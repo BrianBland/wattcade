@@ -63,7 +63,7 @@ describe('saved setup', { timeout: 30_000 }, () => {
     expect(mocks.hr).toHaveBeenCalledWith(device('hr'), expect.any(Function), expect.any(Function), expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(mocks.ride.mock.calls.map(([d]) => d.id)).toEqual(['left', 'right']);
     expect(mocks.trainerPicker).not.toHaveBeenCalled(); expect(mocks.hrPicker).not.toHaveBeenCalled(); expect(mocks.ridePicker).not.toHaveBeenCalled();
-    expect(s.controllerCount()).toBe(2); expect(s.getDeviceStatus().trainer.connected).toBe(true);
+    expect(s.controllerSetup().sides.length).toBe(2); expect(s.getDeviceStatus().trainer.connected).toBe(true);
   });
   it('discovers each saved device before GATT and never opens a picker', async () => {
     saveAll();
@@ -85,7 +85,7 @@ describe('saved setup', { timeout: 30_000 }, () => {
       await vi.waitFor(() => expect(g.signals[0].aborted).toBe(true));
     }
     await restoring;
-    expect(s.getDeviceStatus().hr.connected).toBe(true); expect(s.controllerCount()).toBe(2);
+    expect(s.getDeviceStatus().hr.connected).toBe(true); expect(s.controllerSetup().sides.length).toBe(2);
     expect(mocks.hrPicker).not.toHaveBeenCalled(); expect(mocks.trainerPicker).not.toHaveBeenCalled(); expect(mocks.ridePicker).not.toHaveBeenCalled();
   });
   it('tries another saved watch if discovery fails before GATT', async () => {
@@ -103,7 +103,7 @@ describe('saved setup', { timeout: 30_000 }, () => {
     mocks.trainer.mockRejectedValueOnce(new Error('powered off'));
     const s = await import('./services'); await s.restoreSavedSetup();
     expect(s.getDeviceStatus().trainer.error).toBe('powered off');
-    expect(s.getDeviceStatus().hr.connected).toBe(true); expect(s.controllerCount()).toBe(1);
+    expect(s.getDeviceStatus().hr.connected).toBe(true); expect(s.controllerSetup().sides.length).toBe(1);
     expect(s.getDeviceStatus().controller.error).toContain('restore Bluetooth permission');
     expect(readSavedSetup().controller).toEqual(['left', 'right']);
   });
@@ -243,12 +243,12 @@ it('publishes the first side while the second is still pending and keeps it on c
     await vi.waitFor(() => expect(mocks.ride).toHaveBeenCalledTimes(2));
     expect(s.getDeviceStatus().controller).toMatchObject({ busy: true, connected: true });
     expect(s.dataHub.store.get().connected.controller).toBe(true);
-    expect(s.controllerCount()).toBe(1);
+    expect(s.controllerSetup().sides.length).toBe(1);
     await s.disconnectDevice('controller');
   } finally { release(); await restore; }
   expect(s.getDeviceStatus().controller).toMatchObject({ busy: false, connected: true });
-  expect(s.controllerCount()).toBe(1);
-  await s.retryControllers(); expect(s.controllerCount()).toBe(2);
+  expect(s.controllerSetup().sides.length).toBe(1);
+  await s.retryControllers(); expect(s.controllerSetup().sides.length).toBe(2);
   expect(mocks.ride.mock.calls.map(([d]) => d.id)).toEqual(['right', 'left', 'left']);
 });
 

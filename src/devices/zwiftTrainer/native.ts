@@ -1,11 +1,12 @@
 // Optional CORE native shifting channel on the FTMS trainer's existing GATT connection.
+import { ZWIFT_SERVICES, RIDE_UUIDS } from '../zwiftRide/codec';
 import { Attempt } from '../bluetooth/lifecycle';
 import { withTimeout } from '../ftms/steps';
-import { SHIFT_SERVICES, SHIFT_CHARS, encodeShiftHello, encodeGear } from './codec';
+import { encodeShiftHello, encodeGear } from './codec';
 
 export const TRAINER_REQUEST_OPTIONS: RequestDeviceOptions = {
   filters: [{ services: ['00001826-0000-1000-8000-00805f9b34fb'] }],
-  optionalServices: [...SHIFT_SERVICES],
+  optionalServices: [...ZWIFT_SERVICES],
 };
 
 export class NativeShifting {
@@ -14,17 +15,17 @@ export class NativeShifting {
   private constructor(private writer: BluetoothRemoteGATTCharacteristic) {}
   static async discover(server: BluetoothRemoteGATTServer, a: Attempt, log: (s: string) => void): Promise<NativeShifting | null> {
     let service: BluetoothRemoteGATTService | undefined;
-    for (const uuid of SHIFT_SERVICES) {
+    for (const uuid of ZWIFT_SERVICES) {
       try { service = await a.step('finding native shifting service', () => server.getPrimaryService(uuid)); break; }
       catch (e) { a.check(); if (/timed out/i.test(String(e))) throw e; }
     }
     if (!service) { log('Native shifting unavailable; using gradient gears. Select the trainer again to grant native service access if needed.'); return null; }
     // Finding the service is insufficient: require its exact command + response characteristics.
-    const writer = await a.step('finding native shift writer', () => service!.getCharacteristic(SHIFT_CHARS.write));
+    const writer = await a.step('finding native shift writer', () => service!.getCharacteristic(RIDE_UUIDS.syncRx));
     if (!writer.properties.write && !writer.properties.writeWithoutResponse) throw new Error('Native shift channel is not writable');
     const native = new NativeShifting(writer);
     try {
-      const response = await a.step('finding native shift response', () => service!.getCharacteristic(SHIFT_CHARS.response));
+      const response = await a.step('finding native shift response', () => service!.getCharacteristic(RIDE_UUIDS.syncTx));
       const changed = () => { if (!native.closed && response.value) log('Native shift response: ' + [...new Uint8Array(response.value.buffer, response.value.byteOffset, response.value.byteLength)].map(b => b.toString(16).padStart(2, '0')).join(' ')); };
       response.addEventListener('characteristicvaluechanged', changed);
       native.listeners.push(() => response.removeEventListener('characteristicvaluechanged', changed));

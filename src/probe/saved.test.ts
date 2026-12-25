@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 
+const click = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent === text)!.click();
+async function open(bluetooth: object) {
+  document.body.innerHTML = '<div id="probe"></div>';
+  vi.stubGlobal('navigator', { userAgent: 'test', bluetooth });
+  await import('./main');
+}
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); vi.resetModules(); });
 it('reports saved GATT rejection separately from a successful fresh picker connection', async () => {
-  document.body.innerHTML = '<div id="probe"></div>';
   const saved = new EventTarget() as BluetoothDevice;
   const connect = vi.fn().mockRejectedValueOnce(2).mockResolvedValue({ getPrimaryServices: async () => [] });
   Object.assign(saved, { id: 'watch-id', name: 'fenix 6 Pro', gatt: { connect, disconnect: vi.fn(), connected: false } });
   const requestDevice = vi.fn().mockResolvedValue(saved);
-  vi.stubGlobal('navigator', { userAgent: 'test', bluetooth: { getDevices: async () => [saved], requestDevice } });
-  await import('./main');
-  const click = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent === text)!.click();
+  await open({ getDevices: async () => [saved], requestDevice });
   click('Check saved devices');
   await vi.waitFor(() => expect(document.querySelector('select')?.value).toBe('watch-id'));
   click('Connect selected saved device');
@@ -22,14 +25,12 @@ it('reports saved GATT rejection separately from a successful fresh picker conne
 });
 
 it('falls back only when the full-UUID HR picker fails and omits optional services', async () => {
-  document.body.innerHTML = '<div id="probe"></div>';
   const watch = new EventTarget();
   const connect = vi.fn().mockResolvedValue({ getPrimaryServices: async () => [] });
   Object.assign(watch, { id: 'hr', gatt: { connect, connected: false } });
   const requestDevice = vi.fn().mockRejectedValueOnce(2).mockResolvedValue(watch);
-  vi.stubGlobal('navigator', { userAgent: 'test', bluetooth: { requestDevice } });
-  await import('./main');
-  [...document.querySelectorAll('button')].find(b => b.textContent === 'Pick HR')!.click();
+  await open({ requestDevice });
+  click('Pick HR');
   await vi.waitFor(() => expect(document.body.textContent).toContain('GATT connected'));
   expect(requestDevice.mock.calls.map(c => c[0])).toEqual([
     { filters: [{ services: ['0000180d-0000-1000-8000-00805f9b34fb'] }] },
@@ -40,7 +41,6 @@ it('falls back only when the full-UUID HR picker fails and omits optional servic
 });
 
 it('waits for an advertisement before saved GATT and stops the scan without a picker', async () => {
-  document.body.innerHTML = '<div id="probe"></div>';
   const watch = new EventTarget() as BluetoothDevice;
   const connect = vi.fn().mockResolvedValue({});
   let signal: AbortSignal;
@@ -50,9 +50,7 @@ it('waits for an advertisement before saved GATT and stops the scan without a pi
   });
   Object.assign(watch, { id: 'hr', watchAdvertisements, gatt: { connect, connected: false } });
   const requestDevice = vi.fn();
-  vi.stubGlobal('navigator', { userAgent: 'test', bluetooth: { getDevices: async () => [watch], requestDevice } });
-  await import('./main');
-  const click = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent === text)!.click();
+  await open({ getDevices: async () => [watch], requestDevice });
   click('Check saved devices');
   await vi.waitFor(() => expect(document.querySelector('select')?.value).toBe('hr'));
   click('Discover then connect saved device');
@@ -66,14 +64,11 @@ it('waits for an advertisement before saved GATT and stops the scan without a pi
 });
 
 it('reports advertisement API rejection without attempting GATT or picker', async () => {
-  document.body.innerHTML = '<div id="probe"></div>';
   const watch = new EventTarget();
   const connect = vi.fn();
   Object.assign(watch, { id: 'hr', watchAdvertisements: () => Promise.reject(2), gatt: { connect } });
   const requestDevice = vi.fn();
-  vi.stubGlobal('navigator', { userAgent: 'test', bluetooth: { getDevices: async () => [watch], requestDevice } });
-  await import('./main');
-  const click = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent === text)!.click();
+  await open({ getDevices: async () => [watch], requestDevice });
   click('Check saved devices');
   await vi.waitFor(() => expect(document.querySelector('select')?.value).toBe('hr'));
   click('Discover then connect saved device');

@@ -1,6 +1,6 @@
 // Standalone BLE probe: lists services/characteristics, reads/subscribes everything, hex log, Copy/Download.
 // Intentionally imports no game code (only the pure Ride codec for live parsed output).
-import { toHex, propsList, fmtLine, isPrintable } from './format';
+import { toHex, propsList, fmtLine, isPrintable, errorText } from './format';
 import { parseRideMessage, PolarityDetector, RIDE_ON } from '../devices/zwiftRide/codec';
 import { withTimeout } from '../devices/ftms/steps';
 import { RIDE_REQUEST_OPTIONS } from '../devices/zwiftRide/controller';
@@ -51,7 +51,7 @@ async function pick(label: string, opts: RequestDeviceOptions, ride = false) {
     log('CONNECT', 'GATT connected');
     stage = 'exploring services';
     await explore(server, ride);
-  } catch (e) { log('ERROR', `${stage}: ` + (e instanceof Error ? `${e.name}: ${e.message}` : `non-Error rejection: ${JSON.stringify(e)} (${typeof e})`)); }
+  } catch (e) { log('ERROR', `${stage}: ` + errorText(e)); }
 }
 
 // Match Wattcade's HR picker options: full UUID first, short UUID only on request failure.
@@ -65,7 +65,7 @@ async function pickHr() {
       log('PICK', `HR requestDevice ${JSON.stringify(opts)}`);
       try { selected = await navigator.bluetooth.requestDevice(opts); break; }
       catch (e) {
-        log('PICK-ERROR', `requestDevice ${svc}: ` + (e instanceof Error ? `${e.name}: ${e.message}` : `non-Error rejection: ${String(e)} (${typeof e})`));
+        log('PICK-ERROR', `requestDevice ${svc}: ` + errorText(e));
         if ((e as { name?: string })?.name === 'NotFoundError') return;
       }
     }
@@ -78,7 +78,7 @@ async function pickHr() {
       const server = await withTimeout(device.gatt!.connect(), 8000, 'HR GATT connection');
       log('CONNECT', 'GATT connected');
       await explore(server, false);
-    } catch (e) { log('ERROR', `after HR selection: ` + (e instanceof Error ? `${e.name}: ${e.message}` : `non-Error rejection: ${String(e)} (${typeof e})`)); }
+    } catch (e) { log('ERROR', `after HR selection: ` + errorText(e)); }
   } catch (e) { log('ERROR', `HR picker preparation: ${String(e)}`); }
 }
 
@@ -177,7 +177,7 @@ async function connectSavedDevice(discover = false) {
     if (typeof saved.gatt?.connect !== 'function') throw new Error('Saved object has no gatt.connect method');
     await withTimeout(saved.gatt.connect(), 8000, 'saved-device GATT connection');
     log('SAVED-CONNECT', 'GATT connected; compare with Pick HR after disconnecting');
-  } catch (e) { log('SAVED-CONNECT-ERROR', `${stage}: ` + (e instanceof Error ? `${e.name}: ${e.message}` : `non-Error rejection: ${String(e)} (${typeof e})`)); }
+  } catch (e) { log('SAVED-CONNECT-ERROR', `${stage}: ` + errorText(e)); }
   finally { savedConnectionBusy = false; }
 }
 

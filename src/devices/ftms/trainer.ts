@@ -1,8 +1,8 @@
 // Thin Web Bluetooth glue for the KICKR CORE (FTMS). All byte work lives in codec.ts / queue.ts.
 import type { DeviceSample, TrainerCapabilities, TrainerCommand, TrainerDevice } from '../../contracts';
 import {
-  CHAR, FTMS_SERVICE, OP, RESULT, encodeRequestControl, encodeSetPower, encodeSetResistance, encodeSetSim, encodeStart,
-  parseIndoorBikeData, parsePowerRange, parseResistanceRange, resistancePctToRaw, type IndoorBikeData,
+  CHAR, FTMS_SERVICE, RESULT, encodeRequestControl, encodeSetPower, encodeSetResistance, encodeSetSim, encodeStart,
+  parseIndoorBikeData, parseResistanceRange, resistancePctToRaw, type IndoorBikeData,
 } from './codec';
 import { ControlPointQueue } from './queue';
 import { Attempt, ConnectionLifecycle, type ConnectionOptions } from '../bluetooth/lifecycle';
@@ -18,7 +18,7 @@ export class FtmsTrainer implements TrainerDevice {
   private sampleCbs = new Set<(s: DeviceSample) => void>();
   private statusCbs = new Set<(s: { connected: boolean; detail?: string }) => void>();
   private latest: IndoorBikeData = {};
-  private packets = 0; private lastPacketAt = 0;
+  private packets = 0;
   private cp: ControlPointQueue | null = null;
   private cpChar: BluetoothRemoteGATTCharacteristic | null = null;
   private resForm: 'u8' | 's16' = 'u8';
@@ -26,7 +26,7 @@ export class FtmsTrainer implements TrainerDevice {
   private connected = false;
   private native: NativeShifting | null = null;
   private nativeSetupFailed = false;
-  private lastSim: string | undefined;
+  private lastSim: number | undefined;
   private lastNativeGear: number | undefined;
   private applying = false;
   private pendingCommand: { cmd: TrainerCommand; cp: ControlPointQueue | null; resolve: (r: Apply) => void } | undefined;
@@ -36,7 +36,7 @@ export class FtmsTrainer implements TrainerDevice {
   private onBike = (e: Event) => { if (!this.lifecycle.isClosed && e.target === this.bikeChar) this.handleBike((e.target as BluetoothRemoteGATTCharacteristic).value!); };
   private onCp = (e: Event) => { if (!this.lifecycle.isClosed && e.target === this.cpChar) this.cp?.onIndication((e.target as BluetoothRemoteGATTCharacteristic).value!); };
 
-  private logCbs = new Set<(l: string) => void>();
+  private log: (line: string) => void = () => {};
   private progress: (step: string) => void = () => {};
   private constructor(private device: BluetoothDevice, options: ConnectionOptions) {
     this.lifecycle = new ConnectionLifecycle(device, closing => { this.teardown(); if (closing) device.removeEventListener('gattserverdisconnected', this.onDisc); }, options);
@@ -49,8 +49,6 @@ export class FtmsTrainer implements TrainerDevice {
     this.cpChar?.removeEventListener('characteristicvaluechanged', this.onCp); this.cpChar = null;
     this.bikeChar?.removeEventListener('characteristicvaluechanged', this.onBike); this.bikeChar = null;
   }
-  onLog(cb: (line: string) => void) { this.logCbs.add(cb); return () => { this.logCbs.delete(cb); }; }
-  private log(l: string) { for (const cb of this.logCbs) cb(l); }
   private step(s: string) { this.log(s); this.progress(s); }
 
   /** Must be called from a user gesture. */
@@ -64,7 +62,7 @@ export class FtmsTrainer implements TrainerDevice {
   /** Connect an already-authorized device without opening the picker. */
   static async connectDevice(device: BluetoothDevice, onProgress?: (step: string) => void, onLog?: (line: string) => void, options: ConnectionOptions = {}): Promise<FtmsTrainer> {
     const t = new FtmsTrainer(device, options);
-    if (onLog) t.onLog(onLog);
+    if (onLog) t.log = onLog;
     if (onProgress) t.progress = onProgress;
     device.addEventListener('gattserverdisconnected', t.onDisc);
     try {
@@ -76,7 +74,7 @@ export class FtmsTrainer implements TrainerDevice {
     return t;
   }
 
-  stats(): { packets: number; lastPacketAt: number } { return { packets: this.packets, lastPacketAt: this.lastPacketAt }; }
+  stats(): { packets: number } { return { packets: this.packets }; }
   get id(): string { return this.device.id; }
   get name(): string { return this.device.name ?? 'FTMS trainer'; }
 
@@ -93,7 +91,6 @@ export class FtmsTrainer implements TrainerDevice {
     const svc = await a.step('finding FTMS service', () => server.getPrimaryService(FTMS_SERVICE));
     const cpChar = await a.step('finding control point', () => svc.getCharacteristic(CHAR.controlPoint));
     this.cpChar = cpChar;
-    this.cp?.reset('reconnect');
     this.cp = new ControlPointQueue(b => cpChar.writeValueWithResponse(b as BufferSource));
     cpChar.addEventListener('characteristicvaluechanged', this.onCp);
     await a.step('subscribing (control point)', () => cpChar.startNotifications());
@@ -129,10 +126,8 @@ export class FtmsTrainer implements TrainerDevice {
     if (this.cp !== cp || this.lifecycle.isClosed) return false;
     if (r.ok) await cp.send(encodeStart());
     if (this.cp !== cp || this.lifecycle.isClosed) return false;
-    if (r.ok !== this.hasControl) {
-      const was = this.hasControl; this.hasControl = r.ok;
-      if (this.connected && !was && r.ok) this.emitStatus({ connected: true }); // clears the refused detail
-    } 
+    const regained = r.ok && !this.hasControl; this.hasControl = r.ok;
+    if (regained && this.connected) this.emitStatus({ connected: true }); // clears the refused detail
     return r.ok;
   }
 
@@ -140,14 +135,12 @@ export class FtmsTrainer implements TrainerDevice {
     const caps: TrainerCapabilities = { sim: true, erg: true, resistance: true, nativeShifting: this.capabilities.nativeShifting };
     try { const c = await a.step('finding resistance range', () => svc.getCharacteristic(CHAR.resistanceRange)); this.resRange = parseResistanceRange(await a.step('reading resistance range', () => c.readValue())); }
     catch { caps.resistance = false; }
-    if (this.resRange) caps.resistanceRange = this.resRange; else caps.resistance = false;
-    try { const c = await a.step('finding power range', () => svc.getCharacteristic(CHAR.powerRange)); const p = parsePowerRange(await a.step('reading power range', () => c.readValue())); if (p) caps.powerRange = p; }
-    catch { /* optional */ }
+    if (!this.resRange) caps.resistance = false;
     this.capabilities = caps;
   }
 
   private handleBike(dv: DataView): void {
-    this.packets++; this.lastPacketAt = performance.now();
+    this.packets++;
     Object.assign(this.latest, parseIndoorBikeData(dv)); // split packets merge into the latest sample
     const { power, cadence, speedKph, hr, resistanceLevel } = this.latest;
     const s: DeviceSample = {};
@@ -193,15 +186,14 @@ export class FtmsTrainer implements TrainerDevice {
     switch (cmd.mode) {
       case 'none': return { ok: true, detail: 'noop' };
       case 'sim': {
-        const key = JSON.stringify([cmd.gradePct, cmd.windMps, cmd.crr, cmd.cw]);
         const native = this.native;
         const gear = cmd.virtualGear ?? 12;
         if (native && (!Number.isInteger(gear) || gear < 1 || gear > 24)) return { ok: false, detail: 'invalid native gear' };
-        const roadChanged = !native || key !== this.lastSim;
+        const roadChanged = !native || cmd.gradePct !== this.lastSim;
         if (roadChanged) {
-          const result = await this.send(encodeSetSim(cmd.gradePct, cmd.windMps, cmd.crr, cmd.cw), OP.setSim, cmd.gradePct);
+          const result = await this.send(encodeSetSim(cmd.gradePct), cmd.gradePct);
           if (!result.ok) { this.lastSim = undefined; this.lastNativeGear = undefined; return result; }
-          this.lastSim = key;
+          this.lastSim = cmd.gradePct;
         }
         if (native && (roadChanged || gear !== this.lastNativeGear)) {
           if (!this.connected || this.cp !== cp || this.native !== native) return { ok: false, detail: 'not connected' };
@@ -221,14 +213,14 @@ export class FtmsTrainer implements TrainerDevice {
         }
         return { ok: true, result: cmd.gradePct };
       }
-      case 'erg': return this.send(encodeSetPower(cmd.watts), OP.setPower, cmd.watts);
+      case 'erg': return this.send(encodeSetPower(cmd.watts), cmd.watts);
       case 'resistance': {
         if (!this.resRange) return { ok: false, detail: 'resistance range unknown' };
         const raw = resistancePctToRaw(cmd.levelPct, this.resRange);
-        let r = await this.send(encodeSetResistance(raw, this.resForm), OP.setResistance, raw);
+        let r = await this.send(encodeSetResistance(raw, this.resForm), raw);
         if (!r.ok && r.result !== RESULT.notPermitted && r.result !== -1) {
           const other = this.resForm === 'u8' ? 's16' : 'u8';
-          const r2 = await this.send(encodeSetResistance(raw, other), OP.setResistance, raw);
+          const r2 = await this.send(encodeSetResistance(raw, other), raw);
           if (r2.ok) this.resForm = other;
           r = r2;
         }
@@ -237,16 +229,15 @@ export class FtmsTrainer implements TrainerDevice {
     }
   }
 
-  private async send(bytes: Uint8Array, _op: number, value: number, retried = false): Promise<Apply> {
+  private async send(bytes: Uint8Array, value: number, retried = false): Promise<Apply> {
     const cp = this.cp;
     if (!cp || !this.connected) return { ok: false, detail: 'not connected' };
     const r = await cp.send(bytes);
     if (this.cp !== cp || !this.connected) return { ok: false, detail: 'not connected' };
     if (r.result === RESULT.notPermitted && !retried) {
       this.hasControl = false;
-      if (await this.takeControl()) return this.send(bytes, _op, value, true);
+      if (await this.takeControl()) return this.send(bytes, value, true);
     }
-    if (r.coalesced) return { ok: true, result: value, detail: 'coalesced' };
     return { ok: r.ok, result: r.ok ? value : undefined, detail: r.ok ? undefined : (r.error ?? (r.timeout ? 'timeout' : `result ${r.result}`)) };
   }
 

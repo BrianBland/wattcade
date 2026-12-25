@@ -2,8 +2,8 @@ import type { RideSide } from '../devices/zwiftRide';
 import type { DeviceKind } from './types';
 
 export const SAVED_SETUP_KEY = 'wattcade.devices.v1';
-export type RideLabels = Partial<Record<RideSide, string>>;
-export type SavedSetup = Partial<Record<DeviceKind, string[]>> & { rideLabels?: RideLabels };
+type RideLabels = Partial<Record<RideSide, string>>;
+type SavedSetup = Partial<Record<DeviceKind, string[]>> & { rideLabels?: RideLabels };
 const KINDS: DeviceKind[] = ['trainer', 'controller', 'hr'];
 
 /** Device preferences belong to this browser/origin, shared by all players. */

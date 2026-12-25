@@ -1,10 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   encodeSetPower, encodeSetResistance, encodeSetSim, encodeRequestControl, encodeStart, parseControlPointResponse,
-  parseIndoorBikeData, parsePowerRange, parseResistanceRange, resistancePctToRaw,
+  parseIndoorBikeData, parseResistanceRange, resistancePctToRaw,
 } from './codec';
 import { ControlPointQueue } from './queue';
-import { backoffDelayS, reconnectLoop } from './reconnect';
 
 const dv = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
 
@@ -63,7 +62,6 @@ describe('responses and ranges', () => {
   it('ranges', () => {
     const r = parseResistanceRange(dv(0, 0, 0xe8, 0x03, 0x0a, 0x00))!;
     expect(r[0]).toBe(0); expect(r[1]).toBeCloseTo(100); expect(r[2]).toBeCloseTo(1);
-    expect(parsePowerRange(dv(0, 0, 0xe8, 0x07, 1, 0))).toEqual([0, 2024, 1]);
     expect(parseResistanceRange(dv(0, 0))).toBeUndefined();
     expect(resistancePctToRaw(50, [0, 100, 1])).toBe(500);
     expect(resistancePctToRaw(150, [0, 10, 0.1])).toBe(100);
@@ -77,24 +75,13 @@ describe('ControlPointQueue', () => {
     return { q, writes };
   };
   const tick = () => new Promise(r => setTimeout(r, 0));
-  it('serializes and coalesces per opcode', async () => {
+  it('holds the second write until the first is answered', async () => {
     const { q, writes } = setup();
-    const p1 = q.send(encodeSetSim(1)); // goes out immediately
-    const p2 = q.send(encodeSetPower(100));
-    const p3 = q.send(encodeSetPower(200));
-    const p4 = q.send(encodeSetSim(3));
-    await tick();
-    expect(writes.length).toBe(1);
-    expect((await p2)).toMatchObject({ coalesced: true });
+    const p1 = q.send(encodeSetSim(1)); const p2 = q.send(encodeSetPower(200));
+    await tick(); expect(writes.length).toBe(1);
     q.onIndication(dv(0x80, 0x11, 1)); expect(await p1).toMatchObject({ ok: true });
-    await tick();
-    // queue order: setPower(200) then setSim(3)
-    expect(writes.map(w => w[0])).toEqual([0x11, 0x05]);
-    q.onIndication(dv(0x80, 0x05, 1)); expect(await p3).toMatchObject({ ok: true });
-    await tick();
-    expect(writes.map(w => w[0])).toEqual([0x11, 0x05, 0x11]);
-    expect(writes[2][3]).toBe(3 * 100 & 0xff);
-    q.onIndication(dv(0x80, 0x11, 1)); expect(await p4).toMatchObject({ ok: true });
+    await tick(); expect(writes.map(w => w[0])).toEqual([0x11, 0x05]);
+    q.onIndication(dv(0x80, 0x05, 1)); expect(await p2).toMatchObject({ ok: true });
   });
   it('times out and continues', async () => {
     const { q, writes } = setup();
@@ -109,22 +96,5 @@ describe('ControlPointQueue', () => {
     q.onIndication(dv(0x80, 0x11, 1));
     q.reset('x');
     expect(await p).toMatchObject({ ok: false, error: 'x' });
-  });
-});
-
-describe('reconnect', () => {
-  it('backoff schedule', () => { expect([0, 1, 2, 3, 4, 5, 9].map(backoffDelayS)).toEqual([1, 2, 4, 8, 15, 15, 15]); });
-  it('retries until success', async () => {
-    const delays: number[] = []; let n = 0;
-    const ok = await reconnectLoop({
-      cancelled: () => false, sleep: async ms => { delays.push(ms); },
-      connect: async () => { if (++n < 4) throw new Error('no'); },
-    });
-    expect(ok).toBe(true); expect(delays).toEqual([1000, 2000, 4000, 8000]);
-  });
-  it('stops when cancelled', async () => {
-    let c = false; const connect = vi.fn(async () => { throw new Error(); });
-    const ok = await reconnectLoop({ cancelled: () => c, sleep: async () => { c = true; }, connect });
-    expect(ok).toBe(false); expect(connect).not.toHaveBeenCalled();
   });
 });

@@ -64,13 +64,13 @@ describe('misc', () => {
     expect(firmwareAtLeast('junk', '1.3.0')).toBe(false);
   });
   it('char fallback', () => {
-    const exact = pickCharacteristics([{ uuid: RIDE_UUIDS.async, notify: true, indicate: false, write: false, writeNoResp: false }, { uuid: RIDE_UUIDS.syncRx, notify: false, indicate: false, write: false, writeNoResp: true }]);
+    const exact = pickCharacteristics([{ uuid: RIDE_UUIDS.async, properties: { notify: true, write: false, writeWithoutResponse: false } }, { uuid: RIDE_UUIDS.syncRx, properties: { notify: false, write: false, writeWithoutResponse: true } }]);
     expect(exact.fallback).toEqual([]);
-    const fb = pickCharacteristics([{ uuid: 'aaa', notify: true, indicate: false, write: false, writeNoResp: false }, { uuid: 'bbb', notify: false, indicate: false, write: true, writeNoResp: false }]);
+    const fb = pickCharacteristics([{ uuid: 'aaa', properties: { notify: true, write: false, writeWithoutResponse: false } }, { uuid: 'bbb', properties: { notify: false, write: true, writeWithoutResponse: false } }]);
     expect(fb.async).toBe('aaa'); expect(fb.syncRx).toBe('bbb');
   });
   it('char pick is case-insensitive (Bluefy reports uppercase UUIDs)', () => {
-    const up = pickCharacteristics([{ uuid: RIDE_UUIDS.async.toUpperCase(), notify: true, indicate: false, write: false, writeNoResp: false }, { uuid: RIDE_UUIDS.syncRx.toUpperCase(), notify: false, indicate: false, write: false, writeNoResp: true }]);
+    const up = pickCharacteristics([{ uuid: RIDE_UUIDS.async.toUpperCase(), properties: { notify: true, write: false, writeWithoutResponse: false } }, { uuid: RIDE_UUIDS.syncRx.toUpperCase(), properties: { notify: false, write: false, writeWithoutResponse: true } }]);
     expect(up.fallback).toEqual([]); expect(up.async).toBe(RIDE_UUIDS.async); expect(up.syncRx).toBe(RIDE_UUIDS.syncRx);
   });
   it('RideOn', () => { expect(startsWithRideOn(u(0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e, 1, 2))).toBe(true); expect(startsWithRideOn(u(1))).toBe(false); });

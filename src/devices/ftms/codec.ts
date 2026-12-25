@@ -4,7 +4,7 @@ import type { DeviceSample } from '../../contracts';
 export const FTMS_SERVICE = 0x1826;
 export const CHAR = {
   indoorBikeData: 0x2ad2, controlPoint: 0x2ad9, machineStatus: 0x2ada,
-  feature: 0x2acc, resistanceRange: 0x2ad6, powerRange: 0x2ad8,
+  feature: 0x2acc, resistanceRange: 0x2ad6,
 } as const;
 export const OP = { requestControl: 0x00, setResistance: 0x04, setPower: 0x05, start: 0x07, setSim: 0x11, response: 0x80 } as const;
 export const RESULT = { success: 1, notSupported: 2, invalidParam: 3, failed: 4, notPermitted: 5 } as const;
@@ -70,22 +70,17 @@ export function encodeSetSim(gradePct: number, windMps = 0, crr = 0.004, cw = 0.
   return b;
 }
 
-export interface ControlPointResponse { requestOpcode: number; result: number; ok: boolean; params: Uint8Array }
+interface ControlPointResponse { requestOpcode: number; result: number; ok: boolean }
 export function parseControlPointResponse(data: DataView | Uint8Array): ControlPointResponse | null {
   const u = data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   if (u.length < 3 || u[0] !== OP.response) return null;
-  return { requestOpcode: u[1], result: u[2], ok: u[2] === RESULT.success, params: u.slice(3) };
+  return { requestOpcode: u[1], result: u[2], ok: u[2] === RESULT.success };
 }
 
 /** Real units (resolution 0.1 applied): [min, max, increment]. */
 export function parseResistanceRange(dv: DataView): [number, number, number] | undefined {
   if (dv.byteLength < 6) return undefined;
   return [dv.getInt16(0, true) * 0.1, dv.getInt16(2, true) * 0.1, dv.getUint16(4, true) * 0.1];
-}
-/** Watts: [min, max, increment]. */
-export function parsePowerRange(dv: DataView): [number, number, number] | undefined {
-  if (dv.byteLength < 6) return undefined;
-  return [dv.getInt16(0, true), dv.getInt16(2, true), dv.getUint16(4, true)];
 }
 
 /** Map 0..100 % onto the supported resistance range; returns the value in 0.1 raw units. */

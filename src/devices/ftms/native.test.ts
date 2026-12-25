@@ -1,7 +1,8 @@
+import { ZWIFT_SERVICES, RIDE_UUIDS } from '../zwiftRide/codec';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FtmsTrainer } from './trainer';
 import { CHAR, FTMS_SERVICE, OP } from './codec';
-import { SHIFT_CHARS, SHIFT_SERVICES, encodeGear, encodeShiftHello } from '../zwiftTrainer/codec';
+import { encodeGear, encodeShiftHello } from '../zwiftTrainer/codec';
 
 afterEach(() => vi.useRealTimers());
 function fixture(supported = true) {
@@ -21,8 +22,8 @@ function fixture(supported = true) {
   const nativeWrite = vi.fn(async (_bytes: Uint8Array) => { order.push('native'); });
   const writer = { properties: { write: true }, writeValueWithResponse: nativeWrite };
   const native = { getCharacteristic: async (uuid: string) => {
-    if (uuid === SHIFT_CHARS.write) return writer;
-    if (uuid === SHIFT_CHARS.response) return response;
+    if (uuid === RIDE_UUIDS.syncRx) return writer;
+    if (uuid === RIDE_UUIDS.syncTx) return response;
     throw new Error('absent characteristic');
   } };
   const ftms = { getCharacteristic: async (uuid: BluetoothCharacteristicUUID) => {
@@ -32,7 +33,7 @@ function fixture(supported = true) {
   } };
   const server = { getPrimaryService: async (uuid: BluetoothServiceUUID) => {
     if (uuid === FTMS_SERVICE) return ftms;
-    if (supported && SHIFT_SERVICES.includes(uuid as typeof SHIFT_SERVICES[number])) return native;
+    if (supported && ZWIFT_SERVICES.includes(uuid as typeof ZWIFT_SERVICES[number])) return native;
     throw new Error('service unavailable / permission not granted');
   } };
   const connect = vi.fn(async () => server);

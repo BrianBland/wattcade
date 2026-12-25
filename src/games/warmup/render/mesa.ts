@@ -4,11 +4,11 @@ import { hash01 } from '../sim/terrain';
 import { mixColor } from './blend';
 import { rect, type G } from './paint';
 
-export interface MesaTheme { rock: string; shade: string; strata: [string, string]; cap: string; talus: string; haze: string }
+interface MesaTheme { rock: string; shade: string; strata: [string, string]; cap: string; talus: string; haze: string }
 export const DESERT_MESA: MesaTheme = { rock: '#c8784a', shade: '#7a3a2a', strata: ['#a85a32', '#e0a070'], cap: '#e6b080', talus: '#d9a070', haze: '#b9b4c8' };
 export const DUSK_MESA: MesaTheme = { rock: '#7a4258', shade: '#2a1230', strata: ['#5e2f48', '#9a5a68'], cap: '#a8687a', talus: '#8a5062', haze: '#7a4a78' };
 
-export interface MesaShape {
+interface MesaShape {
   halfW: number; h: number;
   /** Left outline from the foot of the talus up to the cap, as [dx from centre, height]; the right side mirrors it. */
   left: Array<[number, number]>;
@@ -20,7 +20,7 @@ export interface MesaShape {
 /** Deterministic butte/mesa outline: one or two stepped tiers, jagged cliff faces, a talus apron. `depth` 0 far .. 2 near. */
 export function makeMesa(seed: number, depth: number): MesaShape {
   const r = (i: number) => hash01(seed * 31 + i * 7 + depth * 1000);
-  const scale = [0.7, 0.9, 1.15][depth] ?? 1;
+  const scale = [0.7, 0.9, 1.15][depth];
   const halfW = (13 + r(1) * 22) * scale, h = (20 + r(2) * 26) * scale;
   const tiers = r(3) < 0.5 ? 1 : 2;
   const talusH = Math.max(3, h * (0.18 + r(4) * 0.12)), talusW = talusH * (1.2 + r(5));
@@ -43,13 +43,13 @@ export function makeMesa(seed: number, depth: number): MesaShape {
 
 /** Hazier and bluer the further away (depth 0 = farthest). */
 export function mesaThemeAt(t: MesaTheme, depth: number): MesaTheme {
-  const k = [0.62, 0.38, 0.12][depth] ?? 0;
+  const k = [0.62, 0.38, 0.12][depth];
   const m = (c: string) => mixColor(c, t.haze, k);
   return { rock: m(t.rock), shade: m(t.shade), strata: [m(t.strata[0]), m(t.strata[1])], cap: m(t.cap), talus: m(t.talus), haze: t.haze };
 }
 
 /** Draw one mesa centred on x with its foot at `base`; the sun is on the left, so the right side is in shadow. */
-export function drawMesa(g: G, m: MesaShape, th: MesaTheme, x: number, base: number) {
+function drawMesa(g: G, m: MesaShape, th: MesaTheme, x: number, base: number) {
   const pts: Array<[number, number]> = [...m.left, ...[...m.left].reverse().map(([dx, hh]) => [-dx, hh] as [number, number])];
   g.save();
   g.beginPath();

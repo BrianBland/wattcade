@@ -9,24 +9,23 @@ export const CHIP_PAD = 8;
 /** Minimum gap between the two strings when they share a line. */
 export const CHIP_GAP = 8;
 /** Middle-baseline Y of the first header line (11px font -> text spans [3.5, 14.5]). */
-export const CHIP_LINE1 = 9;
+const CHIP_LINE1 = 9;
 /** 11px system-ui line box; second baseline sits one box below the first. */
-export const CHIP_LINE = 14;
+const CHIP_LINE = 14;
 export const CHIP_FONT_PX = 11;
 /** One-line panel: 22px header then the bars. */
-export const CHIP_H = 56;
-export const CHIP_HEADER = 22;
-export const CHIP_MARGIN_R = 14;
-export const CHIP_MARGIN_B = 12;
+const CHIP_H = 56;
+const CHIP_MARGIN_R = 14;
+const CHIP_MARGIN_B = 12;
 export const CHIP_RADIUS = 10;
 export const CHIP_DOT_R = 3.5;
-export const CHIP_DOT_OFFSET_Y = 3;
-export const CHIP_PLOT_PAD_X = 6;
-export const CHIP_PLOT_BOTTOM_PAD = 6;
+const CHIP_DOT_OFFSET_Y = 3;
+const CHIP_PLOT_PAD_X = 6;
+const CHIP_PLOT_BOTTOM_PAD = 6;
 
-export interface ChipInsets { top: number; right: number; bottom: number; left: number }
+interface ChipInsets { top: number; right: number; bottom: number; left: number }
 
-export interface ChipPlot {
+interface ChipPlot {
   /** Panel top-left and size in CSS px. */
   x0: number; y0: number; w: number; h: number;
   /** Bottom edge of header text (relative to y0, CSS px). */
@@ -47,9 +46,8 @@ export function profileChipPlot(
   viewW: number,
   viewH: number,
   insets: ChipInsets = { top: 0, right: 0, bottom: 0, left: 0 },
-  width = CHIP_W,
 ): ChipPlot {
-  const x0 = Math.max(insets.left + 8, viewW - insets.right - width - CHIP_MARGIN_R);
+  const x0 = Math.max(insets.left + 8, viewW - insets.right - CHIP_W - CHIP_MARGIN_R);
   const usableH = Math.max(plan.height + CHIP_MARGIN_B, viewH - insets.bottom);
   const y0 = Math.max(insets.top + 8, usableH - plan.height - CHIP_MARGIN_B);
   const lastLineY = plan.lines === 2 ? CHIP_LINE1 + CHIP_LINE : CHIP_LINE1;
@@ -58,7 +56,7 @@ export function profileChipPlot(
   const plotTop = Math.ceil(headerBottom + 2 + dotHeadroom);
   const plotBottom = Math.max(plotTop + 4, plan.height - CHIP_PLOT_BOTTOM_PAD);
   const plotLeft = CHIP_PLOT_PAD_X;
-  const plotW = Math.max(1, width - CHIP_PLOT_PAD_X * 2);
+  const plotW = Math.max(1, CHIP_W - CHIP_PLOT_PAD_X * 2);
   const plotH = plotBottom - plotTop;
   const yForElev = (e: number, lo: number, span: number) => {
     const frac = Math.max(0, Math.min(1, (e - lo) / Math.max(1e-6, span)));
@@ -69,7 +67,7 @@ export function profileChipPlot(
     if (!(toNextM > 0) || toNextM > aheadM || backM + aheadM <= 0) return null;
     return plotLeft + ((backM + toNextM) / (backM + aheadM)) * plotW;
   };
-  return { x0, y0, w: width, h: plan.height, headerBottom, plotLeft, plotW, plotTop, plotBottom, yForElev, dotY, biomeMarkerX };
+  return { x0, y0, w: CHIP_W, h: plan.height, headerBottom, plotLeft, plotW, plotTop, plotBottom, yForElev, dotY, biomeMarkerX };
 }
 
 export interface ChipLine {
@@ -83,7 +81,7 @@ export interface ChipLine {
   maxWidth?: number;
 }
 
-export interface ChipPlan {
+interface ChipPlan {
   lines: 1 | 2;
   /** Panel height in CSS px. One line keeps 56; two lines grow the header only. */
   height: number;
@@ -94,22 +92,19 @@ export interface ChipPlan {
 export function profileChipPlan(
   left: string,
   right: string,
-  width = CHIP_W,
-  pad = CHIP_PAD,
   measure: (text: string) => number,
-  gap = CHIP_GAP,
 ): ChipPlan {
-  const inner = Math.max(0, width - pad * 2);
+  const inner = Math.max(0, CHIP_W - CHIP_PAD * 2);
   const lw = measure(left), rw = measure(right);
   const clip = (text: string, w: number, x: number, y: number, align: 'left' | 'right'): ChipLine =>
     w > inner ? { text: ellipsis(text, inner, measure), x, y, align, maxWidth: inner } : { text, x, y, align };
 
-  if (lw + gap + rw <= inner) {
+  if (lw + CHIP_GAP + rw <= inner) {
     return {
       lines: 1,
       height: CHIP_H,
-      left: { text: left, x: pad, y: CHIP_LINE1, align: 'left' },
-      right: { text: right, x: width - pad, y: CHIP_LINE1, align: 'right' },
+      left: { text: left, x: CHIP_PAD, y: CHIP_LINE1, align: 'left' },
+      right: { text: right, x: CHIP_W - CHIP_PAD, y: CHIP_LINE1, align: 'right' },
     };
   }
   const y2 = CHIP_LINE1 + CHIP_LINE;
@@ -118,16 +113,14 @@ export function profileChipPlan(
   return {
     lines: 2,
     height,
-    left: clip(left, lw, pad, CHIP_LINE1, 'left'),
-    right: clip(right, rw, rightAlign === 'right' ? width - pad : pad, y2, rightAlign),
+    left: clip(left, lw, CHIP_PAD, CHIP_LINE1, 'left'),
+    right: clip(right, rw, rightAlign === 'right' ? CHIP_W - CHIP_PAD : CHIP_PAD, y2, rightAlign),
   };
 }
 
 /** Shorten until measure(text + ellipsis) fits maxW. Empty if even the ellipsis does not. */
 function ellipsis(text: string, maxW: number, measure: (text: string) => number): string {
   const mark = '…';
-  if (measure(text) <= maxW) return text;
-  if (measure(mark) > maxW) return '';
   let lo = 0, hi = text.length;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;

@@ -13,31 +13,28 @@ export interface WarmupOpts {
   terrainSeed?: number;
   /** Start with the Drive-In biome fully on (the shell passes it on restart so the scene doesn't flip). */
   driveIn?: boolean;
-  riders?: LocalRider[];
 }
 
 /** `receive()` actions. */
-export type WarmupAction = { type: 'driveIn'; on: boolean }
+type WarmupAction = { type: 'driveIn'; on: boolean }
   | { type: 'riders'; riders: LocalRider[] }
   | { type: 'riderView'; view: RiderView };
 
 export interface WarmupSnapshot {
-  t: number;
   d: number;            // road distance, m (absolute; startDistance + ridden)
   v: number;            // m/s
   grade: number;        // % actually under the wheels (and sent to the trainer)
   hill: number;         // 0..1 hills fade (0 = flat road)
   hillsOn: boolean;
-  maxGrade: number; exaggeration: number; biomeM: number; blendM: number;
-  tiltRate?: number; windKph?: number;
+  maxGrade: number; exaggeration: number; biomeM: number;
+  tiltRate: number; windKph: number;
   terrainSeed: number; startBiome: number;
   /** The biome you are in (flips at the gateway), the one after it, and the pair being blended right now. */
   biome: BiomeId; nextBiome: BiomeId; from: BiomeId; to: BiomeId; mix: number; toNextM: number;
   /** 0..1 blend into the Drive-In biome (a lobby mode, not in the loop) and whether it is switched on. */
-  driveIn: number; driveInOn: boolean;
-  rodeM: number; climbM: number; topKph: number;
+  driveIn: number;
+  rodeM: number; climbM: number;
   riders: RoadRider[]; riderView: RiderView;
-  hooks: Record<string, unknown>;
 }
 
 /** Free ride behind the menus: power moves you along a seeded rolling road through looping biomes. Never ends. */
@@ -66,7 +63,6 @@ export function createWarmupSim(ctx: GameContext, opts: WarmupOpts = {}): GameSi
   let lastBiomeSeg = at(d).index;
   const visited = new Set<BiomeId>([at(d).dom]);
   const traffic = new WarmupTraffic(terrainSeed, ctx.profile.id);
-  traffic.setRiders(opts.riders ?? []);
   ctx.resistance.useVirtualGears(true);
 
   const sim = {
@@ -112,11 +108,11 @@ export function createWarmupSim(ctx: GameContext, opts: WarmupOpts = {}): GameSi
       const biomeM = tun.biomeKm() * 1000;
       const b = at(d);
       return {
-        t: ctx.clock.now(), d, v, grade, hill, hillsOn: tun.hills(),
-        maxGrade, exaggeration: tun.exaggeration(), biomeM, blendM: tun.blendM(), tiltRate: tun.tiltRate(), windKph: tun.windKph(), terrainSeed, startBiome,
+        d, v, grade, hill, hillsOn: tun.hills(),
+        maxGrade, exaggeration: tun.exaggeration(), biomeM, tiltRate: tun.tiltRate(), windKph: tun.windKph(), terrainSeed, startBiome,
         biome: b.dom, nextBiome: biomeAt(d + b.toNextM + 1, biomeM, startBiome, 1).dom, from: b.cur, to: b.next, mix: b.mix, toNextM: b.toNextM,
-        driveIn, driveInOn,
-        rodeM: d - d0, climbM: climb, topKph: top * 3.6, hooks: {},
+        driveIn,
+        rodeM: d - d0, climbM: climb,
         riders: traffic.snapshot(), riderView: { ...traffic.view },
       };
     },

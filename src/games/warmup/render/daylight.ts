@@ -9,3 +9,7 @@ export function daylight(hours: number): { night: number; glow: number } {
   const glow = Math.max(0, 1 - Math.abs(h - 19.2) / 1.3, 1 - Math.abs(h - 6.4) / 0.9);
   return { night, glow };
 }
+/** `?hour=21` previews a time of day. */
+const HOUR = new URLSearchParams(globalThis.location?.search ?? '').get('hour');
+/** Daylight right now, by the rider's clock: the overworld and Full Send share it so riding between them keeps the light. */
+export const daylightNow = () => { const d = new Date(); return daylight(HOUR === null ? d.getHours() + d.getMinutes() / 60 : Number(HOUR)); };

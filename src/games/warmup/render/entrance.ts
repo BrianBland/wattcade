@@ -2,10 +2,10 @@
 // the rider rides into to start a game, and the one they ride back out of afterwards. The shell decides where it
 // stands (road metres) and what it leads to; this file only says how open it is and draws it.
 import type { G } from './paint';
-import { PORTAL, portalOpen } from './portal';
+import { portalOpen } from './portal';
 
-/** Art painted through the portal (a game's `drawCard`), in canvas px; `t` in seconds. */
-export type EntranceArt = (g: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
+/** Art painted through the portal (a game's recorded clip), in canvas px; `t` in seconds. */
+type EntranceArt = (g: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
 export interface LobbyEntrance {
   /** 'enter': stands ahead, you ride into it. 'exit': you just came out of it; it shuts behind you. */
   kind: 'enter' | 'exit';
@@ -69,4 +69,3 @@ export function paintArt(c: CanvasRenderingContext2D, art: EntranceArt, w: numbe
   try { art(c, cw, h, t); } catch { /* bad art: leave the swirl */ }
   c.restore();
 }
-export { PORTAL };

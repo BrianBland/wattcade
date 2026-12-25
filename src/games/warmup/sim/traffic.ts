@@ -49,10 +49,8 @@ export class WarmupTraffic {
     this.untilNext -= dt;
     if (this.untilNext > 0) return;
     this.untilNext = ENCOUNTER_INTERVAL_S;
-    if (this.riders.length >= 3) return;
-    const available = this.roster.filter(p => !this.riders.some(r => r.id === p.id));
-    const fresh = available.filter(p => p.id !== this.lastId);
-    const pool = fresh.length ? fresh : available;
+    const fresh = this.roster.filter(p => p.id !== this.lastId);
+    const pool = fresh.length ? fresh : this.roster;
     if (!pool.length) return;
     const peer = pool[Math.floor(this.rng() * pool.length)];
     const cruise = cruisingSpeed(watts, gradeAt(d), physics);

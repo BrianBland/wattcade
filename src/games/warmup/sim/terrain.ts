@@ -12,8 +12,8 @@ export const BIOME_NAMES: Record<BiomeId, string> = {
   autumn: 'Autumn Woodland', marsh: 'Marsh Boardwalk', market: 'Night Market', sky: 'Sky Islands',
 };
 
-/** Default metres over which one biome dissolves into the next, centred on the boundary (tunable `warmup.blendM`). */
-export const TRANSITION_M = 300;
+/** Default metres over which one biome's ambient sound fades into the next's, centred on the boundary (tunable `warmup.blendM`). */
+const TRANSITION_M = 300;
 
 export interface Terrain {
   /** Road grade in % at distance d (before the hills on/off fade). In [-1, 1] × maxGrade. */
@@ -43,10 +43,10 @@ export function makeTerrain(seed: number, maxGrade: number): Terrain {
 
 /**
  * Where a distance sits in the biome loop. Biomes run in a fixed order starting at `start`, each `biomeM` long, and
- * dissolve over a window of `blendM` centred on each boundary (the gateway landmark stands at the centre).
- * `cur -> next` is the pair being blended (`mix` 0..1); `dom` is the biome you are "in" (flips exactly at the boundary).
+ * their ambient sounds cross over a window of `blendM` centred on each boundary (the gateway landmark stands at the
+ * centre). `cur -> next` is the pair being blended (`mix` 0..1); `dom` is the biome you are "in" (flips exactly at the boundary).
  */
-export interface BiomeAt { cur: BiomeId; next: BiomeId; mix: number; dom: BiomeId; toNextM: number; index: number }
+interface BiomeAt { cur: BiomeId; next: BiomeId; mix: number; dom: BiomeId; toNextM: number; index: number }
 
 /** Biome of loop segment `seg` (segment 0 = `start`). */
 export function biomeOfSeg(seg: number, start: number): BiomeId {
@@ -64,7 +64,7 @@ export function biomeAt(d: number, biomeM: number, start: number, blendM = TRANS
   return { cur, next, mix, dom, toNextM: biomeM - into, index: seg };
 }
 
-/** Each biome's share of the scene at this point (sums to 1). Layers, sky, particles and sounds all blend with these. */
+/** Each biome's share of the ambient sound at this point (sums to 1). The picture cuts at the seam instead. */
 export function biomeWeights(b: Pick<BiomeAt, 'cur' | 'next' | 'mix'>): Array<[BiomeId, number]> {
   return b.mix <= 0 ? [[b.cur, 1]] : b.mix >= 1 ? [[b.next, 1]] : [[b.cur, 1 - b.mix], [b.next, b.mix]];
 }

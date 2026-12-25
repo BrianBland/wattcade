@@ -1,6 +1,5 @@
 // The Drive-In biome: a desert drive-in at dusk (a lobby mode, not in the biome loop). The big screen itself is a DOM
 // <video> placed by the shell; the canvas draws the frame, poles, marquee and the glow around the screen.
-import { hash01 } from '../sim/terrain';
 import { projectorFlicker } from './motion';
 import { saguaro } from './biomesMore';
 import { DUSK_MESA, drawMesaRange } from './mesa';
@@ -37,7 +36,6 @@ export const DRIVE_IN: BiomeLook = {
   sky: ['#120a2e', '#e0603a'], haze: '#7a4a78', ridge: '#7a4258', mid: '#5a3446', ground: '#4a2c3c', groundDark: '#3a2030',
   road: '#3a3440', roadEdge: '#241f2a', roadKind: 'asphalt', stars: 0.9,
   actor: 'none', weeds: true, particles: 'dust', rider: 'road', outdoor: false, lights: 0.85, dusk: 0.8,
-  ambient: { vol: 0.02, freq: 600, q: 0.4 },
   backdrop(g, w, y, u) { drawMesaRange(g, w, y, u, DUSK_MESA); },
   midProp(g, h, x, y, t) {
     if (h < 0.3) { speaker(g, x + 12, y, t); car(g, h, x, y); }

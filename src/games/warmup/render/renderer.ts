@@ -3,11 +3,11 @@ import type { UnitSystem } from '../../../contracts';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import type { WarmupSnapshot } from '../sim/sim';
 import { BIOME_NAMES, biomeAt, biomeOfSeg, biomeWeights, hash01, makeTerrain, type BiomeId, type Terrain } from '../sim/terrain';
-import { LOOKS, noise1, type BiomeLook, type G } from './biomes';
+import { LOOKS, noise1, paintSky, wrap, type BiomeLook, type G } from './biomes';
 import { drawRider, lensFor } from '../../../cosmetics/draw/rider';
 import { riderLook } from '../../../cosmetics/unlocks';
 import type { RiderLook } from '../../../cosmetics/types';
-import { daylight } from './daylight';
+import { daylightNow } from './daylight';
 import { layerAlphas, mixColor } from './blend';
 import { coverage, drawSoft, drawSpans, drawVeil, horizonSwap, seamKind, visibleSeams, layerSpans, ownerAt, roadSeams, SEAM, softValue, softWeights, type Span } from './seam';
 import { drawPortal, drawPortalFlash, PORTAL, portalOpen } from './portal';
@@ -21,24 +21,19 @@ import { landmarkNear, Soundscape, speedFactor, type SceneId } from './soundscap
 import { ambientDucked, play } from '../../../audio/sfx';
 import { makeRng } from '../../../core/rng';
 import { drawRoadStructure } from './biomesNew';
-import { CHIP_DOT_R, CHIP_FONT_PX, CHIP_RADIUS, CHIP_W, profileChipPlan, profileChipPlot } from './profileChip';
+import { CHIP_DOT_R, CHIP_FONT_PX, CHIP_RADIUS, profileChipPlan, profileChipPlot } from './profileChip';
 import { RIDER_LIFETIME_S } from '../sim/traffic';
-
-export { mixColor } from './blend';
 
 const PPM = 9;            // low-res px per metre along the road
 const RIDGE_M_PER_PX = 4;
-const wrap = (x: number, span: number) => ((x % span) + span) % span; // the far ridge shows the same road, zoomed out
 const MID_PARALLAX = 0.5, FORE_PARALLAX = 1.35, BACK_PARALLAX = 0.05;
 const MID_SLOT = 15, FORE_SLOT = 9;
 interface Actor { kind: BiomeLook['actor']; x: number; y: number; vx: number; vy: number; t0: number; seed: number; beamAt: number; color: string; leaveAt: number }
 const PARROTS = ['#e74c3c', '#3b82ff', '#ffd23b', '#2de26a'];
 const FISH = ['#ffb020', '#ff6b8a', '#4dabf7', '#ffe066', '#c56cf0'];
-/** `?hour=21` previews the time of day (debug aid). */
-const hourOverride = (() => { try { const v = new URLSearchParams(globalThis.location?.search ?? '').get('hour'); return v == null ? null : Number(v); } catch { return null; } })();
-interface Text { s: string; x: number; y: number; size: number; color: string; align?: CanvasTextAlign; alpha?: number; glow?: string }
+interface Text { s: string; x: number; y: number; size: number; color: string; alpha?: number; glow?: string }
 /** Where the shell put the Drive-In video, in CSS px relative to the render surface. */
-export interface ScreenRect { x: number; y: number; w: number; h: number }
+interface ScreenRect { x: number; y: number; w: number; h: number }
 type Scene = Array<[BiomeLook, number]>;
 
 /** Side-scrolling pixel scenery. Draws a low-res buffer, upscales it crisply, then overlays text at full resolution. */
@@ -138,16 +133,7 @@ export class WarmupRenderer implements GameRenderer {
    * The Drive-In is a mode, not a place, so it still dissolves in over the whole layer.
    */
   private split(spans: readonly Span[], salt: number, di: number, draw: (look: BiomeLook, g: G) => void) {
-    const W = this.LW, H = this.LH;
-    if (di <= 0.002) { drawSpans(this.b, spans, W, H, salt, (id) => draw(LOOKS[id], this.b)); return; }
-    const [a0, a1] = layerAlphas([1 - di, di]);
-    if (di < 0.998) {
-      this.sg.clearRect(0, 0, W, H);
-      drawSpans(this.sg, spans, W, H, salt, (id) => draw(LOOKS[id], this.sg));
-      this.b.globalAlpha = a0; this.b.drawImage(this.scratch, 0, 0);
-    }
-    this.sg.clearRect(0, 0, W, H); draw(DRIVE_IN, this.sg);
-    this.b.globalAlpha = a1; this.b.drawImage(this.scratch, 0, 0); this.b.globalAlpha = 1;
+    this.props(di, (g) => drawSpans(g, spans, this.LW, this.LH, salt, (id) => draw(LOOKS[id], g)), (g) => draw(DRIVE_IN, g));
   }
 
   /** Props are never cut: `biomes` draws each prop with the look of the side it stands on. The Drive-In dissolves over them. */
@@ -160,7 +146,6 @@ export class WarmupRenderer implements GameRenderer {
 
   render(snapshot: unknown, bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as WarmupSnapshot;
-    if (!s || typeof s.d !== 'number') return;
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, now - (this.lastNow || now)); this.lastNow = now;
     const g = this.b, W = this.LW, H = this.LH, t = now;
@@ -168,7 +153,7 @@ export class WarmupRenderer implements GameRenderer {
     const UH = Math.max(80, H - this.insets.bottom * this.dpr / this.px); // usable height above the HUD
     const terr = this.terr(s);
     const vscale = s.hill * s.exaggeration * PPM;      // screen px per metre of climb
-    const di = s.driveIn ?? 0;
+    const di = s.driveIn;
     const RX = Math.round(W * 0.3), roadY0 = Math.round(UH * 0.8);
     // Biome seams: each parallax layer is split where the boundary falls *in that layer*, so the next biome shows on
     // the horizon first and every layer meets under the gateway as you ride through it (see seam.ts).
@@ -196,7 +181,7 @@ export class WarmupRenderer implements GameRenderer {
     const dom = di > 0.5 ? DRIVE_IN : LOOKS[s.biome];
     // Keep encounters outside the actual viewport, including on wide displays and after lobby restarts.
     const view = { behindM: RX / PPM, aheadM: (W - RX) / PPM };
-    if (s.riderView?.behindM !== view.behindM || s.riderView?.aheadM !== view.aheadM)
+    if (s.riderView.behindM !== view.behindM || s.riderView.aheadM !== view.aheadM)
       this.send?.({ type: 'riderView', view });
     const bandOf = (id: BiomeId, k: 'mid' | 'ground' | 'groundDark' | 'road' | 'roadEdge') => (di > 0 ? mixColor(LOOKS[id][k], DRIVE_IN[k], di) : LOOKS[id][k]);
     this.texts = [];
@@ -211,19 +196,11 @@ export class WarmupRenderer implements GameRenderer {
     if ((di > 0.5) !== this.lastDriveIn) { this.lastDriveIn = di > 0.5; this.titleAt = t; this.title = di > 0.5 ? 'Drive-In' : BIOME_NAMES[s.biome]; this.titleAccent = di > 0.5 ? '#ff7ae8' : GATEWAYS[s.biome].trim; }
 
     // ---- sky: changes along a soft weather front that travels with the far seam ----
-    const now2 = new Date();
-    const day = daylight(hourOverride ?? now2.getHours() + now2.getMinutes() / 60);
+    const day = daylightNow();
     const outdoor = wsum((l) => (l.outdoor ? 1 : 0));
     const night = day.night * outdoor, glow = day.glow * outdoor;
     const dusk = Math.max(night, wsum((l) => l.dusk ?? 0)), lights = Math.max(night, wsum((l) => l.lights ?? 0));
-    // each biome's sky carries its own sun / planet, so the old one is swallowed by the front instead of fading out
-    const skyPaint = (l: BiomeLook, gg: G) => {
-      const out = l.outdoor ? 1 : 0, sky = gg.createLinearGradient(0, 0, 0, UH * 0.7);
-      sky.addColorStop(0, mixColor(l.sky[0], '#0a0f2a', day.night * out * 0.92));
-      sky.addColorStop(1, mixColor(mixColor(l.sky[1], '#ff9a5a', day.glow * out * 0.65), '#1c2348', day.night * out * 0.85));
-      gg.fillStyle = sky; gg.fillRect(0, 0, W, H);
-      gg.globalAlpha = l.outdoor ? 1 - day.night : 1; if (gg.globalAlpha > 0.01) l.celestial(gg, W, UH, t); gg.globalAlpha = 1;
-    };
+    const skyPaint = (l: BiomeLook, gg: G) => paintSky(gg, l, W, H, UH, day, t);
     if (di < 0.998) {
       drawSoft(g, this.sg, skySp, W, H, soft, (id, gg) => skyPaint(LOOKS[id], gg));
     }
@@ -281,7 +258,7 @@ export class WarmupRenderer implements GameRenderer {
       screenBuf = { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k };
       g.globalAlpha = di; drawScreenFrame(g, screenBuf, Math.round(UH * 0.7), t); g.globalAlpha = 1;
       const fade = Math.min(1, di * 2);
-      this.texts.push({ s: 'WATTCADE DRIVE-IN', x: screenBuf.x + screenBuf.w / 2, y: screenBuf.y - 9, size: Math.max(4, Math.min(8, screenBuf.w / 70)), color: '#ff7ae8', align: 'center', alpha: marqueeAlpha(t, fade, motion), glow: '#ff2bd6' });
+      this.texts.push({ s: 'WATTCADE DRIVE-IN', x: screenBuf.x + screenBuf.w / 2, y: screenBuf.y - 9, size: Math.max(4, Math.min(8, screenBuf.w / 70)), color: '#ff7ae8', alpha: marqueeAlpha(t, fade, motion), glow: '#ff2bd6' });
     }
 
     // ---- mid layer: ground band + props (each prop belongs wholly to the biome it stands in) ----
@@ -317,8 +294,7 @@ export class WarmupRenderer implements GameRenderer {
     const roadsideY = (x: number) => roadY(s.d + (x - RX) / PPM);
     this.props(di, (gg) => {
       for (const id of new Set(roadSp.map((sp) => sp.id))) LOOKS[id].roadside?.(gg, W, roadsideY, s.d * PPM - RX, t, roadSp.length > 1 ? (a, b) => ownerAt(roadSp, a) === id && ownerAt(roadSp, b) === id : undefined);
-    },
-      (gg) => DRIVE_IN.roadside?.(gg, W, roadsideY, s.d * PPM - RX, t));
+    }, () => {});
 
     // ---- road + near ground: the surface changes under the gateway ----
     drawSpans(g, roadSp, W, H, 5, (id, sp) => {
@@ -361,18 +337,18 @@ export class WarmupRenderer implements GameRenderer {
           gg.fillStyle = l.road; gg.fillRect(0, Math.round(sy) - 4, W, 5);
         }, 0.3, motion);
         const clear = Math.min(1, Math.max(0, (sx - RX - 12) / 14)) * (1 - di);
-        if (clear > 0) this.texts.push({ s: BIOME_NAMES[to], x: sx, y: sy - PORTAL.ry * 2 - 7, size: 4.4, color: '#ffffff', align: 'center', alpha: clear, glow: st.trim });
+        if (clear > 0) this.texts.push({ s: BIOME_NAMES[to], x: sx, y: sy - PORTAL.ry * 2 - 7, size: 4.4, color: '#ffffff', alpha: clear, glow: st.trim });
         continue;
       }
       g.globalAlpha = 1 - di; drawGateway(g, st, Math.round(sx), Math.round(sy), t); g.globalAlpha = 1;
       const [bx, by] = boardCentre(), clear = Math.min(1, Math.max(0, (Math.abs(sx - RX) - 12) / 14)) * (1 - di);
-      if (clear > 0) this.texts.push({ s: BIOME_NAMES[to], x: sx + bx, y: sy + by + 0.5, size: 4.4, color: st.text, align: 'center', alpha: clear });
+      if (clear > 0) this.texts.push({ s: BIOME_NAMES[to], x: sx + bx, y: sy + by + 0.5, size: 4.4, color: st.text, alpha: clear });
     }
     this.drawEntrance(g, t, s.d, roadX, roadY, motion);
     weedAtLane('road');
 
     // ---- local riders, in the farther lane and behind the player's silhouette ----
-    for (const r of s.riders ?? []) {
+    for (const r of s.riders) {
       const x = RX + (r.d - s.d) * PPM;
       if (x < -100 || x > W + 40) continue;
       const fade = Math.max(0, Math.min(1, r.age / 1.2, (RIDER_LIFETIME_S - r.age) / 3));
@@ -391,13 +367,13 @@ export class WarmupRenderer implements GameRenderer {
       g.rotate(-peerTilt);
       drawRider(g, r.look, r.crankRevs, r.d, { t, speed: r.v, gear: gear === 'road' ? null : gear });
       g.restore();
-      this.texts.push({ s: r.name, x, y: y - 31, size: 3.6, color: '#ffffff', align: 'center', alpha: fade });
+      this.texts.push({ s: r.name, x, y: y - 31, size: 3.6, color: '#ffffff', alpha: fade });
     }
 
     // ---- rider (towing the projector in the Drive-In) ----
     const targetTilt = Math.atan((s.grade / 100) * s.exaggeration); // drawn slope (exaggerated like the road)
     if (!this.riderTiltInit) { this.riderTilt = targetTilt; this.riderTiltInit = true; }
-    else this.riderTilt = damp(this.riderTilt, targetTilt, s.tiltRate ?? 10, dt);
+    else this.riderTilt = damp(this.riderTilt, targetTilt, s.tiltRate, dt);
     const gear = dom.rider, look = this.look ?? riderLook({ level: 1, achievements: [], color: this.color });
     const bob = riderBob(s.biome, gear, s.v, di, t, motion, 0, 2);
     if (screenBuf && di > 0.5) { // light beam from the trailer's lens (rotated with the road under the rider)
@@ -433,7 +409,7 @@ export class WarmupRenderer implements GameRenderer {
     const wheelDistance = s.d + Math.min(1 / 30, Math.max(0, t - this.distanceSampleAt)) * s.v;
     drawRider(g, look, crank, wheelDistance, { t, speed: s.v, gear: gear === 'road' ? null : gear, trailer: di > 0.5 });
     g.restore();
-    const wind = windStreakIntensity(s.v * 3.6, s.windKph ?? 32, motion);
+    const wind = windStreakIntensity(s.v * 3.6, s.windKph, motion);
     if (wind > 0.02) {
       g.fillStyle = '#ffffff';
       for (let i = 0; i < 5; i++) {
@@ -468,7 +444,7 @@ export class WarmupRenderer implements GameRenderer {
     if (dusk > 0.01) { g.globalAlpha = dusk * 0.42; g.fillStyle = '#0a1030'; g.fillRect(0, 0, W, H); }
     if (glow > 0.01) { g.globalAlpha = glow * 0.14; g.fillStyle = '#ff7a3a'; g.fillRect(0, 0, W, H); }
     g.globalAlpha = 1;
-    this.audio(now, s, scene);
+    this.audio(now, s);
 
     // ---- blit + full-res overlay ----
     const m = this.g;
@@ -491,7 +467,7 @@ export class WarmupRenderer implements GameRenderer {
     const k = entranceOpen(e, d, t - en.since);
     if (e.style === 'gate') {
       drawStartGate(g, sx, sy, t, e.color, Math.min(1, (t - en.since) / ENTRANCE.growS));
-      if (e.label) this.texts.push({ s: e.label.toUpperCase(), x: sx, y: sy + GATE_BOARD.dy, size: 4, color: '#ffffff', align: 'center' });
+      if (e.label) this.texts.push({ s: e.label.toUpperCase(), x: sx, y: sy + GATE_BOARD.dy, size: 4, color: '#ffffff' });
       return;
     }
     const art = e.art ? this.artFrame(e.art, t) : null;
@@ -501,7 +477,7 @@ export class WarmupRenderer implements GameRenderer {
       gg.drawImage(art, sx - rx, cy - ry, rx * 2 + 1, ry * 2 + 1);
     } : null, art ? 0.12 : 0.3, motion);
     const clear = Math.min(1, Math.max(0, (sx - this.LW * 0.3 - 12) / 14)) * k;
-    if (e.label && clear > 0) this.texts.push({ s: e.label, x: sx, y: sy - PORTAL.ry * 2 - 7, size: 4.4, color: '#ffffff', align: 'center', alpha: clear, glow: e.color });
+    if (e.label && clear > 0) this.texts.push({ s: e.label, x: sx, y: sy - PORTAL.ry * 2 - 7, size: 4.4, color: '#ffffff', alpha: clear, glow: e.color });
   }
   /** The game's card art, re-rendered at a modest rate into a small tall canvas for the portal window. */
   private artFrame(art: NonNullable<LobbyEntrance['art']>, t: number): HTMLCanvasElement | null {
@@ -515,7 +491,7 @@ export class WarmupRenderer implements GameRenderer {
   }
 
   /** Per-biome one-shots. They fade out when the rider stops and duck for music / the Drive-In video. No looping noise bed: that reads as constant static behind the menus. */
-  private audio(now: number, s: WarmupSnapshot, _scene: Scene) {
+  private audio(now: number, s: WarmupSnapshot) {
     const sp = speedFactor(s.v);
     this.sounds ??= new Soundscape(makeRng(s.terrainSeed ^ 0x5eed));
     const weights: Array<[SceneId, number]> = [];
@@ -689,7 +665,7 @@ export class WarmupRenderer implements GameRenderer {
     const m = this.g, px = this.px, dpr = this.dpr;
     m.textBaseline = 'middle';
     for (const tx of this.texts) {
-      m.globalAlpha = tx.alpha ?? 1; m.fillStyle = tx.color; m.textAlign = tx.align ?? 'left';
+      m.globalAlpha = tx.alpha ?? 1; m.fillStyle = tx.color; m.textAlign = 'center';
       m.font = `800 ${Math.round(tx.size * px)}px system-ui, sans-serif`;
       if (tx.glow) { m.shadowColor = tx.glow; m.shadowBlur = 10 * dpr; }
       m.fillText(tx.s, tx.x * px, tx.y * px);
@@ -736,8 +712,8 @@ export class WarmupRenderer implements GameRenderer {
     const dist = `${formatDistance(s.rodeM / 1000, this.units)} · ▲${formatElevation(s.climbM, this.units)}`;
     const next = `${BIOME_NAMES[s.nextBiome]} in ${formatUpcoming(s.toNextM, this.units)}`;
     m.font = `700 ${Math.round(CHIP_FONT_PX * dpr)}px system-ui, sans-serif`;
-    const plan = profileChipPlan(dist, next, CHIP_W, 8, (text) => m.measureText(text).width / dpr);
-    const plot = profileChipPlot(plan, viewW, viewH, this.insets, CHIP_W);
+    const plan = profileChipPlan(dist, next, (text) => m.measureText(text).width / dpr);
+    const plot = profileChipPlot(plan, viewW, viewH, this.insets);
     const x0 = plot.x0 * dpr, y0 = plot.y0 * dpr, w = plot.w * dpr, h = plot.h * dpr;
     const back = 150, ahead = 1500, n = 92;
     let cache = this.profileCache;
@@ -772,7 +748,7 @@ export class WarmupRenderer implements GameRenderer {
     m.globalAlpha = 1;
     // Upcoming biome boundary marker on the terrain graph (gateway / portal accent colour).
     const markerLocalX = plot.biomeMarkerX(s.toNextM, back, ahead);
-    if (markerLocalX != null && (s.driveIn ?? 0) < 0.5) {
+    if (markerLocalX != null && s.driveIn < 0.5) {
       const mx = x0 + markerLocalX * dpr;
       const topY = y0 + (plot.plotTop - 3) * dpr;
       const accent = GATEWAYS[s.nextBiome].trim;

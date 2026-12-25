@@ -2,12 +2,12 @@ import { hash01 } from '../sim/terrain';
 import { rect, type G } from './paint';
 
 type Point = [number, number];
-const path = (g: G, points: Point[]) => {
+const path = (g: G, points: number[][]) => {
   g.beginPath();
   points.forEach(([x, y], i) => i ? g.lineTo(Math.round(x), Math.round(y)) : g.moveTo(Math.round(x), Math.round(y)));
   g.closePath();
 };
-const face = (g: G, color: string, points: Point[]) => {
+export const face = (g: G, color: string, points: number[][]) => {
   g.fillStyle = color; path(g, points); g.fill();
 };
 

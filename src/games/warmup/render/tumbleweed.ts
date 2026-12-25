@@ -34,7 +34,7 @@ export function hop(age: number, a: number, hz: number, phase: number): number {
   return a * (1 - (2 * f - 1) ** 2);
 }
 
-export interface WeedPose { u: number; hop: number; spin: number }
+interface WeedPose { u: number; hop: number; spin: number }
 /** Position in lane space, bounce height and spin (radians): it rolls without slipping, so spin follows ground speed. */
 export function weedAt(w: Weed, t: number): WeedPose {
   const age = Math.max(0, t - w.t0);

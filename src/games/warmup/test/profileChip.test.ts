@@ -14,7 +14,7 @@ describe('profileChipPlan', () => {
   it('keeps a short pair on one line with the gap left of the right string', () => {
     const left = '0.00 mi · ▲0 ft', right = 'Desert in 800 ft';
     const measure = advance(5.5); // both fit 230 with an 8px gap (15*5.5 + 8 + 16*5.5 = 178.5 < 214)
-    const plan = profileChipPlan(left, right, CHIP_W, CHIP_PAD, measure);
+    const plan = profileChipPlan(left, right, measure);
     expect(plan.lines).toBe(1);
     expect(plan.height).toBe(56);
     expect(plan.left.y).toBe(plan.right.y);
@@ -29,7 +29,7 @@ describe('profileChipPlan', () => {
     const left = '0.00 mi · ▲0 ft', right = 'Marsh Boardwalk in 3910 ft';
     const widths: Record<string, number> = { [left]: 92, [right]: 158 };
     const measure = (text: string) => widths[text] ?? text.length * 7;
-    const plan = profileChipPlan(left, right, 230, 8, measure);
+    const plan = profileChipPlan(left, right, measure);
     expect(plan.lines).toBe(2);
     expect(plan.left.y).not.toBe(plan.right.y);
     expect(plan.height).toBeGreaterThan(56);
@@ -45,7 +45,7 @@ describe('profileChipPlan', () => {
     const rights = ['Marsh Boardwalk in 3910 ft', 'Autumn Woodland in 900 ft', 'Under the Sea in 1200 ft', 'Desert Canyon in 50 ft'];
     const measure = advance(7.4);
     for (const right of rights) {
-      const plan = profileChipPlan(left, right, CHIP_W, CHIP_PAD, measure);
+      const plan = profileChipPlan(left, right, measure);
       expect(plan.lines).toBe(2);
       expect(plan.left.y).not.toBe(plan.right.y);
       const L = box(plan.left, measure), R = box(plan.right, measure);
@@ -58,7 +58,7 @@ describe('profileChipPlan', () => {
     const left = '0.00 mi · ▲0 ft';
     const right = 'Marsh Boardwalk in 99990 ft and then some more road';
     const measure = advance(8);
-    const plan = profileChipPlan(left, right, CHIP_W, CHIP_PAD, measure);
+    const plan = profileChipPlan(left, right, measure);
     expect(plan.lines).toBe(2);
     expect(plan.right.maxWidth).toBe(CHIP_W - CHIP_PAD * 2);
     expect(plan.right.text.endsWith('…')).toBe(true);
@@ -69,8 +69,8 @@ describe('profileChipPlan', () => {
 
 describe('profileChipPlot', () => {
   it('keeps summit bars and the rider dot strictly below header text for both 1-line and 2-line layouts', () => {
-    const oneLine = profileChipPlan('0.44 mi · ▲20 ft', 'Seaside in 1600 ft', CHIP_W, CHIP_PAD, advance(5.5));
-    const twoLine = profileChipPlan('0.44 mi · ▲20 ft', 'Marsh Boardwalk in 3910 ft', CHIP_W, CHIP_PAD, advance(7));
+    const oneLine = profileChipPlan('0.44 mi · ▲20 ft', 'Seaside in 1600 ft', advance(5.5));
+    const twoLine = profileChipPlan('0.44 mi · ▲20 ft', 'Marsh Boardwalk in 3910 ft', advance(7));
     expect(oneLine.lines).toBe(1);
     expect(twoLine.lines).toBe(2);
 
@@ -90,7 +90,7 @@ describe('profileChipPlot', () => {
   });
 
   it('clears bottom and right HUD insets at both iPad landscape and portrait', () => {
-    const plan = profileChipPlan('0.44 mi · ▲20 ft', 'Autumn Woodland in 3520 ft', CHIP_W, CHIP_PAD, advance(7));
+    const plan = profileChipPlan('0.44 mi · ▲20 ft', 'Autumn Woodland in 3520 ft', advance(7));
     const insets = { top: 20, right: 16, bottom: 92, left: 16 };
     for (const [w, h] of [[1180, 820], [820, 1180]] as const) {
       const plot = profileChipPlot(plan, w, h, insets);
@@ -102,7 +102,7 @@ describe('profileChipPlot', () => {
   });
 
   it('places the upcoming biome marker inside the plot when within look-ahead and omits it when out of range', () => {
-    const plan = profileChipPlan('0.23 mi · ▲6 ft', 'Seaside in 2700 ft', CHIP_W, CHIP_PAD, advance(5.5));
+    const plan = profileChipPlan('0.23 mi · ▲6 ft', 'Seaside in 2700 ft', advance(5.5));
     const plot = profileChipPlot(plan, 1180, 820);
     const nearX = plot.biomeMarkerX(120, 150, 1500);
     const farX = plot.biomeMarkerX(1200, 150, 1500);

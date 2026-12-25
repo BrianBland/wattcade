@@ -120,7 +120,8 @@ describe('local warm-up riders', () => {
 describe('warm-up traffic integration', () => {
   function session(ftp: number, riders: LocalRider[] = [peer('other')]) {
     const s = createGameSession({ game: module, profile: testProfile({ ftp }), input: new NullInput(),
-      fake: { script: 'z2' }, seed: 2, simOpts: { riders, terrainSeed: 123 } });
+      fake: { script: 'z2' }, seed: 2, simOpts: { terrainSeed: 123 } });
+    s.sim.receive!({ type: 'riders', riders });
     s.tuning.set('warmup.hills', false);
     return { s, snap: () => s.sim.snapshot() as WarmupSnapshot };
   }

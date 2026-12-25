@@ -2,17 +2,13 @@
 // simulation state, random calls, assets or per-frame object accumulation.
 import { hash01, type BiomeId } from '../sim/terrain';
 import { rect, type BiomeLook, type G } from './paint';
-import { frogPose } from './biomesNew';
-import { jaggedSkyRock } from './skyRock';
+import { face as poly, jaggedSkyRock } from './skyRock';
 
 type Palette = readonly [string, string, string];
 const LEAF: Palette = ['#276442', '#428346', '#7aa34e'];
 const GOLD: Palette = ['#a75230', '#d47b2e', '#efad3e'];
 const AUTUMN: Palette[] = [GOLD,['#9d482d','#c9622e','#e79532'],['#ac742d','#d9a632','#efca56']];
 const JUNGLE: Palette = ['#125749', '#247449', '#51934b'];
-const poly = (g: G, c: string, points: number[][]) => {
-  g.fillStyle = c; g.beginPath(); points.forEach(([x,y], i) => i ? g.lineTo(Math.round(x),Math.round(y)) : g.moveTo(Math.round(x),Math.round(y))); g.closePath(); g.fill();
-};
 /** Raster ellipses have deliberate chunky edges, including on large crowns. */
 function oval(g: G, c: string, x: number, y: number, rx: number, ry: number) {
   for (let v = -Math.ceil(ry); v <= ry; v += 2) {
@@ -205,6 +201,16 @@ function lily(g:G,x:number,y:number,flower:boolean) {
   oval(g,'#7f9b4f',x,y,6,2);poly(g,'#a9bd65',[[x,y],[x+5,y-1],[x+3,y+1]]);
   if(flower){rect(g,'#f3edce',x-1,y-5,3,3);rect(g,'#fff4d9',x-3,y-4,7,1);rect(g,'#dabb6a',x,y-4,1,1);}
 }
+/** A short ballistic hop followed by a long rest. Position and landing ripple
+ * come from the same phase; no frame-rate-dependent movement or state. */
+export function frogPose(t: number, seed: number) {
+  const period = 5 + seed * 3, total = t + seed * 19, phase = total % period;
+  const forward = Math.floor(total / period) % 2 === 0;
+  const jump = phase < 0.8 ? phase / 0.8 : null;
+  const u = jump ?? 1;
+  return { x: (forward ? u : 1 - u) * 10, dir: forward ? 1 : -1, lift: jump === null ? 0 : 4 * jump * (1 - jump) * 7,
+    stretch: jump === null ? 0 : Math.sin(jump * Math.PI), ripple: phase >= 0.8 && phase < 1.4 ? (phase - 0.8) / 0.6 : null };
+}
 function frog(g:G,x:number,y:number,t:number,seed:number){const p=frogPose(t,seed);const xx=x+p.x, yy=y-p.lift;oval(g,'#77a344',xx,yy-3,4,2);rect(g,'#acd15b',xx+p.dir*3-1,yy-6,3,3);rect(g,'#334e43',xx+p.dir*3,yy-5,1,1);line(g,'#5a843c',[[xx-4-p.stretch*2,yy],[xx-2,yy-2],[xx+2,yy]],1);if(p.ripple!==null){g.save();g.globalAlpha*=1-p.ripple;oval(g,'#b9d5bb',xx,y+1,4+p.ripple*6,1);g.restore();}}
 function stall(g:G,x:number,y:number,c:string,seed:number) {
   rect(g,'#735240',x-18,y-32,36,32);rect(g,'#2b3545',x-15,y-30,30,21);
@@ -225,8 +231,8 @@ function marketGroup(g:G,x:number,y:number,t:number,seed:number) {
 }
 
 /** A planted island above a composition of uneven triangular rock shards. */
-export function gardenIsland(g:G,x:number,y:number,size:number,seed:number,t:number,near=false) {
-  jaggedSkyRock(g,x-size,size*2,()=>y,seed,size*.95,near);
+export function gardenIsland(g:G,x:number,y:number,size:number,seed:number,t:number) {
+  jaggedSkyRock(g,x-size,size*2,()=>y,seed,size*.95);
   // Broken terrace shoulders and a thick sod cap tie the shards together.
   rect(g,'#829964',x-size,y-3,size*2,5);rect(g,'#b3c780',x-size+3,y-5,size*2-8,3);
   for(let i=0;i<5;i++){const xx=x-size*.8+i*size*.37,yy=y-5-hash01(i+seed)*4;rect(g,'#a4bd73',xx,yy,size*.24,5);}
@@ -290,7 +296,7 @@ function scenery(id:BiomeId,g:G,w:number,yAt:(x:number)=>number,scroll:number,t:
   }
 }
 
-function volcanoBackdrop(g:G,w:number,y:number,u:number,t:number) {
+export function volcanoBackdrop(g:G,w:number,y:number,u:number,t:number) {
   const span=340;
   for(let k=Math.floor(u/span)-1;k<(u+w)/span+1;k++){
     const x=k*span-u;
@@ -300,12 +306,12 @@ function volcanoBackdrop(g:G,w:number,y:number,u:number,t:number) {
     for(let i=0;i<5;i++){const a=(t*4+i*8)%40;g.save();g.globalAlpha=.45*(1-a/45);oval(g,'#695663',x+132+a*.9,y-63-a,9+a*.4,5+a*.25);g.restore();}
   }
 }
-function skyBackdrop(g:G,w:number,y:number,u:number,t:number) {
+export function skyBackdrop(g:G,w:number,y:number,u:number,t:number) {
   for(let k=Math.floor(u/120)-1;k<(u+w)/120+1;k++) {const h=hash01(k*31+17);gardenIsland(g,k*120-u,y-25-h*39,28+h*24,k,t);}
   for(let i=0;i<7;i++){const x=((i*83-u*.4)%(w+80)+w+80)%(w+80)-40, yy=y+36+(i%3)*10;rect(g,'#eee9f1',x-25,yy,50,9);rect(g,'#eee9f1',x-17,yy-6,33,6);rect(g,'#f8f0ed',x-8,yy-10,15,5);}
 }
 
-function townBackdrop(g:G,w:number,y:number,u:number) {
+export function townBackdrop(g:G,w:number,y:number,u:number) {
   for(const row of [0,1])for(let k=Math.floor(u*(1+row*.4)/45)-1;k<(u*(1+row*.4)+w)/45+1;k++) {
     const h=hash01(k*31+row*19),x=k*45-u*(1+row*.4),base=y+19+row*18,ht=24+h*39;
     const c=row?'#2e3b5b':'#34476a';rect(g,c,x,base-ht,42,ht+12);
@@ -315,7 +321,7 @@ function townBackdrop(g:G,w:number,y:number,u:number) {
     if(h>.8){rect(g,c,x+14,base-ht-25,10,20);poly(g,c,[[x+10,base-ht-25],[x+19,base-ht-40],[x+29,base-ht-25]]);rect(g,'#c8aa6b',x+18,base-ht-23,3,6);}
   }
 }
-function jungleBackdrop(g:G,w:number,y:number,u:number,t:number) {
+export function jungleBackdrop(g:G,w:number,y:number,u:number,t:number) {
   for(let k=Math.floor(u/43)-1;k<(u+w)/43+1;k++){const x=k*43-u;oak(g,x,y+29,42+hash01(k*13)*20,['#4d846b','#659879','#7da481'],k,t);}
   const span=360;
   for(let k=Math.floor(u/span)-1;k<(u+w)/span+1;k++){
@@ -325,7 +331,7 @@ function jungleBackdrop(g:G,w:number,y:number,u:number,t:number) {
     oval(g,'#9dccbf',x+1,y+42,20,4);crown(g,x-21,y-23,18,['#386f58','#4f8864','#79a074'],k);crown(g,x+24,y-21,14,['#386f58','#4f8864','#79a074'],k+1);
   }
 }
-function snowBackdrop(g:G,w:number,y:number,u:number) {
+export function snowBackdrop(g:G,w:number,y:number,u:number) {
   for(const row of [0,1])for(let k=Math.floor(u*(.6+row*.4)/86)-1;k<(u*(.6+row*.4)+w)/86+1;k++){
     const x=k*86-u*(.6+row*.4),ht=48+hash01(k*37+row)*30,base=y+24+row*9, c=row?'#8ca8c0':'#b7cadb';
     poly(g,c,[[x-40,base],[x-25,base-ht*.4],[x-16,base-ht*.39],[x+1,base-ht],[x+12,base-ht*.73],[x+18,base-ht*.79],[x+32,base-ht*.4],[x+44,base-ht*.32],[x+57,base]]);
@@ -335,18 +341,6 @@ function snowBackdrop(g:G,w:number,y:number,u:number) {
 }
 
 export function polishWorld(looks:Record<BiomeId,BiomeLook>):Record<BiomeId,BiomeLook> {
-  for(const id of Object.keys(looks) as BiomeId[]) {
-    const look=looks[id], original=look.midProp;
-    look.roadside=(g,w,y,scroll,t,keep)=>scenery(id,g,w,y,scroll,t,keep);
-    // Keep distant life and modest background detail, with ample open patches.
-    look.midProp=(g,h,x,y,t)=>{if(id==='sky'||id==='market'||id==='marsh'||id==='autumn')return;if(h<.18)original(g,h,x,y,t);};
-  }
-  looks.sky.openSky=true;looks.sky.backdrop=skyBackdrop;
-  looks.volcano.backdrop=volcanoBackdrop;
-  looks.seaside.ridge='#67b7be';
-  looks.marsh.ridge='#81b9b5';
-  looks.market.backdrop=townBackdrop;
-  looks.jungle.backdrop=jungleBackdrop;
-  looks.snow.backdrop=snowBackdrop;
+  for(const id of Object.keys(looks) as BiomeId[]) looks[id].roadside=(g,w,y,scroll,t,keep)=>scenery(id,g,w,y,scroll,t,keep);
   return looks;
 }

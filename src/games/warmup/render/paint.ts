@@ -1,5 +1,6 @@
 // Shared pixel-art painting helpers and the BiomeLook shape. Everything draws into the low-res buffer.
 import { hash01 } from '../sim/terrain';
+import { mixColor } from './blend';
 
 export type G = CanvasRenderingContext2D;
 
@@ -39,8 +40,6 @@ export interface BiomeLook {
   rider: 'road' | 'bubble' | 'scuba';
   /** Outdoors on Earth: follows the real time of day (night sky, sunset tint). */
   outdoor: boolean;
-  /** Quiet ambient noise bed (see audio/sfx setAmbient). */
-  ambient?: { vol: number; freq: number; q?: number };
 }
 
 export const rect = (g: G, c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
@@ -48,6 +47,7 @@ export const disc = (g: G, c: string, x: number, y: number, r: number) => { g.fi
 export const tri = (g: G, c: string, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) => {
   g.fillStyle = c; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.lineTo(x3, y3); g.closePath(); g.fill();
 };
+export const wrap = (x: number, span: number) => ((x % span) + span) % span;
 /** Smooth 1D value noise in [0,1]. */
 export function noise1(x: number, seed = 0): number {
   const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f);
@@ -62,4 +62,11 @@ export function silhouette(g: G, c: string, w: number, base: number, u: number, 
   }
   g.lineTo(w, base + 40); g.closePath(); g.fill();
 }
-
+/** A biome's sky with its own sun or planet, so at a seam the old one is swallowed by the front instead of fading out. */
+export function paintSky(g: G, l: BiomeLook, W: number, H: number, UH: number, day: { night: number; glow: number }, t: number) {
+  const out = l.outdoor ? 1 : 0, sky = g.createLinearGradient(0, 0, 0, UH * 0.7);
+  sky.addColorStop(0, mixColor(l.sky[0], '#0a0f2a', day.night * out * 0.92));
+  sky.addColorStop(1, mixColor(mixColor(l.sky[1], '#ff9a5a', day.glow * out * 0.65), '#1c2348', day.night * out * 0.85));
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  g.globalAlpha = 1 - day.night * out; if (g.globalAlpha > 0.01) l.celestial(g, W, UH, t); g.globalAlpha = 1;
+}

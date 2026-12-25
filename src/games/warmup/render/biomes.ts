@@ -5,7 +5,7 @@ import { disc, rect, silhouette, tri, type BiomeLook, type G } from './paint';
 import { MORE_LOOKS } from './biomesMore';
 import { NEW_LOOKS } from './biomesNew';
 import { polishWorld } from './worldPolish';
-export { noise1, type G, type BiomeLook } from './paint';
+export { noise1, paintSky, wrap, type G, type BiomeLook } from './paint';
 
 function tree(g: G, h: number, x: number, y: number) {
   const s = 0.8 + h * 0.6;
@@ -13,38 +13,13 @@ function tree(g: G, h: number, x: number, y: number) {
   disc(g, h > 0.5 ? '#2f7d32' : '#3f9a3a', x, y - 10 * s, 5 * s);
   disc(g, '#56b04a', x - 1.5 * s, y - 11.5 * s, 2.5 * s);
 }
-function windmill(g: G, x: number, y: number, t: number) {
-  tri(g, '#e8dcc0', x - 4, y, x + 4, y, x, y - 20);
-  rect(g, '#7a4a2a', x - 1, y - 4, 2, 4);
-  g.strokeStyle = '#f4f0e6'; g.lineWidth = 1.2;
-  for (let i = 0; i < 4; i++) {
-    const a = t * 1.2 + (i * Math.PI) / 2;
-    g.beginPath(); g.moveTo(x, y - 18); g.lineTo(x + Math.cos(a) * 10, y - 18 + Math.sin(a) * 10); g.stroke();
-  }
-}
-function barn(g: G, x: number, y: number) {
-  rect(g, '#a8322b', x - 8, y - 9, 16, 9);
-  tri(g, '#6e1f1a', x - 10, y - 9, x + 10, y - 9, x, y - 15);
-  rect(g, '#f2e6c8', x - 2, y - 6, 4, 6);
-}
-function sheep(g: G, x: number, y: number) {
-  disc(g, '#f4f4ee', x, y - 3, 3); disc(g, '#f4f4ee', x + 2, y - 3.5, 2.5);
-  rect(g, '#222', x + 4, y - 4, 2, 2); rect(g, '#222', x - 2, y - 1, 1, 1); rect(g, '#222', x + 2, y - 1, 1, 1);
-}
 
 const countryside: BiomeLook = {
   sky: ['#4fa3e8', '#cfeaf7'], haze: '#9cc3d9', ridge: '#7fb36a', mid: '#5f9e4c', ground: '#4f8f3a', groundDark: '#3f7a2e',
   road: '#5c5a63', roadEdge: '#3a3940', roadKind: 'asphalt', stars: 0,
-  actor: 'bird', rider: 'road', outdoor: true, ambient: { vol: 0.025, freq: 700 },
+  actor: 'bird', rider: 'road', outdoor: true,
   backdrop(g, w, y, u) { silhouette(g, '#9cc3d9', w, y, u, 26, 90, 3); silhouette(g, '#86b3a0', w, y + 8, u * 1.6, 16, 60, 4); },
-  midProp(g, h, x, y, t) {
-    if (h < 0.42) tree(g, h, x, y);
-    else if (h < 0.47) windmill(g, x, y, t);
-    else if (h < 0.52) barn(g, x, y);
-    else if (h < 0.62) { sheep(g, x, y); if (h > 0.57) sheep(g, x + 7, y + 1); }
-    else if (h < 0.72) { g.fillStyle = '#7a5a3a'; for (let i = 0; i < 4; i++) g.fillRect(x - 6 + i * 4, y - 4, 1, 4); g.fillRect(x - 6, y - 3, 13, 1); }
-    else if (h < 0.76) { disc(g, '#e5c25a', x, y - 2.5, 3); rect(g, '#c9a640', x - 3, y - 2, 6, 1); }
-  },
+  midProp(g, h, x, y) { if (h < 0.18) tree(g, h, x, y); },
   foreProp(g, h, x, y) {
     if (h < 0.5) { g.fillStyle = '#6fbf4a'; g.fillRect(x, y - 3, 1, 3); g.fillRect(x + 2, y - 4, 1, 4); g.fillRect(x + 4, y - 2, 1, 2); }
     else if (h < 0.65) { rect(g, '#3f7a2e', x, y - 3, 1, 3); disc(g, h < 0.57 ? '#ff6b8a' : '#ffe14d', x + 0.5, y - 4, 1.4); }
@@ -61,21 +36,11 @@ function palm(g: G, h: number, x: number, y: number, t: number) {
     g.beginPath(); g.moveTo(x + lean, y - 18); g.quadraticCurveTo(x + lean + Math.cos(a) * 6, y - 18 + Math.sin(a) * 6 - 2, x + lean + Math.cos(a) * 9, y - 18 + Math.sin(a) * 9 + 3); g.stroke();
   }
 }
-function hut(g: G, h: number, x: number, y: number) {
-  const c = ['#ff6b6b', '#4dabf7', '#ffd43b', '#69db7c'][Math.floor(h * 40) % 4];
-  rect(g, c, x - 5, y - 9, 10, 9); for (let i = 0; i < 5; i++) rect(g, '#ffffff66', x - 5 + i * 2, y - 9, 1, 9);
-  tri(g, '#f1f3f5', x - 6, y - 9, x + 6, y - 9, x, y - 13);
-}
-function umbrella(g: G, h: number, x: number, y: number) {
-  rect(g, '#ddd', x, y - 9, 1, 9);
-  g.fillStyle = h > 0.6 ? '#ff4d6d' : '#ffb020'; g.beginPath(); g.arc(x, y - 8, 6, Math.PI, 0); g.fill();
-  rect(g, '#fff', x - 2, y - 13, 1, 5); rect(g, '#fff', x + 2, y - 13, 1, 5);
-}
 
 const seaside: BiomeLook = {
-  sky: ['#3d8fe0', '#bfe6ff'], haze: '#2f86c9', ridge: '#e4cf95', mid: '#ecd9a2', ground: '#e8d39a', groundDark: '#d4bd80',
+  sky: ['#3d8fe0', '#bfe6ff'], haze: '#2f86c9', ridge: '#67b7be', mid: '#ecd9a2', ground: '#e8d39a', groundDark: '#d4bd80',
   road: '#a77b4f', roadEdge: '#7a5634', roadKind: 'planks', stars: 0,
-  actor: 'gull', rider: 'road', outdoor: true, ambient: { vol: 0.06, freq: 450, q: 0.5 },
+  actor: 'gull', rider: 'road', outdoor: true,
   backdrop(g, w, y, u, t) {
     rect(g, '#2b7fc4', 0, y - 14, w, 60);
     g.fillStyle = '#7fc4f0';
@@ -88,13 +53,7 @@ const seaside: BiomeLook = {
     rect(g, '#f2f2f2', ix - 1, y - 26, 3, 9); rect(g, '#e03131', ix - 1, y - 23, 3, 2);
     if (Math.sin(t * 2) > 0.6) disc(g, '#fff6a0', ix + 0.5, y - 27, 1.5);
   },
-  midProp(g, h, x, y, t) {
-    if (h < 0.3) palm(g, h, x, y, t);
-    else if (h < 0.4) hut(g, h, x, y);
-    else if (h < 0.5) umbrella(g, h, x, y);
-    else if (h < 0.54) { disc(g, '#b9b4a8', x, y - 2, 3); disc(g, '#cfcabe', x + 3, y - 1.5, 2); }
-    else if (h < 0.58) { g.strokeStyle = '#ff922b'; g.lineWidth = 1; g.beginPath(); g.moveTo(x - 3, y - 6); g.lineTo(x + 3, y - 6); g.lineTo(x, y - 1); g.closePath(); g.stroke(); }
-  },
+  midProp(g, h, x, y, t) { if (h < 0.18) palm(g, h, x, y, t); },
   foreProp(g, h, x, y) {
     if (h < 0.25) { disc(g, '#fff4e6', x, y - 1, 1.5); rect(g, '#f4a', x, y - 2, 1, 1); }
     else if (h < 0.4) { rect(g, '#c9a96a', x, y - 1, 3, 1); }
@@ -107,33 +66,13 @@ function crater(g: G, x: number, y: number, r: number) {
   g.fillStyle = '#6b6b78'; g.beginPath(); g.ellipse(x, y, r, r * 0.35, 0, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#9a9aa8'; g.beginPath(); g.ellipse(x, y - r * 0.12, r * 0.8, r * 0.22, 0, 0, Math.PI); g.fill();
 }
-function lander(g: G, x: number, y: number) {
-  g.strokeStyle = '#c9c9d4'; g.lineWidth = 1;
-  g.beginPath(); g.moveTo(x - 7, y); g.lineTo(x - 4, y - 6); g.moveTo(x + 7, y); g.lineTo(x + 4, y - 6); g.stroke();
-  rect(g, '#d4a72c', x - 5, y - 9, 10, 4); rect(g, '#bfc3cc', x - 3, y - 14, 6, 5); rect(g, '#2b2f3a', x - 1, y - 12, 2, 2);
-}
-function flag(g: G, x: number, y: number) {
-  rect(g, '#ddd', x, y - 14, 1, 14); rect(g, '#fff', x + 1, y - 14, 8, 5);
-  rect(g, '#e03131', x + 1, y - 13, 8, 1); rect(g, '#e03131', x + 1, y - 11, 8, 1); rect(g, '#1c3faa', x + 1, y - 14, 3, 3);
-}
-function dish(g: G, x: number, y: number, t: number) {
-  rect(g, '#aaa', x, y - 7, 1, 7);
-  g.fillStyle = '#e9ecef'; g.beginPath(); g.ellipse(x, y - 9, 5, 2.5, -0.5 + Math.sin(t * 0.4) * 0.2, 0, Math.PI * 2); g.fill();
-  if (Math.sin(t * 3) > 0.3) disc(g, '#ff4d6d', x + 2, y - 11, 1);
-}
 
 const moon: BiomeLook = {
   sky: ['#05040d', '#1a1830'], haze: '#3a3a4a', ridge: '#5a5a68', mid: '#77777f', ground: '#8e8e98', groundDark: '#74747e',
   road: '#a7a7b0', roadEdge: '#5e5e68', roadKind: 'dust', stars: 1,
   actor: 'ufo', rider: 'bubble', outdoor: false,
   backdrop(g, w, y, u) { silhouette(g, '#30303e', w, y, u, 34, 70, 9, 0.8); silhouette(g, '#45454f', w, y + 8, u * 1.5, 18, 40, 11, 0.5); },
-  midProp(g, h, x, y, t) {
-    if (h < 0.3) crater(g, x, y, 4 + h * 10);
-    else if (h < 0.42) { disc(g, '#9898a2', x, y - 3, 3 + h * 4); disc(g, '#b0b0ba', x - 1, y - 4, 1.5); }
-    else if (h < 0.45) lander(g, x, y);
-    else if (h < 0.48) flag(g, x, y);
-    else if (h < 0.52) dish(g, x, y, t);
-  },
+  midProp(g, h, x, y) { if (h < 0.18) crater(g, x, y, 4 + h * 10); },
   foreProp(g, h, x, y) {
     if (h < 0.35) rect(g, '#9d9da7', x, y - 2, 2 + h * 4, 2);
     else if (h < 0.5) { g.fillStyle = '#5e5e68'; g.beginPath(); g.ellipse(x, y - 1, 3, 1, 0, 0, Math.PI * 2); g.fill(); }

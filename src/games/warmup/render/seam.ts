@@ -21,8 +21,8 @@ export interface Span { x0: number; x1: number; id: BiomeId }
  * portals: nothing of the other side shows until you ride through, then the whole scene swaps at once behind a flash
  * (see portal.ts). Full Send keeps its earned launches and splashdowns for the altitude tiers.
  */
-export type SeamKind = 'gate' | 'portal';
-export const PORTAL_BIOMES: readonly BiomeId[] = ['underwater', 'moon'];
+type SeamKind = 'gate' | 'portal';
+const PORTAL_BIOMES: readonly BiomeId[] = ['underwater', 'moon'];
 export function seamKind(s: Pick<Seam, 'from' | 'to'>): SeamKind {
   return PORTAL_BIOMES.includes(s.to) || PORTAL_BIOMES.includes(s.from) ? 'portal' : 'gate';
 }
@@ -44,11 +44,11 @@ export const SEAM = { jag: 4, rowPx: 2, skySoft: 0.4 };
  * `toScreen` maps a world road position to this layer's screen x. Seams off either edge (by more than `pad`) only
  * decide which biome fills the screen.
  */
-export function layerSpans(base: BiomeId, seams: readonly Seam[], toScreen: (x: number, s: Seam) => number, W: number, pad = SEAM.jag + 1): Span[] {
-  const out: Span[] = [];
+export function layerSpans(base: BiomeId, seams: readonly Seam[], toScreen: (x: number) => number, W: number): Span[] {
+  const out: Span[] = [], pad = SEAM.jag + 1;
   let id = seams.length ? seams[0].from : base, x0 = -Infinity;
   for (const sm of seams) {
-    const sx = toScreen(sm.x, sm);
+    const sx = toScreen(sm.x);
     if (sx < -pad) { id = sm.to; continue; }
     if (sx > W + pad) break;
     if (sm.to === id) continue; // a seam into the same biome is not a seam
@@ -58,8 +58,6 @@ export function layerSpans(base: BiomeId, seams: readonly Seam[], toScreen: (x: 
   return out;
 }
 
-/** True when a cut has a shape (a waterline): such layers are clipped along it, props included. */
-
 /** The biome that owns screen x in a layer (props ask this, so a prop is never cut in half). */
 export function ownerAt(spans: readonly Span[], x: number): BiomeId {
   for (const s of spans) if (x < s.x1) return s.id;
@@ -67,10 +65,10 @@ export function ownerAt(spans: readonly Span[], x: number): BiomeId {
 }
 
 /** Ragged edge: offset (px) of the cut at row y. Stepped every `rowPx` rows so it reads as pixel art; `salt` varies it per layer. */
-export function edgeOffset(y: number, salt: number, amp = SEAM.jag): number {
+export function edgeOffset(y: number, salt: number): number {
   const r = Math.floor(y / SEAM.rowPx) * SEAM.rowPx;
   const v = Math.sin(r * 0.13 + salt * 1.7) * 0.55 + Math.sin(r * 0.41 + salt * 3.1) * 0.3 + Math.sin(r * 1.37 + salt) * 0.15;
-  return Math.round(v * amp);
+  return Math.round(v * SEAM.jag);
 }
 
 /** Coverage of the screen [0, W] by each biome in the spans (sums to 1). Used for whole-scene values like daylight. */
@@ -105,26 +103,26 @@ export function softValue(spans: readonly Span[], x: number, soft: number, f: (i
 }
 
 /** Path for a span's region with ragged left/right edges (only edges that are on screen get the jag). */
-function spanPath(g: G, s: Span, W: number, H: number, salt: number, amp: number) {
-  const L = Math.max(-amp - 2, s.x0), R = Math.min(W + amp + 2, s.x1);
+function spanPath(g: G, s: Span, W: number, H: number, salt: number) {
+  const L = Math.max(-SEAM.jag - 2, s.x0), R = Math.min(W + SEAM.jag + 2, s.x1);
   g.beginPath();
-  if (Number.isFinite(s.x0) && s.x0 > -amp - 1) {
-    g.moveTo(L + edgeOffset(0, salt, amp), 0);
-    for (let y = SEAM.rowPx; y <= H + SEAM.rowPx; y += SEAM.rowPx) { g.lineTo(L + edgeOffset(y - SEAM.rowPx, salt, amp), y); g.lineTo(L + edgeOffset(y, salt, amp), y); }
+  if (Number.isFinite(s.x0) && s.x0 > -SEAM.jag - 1) {
+    g.moveTo(L + edgeOffset(0, salt), 0);
+    for (let y = SEAM.rowPx; y <= H + SEAM.rowPx; y += SEAM.rowPx) { g.lineTo(L + edgeOffset(y - SEAM.rowPx, salt), y); g.lineTo(L + edgeOffset(y, salt), y); }
   } else { g.moveTo(L, 0); g.lineTo(L, H + SEAM.rowPx); }
-  if (Number.isFinite(s.x1) && s.x1 < W + amp + 1) {
+  if (Number.isFinite(s.x1) && s.x1 < W + SEAM.jag + 1) {
     const top = Math.ceil((H + SEAM.rowPx) / SEAM.rowPx) * SEAM.rowPx;
-    for (let y = top; y >= 0; y -= SEAM.rowPx) { g.lineTo(R + edgeOffset(y, salt, amp), y); g.lineTo(R + edgeOffset(y - SEAM.rowPx, salt, amp), y - SEAM.rowPx); }
+    for (let y = top; y >= 0; y -= SEAM.rowPx) { g.lineTo(R + edgeOffset(y, salt), y); g.lineTo(R + edgeOffset(y - SEAM.rowPx, salt), y - SEAM.rowPx); }
   } else { g.lineTo(R, H + SEAM.rowPx); g.lineTo(R, 0); }
   g.closePath();
 }
 
 /** Draw a continuous layer once per biome span, each clipped to its side of the ragged cut. */
-export function drawSpans(g: G, spans: readonly Span[], W: number, H: number, salt: number, draw: (id: BiomeId, span: Span) => void, amp = SEAM.jag) {
+export function drawSpans(g: G, spans: readonly Span[], W: number, H: number, salt: number, draw: (id: BiomeId, span: Span) => void) {
   if (spans.length === 1) { draw(spans[0].id, spans[0]); return; }
   for (const s of spans) {
-    if (s.x1 < -amp - 1 || s.x0 > W + amp + 1) continue;
-    g.save(); spanPath(g, s, W, H, salt, amp); g.clip();
+    if (s.x1 < -SEAM.jag - 1 || s.x0 > W + SEAM.jag + 1) continue;
+    g.save(); spanPath(g, s, W, H, salt); g.clip();
     draw(s.id, s);
     g.restore();
   }

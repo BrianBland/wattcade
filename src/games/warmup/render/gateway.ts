@@ -3,7 +3,7 @@
 import type { BiomeId } from '../sim/terrain';
 import { disc, rect, tri, type G } from './paint';
 
-export interface GatewayStyle { post: string; post2: string; board: string; trim: string; text: string; kind: 'wood' | 'coral' | 'vine' | 'ranch' | 'obsidian' | 'snow' | 'metal' | 'driftwood' }
+interface GatewayStyle { post: string; post2: string; board: string; trim: string; text: string; kind: 'wood' | 'coral' | 'vine' | 'ranch' | 'obsidian' | 'snow' | 'metal' | 'driftwood' }
 
 export const GATEWAYS: Record<BiomeId, GatewayStyle> = {
   countryside: { post: '#7a4a2a', post2: '#5b3a22', board: '#f4ecd8', trim: '#c0392b', text: '#3a2a1a', kind: 'wood' },
@@ -20,7 +20,7 @@ export const GATEWAYS: Record<BiomeId, GatewayStyle> = {
   sky: { post: '#e6d8ac', post2: '#b6a5a8', board: '#f7edcc', trim: '#9189b6', text: '#534f77', kind: 'vine' },
 };
 
-export const GATEWAY_H = 52, GATEWAY_HALF = 17, BOARD_W = 54, BOARD_H = 10;
+const GATEWAY_H = 52, GATEWAY_HALF = 17, BOARD_W = 54, BOARD_H = 10;
 /** The name board's centre, relative to the road point under the gateway (for the full-res label). */
 export const boardCentre = (): [number, number] => [0, -(GATEWAY_H + 1 + BOARD_H / 2)];
 

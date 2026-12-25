@@ -3,7 +3,7 @@
 import type { SfxName } from '../../../audio/sfx';
 import type { BiomeId } from '../sim/terrain';
 
-export interface Voice { sfx: SfxName; every: [number, number]; vol: number; pitch?: [number, number]; /** Only while this landmark is on screen (see `landmarkNear`). */ near?: Landmark }
+interface Voice { sfx: SfxName; every: [number, number]; vol: number; pitch?: [number, number]; /** Only while this landmark is on screen (see `landmarkNear`). */ near?: Landmark }
 export type SceneId = BiomeId | 'driveIn';
 
 export const SOUNDSCAPE: Record<SceneId, Voice[]> = {
@@ -29,10 +29,10 @@ export const SOUNDSCAPE: Record<SceneId, Voice[]> = {
   driveIn: [{ sfx: 'cricket', every: [1.2, 3], vol: 1, pitch: [0.9, 1.1] }, { sfx: 'windGust', every: [14, 28], vol: 0.6, pitch: [0.8, 1] }],
 };
 
-export interface Shot { sfx: SfxName; vol: number; pitch: number }
+interface Shot { sfx: SfxName; vol: number; pitch: number }
 
 /** Backdrop landmarks a voice can be tied to. Span matches the painted repeat in `worldPolish.ts`. */
-export type Landmark = 'waterfall';
+type Landmark = 'waterfall';
 const LANDMARKS: Record<Landmark, { span: number; at: number }> = { waterfall: { span: 360, at: 100 } };
 /** 1 under the landmark, falling to 0 across half its repeat. The jungle falls sit at this spot in each 360 px of backdrop scroll. */
 export function landmarkNear(id: Landmark, scroll: number, viewW: number): number {
@@ -43,9 +43,9 @@ export function landmarkNear(id: Landmark, scroll: number, viewW: number): numbe
 }
 
 /** Below this speed factor the scenery goes silent (a parked screensaver is quiet). */
-export const MIN_SPEED_FACTOR = 0.05;
-/** 0 when stopped .. 1 from `fullAt` m/s, like the ambient bed. */
-export const speedFactor = (v: number, fullAt = 6) => Math.max(0, Math.min(1, v / fullAt));
+const MIN_SPEED_FACTOR = 0.05;
+/** 0 when stopped .. 1 from 6 m/s, like the ambient bed. */
+export const speedFactor = (v: number) => Math.max(0, Math.min(1, v / 6));
 
 export class Soundscape {
   private next = new Map<string, number>();

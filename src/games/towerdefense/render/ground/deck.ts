@@ -35,12 +35,3 @@ export function decks(level: TdLevel): Deck[] {
   cache.set(level, out);
   return out;
 }
-
-/** True when a walker at walk distance `d` is under one of the decks (hidden by it). */
-export function underDeck(ds: readonly Deck[], d: number): boolean {
-  return ds.some(k => d >= k.under[0] && d <= k.under[1]);
-}
-/** True when a point is on a deck's footprint (where a deck hides what is below it). */
-export function onDeck(ds: readonly Deck[], p: Pt, margin = 0): boolean {
-  return ds.some(k => Math.hypot(p.x - k.at.x, p.y - k.at.y) < Math.hypot(k.width, (k.over[1] - k.over[0])) / 2 + margin);
-}

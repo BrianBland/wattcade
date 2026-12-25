@@ -16,16 +16,16 @@ import type { TdSnapshot } from '../sim/types';
 
 const D2R = Math.PI / 180;
 /** vertical field of view across the canvas height (32° telephoto diorama keeps far-side enemies and towers large) */
-export let LENS = 32 * D2R;
+let LENS = 32 * D2R;
 /** the view's elevation (up to 12° steeper on a tall play box), and the closest intro's */
-export let PITCH_VIEW = 33 * D2R, PITCH_NEAR = 25 * D2R;
+let PITCH_VIEW = 33 * D2R, PITCH_NEAR = 25 * D2R;
 /** try another lens and view elevation (degrees; dev: `?lens=&pitch=` on the game page) */
 export function setLook(lensDeg?: number, pitchDeg?: number) {
   if (lensDeg) LENS = lensDeg * D2R;
   if (pitchDeg) { PITCH_VIEW = pitchDeg * D2R; PITCH_NEAR = (pitchDeg - 8) * D2R; }
 }
 /** the view's turn off the plain side-on map (radians; tried around this, see Director.view) */
-export const TURN = 20 * D2R;
+const TURN = 20 * D2R;
 /** how much closer than the view an intro may get */
 export const ZOOM = 3;
 /** seconds: the build view after the menu closes, an intro, the least time between intros, the rider's own view */
@@ -38,7 +38,7 @@ export interface Pose { x: number; y: number; z: number; dist: number; pitch: nu
 type P3 = { x: number; y: number; z: number };
 
 /** focal length in css px */
-export const focal = (H: number) => H / 2 / Math.tan(LENS / 2);
+const focal = (H: number) => H / 2 / Math.tan(LENS / 2);
 
 /** the camera's axes for a yaw and pitch: back (toward the camera), right, up */
 function axes(yaw: number, pitch: number) {
@@ -48,7 +48,7 @@ function axes(yaw: number, pitch: number) {
   return { b, r, u };
 }
 /** a world point's offset (css px) from the view's principal point (the field box's centre), and its depth */
-export function offsetOf(pose: Pose, f: number, p: P3) {
+function offsetOf(pose: Pose, f: number, p: P3) {
   const { b, r, u } = axes(pose.yaw, pose.pitch), dx = p.x - pose.x, dy = p.y - pose.y, dz = p.z - pose.z;
   const depth = Math.max(0.05, pose.dist - (dx * b.x + dy * b.y + dz * b.z));
   return { x: f * (dx * r.x + dy * r.y + dz * r.z) / depth, y: -f * (dx * u.x + dy * u.y + dz * u.z) / depth, depth };
@@ -58,7 +58,7 @@ export function offsetOf(pose: Pose, f: number, p: P3) {
  * The pose that fits `pts` into a box of half-size hw × hh (css px, `margin` of it used) around the principal point,
  * at this yaw and with pitch(dist). `ground(x, z)` keeps the aim point on the terrain.
  */
-export function fit(pts: P3[], yaw: number, pitch: (dist: number) => number, f: number, hw: number, hh: number, ground: (x: number, z: number) => number, margin = 1, dist0 = 40): Pose {
+function fit(pts: P3[], yaw: number, pitch: (dist: number) => number, f: number, hw: number, hh: number, ground: (x: number, z: number) => number, margin = 1, dist0 = 40): Pose {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
   const pose: Pose = { x: (x0 + x1) / 2, y: 0, z: (z0 + z1) / 2, dist: dist0, pitch: pitch(dist0), yaw };

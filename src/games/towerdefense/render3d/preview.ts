@@ -50,7 +50,6 @@ export function drawPreview(renderer: THREE.WebGLRenderer, level: TdLevel, outpo
   try {
     renderer.render(scene, camera);
   } finally {
-    scene.add(terrain.skirt);
     scene.traverse(o => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose();
@@ -59,6 +58,6 @@ export function drawPreview(renderer: THREE.WebGLRenderer, level: TdLevel, outpo
         mat.dispose();
       }
     });
-    terrain.groundFlat.dispose(); sun.shadow.dispose(); env.dispose();
+    sun.shadow.dispose(); env.dispose();
   }
 }

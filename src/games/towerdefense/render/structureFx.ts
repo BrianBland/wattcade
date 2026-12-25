@@ -10,7 +10,7 @@ export const pipFlash = (age: number) => (age < 0 || age > 0.9 ? 0 : 1 - age / 0
 
 /** Base damage states by HP fraction. The deck's scars go up a stage at 50% and 25%. */
 export function damageState(hpFrac: number) {
-  return { sparks: hpFrac < 0.75, steam: hpFrac < 0.5, lights: hpFrac < 0.25, stage: hpFrac < 0.25 ? 2 : hpFrac < 0.5 ? 1 : 0 };
+  return { sparks: hpFrac < 0.75, steam: hpFrac < 0.5, lights: hpFrac < 0.25 };
 }
 /** Seconds between alarm sounds while the base is critical. */
 export const ALARM_EVERY_S = 2.5;

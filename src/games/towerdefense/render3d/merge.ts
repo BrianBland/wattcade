@@ -6,6 +6,7 @@
 // built from rivets, bolts and plates collapses to a few dozen draws with identical pixels.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { PRINT_SKIP, matPrint } from './util';
 
 type Sig = string;
 const sig = (o: THREE.Object3D): Sig => {
@@ -22,35 +23,22 @@ const sig = (o: THREE.Object3D): Sig => {
 
 /** a material's look as a string: two materials built separately with the same settings and textures print the same,
  *  so their meshes can share one draw. Shader materials and patched shaders stay unique */
-const SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', '_listeners', 'needsUpdate']);
-function matPrint(m: THREE.Material): string {
-  const sm = m as THREE.ShaderMaterial;
-  if (sm.isShaderMaterial || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return m.uuid;
-  const r = m as unknown as Record<string, unknown>, out: string[] = [m.type];
-  for (const k of Object.keys(r).sort()) {
-    if (SKIP.has(k) || k.startsWith('_')) continue;
-    const v = r[k];
-    if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') out.push(k + '=' + v);
-    else if ((v as THREE.Color).isColor) out.push(k + '=' + (v as THREE.Color).getHexString());
-    else if ((v as THREE.Texture).isTexture) out.push(k + '=' + (v as THREE.Texture).uuid);
-    else if ((v as THREE.Vector2).isVector2) out.push(k + '=' + (v as THREE.Vector2).x + ',' + (v as THREE.Vector2).y);
-    else if ((v as THREE.Euler).isEuler) out.push(k + '=' + (v as THREE.Euler).toArray().join(','));
-    else return m.uuid; // anything else (arrays, plain objects): don't guess
-  }
-  return out.join(';');
+const SKIP = new Set(PRINT_SKIP);
+function lookOf(m: THREE.Material): string {
+  if ((m as THREE.ShaderMaterial).isShaderMaterial || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return m.uuid;
+  return matPrint(m, SKIP) ?? m.uuid; // (arrays, plain objects: don't guess)
 }
 
 /** objects whose state changed at any point while `exercise` ran (it calls `check` between steps), and the materials
  *  whose settings changed (they animate, so each keeps its own draws) */
 function watch(roots: THREE.Object3D[], exercise: (check: () => void) => void): { moved: Set<THREE.Object3D>; live: Set<THREE.Material> } {
   const base = new Map<THREE.Object3D, Sig>(), moved = new Set<THREE.Object3D>(), mats = new Map<THREE.Material, string>(), live = new Set<THREE.Material>();
-  const matsOf = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return !m ? [] : Array.isArray(m) ? m : [m]; };
-  for (const root of roots) root.traverse((o) => { base.set(o, sig(o)); for (const m of matsOf(o)) mats.set(m, matPrint(m)); });
+  for (const root of roots) root.traverse((o) => { base.set(o, sig(o)); for (const m of matsAt(o)) mats.set(m, lookOf(m)); });
   const check = () => {
     const done = new Set<THREE.Material>(live); // a shared material is printed once per check, a live one never again
     for (const root of roots) root.traverse((o) => {
       if (!moved.has(o)) { const b = base.get(o); if (b === undefined || b !== sig(o)) moved.add(o); }
-      for (const m of matsOf(o)) { if (done.has(m)) continue; done.add(m); const p = mats.get(m); if (p === undefined || p !== matPrint(m)) live.add(m); }
+      for (const m of matsAt(o)) { if (done.has(m)) continue; done.add(m); const p = mats.get(m); if (p === undefined || p !== lookOf(m)) live.add(m); }
     });
   };
   exercise(check); check();
@@ -84,7 +72,7 @@ function prepOne(src: THREE.BufferGeometry, toAnchor: THREE.Matrix4): THREE.Buff
   return g;
 }
 
-export interface MergeStats { before: number; after: number; reasons: Record<string, number> }
+interface MergeStats { before: number; after: number; reasons: Record<string, number> }
 
 /** bake every static mesh under `root` into one mesh per (anchor, material, shadow flags); see the file comment */
 export function mergeStatic(root: THREE.Object3D, exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
@@ -158,7 +146,7 @@ function mergeWith(roots: THREE.Object3D[], moved: Set<THREE.Object3D>, live: Se
   return total;
 }
 function mergeUnder(root: THREE.Object3D, moved: Set<THREE.Object3D>, live: Set<THREE.Material>, prints: Map<THREE.Material, string>, skip?: (o: THREE.Object3D) => boolean): MergeStats {
-  const matKey = (m: THREE.Material) => { if (live.has(m)) return m.uuid; let p = prints.get(m); if (p === undefined) prints.set(m, (p = matPrint(m))); return p; };
+  const matKey = (m: THREE.Material) => { if (live.has(m)) return m.uuid; let p = prints.get(m); if (p === undefined) prints.set(m, (p = lookOf(m))); return p; };
   const skipped = new Set<THREE.Object3D>();
   if (skip) root.traverse((o) => { if (skip(o)) o.traverse((c) => skipped.add(c)); });
   const groups = new Map<string, { anchor: THREE.Object3D; mat: THREE.Material; meshes: THREE.Mesh[]; cast: boolean; recv: boolean; order: number }>();

@@ -1,4 +1,4 @@
-// The rider's outpost (the turret) for the 3D test page: a round
+// The rider's outpost (the turret): a round
 // riveted deck with six cable bosses; a big hazard-striped flywheel round the hub; a belt from a pulley under the
 // flywheel to the generator's geared pulley; the generator, a copper drum lying on the deck; an armoured core rising
 // through the flywheel with glowing vents; and on top of it a turret ring carrying the operator, who sits on a saddle
@@ -64,7 +64,7 @@ export class Outpost {
   private barrels = new THREE.Group(); private flash!: THREE.Mesh; private fbBarrel = new THREE.Group(); private fbThroat!: THREE.Mesh;
   private railFlash!: THREE.Mesh; private heat = 0; private needle = new THREE.Group(); private pilot!: THREE.Mesh;
   private tornAt = V(0, 0, 0); private dmg: THREE.Group[] = []; private spark!: THREE.Mesh; private looseBoss = new THREE.Group(); private torn!: THREE.Object3D;
-  private crank = new THREE.Group(); private operator!: Operator;
+  private crank = new THREE.Group();
   private wheelA = 0; private roll = 0; private rollV = 0; private fireT = 0; private recoil = 0; private lurchDir = 0; private lurchAge = 9; private charge = 3; private railSynced = false; private railT = 0; private damage = 0;
   private R = rng(3);
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
@@ -155,7 +155,7 @@ export class Outpost {
     mesh(new RoundedBoxGeometry(0.06, 0.018, 0.09, 2, 0.008), M.rubber, op, 0, 0.135, 0);
     this.crank.position.set(0, 0.06, 0.15); op.add(this.crank);
     mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.008, 24), M.brass, this.crank).rotation.z = Math.PI / 2; // chain ring
-    for (const s of [-1, 1]) { const arm = mesh(new THREE.BoxGeometry(0.008, 0.06, 0.012), M.steel, this.crank, s * 0.03, s * 0.02, 0); arm.rotation.x = 0; }
+    for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(0.008, 0.06, 0.012), M.steel, this.crank, s * 0.03, s * 0.02, 0);
     mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 12), M.dark, op, 0, 0.06, 0.15).rotation.z = Math.PI / 2; // bottom bracket housing
     // chain from the crank down into the core: a dark loop through a slot in the ring plate
     mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, 0.095, 0.15), V(0, 0.07, 0.25), V(0, 0.0, 0.31), V(0, 0.02, 0.2), V(0, 0.025, 0.15)], true), 40, 0.005, 5, true), M.dark, op, 0.04, 0, 0);
@@ -164,7 +164,7 @@ export class Outpost {
       mesh(new THREE.CapsuleGeometry(0.009, 0.035, 4, 8), M.rubber, op, s * 0.09, 0.16, 0.18).rotation.z = Math.PI / 2;
     }
     // the operator (operator.ts): legs follow the crank, hands on the grips
-    this.operator = new Operator(op);
+    new Operator(op);
     this.heads = { gatling: this.gatling(), fireball: this.fireball(), rail: this.railgun() };
     // Gatling tracers: blue rounds streaking to the target
     for (let i = 0; i < 18; i++) { const m = mesh(new THREE.BoxGeometry(0.012, 0.012, 0.16), tracerMat, r); m.castShadow = false; m.visible = false; this.tracers.push({ m, v: V(0, 0, 0), life: 0 }); }
@@ -250,7 +250,7 @@ export class Outpost {
     this.needle.position.z = 0.011; gauge.add(this.needle); mesh(new THREE.BoxGeometry(0.003, 0.022, 0.002), M.dark, this.needle, 0, 0.009, 0);
     for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; mesh(new THREE.SphereGeometry(0.007, 6, 4), M.brass, g, Math.cos(a) * 0.205, 0.05, -0.04 + Math.sin(a) * 0.205); }
     // the fat banded barrel on its trunnions, pitched to the arc of each lob; its throat glows
-    this.fbBarrel.position.set(0, 0, 0); elev.add(this.fbBarrel);
+    elev.add(this.fbBarrel);
     mesh(new THREE.CylinderGeometry(0.1, 0.115, 0.44, 36, 1, true), M.dark, this.fbBarrel, 0, 0, 0.18).rotation.x = Math.PI / 2;
     mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.44, 36, 1, true), M.lacquer, this.fbBarrel, 0, 0, 0.18).rotation.x = Math.PI / 2;
     mesh(new THREE.SphereGeometry(0.115, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), M.dark, this.fbBarrel, 0, 0, -0.04).rotation.x = -Math.PI / 2;
@@ -314,17 +314,16 @@ export class Outpost {
     this.fireT = this.head === 'gatling' ? 0.6 : 0.25; if (this.head === 'fireball') this.recoil = 1; if (this.head === 'rail') { this.charge = 0; this.railT = 0.12; } }
   /** the rider shifted a tier (dir +1 up, -1 down): the head clunks over and rocks back, like a gearbox taking up */
   shift(dir: number) { this.lurchDir = Math.sign(dir) || 1; this.lurchAge = 0; }
-  /** immediately snap yaw and elevation onto `target` (used on instant railgun shots so the slug leaves the bore dead-straight) */
-  snapAim(target: THREE.Vector3) {
+  /** Turn the gun toward `target` by `k` of what is left (1 snaps: an instant railgun shot's slug leaves the bore
+   *  dead-straight). The launcher pitches to the lob's arc, the others aim straight. */
+  aimAt(target: THREE.Vector3, k = 1) {
     this.aim.parent!.updateWorldMatrix(true, false);
-    const p = this.aim.parent!.worldToLocal(target.clone());
-    this.aim.rotation.y = Math.atan2(p.x, p.z);
-    const piv = V(0, HUB_Y + 0.12, 0), dist = Math.hypot(p.x, p.z);
-    this.range = Math.max(0.3, Math.hypot(dist, p.y - piv.y));
-    const pitch = this.head === 'fireball' ? lobPitch(piv, p) : Math.atan2(p.y - piv.y, Math.max(0.2, dist));
-    const e = this.elev[this.head];
-    if (e) e.rotation.x = -Math.min(1.25, Math.max(-0.4, pitch));
-    this.root.updateMatrixWorld(true);
+    const p = this.aim.parent!.worldToLocal(target.clone()), d = Math.atan2(p.x, p.z) - this.aim.rotation.y; this.aim.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * k;
+    const piv = V(0, HUB_Y + 0.12, 0), dist = Math.hypot(p.x, p.z); this.range = Math.max(0.3, Math.hypot(dist, p.y - piv.y));
+    for (const h of ['gatling', 'fireball', 'rail'] as Head[]) {
+      const pitch = h === 'fireball' ? lobPitch(piv, p) : Math.atan2(p.y - piv.y, Math.max(0.2, dist)), e = this.elev[h]!;
+      e.rotation.x += (-Math.min(1.25, Math.max(-0.4, pitch)) - e.rotation.x) * k;
+    }
   }
   /** muzzle point and direction in world space */
   muzzle(): { p: THREE.Vector3; d: THREE.Vector3 } {
@@ -332,7 +331,7 @@ export class Outpost {
     const m = this.muzzles[this.head]!, p = m.getWorldPosition(V(0, 0, 0)), d = V(0, 0, 1).transformDirection(m.matrixWorld);
     return { p, d };
   }
-  /** `crank`: the rider's cadence in revolutions per second (the flywheel is geared 1:1 here) */
+  /** `crank`: the rider's cadence in revolutions per second (the flywheel turns at a third of it) */
   update(t: number, dt: number, target: THREE.Vector3 | null, crank = 1.4) {
     // flywheel and belt
     const w = crank * Math.PI * 2 * 0.33;
@@ -340,17 +339,7 @@ export class Outpost {
     this.genPulley.rotation.y = -this.wheelA * (0.1 / 0.11); BELT_TEX.offset.x = (this.wheelA * 0.1 * 10) / (2 * Math.PI) % 1;
     // the operator's crank turns with the flywheel (geared 3:1 up to it); legs follow the pedals, knees forward
     const ca = this.wheelA * 3; this.crank.rotation.x = -ca;
-    this.operator.pose(ca);
-    // turn to the target; the gun's elevation follows it (the launcher pitches to the lob's arc, the others aim straight)
-    if (target) {
-      this.aim.parent!.updateWorldMatrix(true, false); const p = this.aim.parent!.worldToLocal(target.clone()), want = Math.atan2(p.x, p.z);
-      let d = want - this.aim.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.aim.rotation.y += d * Math.min(1, dt * 6);
-      const piv = V(0, HUB_Y + 0.12, 0), dist = Math.hypot(p.x, p.z); this.range = Math.max(0.3, Math.hypot(dist, p.y - piv.y));
-      for (const h of ['gatling', 'fireball', 'rail'] as Head[]) {
-        const pitch = h === 'fireball' ? lobPitch(piv, p) : Math.atan2(p.y - piv.y, Math.max(0.2, dist)), e = this.elev[h]!;
-        e.rotation.x += (-Math.min(1.25, Math.max(-0.4, pitch)) - e.rotation.x) * Math.min(1, dt * 6);
-      }
-    }
+    if (target) this.aimAt(target, Math.min(1, dt * 6));
     this.fireT = Math.max(0, this.fireT - dt);
     // a shift's clunk: a damped rock of the head about its forward axis
     this.lurchAge += dt; this.aim.rotation.z = this.lurchAge < 1 ? this.lurchDir * 0.14 * Math.exp(-this.lurchAge * 5) * Math.cos(this.lurchAge * 26) : 0;

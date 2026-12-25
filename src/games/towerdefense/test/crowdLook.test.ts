@@ -11,9 +11,10 @@ const { Crowd } = await import('../render3d/crowd');
 type Look = { diff: THREE.Color; emis: THREE.Color };
 /** the colours each alien of the (one) chunk is drawn in, as the skins' shaders read them */
 function looksOf(crowd: InstanceType<typeof Crowd>): Look[][] {
-  const [skin] = (crowd as unknown as { skins: Array<{ meshes: THREE.SkinnedMesh[]; bones: Array<{ alien: number }> }> }).skins;
+  const [skin] = (crowd as unknown as { skins: Array<{ byGroup: Array<THREE.SkinnedMesh | null>; bones: Array<{ alien: number }> }> }).skins;
   const looks = crowd.members.map((): Look[] => []);
-  for (const m of skin.meshes) {
+  for (const m of skin.byGroup) {
+    if (!m || m.userData.on !== undefined) continue; // (shadow-only)
     const sh = { uniforms: {} as Record<'uDiff' | 'uEmis', { value: THREE.Color[] }>, vertexShader: '', fragmentShader: '' }, seen = new Set<string>();
     (m.material as THREE.Material).onBeforeCompile(sh as never, null as never);
     const slot = m.geometry.attributes.aVar.array, bone = m.geometry.attributes.skinIndex.array;
@@ -27,7 +28,7 @@ function looksOf(crowd: InstanceType<typeof Crowd>): Look[][] {
 const brightness = (look: Look[]) => look.reduce((n, l) => n + l.diff.r + l.diff.g + l.diff.b + l.emis.r + l.emis.g + l.emis.b, 0) / look.length;
 
 it.each<Species>(['warrior', 'skitter', 'brood'])('a burnt %s leaves the living ones their colours', (species) => {
-  const scene = new THREE.Scene(), crowd = new Crowd(scene, () => 0, 0.05), track = new Track(100, (d) => ({ x: d * 0.2, z: 0 }), 0.2);
+  const scene = new THREE.Scene(), crowd = new Crowd(scene, () => 0), track = new Track(100, (d) => ({ x: d * 0.2, z: 0 }), 0.2);
   crowd.grow(species, 3);
   const [living, burnt] = looksOf(crowd), [, b] = [1, 2, 3].map((id) => { const m = crowd.take(species, id, track, 0, () => 0); m.a.drive = 3 + id; return m; });
   let t = 0;

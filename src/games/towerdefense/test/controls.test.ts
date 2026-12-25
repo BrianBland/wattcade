@@ -1,20 +1,12 @@
 import { LEVEL_0 } from '../sim/level';
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile } from '../../../core';
-import type { Button, InputState } from '../../../contracts';
+import type { Button } from '../../../contracts';
 import { module } from '../index';
 import type { TdSnapshot } from '../sim/types';
 import { levelGeometry } from '../sim/level';
+import { Pad } from './pad';
 
-class Pad {
-  held = new Set<Button>(); private pressed = new Set<Button>(); private released = new Set<Button>();
-  private st: InputState = { held: this.held, pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' };
-  down(b: Button) { this.held.add(b); this.pressed.add(b); }
-  up(b: Button) { this.held.delete(b); this.released.add(b); }
-  tap(b: Button) { this.down(b); this.up(b); }
-  beginTick() { this.st = { ...this.st, pressed: this.pressed, released: this.released }; this.pressed = new Set(); this.released = new Set(); }
-  state() { return this.st; }
-}
 const snap = (s: ReturnType<typeof createGameSession>) => s.sim.snapshot() as TdSnapshot;
 const geo = levelGeometry(LEVEL_0);
 function rig(stars = 99, guard = false) {

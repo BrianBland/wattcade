@@ -30,22 +30,14 @@ export function towerMatch(kind: TowerKind, el: Element, matrix: Matchup = MATCH
   return w ? matrix[w][el] : 1;
 }
 
-/** Cover the largest off-colour push with a strong tower; never suggest resistance to that push. */
-export function suggestedTower(counts: Record<Element, number>, brood: Element, matrix: Matchup = MATCHUP): TowerKind {
-  const off = ELEMENTS.filter((e) => e !== brood);
-  const target = off.reduce((a, b) => counts[b] > counts[a] ? b : a);
-  const safe = TOWER_KINDS.filter((k) => towerMatch(k, target, matrix) >= 1);
-  return (safe.length ? safe : TOWER_KINDS).reduce((a, b) =>
-    towerMatch(b, target, matrix) > towerMatch(a, target, matrix) ? b : a);
-}
 export const WEAPON_NAME: Record<Weapon, string> = { gatling: 'Gatling', flame: 'Fireball', rail: 'Railgun' };
 
 /** color: fixed element, 'gold' = boss (announced phases), 'prism' = cycles on its own. */
-export interface KindDef {
+interface KindDef {
   name: string; hp: number; speed: number; dmg: number; color: Element | 'gold' | 'prism';
   radius: number; scrap: number; heavy: boolean;
 }
-// speed in field units / s (the road is ~245 units long; Gliders fly ~100 straight to the turret)
+// speed in field units / s (the road is ~268 units long; Gliders fly ~100 straight to the turret)
 export const KINDS: Record<Kind, KindDef> = {
   mini:    { name: 'Skitter', hp: 10,  speed: 4.6, dmg: 1,  color: 'blue',   radius: 1.4, scrap: 1,  heavy: false },
   dart:    { name: 'Shriekwing',        hp: 7,   speed: 8.5, dmg: 1,  color: 'blue',   radius: 1.2, scrap: 1,  heavy: false },
@@ -64,7 +56,7 @@ export const KIND_FROM: Record<Kind, number> = { mini: 1, dart: 2, brute: 1, cha
  * Gliders. `cone`: half-angle of a continuous cone (flamer), hitting everything inside. `splash`: blast radius of a
  * lobbed shell (mortar), hitting every ground alien inside where it lands.
  */
-export interface TowerDef { name: string; element: Element | null; cost: number; range: number; period: number; dmg: number; desc: string; air: boolean; cone?: number; splash?: number }
+interface TowerDef { name: string; element: Element | null; cost: number; range: number; period: number; dmg: number; desc: string; air: boolean; cone?: number; splash?: number }
 export const TOWERS: Record<TowerKind, TowerDef> = {
   tesla:  { name: 'Tesla Coil',  element: 'blue',   cost: 60,  range: 24, period: 0.8, dmg: 2.1,  desc: 'Chain lightning (3 targets)', air: true },
   flamer: { name: 'Flamethrower', element: 'red',    cost: 80,  range: 15, period: 0.25, dmg: 1.2, desc: 'Short fire cone · ground only', air: false, cone: 0.55 },
@@ -85,7 +77,7 @@ export function towerUpgradeCost(kind: TowerKind, level: number, costMult = 1): 
 export function towerBuildCost(kind: TowerKind, costMult = 1): number { return Math.round(TOWERS[kind].cost * costMult); }
 
 // ----- field geometry: one road (sim/road.ts) from the hive to the turret; Gliders fly straight -----
-export { FIELD_W, FIELD_H, TURRET } from './road';
+export { FIELD_W, FIELD_H } from './road';
 export const BASE_X = TURRET.x;
 export const BASE_Y = TURRET.y;
 /** An alien this close to the end of the road (or its flight) has reached the turret. */
@@ -102,7 +94,6 @@ export const flightLength = G0.flightLength;
 export const flightAt = G0.flightAt;
 export const AIM_LIMIT = 1.45;
 
-export type { Pad } from './level';
 export const PADS = G0.pads;
 /** The workshop's pseudo-pad for the base (repair). */
 export const BASE_PAD = G0.basePad;

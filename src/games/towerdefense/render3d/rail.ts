@@ -115,7 +115,6 @@ export class RailHoles {
     }
   }
   clear() { for (const h of this.holed.values()) { h.mesh.material = h.src; h.mat.dispose(); } this.holed.clear(); }
-  get count() { let n = 0; for (const h of this.holed.values()) n += h.holes.length; return n; }
 }
 
 /** the slug's trace: a crisp white-hot core, layered violet plasma sheath, and two muzzle shock rings that swell and fade */

@@ -8,7 +8,7 @@ export function stepBlend(cur: number, on: boolean, dt: number): number {
   return clamp01(cur + ((on ? 1 : 0) - cur) * Math.min(1, dt * rate));
 }
 
-export interface Band { x: number; y: number; w: number; h: number; alpha: number }
+interface Band { x: number; y: number; w: number; h: number; alpha: number }
 /** Heat-shimmer bands along the left, right and top edges of the play area (above `uh`, the HUD line). */
 export function shimmerBands(t: number, W: number, uh: number, heat: number, n = 7): Band[] {
   const h = clamp01(heat); if (h <= 0.01) return [];

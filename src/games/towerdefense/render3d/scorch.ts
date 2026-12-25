@@ -6,7 +6,7 @@
 // in it, so it still reads on a dark shell); the char stays until the boss's body goes back to the pool. All marks are two instanced draws: char, then glow.
 import * as THREE from 'three';
 import { scorchHeat } from './scorchMath';
-import { paintClock, queuePaint } from './util';
+import { fbm, paintClock, queuePaint } from './util';
 
 const MAX = 64;
 /** how bright a cooled scorch still glows (of its fresh glow) */
@@ -17,18 +17,7 @@ const PER_BOSS = 14;
 interface Mark { owner: object; gen: number; obj: THREE.Object3D; local: THREE.Matrix4; t0: number; seed: number }
 
 /** what a mark sticks to: a pool member and the generation it was struck in (a reused body sheds its marks) */
-export interface ScorchOwner { gen: number }
-
-function noise2(seed: number) {
-  const h = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453; return s - Math.floor(s); };
-  const sm = (t: number) => t * t * (3 - 2 * t);
-  const v = (x: number, y: number) => {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = sm(x - xi), yf = sm(y - yi);
-    const a = h(xi, yi), b = h(xi + 1, yi), c = h(xi, yi + 1), d = h(xi + 1, yi + 1);
-    return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf;
-  };
-  return (x: number, y: number) => v(x, y) * 0.55 + v(x * 2.1, y * 2.1) * 0.3 + v(x * 4.3, y * 4.3) * 0.15;
-}
+interface ScorchOwner { gen: number }
 
 /** paint the char (rgb + alpha) and glow (rgb, additive) sheets: four variants side by side so marks differ */
 function sheets(): { char: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
@@ -36,7 +25,7 @@ function sheets(): { char: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
   const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = S; return c; };
   const cc = mk(), gc = mk(), cg = cc.getContext('2d')!, gg = gc.getContext('2d')!;
   const ci = cg.createImageData(W, S), gi = gg.createImageData(W, S);
-  const noises = Array.from({ length: N }, (_, v) => [noise2(11 + v * 7), noise2(97 + v * 13)] as const);
+  const noises = Array.from({ length: N }, (_, v) => [11 + v * 7, 97 + v * 13].map((seed) => (x: number, y: number) => fbm(x, y, seed, 3)));
   const tex = (c: HTMLCanvasElement, srgb: boolean) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   const char = tex(cc, true), glow = tex(gc, false);
   // a row of all four variants per step, between frames while the game loads (see util queuePaint)
@@ -52,7 +41,7 @@ function sheets(): { char: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
   });
   return { char, glow };
   function row(v: number, y: number) {
-    const [n, crack] = noises[v]!;
+    const [n, crack] = noises[v];
     for (let x = 0; x < S; x++) {
       const u = (x + 0.5) / S * 2 - 1, w = (y + 0.5) / S * 2 - 1, a = Math.atan2(w, u);
       // a ragged rim: the radius wanders with angle, the edge frays with fine noise
@@ -161,7 +150,7 @@ export class Scorches {
     this.variant.needsUpdate = true;
   }
   get count() { return this.marks.length; }
-  /** where each mark sits now (world), its heat and its world normal: for the dev page's captures */
+  /** where each mark sits now (world) and its heat: for the dev page's captures */
   points(t: number): Array<{ p: THREE.Vector3; heat: number }> {
     return this.marks.map((m) => { _M.multiplyMatrices(m.obj.matrixWorld, m.local); return { p: new THREE.Vector3().setFromMatrixPosition(_M), heat: scorchHeat(t - m.t0) }; });
   }

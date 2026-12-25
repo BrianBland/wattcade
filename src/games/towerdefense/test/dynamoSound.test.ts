@@ -4,15 +4,14 @@ import { dynamoMix, gatlingHz, growl, humHz, railHz, strokePulse, type DynamoIn 
 
 const base: DynamoIn = {
   active: true, cadence: 90, ftpFraction: 0.7, crankRevs: 0, overdrive: false, weapon: 'gatling', gatlingFiring: 0,
-  flaming: false, flamePower: 0, railCharging: false, railProgress: 0, railFull: false,
+  railCharging: false, railProgress: 0, railFull: false,
 };
 
 describe('dynamo sound mapping', () => {
   it('hum pitch follows cadence and jumps an octave in Overdrive', () => {
-    expect(humHz(0, false)).toBe(40);
-    expect(humHz(90, false)).toBeCloseTo(89.5);
-    expect(humHz(90, true)).toBeCloseTo(179);
-    expect(humHz(60, false)).toBeLessThan(humHz(100, false));
+    expect(humHz(0)).toBe(40);
+    expect(humHz(90)).toBeCloseTo(89.5);
+    expect(humHz(60)).toBeLessThan(humHz(100));
   });
   it('each pedal stroke swells the hum, twice per crank rev', () => {
     expect(strokePulse(0)).toBeCloseTo(1);
@@ -31,12 +30,12 @@ describe('dynamo sound mapping', () => {
   it('weapon layers only sound for the wave weapon, and everything is silent when inactive', () => {
     const gat = dynamoMix({ ...base, gatlingFiring: 3 });
     expect(gat.gatling.gain).toBeGreaterThan(0);
-    const fl = dynamoMix({ ...base, weapon: 'flame', flaming: true, flamePower: 1 });
+    const fl = dynamoMix({ ...base, weapon: 'flame' });
     expect(fl.gatling.gain).toBe(0);
     expect(fl.flame).toBeUndefined(); // no continuous Fireball roar: launch and impact cues only
     expect(dynamoMix({ ...base, railCharging: true, railProgress: 0.5 }).rail.gain).toBeGreaterThan(0);
     expect(dynamoMix({ ...base, railCharging: true, railFull: true }).rail.gain).toBe(0);
-    for (const v of Object.values(dynamoMix({ ...base, active: false, flaming: true, flamePower: 1, gatlingFiring: 3 }))) expect(v.gain).toBe(0);
+    for (const v of Object.values(dynamoMix({ ...base, active: false, gatlingFiring: 3 }))) expect(v.gain).toBe(0);
   });
   it('stays within a small voice budget', () => {
     expect(Object.keys(dynamoMix(base)).length).toBeLessThanOrEqual(12);

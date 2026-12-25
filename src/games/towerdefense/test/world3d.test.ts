@@ -16,7 +16,7 @@ const SIZES: Array<[number, number, number]> = [[1366, 1024, 120], [1180, 820, 9
 const at = (cam: THREE.Camera, W: number, H: number, p: { x: number; y: number }, h = 0) => { const q = toWorld(p); return toScreen3(cam, W, H, new THREE.Vector3(q.x, h, q.z)); };
 const flat = (x: number, z: number) => 0 * x * z;
 function stageFor(W: number, H: number, bottom: number): Stage {
-  const L = layout(W, H, { top: 0, right: 0, bottom, left: 0 }, true, level), g = levelGeometry(level);
+  const L = layout(W, H, { top: 0, right: 0, bottom, left: 0 }, level), g = levelGeometry(level);
   return { field: L.field, W, H, at: (x, y, h = 0) => { const q = toWorld({ x, y }); return new THREE.Vector3(q.x, h, q.z); }, ground: flat, turret: level.turret, pads: g.pads, road: g.road, box: (L as { area: Stage['box'] }).area };
 }
 type Snap = Parameters<Director['update']>[0];
@@ -90,7 +90,7 @@ describe('3D battlefield camera', () => {
     for (const lv of Object.values(BAKED_LEVELS).slice(0, 4)) {
       useLevel(lv);
       for (const [W2, H2, b2] of [SIZES[0], SIZES[3]]) {
-        const L = layout(W2, H2, { top: 0, right: 0, bottom: b2, left: 0 }, true, lv), lg = levelGeometry(lv);
+        const L = layout(W2, H2, { top: 0, right: 0, bottom: b2, left: 0 }, lv), lg = levelGeometry(lv);
         const st: Stage = { field: L.field, W: W2, H: H2, at: H3, ground: rough, turret: lv.turret, pads: lg.pads, road: lg.road, box: (L as { area: Stage['box'] }).area };
         const d = new Director(), R = d.rect(st), ov = d.view(st), cam = new THREE.PerspectiveCamera();
         // a pack of Shriekwings along each flight (from its spawn just off the map to the turret), walkers and a boss on the road

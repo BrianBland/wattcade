@@ -3,7 +3,7 @@
 // a Warren truss down each side with brass rivet bosses at the joints, and masonry abutments capped in iron.
 import * as THREE from 'three';
 import { M } from './tesla';
-import { fbm, hex, mix, paint, smooth, V, worley } from './util';
+import { fbm, hex, mix, paint, smooth, worley } from './util';
 
 const MASONRY = new THREE.MeshStandardMaterial({
   roughness: 0.92,
@@ -91,8 +91,8 @@ export function buildBridge(c: THREE.Vector3, tx: number, tz: number, span: numb
   // abutments at both ends, down to the ground below, crowned with corner bollards and warm amber bridge lanterns
   for (const e of [-1, 1]) {
     const z = e * (L / 2 + 0.06), w = new THREE.Vector3(0, 0, z).applyEuler(g.rotation).add(c), gy = Math.min(ground(w.x, w.z), c.y) - 0.15;
-    const h = Math.max(0.05, c.y - T - gy), ab = add(new THREE.BoxGeometry(W * 2 + 0.24, h, 0.34), MASONRY, 0, -T - h / 2, z);
-    (ab.geometry as THREE.BufferGeometry).computeBoundingSphere();
+    const h = Math.max(0.05, c.y - T - gy);
+    add(new THREE.BoxGeometry(W * 2 + 0.24, h, 0.34), MASONRY, 0, -T - h / 2, z);
     add(new THREE.BoxGeometry(W * 2 + 0.3, 0.05, 0.4), M.dark, 0, -T + 0.005, z).castShadow = false;
     for (const s of [-1, 1]) {
       const bx = s * (W + 0.07), bz = e * (L / 2 + 0.05);
@@ -102,6 +102,5 @@ export function buildBridge(c: THREE.Vector3, tx: number, tz: number, span: numb
       add(new THREE.ConeGeometry(0.048, 0.032, 8), M.brass, bx, 0.27, bz);
     }
   }
-  void V;
   return g;
 }

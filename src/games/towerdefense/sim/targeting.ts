@@ -5,7 +5,7 @@ import { AIM_LIMIT, type Element } from './defs';
 export interface TargetCand {
   id: number; element: Element;
   /** seconds until it reaches the turret at its current speed */ eta: number;
-  dist: number; angle: number; dmg: number; flying: boolean;
+  dist: number; angle: number; flying: boolean;
 }
 /** A rider's lock on one alien; `k` decays 1 → 0. */
 export interface Lock { id: number; k: number }
@@ -17,9 +17,6 @@ export interface TargetOpts {
   /** current target, kept while it arrives within `stickS` seconds of the best one (no aim twitching) */
   current: number; stickS: number;
 }
-
-/** How dangerous an alien is right now: its damage, weighted up sharply as it nears the turret. */
-export const threatOf = (c: Pick<TargetCand, 'dmg' | 'eta'>): number => c.dmg / (1 + c.eta / 20) ** 2;
 
 /** Aliens the turret can aim at, soonest arrival first. */
 export function targetQueue(cands: readonly TargetCand[], o: Pick<TargetOpts, 'reach' | 'groundOnly'>): TargetCand[] {

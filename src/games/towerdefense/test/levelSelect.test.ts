@@ -107,14 +107,7 @@ describe('level loading', () => {
     s.sim.receive!({ type: 'levelReady' }); s.step(1);
     expect(snap(s).loading).toBe(false); expect(snap(s).t).toBeGreaterThan(t);
   });
-  it('gives up waiting after levelLoadMaxS, and never waits without a gate', () => {
-    const s = menu(3);
-    s.sim.receive!({ type: 'loadGate' });
-    s.sim.receive!({ type: 'levelTile', index: 0 }); s.step(1);
-    s.sim.receive!({ type: 'levelStart' }); s.step(1);
-    expect(snap(s).loading).toBe(true);
-    s.step(Math.ceil(12 * 30) + 2);
-    expect(snap(s).loading).toBe(false);
+  it('never waits without a gate', () => {
     const free = menu(3);
     free.sim.receive!({ type: 'levelTile', index: 0 }); free.step(1);
     free.sim.receive!({ type: 'levelStart' }); free.step(1);

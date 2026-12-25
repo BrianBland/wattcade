@@ -4,7 +4,7 @@ import { BAKED_LEVELS } from '../sim/baked';
 import type { TdLevel } from '../sim/level';
 import type { GarageRow, GarageView, LevelTile } from '../sim/types';
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const STYLE_NAME: Record<string, string> = {
   lasso: 'Lasso', ring: 'Ring', zigzag: 'Zigzag', trident: 'Trident', switchback: 'Switchback', crossover: 'Crossover', fork: 'Fork', merge: 'Merge',
 };

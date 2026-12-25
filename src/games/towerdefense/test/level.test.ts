@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module } from '../index';
-import { BASE_PAD, BASE_R, KINDS, PADS, ROAD_LENGTH, flightAt, padOrder, roadAt } from '../sim/defs';
+import { BASE_R, KINDS } from '../sim/defs';
 import { LEVEL_0, NARROW_ROAD, levelGeometry, narrowed, type TdLevel } from '../sim/level';
 import { layout, fieldClearsHud } from '../render/layout';
 import { along, cableRoutes } from '../render/cables';
@@ -17,9 +17,8 @@ const MIRROR: TdLevel = {
 };
 
 describe('level data seam', () => {
-  it('level 0 geometry is the old single-map geometry', () => {
-    const g = levelGeometry(LEVEL_0);
-    expect(levelGeometry(LEVEL_0)).toBe(g); // cached per level
+  it('builds a level\'s geometry once', () => {
+    expect(levelGeometry(LEVEL_0)).toBe(levelGeometry(LEVEL_0));
   });
 
   it('another level mirrors the road, pads and order', () => {
@@ -57,7 +56,7 @@ describe('level data seam', () => {
 
   it('layout clearance and cables follow the level', () => {
     for (const [W, H] of [[820, 1180], [1180, 820]]) {
-      const L = layout(W, H, { top: 0, bottom: 120, left: 0, right: 0 }, false, MIRROR);
+      const L = layout(W, H, { top: 0, bottom: 120, left: 0, right: 0 }, MIRROR);
       expect(fieldClearsHud(L.field, [{ x: 0, y: H - 120, w: W, h: 120 }], MIRROR)).toBe(true);
     }
     const routes = cableRoutes(MIRROR), g = levelGeometry(MIRROR);
@@ -104,7 +103,7 @@ describe('level data seam', () => {
   it('a narrow level clears the HUD in portrait and landscape', () => {
     const level = narrowed(LEVEL_0);
     for (const [W, H] of [[820, 1180], [1180, 820], [390, 844], [844, 390]]) {
-      const L = layout(W, H, { top: 0, bottom: 110, left: 0, right: 0 }, false, level);
+      const L = layout(W, H, { top: 0, bottom: 110, left: 0, right: 0 }, level);
       expect(fieldClearsHud(L.field, [{ x: 0, y: H - 110, w: W, h: 110 }], level)).toBe(true);
     }
   });

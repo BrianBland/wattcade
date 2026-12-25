@@ -1,4 +1,4 @@
-// Shared helpers for the 3D test page: deterministic noise and canvas-painted textures.
+// Shared 3D helpers: deterministic noise and canvas-painted textures.
 import * as THREE from 'three';
 
 export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -21,18 +21,43 @@ export function fbm(x: number, y: number, s = 0, oct = 4) {
   for (let i = 0; i < oct; i++) { sum += a * vnoise(x * f, y * f, s + i * 17); n += a; a *= 0.5; f *= 2.03; }
   return sum / n;
 }
-/** cellular noise: distance to the nearest and second-nearest feature point, plus the nearest cell's hash */
-export function worley(x: number, y: number, seed = 0): { f1: number; f2: number; id: number } {
+/** cellular noise: distance to the nearest and second-nearest feature point, plus the nearest cell's hash; `wrap` cells
+ *  across, the grid repeats (so a texture tiles) */
+export function worley(x: number, y: number, seed = 0, wrap = 0): { f1: number; f2: number; id: number } {
   const xi = Math.floor(x), yi = Math.floor(y); let f1 = 9, f2 = 9, id = 0;
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-    const cx = xi + i, cy = yi + j, px = cx + h2(cx, cy, seed), py = cy + h2(cx, cy, seed + 1), d = (x - px) ** 2 + (y - py) ** 2;
-    if (d < f1) { f2 = f1; f1 = d; id = h2(cx, cy, seed + 2); } else if (d < f2) f2 = d;
+    const cx = xi + i, cy = yi + j, wx = wrap ? ((cx % wrap) + wrap) % wrap : cx, wy = wrap ? ((cy % wrap) + wrap) % wrap : cy;
+    const px = cx + h2(wx, wy, seed), py = cy + h2(wx, wy, seed + 1), d = (x - px) ** 2 + (y - py) ** 2;
+    if (d < f1) { f2 = f1; f1 = d; id = h2(wx, wy, seed + 2); } else if (d < f2) f2 = d;
   }
   return { f1: Math.sqrt(f1), f2: Math.sqrt(f2), id };
 }
 export type RGB = [number, number, number];
 export const hex = (h: number): RGB => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 export const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/** A material's settings as a string, for telling separately built but identical materials apart: null when one of
+ *  them can't be printed. `other` prints what this doesn't (functions, plain objects) or prints it differently. */
+export const PRINT_SKIP = ['uuid', 'id', 'name', 'version', 'userData', 'needsUpdate'];
+export function matPrint(m: THREE.Material, skip: ReadonlySet<string>, other: (v: unknown) => string | null = () => null): string | null {
+  const r = m as unknown as Record<string, unknown>, out: string[] = [m.type];
+  for (const k of Object.keys(r).sort()) {
+    if (skip.has(k) || k.startsWith('_')) continue;
+    const v = r[k];
+    let s = other(v);
+    if (s === null) {
+      if (v === null || (typeof v !== 'object' && typeof v !== 'function')) s = String(v);
+      else if ((v as THREE.Color).isColor) s = (v as THREE.Color).getHexString();
+      else if ((v as THREE.Texture).isTexture) s = (v as THREE.Texture).uuid;
+      else if ((v as THREE.Vector2).isVector2 || (v as THREE.Euler).isEuler) s = (v as THREE.Vector2).toArray().join(',');
+      else return null;
+    }
+    out.push(k + '=' + s);
+  }
+  return out.join(';');
+}
+/** prints arrays and plain objects (a material's `defines`) */
+export const printPlain = (v: unknown) => (Array.isArray(v) || (v && Object.getPrototypeOf(v) === Object.prototype) ? JSON.stringify(v) : null);
 
 export function textureCanvas(w: number, h: number) {
   if (typeof document === 'undefined') return new OffscreenCanvas(w, h);
@@ -114,17 +139,8 @@ export const paintClock = clock;
  *  across the texture (it tiles, since the cell grid wraps). */
 export function stoneTex(base: number, seed: number, cells = 6, size = 256) {
   const B = hex(base), s = cells / size;
-  const cell = (x: number, y: number) => { // wrap the cell grid so the texture tiles
-    const xi = Math.floor(x), yi = Math.floor(y); let f1 = 9, f2 = 9, id = 0;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const cx = xi + i, cy = yi + j, wx = ((cx % cells) + cells) % cells, wy = ((cy % cells) + cells) % cells;
-      const px = cx + h2(wx, wy, seed), py = cy + h2(wx, wy, seed + 1), d = (x - px) ** 2 + (y - py) ** 2;
-      if (d < f1) { f2 = f1; f1 = d; id = h2(wx, wy, seed + 2); } else if (d < f2) f2 = d;
-    }
-    return { e: Math.sqrt(f2) - Math.sqrt(f1), id };
-  };
   return paint(size, size, (px, py) => {
-    const { e, id } = cell(px * s, py * s), g = (h2(px, py, seed + 3) - 0.5) * 0.08 + (vnoise(px / 5, py / 5, seed + 4) - 0.5) * 0.14;
+    const { f1, f2, id } = worley(px * s, py * s, seed, cells), e = f2 - f1, g = (h2(px, py, seed + 3) - 0.5) * 0.08 + (vnoise(px / 5, py / 5, seed + 4) - 0.5) * 0.14;
     const k = 0.78 + id * 0.36 + g + smooth(0.12, 0.03, e) * 0.18 - smooth(0.035, 0.0, e) * 0.55, warm = (id - 0.5) * 0.08;
     return [B[0] * k * (1 + warm), B[1] * k, B[2] * k * (1 - warm)];
   });

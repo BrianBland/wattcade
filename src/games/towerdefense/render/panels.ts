@@ -3,23 +3,23 @@ import { knownLevel } from '../sim/levelCache';
 import { BOSS_ESCALATION } from '../sim/boss';
 import { ELEMENT_NAME, WEAPONS, WEAPON_ELEMENT, WEAPON_NAME, type Element, type Weapon } from '../sim/defs';
 import type { RadarBlip, RadarView, TdSnapshot } from '../sim/types';
-import { powerState, roman, tierGain } from '../sim/tiers';
+import { powerState, roman } from '../sim/tiers';
 import type { Box, TdLayout } from './layout';
-import { STAGE_NAME, flowLabel, rideObjective } from './objectives';
-import { levelImage, levelSelectHtml, modesHtml, styleName, type ArtLookup } from './levelSelect';
+import { flowLabel } from './objectives';
+import { esc, levelImage, levelSelectHtml, modesHtml, styleName, type ArtLookup } from './levelSelect';
 import { THEME_CSS } from './theme';
 import type { CoachTip } from './coach';
 
 /** Live bike telemetry drawn inside the game-owned cockpit & top-right ride pill when default shell chrome is hidden. */
-export interface HudBike { watts: number; rpm: number; hr: number | null; elapsedS: number }
+interface HudBike { watts: number; rpm: number; hr: number | null; elapsedS: number }
 /** what the renderer adds to the HUD beyond the snapshot: a coaching tip, the tier-shift flash (1 → 0), live bike telemetry, the results' frame report */
-export interface HudExtras { tip?: CoachTip | null; shiftK?: number; perf?: string; bike?: HudBike }
+interface HudExtras { tip?: CoachTip | null; shiftK?: number; perf?: string; bike?: HudBike }
 
 export interface Hit extends Box { action: unknown }
 /** Below this width the HUD goes narrow: one column of ride-select cards, with landscape-shaped pictures. */
-export const NARROW_W = 560;
+const NARROW_W = 560;
 /** The loading card's live parts: how far the level's art is (0..1) and its picture. */
-export interface LoadingView { progress: number; failed?: boolean }
+interface LoadingView { progress: number; failed?: boolean }
 
 const CSS = `
 .td-hud { position:absolute; inset:0; pointer-events:none; color:var(--fg); font:inherit; }
@@ -97,16 +97,6 @@ const CSS = `
 .td-ladder > span.on { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 55%, var(--td-brassLo)); box-shadow:0 0 10px #e8b24a66; z-index:1; }
 .td-ladder > span.call:not(.on) { outline:2px solid var(--td-copper); outline-offset:-2px; color:#e59a62; }
 .td-ladder > .td-needle { position:absolute; top:-3px; bottom:-3px; width:3px; margin-left:-1.5px; z-index:2; background:var(--v); box-shadow:0 0 0 1px #000, 0 0 8px var(--v); border-radius:1px; }
-/* Standalone exported helpers (tierHtml / guideHtml) keep clean styling for tests & cards */
-.td-tier { display:flex; flex-direction:column; gap:6px; --v:var(--td-text); }
-.td-tier.under { --v:#ff9a6c; } .td-tier.on { --v:#9be27a; } .td-tier.over { --v:var(--td-brassHi); } .td-tier.mount { --v:var(--td-dim); }
-.td-tier-head { display:flex; align-items:center; gap:8px; }
-.td-tier-foot { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
-.td-guide { display:flex; flex-direction:column; gap:4px; }
-.td-gain { margin:0; font-size:12px; color:var(--td-dim); }
-.td-charge { position:relative; height:16px; border-radius:2px; background:#240e1f; overflow:hidden; }
-.td-charge > i { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(180deg, #ffa4e4, #d34ab6); }
-.td-charge.ready > i { box-shadow:0 0 10px #ffa4e4; }
 .td-perf { display:block; margin-top:6px; opacity:.7; font-size:12px; font-variant-numeric:tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .td-tier-name { transform:none; } }
 /* Radar bay: locked to the exact same 2-row head+track geometry as weapons and power ladder */
@@ -135,13 +125,6 @@ const CSS = `
 .td-hud[data-narrow=true] .td-ride { gap:5px; padding:0 7px!important; }
 .td-hud[data-narrow=true] .td-ride-vals { gap:6px; }
 .td-hud[data-narrow=true] .td-hr, .td-hud[data-narrow=true] .td-time { font-size:12px; }
-.td-objective { display:flex; flex-direction:column; gap:8px; overflow:auto; pointer-events:auto; overscroll-behavior:contain; padding:8px 12px!important; }
-.td-objective-main { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; gap:6px; min-height:0; }
-.td-objective h3 { margin:0; color:var(--neon); font-size:21px; line-height:1.1; font-style:italic; text-transform:uppercase; }
-.td-objective p { margin:0; font-size:14px; line-height:1.35; overflow-wrap:anywhere; }
-.td-objective-detail { color:var(--dim); font-size:13px; }
-.td-objective .bar { height:5px; }
-.td-crew { border-top:1px solid var(--line); padding-top:8px; }
 /* Enemy radar: compact brass-and-CRT tactical time-to-reach scope. Round pings = swarms, rotated diamonds = heavies,
    directional chevrons = air/gliders, dashed gold reticle = boss. In-scope 30s/60s labels + warm imminent danger wash. */
 .td-radar { position:relative; display:flex; flex-direction:column; gap:3px; min-width:0; }
@@ -158,41 +141,28 @@ const CSS = `
 .td-bay-radar .td-radar.h { row-gap:var(--row-gap); column-gap:0; }
 .td-radar.h .td-radar-well { height:24px;
   background:linear-gradient(90deg, #ff9a3c28 0%, #e8b24a0c 18%, transparent 34%), repeating-linear-gradient(90deg, #ffffff05 0 1px, transparent 1px 4px), radial-gradient(ellipse at 50% 50%, #15120e, #090705 90%); }
-.td-radar.v .td-radar-well { height:clamp(80px, 13.5vh, 114px); flex:0 0 auto; }
 .td-radar-well::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.45;
-  background:linear-gradient(180deg, transparent 0%, #e8b24a20 48%, #ffdb8e44 50%, transparent 52%); background-size:100% 240%;
-  animation:td-radar-sweep 4.5s linear infinite; }
-.td-radar.h .td-radar-well::before { background:linear-gradient(90deg, transparent 0%, #e8b24a20 48%, #ffdb8e44 50%, transparent 52%); background-size:240% 100%; animation-name:td-radar-sweep-h; }
-@keyframes td-radar-sweep { from { background-position:0 -120%; } to { background-position:0 120%; } }
+  background:linear-gradient(90deg, transparent 0%, #e8b24a20 48%, #ffdb8e44 50%, transparent 52%); background-size:240% 100%;
+  animation:td-radar-sweep-h 4.5s linear infinite; }
 @keyframes td-radar-sweep-h { from { background-position:120% 0; } to { background-position:-120% 0; } }
 @media (prefers-reduced-motion: reduce) { .td-radar-well::before { animation:none; opacity:0; } }
 [data-reduced-motion="true"] .td-radar-well::before { animation:none; opacity:0; }
 .td-scope { position:absolute; inset:3px 4px; isolation:isolate; }
 .td-radar.h .td-scope { inset:2px 4px 2px 6px; }
 .td-rlane { position:absolute; background:#e8b24a0a; border:0 solid #e8b24a12; }
-.td-radar.v .td-rlane { top:0; bottom:0; left:calc(var(--x) * 100% - var(--w) * 50%); width:calc(var(--w) * 100%); border-left-width:1px; border-right-width:1px; }
 .td-radar.h .td-rlane { left:0; right:0; top:calc(var(--x) * 100% - var(--w) * 50%); height:calc(var(--w) * 100%); }
 .td-rtick { position:absolute; border:0 dashed #e8b24a33; pointer-events:none; }
-.td-rtick > em, .td-radar-axis small { font:700 8px/1 ui-monospace, monospace; font-style:normal; color:#c4a87899; letter-spacing:.02em; text-shadow:0 1px 2px #000; }
-.td-rtick > em { position:absolute; }
-.td-radar.v .td-rtick { left:0; right:0; bottom:calc(var(--p) * 100%); border-top-width:1px; }
-.td-radar.v .td-rtick > em { right:2px; top:2px; }
-.td-radar.v .td-radar-axis { position:absolute; top:1px; right:2px; pointer-events:none; line-height:1; }
 .td-radar.h .td-rtick { top:0; bottom:0; left:calc(var(--p) * 100%); border-left-width:1px; }
-.td-radar.h .td-rtick > em { display:none; }
-.td-radar.v .td-scope::after, .td-radar.h .td-scope::after { content:''; position:absolute; background:linear-gradient(90deg, #e8b24a88, #ffd680, #e8b24a88); box-shadow:0 0 6px #e8b24a88; }
-.td-radar.v .td-scope::after { left:0; right:0; bottom:0; height:2px; }
+.td-radar.h .td-scope::after { content:''; position:absolute; background:linear-gradient(90deg, #e8b24a88, #ffd680, #e8b24a88); box-shadow:0 0 6px #e8b24a88; }
 .td-radar.h .td-scope::after { top:0; bottom:0; left:-2px; width:2px; background:linear-gradient(180deg, #e8b24a88, #ffd680, #e8b24a88); }
 .td-radar.h .td-scope::before { content:''; position:absolute; left:-5px; top:50%; margin-top:-3px; border:3px solid transparent; border-right:4px solid #ffd680; filter:drop-shadow(0 0 3px #e8b24a); }
 .td-blip { --c:#4aa8ff; position:absolute; width:calc(var(--k) * var(--bmax)); aspect-ratio:1; border-radius:50%; box-sizing:border-box;
   border:1.5px solid #090705;
   background:radial-gradient(circle at 36% 32%, color-mix(in srgb, var(--c) 35%, #fff) 0 24%, var(--c) 34% 76%, color-mix(in srgb, var(--c) 62%, #000) 100%);
   box-shadow:0 0 5px color-mix(in srgb, var(--c) 80%, transparent); }
-.td-radar.v .td-blip { --bmax:17px; left:calc(var(--x) * 100%); bottom:calc(var(--p) * 100%); transform:translate(-50%, 50%); }
 .td-radar.h .td-blip { --bmax:12px; left:calc(var(--p) * 100%); top:calc(var(--x) * 100%); transform:translate(-50%, -50%); }
 /* Heavy armored packs read as sharp chamfered diamonds instead of swarm dots */
 .td-blip.heavy:not(.air):not(.boss) { border-radius:2px; border-color:#120d08; box-shadow:0 0 6px color-mix(in srgb, var(--c) 85%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, #fff); }
-.td-radar.v .td-blip.heavy:not(.air):not(.boss) { transform:translate(-50%, 50%) rotate(45deg) scale(.86); }
 .td-radar.h .td-blip.heavy:not(.air):not(.boss) { transform:translate(-50%, -50%) rotate(45deg) scale(.86); }
 /* the enemies' own body colours (sprites COL), not the lighter UI tints: orange and magenta match the Z and B keys */
 .td-blip.red { --c:#f0602e; } .td-blip.purple { --c:#d83c9e; }
@@ -207,18 +177,11 @@ const CSS = `
 .td-blip.air::after { content:''; position:absolute; left:50%; top:50%; width:7px; height:7px; border:solid var(--c); border-width:2.2px 0 0 2.2px;
   filter:drop-shadow(0 0 3px var(--c)) drop-shadow(0 0 1px #fff); }
 .td-radar.h .td-blip.air::after { width:5.5px; height:5.5px; border-width:2px 0 0 2px; }
-.td-radar.v .td-blip.air::after { transform:translate(-50%, -62%) rotate(225deg); }
 .td-radar.h .td-blip.air::after { transform:translate(-35%, -50%) rotate(-45deg); }
 /* Boss: high-contrast gold dashed reticle ring around a glowing core */
 .td-blip.boss { width:var(--bmax); border:1.5px dashed var(--td-gold, #ffd24a); box-shadow:0 0 8px #ffd24a88, inset 0 0 5px var(--c);
   background:radial-gradient(circle, #fff8e8 0 16%, var(--c) 24% 48%, color-mix(in srgb, var(--c) 26%, transparent) 64%, transparent 100%); }
-.td-radar.v .td-blip.boss { --bmax:22px; } .td-radar.h .td-blip.boss { --bmax:15px; }
-.td-radar-foot { display:flex; align-items:center; justify-content:space-between; gap:6px; }
-.td-radar-lanes { flex:1 1 auto; display:flex; padding:0 4px; }
-.td-radar-lanes small { flex:1 1 0; text-align:center; }
-.td-radar-reach { margin-left:auto; color:var(--td-brass)!important; font-weight:700; }
-.td-hud .td-radar-lanes small, .td-hud .td-radar-reach { margin:0; font-size:9px; letter-spacing:.06em; }
-.td-objective .td-radar.v { flex:0 0 auto; }
+.td-radar.h .td-blip.boss { --bmax:15px; }
 .td-bossbar { --bb:var(--td-blue); display:flex; flex-direction:column; justify-content:center; gap:3px; padding:4px 10px 5px; pointer-events:none;
   background:linear-gradient(#0b0907e6, #0b0907b3); border:1px solid #000; border-bottom-color:color-mix(in srgb, var(--bb) 60%, #000); border-radius:4px; box-shadow:0 3px 10px #0009; }
 .td-bossbar.red { --bb:var(--td-red); } .td-bossbar.purple { --bb:var(--td-purple); }
@@ -234,14 +197,6 @@ const CSS = `
 .td-bossbar.exposed .td-bb-track > i { background:linear-gradient(#fff6c8, #ffd24a 45%, #b8861a); }
 @keyframes td-bb-flash { from { box-shadow:0 0 6px #ffd24a66; } to { box-shadow:0 0 18px #ffd24acc; } }
 @media (prefers-reduced-motion: reduce) { .td-bossbar.exposed { animation:none; box-shadow:0 0 14px #ffd24aaa; } }
-.td-crew b { display:block; margin-bottom:5px; font-size:14px; }
-.td-crew p { color:var(--dim); font-size:13px; }
-.td-hud[data-objective-compact=true] .td-objective { gap:8px; }
-.td-hud[data-objective-compact=true] .td-objective-main { gap:6px; }
-.td-hud[data-objective-compact=true] .td-objective h3 { font-size:20px; }
-.td-hud[data-objective-compact=true] .td-objective p { font-size:13px; }
-.td-hud[data-objective-compact=true] .td-crew { padding-top:8px; }
-.td-hud[data-objective-compact=true] .td-crew p { font-size:12px; }
 .td-menu-stage { display:flex; align-items:center; justify-content:center; pointer-events:none; }
 .td-menu { position:relative; width:100%; max-height:100%; box-sizing:border-box; pointer-events:auto; overflow:auto; display:flex; flex-direction:column; gap:10px; overscroll-behavior:contain; }
 .td-menu.td-campaign { height:100%; }
@@ -328,24 +283,24 @@ const color = (e: Element) => `var(--td-${e})`;
 
 type ScopeSize = { w: number; h: number };
 /** The scope's inner size in CSS px when the HUD hasn't measured it yet (and in tests). */
-export const SCOPE_DEFAULT: Record<'h' | 'v', ScopeSize> = { v: { w: 220, h: 94 }, h: { w: 260, h: 32 } };
-const BLIP_MAX = { v: 17, h: 13 }, BOSS_SIZE = { v: 22, h: 16 };
-export interface PlacedBlip { blip: RadarBlip; p: number; x: number; k: number }
+const SCOPE_DEFAULT: ScopeSize = { w: 260, h: 32 };
+const BLIP_MAX = 13, BOSS_SIZE = 16;
+interface PlacedBlip { blip: RadarBlip; p: number; x: number; k: number }
 /**
  * Lays the radar's blips out: `p` (0 = in reach, 1 = the far edge) comes from the arrival time and never moves;
  * across, each blip starts at a stable spot in its road's column and slides sideways, within the column, to the
  * nearest place where it doesn't overlap a blip already placed (the boss first, then older groups). When a column
  * is too crowded for that, it takes the spot with the most room.
  */
-export function layoutRadar(r: RadarView, dir: 'h' | 'v', size: ScopeSize = SCOPE_DEFAULT[dir]): PlacedBlip[] {
-  const cols = Math.max(1, r.roads), along = dir === 'v' ? size.h : size.w, across = dir === 'v' ? size.w : size.h;
+export function layoutRadar(r: RadarView, size: ScopeSize = SCOPE_DEFAULT): PlacedBlip[] {
+  const cols = Math.max(1, r.roads), along = size.w, across = size.h;
   const colOf = (b: RadarBlip) => Math.min(b.lane < 0 ? b.key % cols : b.lane, cols - 1);
   const placed: Array<{ a: number; c: number; rad: number }> = [], out: PlacedBlip[] = [];
   const order = [...r.blips].sort((a, b) => Number(!!b.boss) - Number(!!a.boss) || a.key - b.key || a.lane - b.lane || a.etaS - b.etaS);
   for (const b of order) {
     const p = Math.min(1, Math.max(0, b.etaS / r.horizonS));
     const k = b.boss ? 1 : 0.3 + 0.7 * Math.sqrt(Math.min(1, b.hp / Math.max(1, r.scale)));
-    const rad = (b.boss ? BOSS_SIZE[dir] * 0.55 : k * BLIP_MAX[dir] * 0.68), a = p * along;
+    const rad = (b.boss ? BOSS_SIZE * 0.55 : k * BLIP_MAX * 0.68), a = p * along;
     const col = colOf(b), lo = (col / cols) * across + Math.min(rad, across / cols / 2), hi = ((col + 1) / cols) * across - Math.min(rad, across / cols / 2);
     const jitter = b.boss ? 0 : (((b.key * 0.618034 + (b.lane + 1) * 0.37) % 1) - 0.5) * 0.6;
     const want = Math.min(hi, Math.max(lo, ((col + 0.5 + jitter) / cols) * across));
@@ -369,36 +324,31 @@ export function layoutRadar(r: RadarView, dir: 'h' | 'v', size: ScopeSize = SCOP
  * HP against the recent peak blip and laid out so blips don't overlap. A boss is a gold ringed blip; Stalkers cycle
  * colour. Every blip enters at the far edge.
  */
-export function radarHtml(s: TdSnapshot, dir: 'h' | 'v', size?: ScopeSize, coach: Weapon | null = null): string {
+export function radarHtml(s: TdSnapshot, size?: ScopeSize, coach: Weapon | null = null): string {
   const r = s.radar;
   if (!r) return '';
   const lead = coachBrood(s), cue = coach && lead ? { el: lead, tint: color(lead) } : null;
   const horizon = r.horizonS, cols = Math.max(1, r.roads), cw = 1 / cols;
   const f3 = (n: number) => n.toFixed(3);
   const lanes = Array.from({ length: cols }, (_, i) => `<i class="td-rlane" style="--x:${f3((i + 0.5) * cw)};--w:${f3(cw * 0.8)}"></i>`).join('');
-  const ticks = [30, 60].filter((x) => x < horizon).map((x) => `<i class="td-rtick" style="--p:${f3(x / horizon)}"><em>${x}s</em></i>`).join('');
-  const blips = layoutRadar(r, dir, size).sort((a, b) => b.p - a.p).map(({ blip: b, p, x, k }) => {
+  const ticks = [30, 60].filter((x) => x < horizon).map((x) => `<i class="td-rtick" style="--p:${f3(x / horizon)}"></i>`).join('');
+  const blips = layoutRadar(r, size).sort((a, b) => b.p - a.p).map(({ blip: b, p, x, k }) => {
     if (b.boss) return `<b class="td-blip boss ${b.color}" style="--p:${f3(p)};--x:${f3(x)}" title="Boss"></b>`;
     const heavy = b.lane >= 0 && (b.hp >= r.scale * 0.55 || (b.n <= 2 && b.hp >= r.scale * 0.35));
     return `<i class="td-blip ${b.color}${b.lane < 0 ? ' air' : ''}${heavy ? ' heavy' : ''}${cue && b.color === cue.el ? ' coach' : ''}" style="--p:${f3(p)};--x:${f3(x)};--k:${f3(k)}${cue && b.color === cue.el ? `;--coach:${cue.tint}` : ''}"></i>`;
   }).join('');
   const call = cue && coach ? `<b class="td-coach" style="--coach:${cue.tint}">${esc(coachCopy(cue.el, coach))}</b>`
     : `<b>${r.boss && r.boss.inS > 0 ? `Boss in ${Math.ceil(r.boss.inS)}s` : r.lead ? `${ELEMENT_NAME[r.lead]} leads` : 'Clear'}</b>`;
-  const head = `<div class="td-radar-head"><small>${dir === 'h' ? `Incoming · ${horizon}s` : 'Incoming'}</small>${call}</div>`;
-  const topAxis = `<span class="td-radar-axis"><small>+${horizon}s</small></span>`;
-  const names = cols > 1 ? `<div class="td-radar-lanes">${Array.from({ length: cols }, (_, i) => `<small>Road ${i + 1}</small>`).join('')}</div>` : '';
-  const foot = `<div class="td-radar-foot">${names}<small class="td-radar-reach">▼ in reach</small></div>`;
-  return `<div class="td-radar ${dir}" role="img" aria-label="Enemy radar, next ${horizon} seconds, ${r.blips.length} groups incoming${r.lead ? `, ${ELEMENT_NAME[r.lead]} leads` : ''}">${head}`
-    + `<div class="td-radar-well"><div class="td-scope">${lanes}${ticks}${dir === 'v' ? topAxis : ''}${blips}</div></div>${dir === 'v' ? foot : ''}</div>`;
+  const head = `<div class="td-radar-head"><small>Incoming · ${horizon}s</small>${call}</div>`;
+  return `<div class="td-radar h" role="img" aria-label="Enemy radar, next ${horizon} seconds, ${r.blips.length} groups incoming${r.lead ? `, ${ELEMENT_NAME[r.lead]} leads` : ''}">${head}`
+    + `<div class="td-radar-well"><div class="td-scope">${lanes}${ticks}${blips}</div></div></div>`;
 }
-// Snapshot strings are game-owned, but garage descriptions may contain a profile-derived value.
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** Watts for a share of the rider's FTP, rounded to 5. */
 const watts = (s: Pick<TdSnapshot, 'power'>, ftp: number) => Math.max(0, Math.round((ftp * s.power.ftpW) / 5) * 5);
 
 /** Where the rider is against the selected tier, as one word to read at a glance plus its colour class. */
-export function powerVerdict(s: TdSnapshot): { word: string; cls: 'under' | 'on' | 'over' | 'mount' } {
+function powerVerdict(s: TdSnapshot): { word: string; cls: 'under' | 'on' | 'over' | 'mount' } {
   if (s.swapLeft > 0) return { word: `Mounting ${Math.ceil(s.swapLeft)}s`, cls: 'mount' };
   const ps = powerState(s.power.nowFtp, s.tierFtp, s.power.cap);
   if (ps.state === 'under') return { word: `Push +${Math.max(5, watts(s, ps.gapFtp))} W`, cls: 'under' };
@@ -406,12 +356,6 @@ export function powerVerdict(s: TdSnapshot): { word: string; cls: 'under' | 'on'
   return { word: 'Full power', cls: 'on' };
 }
 
-/**
- * The power ladder: the five tiers as blocks along one watts bar (each block runs from its tier's rated watts to the
- * next tier's), the selected tier lit, the tier the wave calls for outlined in copper, and a needle at the rider's
- * watts. Keep the needle in the lit block: left of it the shots shrink, right of it you belong a tier up. The header
- * holds the − / + keys (the one toward the called tier glows), the tier and a one-word verdict.
- */
 /** what each weapon counters (its button's underline) and its icon */
 const ARM: Record<Weapon, { brood: Element; icon: string }> = {
   // Rotary minigun: receiver + sight + drum mag + 3 clamped barrels + staggered tracer burst (optically centred in 24×22)
@@ -430,43 +374,13 @@ export function armsHtml(s: TdSnapshot, coach: Weapon | null = null): string {
       + `${fill > 0.01 ? `<i style="width:${(fill * 100).toFixed(0)}%"></i>` : ''}<span class="td-arm-key" aria-hidden="true">${ARM_KEY[w]}</span><svg viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">${ARM[w].icon}</svg></button>`;
   }).join('')}</div>`;
 }
-/** `shiftK`: 1 right after a shift, easing to 0 (the tier name flashes and pops so the shift reads before the trainer eases) */
-export function tierHtml(s: TdSnapshot, shiftK = 0): string {
-  const r = s.power.rated, cap = s.power.cap, call = s.suggestedTier, v = powerVerdict(s);
-  const lo = r[0], hi = r[r.length - 1] * cap, span = hi - lo;
-  const pct = (ftp: number) => `${(Math.min(1, Math.max(0, (ftp - lo) / span)) * 100).toFixed(1)}%`;
-  const blocks = r.map((rated, i) => {
-    const t = i + 1, end = i + 1 < r.length ? r[i + 1] : hi;
-    const cls = `${t === s.tier ? 'on' : ''}${t === call ? ' call' : ''}`.trim();
-    return `<span${cls ? ` class="${cls}"` : ''} style="left:${pct(rated)};width:calc(${pct(end)} - ${pct(rated)})">${roman(t)}</span>`;
-  }).join('');
-  const key = (step: -1 | 1) => `<button class="td-key${(step > 0 ? call > s.tier : call < s.tier) ? ' cue' : ''}" data-command="tier" data-step="${step}" aria-label="Tier ${step > 0 ? 'up' : 'down'}">${step > 0 ? '+' : '−'}</button>`;
-  return `<div class="td-tier ${v.cls}" aria-label="Tier ${roman(s.tier)} of ${s.tierCount}: ${v.word}${call !== s.tier ? `, the wave calls for ${roman(call)}` : ''}">`
-    + `<div class="td-tier-head">${key(-1)}<b class="td-tier-name"${shiftK > 0.01 ? ` style="--shift:${shiftK.toFixed(2)}"` : ''}>Tier ${roman(s.tier)}</b>${key(1)}</div>`
-    + `<div class="td-ladder" role="meter" aria-label="Your watts on the tier ladder" aria-valuemin="${watts(s, lo)}" aria-valuemax="${watts(s, hi)}" aria-valuenow="${watts(s, s.power.nowFtp)}">${blocks}`
-    + `<b class="td-needle" style="left:${pct(s.power.nowFtp)}"></b></div>`
-    + `<div class="td-tier-foot"><strong class="td-verdict">${esc(v.word)}</strong><span>${watts(s, s.power.nowFtp)} W</span></div></div>`;
-}
-
-/**
- * Under the ladder: the selected tier's target (watts at the gearbox cadence) and what the next tier adds; the
- * Railgun adds its charge (one full piercing pulse each time it fills).
- */
-export function guideHtml(s: TdSnapshot, full = true): string {
-  const target = `${watts(s, s.tierFtp)}+ W · ${s.power.refRpm} rpm`;
-  const next = s.tier < s.tierCount ? `${roman(s.tier + 1)}: ${tierGain(s.weapon, s.tier, s.tier + 1)}` : 'Top tier';
-  const rail = s.weapon === 'rail'
-    ? `<div class="td-charge${s.railProgress >= 1 ? ' ready' : ''}" title="The Railgun banks your watts and fires one full piercing pulse each time it is charged"><i style="width:${(s.railProgress * 100).toFixed(0)}%"></i><span>${s.railProgress >= 1 ? 'Pulse ready' : `Charging ${Math.floor(s.railProgress * 100)}%`}</span></div>`
-    : '';
-  return `<div class="td-guide">${rail}<p class="td-gain"><b>${esc(target)}</b>${full ? ` · ${esc(next)}` : ''}</p></div>`;
-}
 
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 /**
  * The boss health bar along the top of the field: its name and phase, HP in its colour with a notch at each phase
  * gate, purple's plates as a thin band on top, a gold flash while it is Exposed, and how long until it breaks through.
  */
-export function bossBarHtml(b: NonNullable<TdSnapshot['boss']>): string {
+function bossBarHtml(b: NonNullable<TdSnapshot['boss']>): string {
   const notches = Array.from({ length: b.phaseCount - 1 }, (_, i) => `<s style="--at:${((i + 1) / b.phaseCount).toFixed(3)}"></s>`).join('');
   const state = b.exposed ? `Exposed · ${Math.ceil(b.windowLeftS)}s · tier V` : b.telegraph ? `Opening in ${Math.ceil(b.windowLeftS)}s`
     : b.pending ? `Phase ${b.phase + 1} in ${Math.ceil(b.countdownS)}s` : `Phase ${b.phase}/${b.phaseCount}`;
@@ -483,7 +397,6 @@ export class TdHud {
   private current = this.box('td-current panel');
   private event = this.box('td-event');
   private bossBar = this.box('td-bossbar');
-  private objective = this.box('td-objective panel');
   private menuStage = this.box('td-menu-stage');
   private menu = (() => { const el = document.createElement('div'); el.className = 'td-menu panel'; this.menuStage.append(el); return el; })();
   private loadingCard = this.box('td-loading');
@@ -562,7 +475,7 @@ export class TdHud {
   private place(el: HTMLElement, b: Box) {
     Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
   }
-  private scope: Partial<Record<'h' | 'v', ScopeSize>> = {};
+  private scope?: ScopeSize;
   private html(el: HTMLElement, html: string) {
     if (this.markup.get(el) === html) return;
     const focused = el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null;
@@ -570,8 +483,7 @@ export class TdHud {
     el.innerHTML = html; this.markup.set(el, html);
     // the radar lays blips out in real pixels: remember its scope's size for the next frame
     for (const sc of el.querySelectorAll<HTMLElement>('.td-radar > .td-radar-well > .td-scope')) {
-      const dir = sc.closest('.td-radar')!.classList.contains('v') ? 'v' : 'h';
-      if (sc.clientWidth > 0 && sc.clientHeight > 0) this.scope[dir] = { w: sc.clientWidth, h: sc.clientHeight };
+      if (sc.clientWidth > 0 && sc.clientHeight > 0) this.scope = { w: sc.clientWidth, h: sc.clientHeight };
     }
     if (focused?.command) el.querySelector<HTMLElement>(`[data-command="${focused.command}"]${focused.index === undefined ? '' : `[data-index="${focused.index}"]`}`)?.focus({ preventScroll: true });
     el.scrollTop = scroll;
@@ -581,9 +493,7 @@ export class TdHud {
     this.root.dataset.wide = String(L.field.turned);
     this.root.dataset.column = String(L.column);
     this.root.dataset.short = String(L.short);
-    this.root.dataset.objectiveCompact = String(!!L.objective && L.objective.h < 280);
     for (const [el, box] of [[this.status, L.status], [this.ride, L.ride], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menuStage, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
-    if (L.objective) this.place(this.objective, L.objective);
   }
   render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null, extras: HudExtras = {}) {
     this.resize(L, W);
@@ -624,6 +534,10 @@ export class TdHud {
     const wSub = s.weapon === 'rail'
       ? (s.railProgress >= 1 ? '<small class="ready">Pulse ready</small>' : `<small>Charge ${Math.floor(s.railProgress * 100)}%</small>`)
       : `<small>vs ${counters}</small>`;
+    // The power ladder: the five tiers as blocks along one watts bar (each block runs from its tier's rated watts to the
+    // next tier's), the selected tier lit, the tier the wave calls for outlined in copper, and a needle at the rider's
+    // watts. Keep the needle in the lit block: left of it the shots shrink, right of it you belong a tier up. The header
+    // holds the − / + keys (the one toward the called tier glows), the tier and a one-word verdict.
     const r = s.power.rated, cap = s.power.cap, call = s.suggestedTier, v = powerVerdict(s);
     const lo = r[0], hi = r[r.length - 1] * cap, span = hi - lo;
     const pPct = (ftp: number) => `${(Math.min(1, Math.max(0, (ftp - lo) / span)) * 100).toFixed(1)}%`;
@@ -637,7 +551,7 @@ export class TdHud {
     const shiftK = extras.shiftK ?? 0;
     const radarBay = incoming
       ? `<div class="td-bay td-bay-radar"><div class="td-bay-head"><small>Next wave</small><b>${esc(flowLabel(s))}</b></div><div class="td-bay-track"><div class="td-countdown-well"><strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>get ready</small></div></div></div>`
-      : `<div class="td-bay td-bay-radar"><div class="td-next">${radarHtml(s, 'h', this.scope.h, this.coachWeapon)}</div></div>`;
+      : `<div class="td-bay td-bay-radar"><div class="td-next">${radarHtml(s, this.scope, this.coachWeapon)}</div></div>`;
     this.html(this.current,
       `<div class="td-bay td-bay-arms"><div class="td-brood"><div class="td-bay-head"><b>${WEAPON_NAME[s.weapon]}</b>${wSub}</div><div class="td-bay-track">${run ? armsHtml(s, this.coachWeapon) : ''}</div></div></div>`
       + `<div class="td-bay td-bay-power" data-verdict="${v.cls}" aria-label="Tier ${roman(s.tier)} of ${s.tierCount}: ${v.word}">`
@@ -660,13 +574,8 @@ export class TdHud {
     const tip = extras.tip && s.flow?.stage !== 'boss' ? extras.tip : null;
     if (!headline && tip) { headline = tip.title; sub = tip.target; }
     if (!headline && bn && s.t - bn.t0 < 4 && !intro) { headline = bn.text; sub = bn.sub; }
-    this.event.hidden = !!L.objective || !run || incoming || !!s.workshop || !headline;
+    this.event.hidden = !run || incoming || !!s.workshop || !headline;
     this.html(this.event, `<b>${esc(headline)}</b><span>${esc(sub)}</span>`);
-    this.objective.hidden = !L.objective || !run || !!s.workshop;
-    if (L.objective) {
-      const o = tip ? { label: 'Tip', title: tip.title, target: tip.target, detail: tip.detail, progress: undefined } : rideObjective(s);
-      this.html(this.objective, `<div class="td-objective-main">${o.label ? `<small>${esc(o.label)}</small>` : ''}<h3>${esc(o.title)}</h3><p>${esc(o.target)}</p>${o.progress === undefined ? '' : `<div class="bar" role="progressbar" aria-label="Effort progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(o.progress * 100)}"><i style="width:${pct(o.progress)}"></i></div>`}<p class="td-objective-detail">${esc(o.detail)}</p></div>${radarHtml(s, 'v', this.scope.v, this.coachWeapon)}`);
-    }
     this.menuStage.hidden = !s.garage;
     this.menu.hidden = !s.garage;
     if (s.garage) {

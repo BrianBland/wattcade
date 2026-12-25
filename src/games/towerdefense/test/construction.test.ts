@@ -10,7 +10,7 @@ import type { TdSnapshot } from '../sim/types';
 const snap = (s: ReturnType<typeof createGameSession>) => s.sim.snapshot() as TdSnapshot;
 const forecast = () => ({ blue: 0, red: 0, purple: 0, prism: 0, gold: 0, air: 0 });
 const state = (patch: Partial<ConstructionState> = {}): ConstructionState => ({
-  wave: 4, brood: 'blue', counts: { ...forecast(), red: 6 }, towers: [],
+  brood: 'blue', counts: { ...forecast(), red: 6 }, towers: [],
   scrap: 1000, costMult: 1, baseHp: 100, baseMaxHp: 100, repairCost: 42, ...patch,
 });
 function session(input = new TimelineInput(), extra: Record<string, unknown> = {}, profile = testProfile()) {
@@ -37,7 +37,6 @@ describe('build bot recommendation (headless only)', () => {
     const s = state({ scrap: 80 }), a = suggestBuild(s)!;
     expect(a.tower).toBe('flamer'); expect(a.cost).toBeLessThanOrEqual(s.scrap);
     expect(PAD_COVER.flamer[a.pad]).toBe(Math.max(...PAD_COVER.flamer));
-    expect(a.label).toContain(PADS[a.pad].name);
     expect(suggestBuild(state({ scrap: 59 }))).toBeNull();
     expect(suggestBuild(s)).toEqual(a);
   });
@@ -65,7 +64,6 @@ describe('build bot recommendation (headless only)', () => {
     expect(order.kind).toBe('build');
     expect(order.targetLevel).toBeGreaterThan(2);
     expect(order.cost).toBeLessThanOrEqual(s.scrap);
-    expect(order.label).toContain(`Lv ${order.targetLevel}`);
     expect(suggestBuild({ ...s, scrap: 80 })?.targetLevel).toBe(1);
   });
 });

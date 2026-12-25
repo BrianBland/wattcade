@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module } from '../index';
-import { TdHud, guideHtml, layoutRadar, radarHtml, tierHtml } from '../render/panels';
+import { TdHud, layoutRadar, radarHtml } from '../render/panels';
 import { layout } from '../render/layout';
 import type { TdSnapshot } from '../sim/types';
 import { WEAPON_NAME } from '../sim/defs';
@@ -13,7 +13,7 @@ it('counts down the quiet start, then shows the mounted weapon and the radar; co
   document.body.append(hud.root);
   const draw = () => {
     const s = session.sim.snapshot() as TdSnapshot;
-    hud.render(s, layout(820, 1180, 160, true), 820);
+    hud.render(s, layout(820, 1180, 160), 820);
     return s;
   };
   try {
@@ -34,7 +34,7 @@ it('counts down the quiet start, then shows the mounted weapon and the radar; co
     expect(combat.lull).toBe(0);
     expect(strip.querySelector('.td-count')).toBeNull();
     expect(strip.querySelector('.td-brood b')?.textContent).toBe(WEAPON_NAME[combat.weapon]);
-    // portrait: the radar replaces the old next-brood line, one blip per incoming group
+    // portrait: one radar blip per incoming group
     const radar = hud.root.querySelector('.td-next .td-radar.h')!;
     expect(radar).not.toBeNull();
     expect(combat.radar!.blips.length).toBeGreaterThan(0);
@@ -64,7 +64,7 @@ function hudFixture() {
     flow: { stage: 'build', set: 2, sets: 4, leftS: 64 }, radar, suggestedTier: 3,
     brood: { ...initial.brood, countdownS: 0 }, boss: null, banner: null, workshop: null };
   const hud = new TdHud();
-  const draw = (s: TdSnapshot, W = 1180, H = 820, bike = { watts: 195, rpm: 86, hr: 142, elapsedS: 125 }) => hud.render(s, layout(W, H, 0, false), W, null, { bike });
+  const draw = (s: TdSnapshot, W = 1180, H = 820, bike = { watts: 195, rpm: 86, hr: 142, elapsedS: 125 }) => hud.render(s, layout(W, H, 0), W, null, { bike });
   return { snapshot, hud, draw, event: hud.root.querySelector<HTMLElement>('.td-event')! };
 }
 
@@ -85,7 +85,6 @@ it('renders the top status/ride pills and unified 3-bay bottom cockpit with hori
   expect(radar).not.toBeNull();
   expect(radar.querySelectorAll('.td-blip')).toHaveLength(4);
   expect(radar.querySelectorAll('.td-blip.air')).toHaveLength(1);
-  expect(hud.root.querySelector<HTMLElement>('.td-objective')!.hidden).toBe(true);
   expect(hud.root.querySelector<HTMLElement>('.td-event')!.hidden).toBe(true);
   // phone landscape keeps the unified 3-bay cockpit and horizontal radar
   draw({ ...s }, 844, 390);
@@ -117,7 +116,7 @@ it('the radar places blips by arrival and road, sizes them against the recent pe
 it('prioritizes boss phases and sprint windows in the boss bar and transient event banner', () => {
   const { snapshot: s0, draw, event, hud } = hudFixture();
   const s: TdSnapshot = { ...s0, flow: { ...s0.flow!, stage: 'boss' } };
-  const boss: NonNullable<TdSnapshot['boss']> = { id: 1, name: 'Broodmother', phase: 1, phaseCount: 3, color: 'purple', weapon: 'rail', pending: false, countdownS: 0, telegraph: true, exposed: false, windowLeftS: 4, sprintBoost: false, charge: null, shield: 0, hp: 0.8, escapeS: 150 };
+  const boss: NonNullable<TdSnapshot['boss']> = { id: 1, name: 'Broodmother', phase: 1, phaseCount: 3, color: 'purple', weapon: 'rail', pending: false, countdownS: 0, telegraph: true, exposed: false, windowLeftS: 4, charge: null, shield: 0, hp: 0.8, escapeS: 150 };
   draw({ ...s, boss });
   expect(event.hidden).toBe(false);
   expect(event.textContent).toContain('Sprint in 4s');
@@ -152,26 +151,25 @@ it('prioritizes boss phases and sprint windows in the boss bar and transient eve
 });
 
 it('the power ladder lights the selected tier, outlines the called one, places the needle and cues the key toward the call', () => {
-  const { snapshot } = hudFixture();
+  const { snapshot, draw, hud } = hudFixture();
   const power = { ftpW: 200, nowFtp: 0.5, cadence: 80, refRpm: 85, cap: 1.2, rated: [0.45, 0.6, 0.75, 0.9, 1.05] };
-  const el = document.createElement('div');
-  el.innerHTML = tierHtml({ ...snapshot, tier: 2, suggestedTier: 4, tierFtp: 0.6, swapLeft: 0, power });
+  let el: HTMLElement;
+  draw({ ...snapshot, tier: 2, suggestedTier: 4, tierFtp: 0.6, swapLeft: 0, power }); el = hud.root.querySelector<HTMLElement>(".td-bay-power")!;
   expect([...el.querySelectorAll('.td-ladder > span')].map((n) => n.textContent)).toEqual(['I', 'II', 'III', 'IV', 'V']);
   expect(el.querySelector('.td-ladder .on')?.textContent).toBe('II');
   expect(el.querySelector('.td-ladder .call')?.textContent).toBe('IV');
   expect(el.querySelector('[data-step="1"]')!.classList.contains('cue')).toBe(true);
   expect(el.querySelector('[data-step="-1"]')!.classList.contains('cue')).toBe(false);
-  expect(el.querySelector('.td-tier')!.classList.contains('under')).toBe(true);
+  expect(el.dataset.verdict).toBe('under');
   expect(el.querySelector('.td-verdict')?.textContent).toBe('Push +20 W');
-  expect(el.querySelector('.td-tier-foot > span')?.textContent).toBe('100 W');
   // the needle sits inside the lit block when the rider makes the tier's watts
-  el.innerHTML = tierHtml({ ...snapshot, tier: 4, suggestedTier: 4, tierFtp: 0.9, swapLeft: 0, power: { ...power, nowFtp: 0.95 } });
+  draw({ ...snapshot, tier: 4, suggestedTier: 4, tierFtp: 0.9, swapLeft: 0, power: { ...power, nowFtp: 0.95 } }); el = hud.root.querySelector<HTMLElement>(".td-bay-power")!;
   const left = (q: string) => parseFloat((el.querySelector<HTMLElement>(q)!.style.left));
   const block = el.querySelector<HTMLElement>('.td-ladder .on')!;
   expect(left('.td-needle')).toBeGreaterThan(parseFloat(block.style.left));
   expect(el.querySelectorAll('.cue')).toHaveLength(0);
   expect(el.querySelector('.td-verdict')?.textContent).toBe('Full power');
-  el.innerHTML = tierHtml({ ...snapshot, tier: 2, suggestedTier: 2, tierFtp: 0.6, swapLeft: 0, power: { ...power, nowFtp: 0.8 } });
+  draw({ ...snapshot, tier: 2, suggestedTier: 2, tierFtp: 0.6, swapLeft: 0, power: { ...power, nowFtp: 0.8 } }); el = hud.root.querySelector<HTMLElement>(".td-bay-power")!;
   expect(el.querySelector('.td-verdict')?.textContent).toBe('Shift up');
 });
 
@@ -180,48 +178,25 @@ it('lays radar blips out without overlaps when the column has room, keeping arri
   // a peak: 14 groups crowding one road over 90 s, several arriving together
   const blips = Array.from({ length: 14 }, (_, i) => ({ etaS: 20 + (i % 7) * 10 + (i % 3), hp: 150 + 60 * (i % 4), color: (['blue', 'red', 'purple'] as const)[i % 3], lane: 0, n: 3, key: i }));
   const r = { ...snapshot.radar!, roads: 1, scale: 330, blips };
-  const size = { w: 220, h: 110 }, placed = layoutRadar(r, 'v', size);
+  const size = { w: 220, h: 110 }, placed = layoutRadar(r, size);
   expect(placed).toHaveLength(14);
   for (const q of placed) expect(q.p).toBeCloseTo(q.blip.etaS / 90, 5); // time never moves
-  const rad = (k: number) => k * 36 * 0.32;
+  const rad = (k: number) => k * 13 * 0.68;
   for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
     const a = placed[i], b = placed[j];
-    const d = Math.hypot((a.p - b.p) * size.h, (a.x - b.x) * size.w);
+    const d = Math.hypot((a.p - b.p) * size.w, (a.x - b.x) * size.h);
     expect(d, `${i}/${j}`).toBeGreaterThanOrEqual(rad(a.k) + rad(b.k));
   }
   // with two roads every blip stays inside its own column
-  const two = layoutRadar({ ...r, roads: 2, blips: blips.map((b) => ({ ...b, lane: b.key % 2 })) }, 'v', size);
+  const two = layoutRadar({ ...r, roads: 2, blips: blips.map((b) => ({ ...b, lane: b.key % 2 })) }, size);
   for (const q of two) expect(q.blip.lane === 0 ? q.x <= 0.5 : q.x >= 0.5).toBe(true);
   const el = document.createElement('div');
-  el.innerHTML = radarHtml({ ...snapshot, radar: { ...r, blips: [{ etaS: 40, hp: 90, color: 'prism', lane: 0, n: 1, key: 3 }] } }, 'v');
+  el.innerHTML = radarHtml({ ...snapshot, radar: { ...r, blips: [{ etaS: 40, hp: 90, color: 'prism', lane: 0, n: 1, key: 3 }] } });
   expect(el.querySelector('.td-blip')!.classList.contains('prism')).toBe(true);
-});
-
-it('under the ladder: the tier target, what the next tier adds, and the Railgun charge', () => {
-  const { snapshot } = hudFixture();
-  const base: TdSnapshot = { ...snapshot, weapon: 'gatling', tier: 3, tierCount: 5, tierFtp: 0.75, swapLeft: 0,
-    power: { ftpW: 200, nowFtp: 0.6, cadence: 80, refRpm: 85, cap: 1.2, rated: [0.45, 0.6, 0.75, 0.9, 1.05] } };
-  const el = document.createElement('div');
-  el.innerHTML = guideHtml(base);
-  expect(el.querySelector('.td-gain')!.textContent).toBe('150+ W · 85 rpm · IV: +27% damage · splash');
-  el.innerHTML = guideHtml({ ...base, weapon: 'rail', railProgress: 0.62 });
-  expect(el.querySelector('.td-charge')!.textContent).toBe('Charging 62%');
-  el.innerHTML = guideHtml({ ...base, weapon: 'rail', railProgress: 1 });
-  expect(el.querySelector('.td-charge')!.classList.contains('ready')).toBe(true);
-});
-
-it('vertical radar places the far-horizon label above the scope and the in-reach label below it', () => {
-  const { snapshot } = hudFixture();
-  const el = document.createElement('div');
-  el.innerHTML = radarHtml(snapshot, 'v');
-  expect(el.querySelector('.td-radar-axis')?.textContent).toContain('+90s');
-  expect(el.querySelector('.td-radar-axis')?.textContent).not.toContain('in reach');
-  expect(el.querySelector('.td-radar-foot .td-radar-reach')?.textContent).toContain('in reach');
 });
 
 it('warm-up status pill shows WARM-UP without cluttering the playfield with a persistent card', () => {
   const { snapshot, draw, hud } = hudFixture();
   draw({ ...snapshot, flow: { stage: 'warm-up', set: 0, sets: 4, leftS: 30 } });
   expect(hud.root.querySelector('.td-status')?.textContent).toContain('WARM-UP');
-  expect(hud.root.querySelector<HTMLElement>('.td-objective')!.hidden).toBe(true);
 });

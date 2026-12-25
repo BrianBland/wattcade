@@ -12,8 +12,6 @@ export function toScreen(v: FieldView, p: Pt): Pt {
 export function toWorld(v: FieldView, s: Pt): Pt {
   return v.turned ? { x: (s.y - v.y) / v.k, y: FIELD_H - (s.x - v.x) / v.k } : { x: (s.x - v.x) / v.k, y: (s.y - v.y) / v.k };
 }
-/** A world angle (0 = toward the spawn edge, clockwise) as a screen angle (0 = screen up, clockwise). */
-export const face = (v: FieldView, a: number): number => (v.turned ? a + Math.PI / 2 : a);
 /** The field rectangle on screen. */
 export function fieldRect(v: FieldView): { x: number; y: number; w: number; h: number } {
   return v.turned ? { x: v.x, y: v.y, w: FIELD_H * v.k, h: FIELD_W * v.k } : { x: v.x, y: v.y, w: FIELD_W * v.k, h: FIELD_H * v.k };

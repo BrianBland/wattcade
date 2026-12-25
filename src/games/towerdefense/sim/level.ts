@@ -1,8 +1,8 @@
 // A level's map as data (TdLevel) and the geometry the sim and renderer derive from it (TdGeometry).
 // Level 0 is the original serpentine (`road.ts`). Pure: no DOM, no rng.
 import {
-  FLYER_SPAWNS, HIVE_MOUTH, PAD_R, ROAD_HALF_WIDTH, ROAD_PADS, ROAD_PAD_NAMES, ROAD_WAYPOINTS,
-  SHOULDER, SPAWN_Y, TURRET, TURRET_R, splineLine, type Pt,
+  FLYER_SPAWNS, HIVE_MOUTH, ROAD_HALF_WIDTH, ROAD_PADS, ROAD_PAD_NAMES, ROAD_WAYPOINTS,
+  SHOULDER, SPAWN_Y, TURRET, TURRET_R, distanceToLine, splineLine, type Pt,
 } from './road';
 
 export type { Pt } from './road';
@@ -62,9 +62,9 @@ export const NARROW_ROAD = { roadHalfWidth: 4, laneSpread: 1.5, bossRadius: 4, t
 export const narrowed = (level: TdLevel): TdLevel => ({ ...level, ...NARROW_ROAD, id: `${level.id}-narrow` });
 const LANE_SPREAD = 2.25, BOSS_RADIUS = 5.2, BASE_REACH = 8;
 
-/** Build pads beside the road. `s` = road distance of the nearest stretch. */
-export interface Pad { id: number; x: number; y: number; name: string; s: number }
-export type RoadPoint = { x: number; y: number; nx: number; ny: number };
+/** Build pads beside the road. */
+export interface Pad { id: number; x: number; y: number; name: string }
+type RoadPoint = { x: number; y: number; nx: number; ny: number };
 
 /** One walking route: its sampled centre line and the walk along it. */
 export interface Lane {
@@ -74,8 +74,6 @@ export interface Lane {
   length: number;
   /** Point `d` units along the route from the spawn edge, with the unit normal (pointing to the walker's left). */
   at(d: number): RoadPoint;
-  /** Where the route enters the field (its hive mouth). */
-  mouth: Pt;
 }
 
 export interface TdGeometry {
@@ -90,12 +88,8 @@ export interface TdGeometry {
   roadLength: number;
   /** Point `d` units along lane 0 from the spawn edge, with the unit normal (pointing to the walker's left). */
   roadAt(d: number): RoadPoint;
-  /** Road distance of the nearest road point to (x, y). */
-  roadDistanceOf(x: number, y: number): number;
   /** Shortest distance from a point to any route's sampled centre line. */
   distanceToRoad(p: Pt): number;
-  /** The walkable road for drawing (every `step` samples, always ending at the turret). */
-  roadPolyline(step?: number): Pt[];
   routes: number;
   flightLength(route: number): number;
   flightAt(route: number, d: number): RoadPoint;
@@ -120,16 +114,6 @@ export interface TdGeometry {
   padOrder(turned: boolean, band?: number): number[];
 }
 
-/** Shortest distance from a point to a polyline. */
-export function distanceToLine(p: Pt, line: readonly Pt[]): number {
-  let best = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-    best = Math.min(best, Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t));
-  }
-  return best;
-}
 
 const FIELD_H = 112;
 const cache = new WeakMap<TdLevel, TdGeometry>();
@@ -151,7 +135,7 @@ function laneOf(waypoints: readonly Pt[], spawnY: number): Lane {
     const tx = b.x - a.x, ty = b.y - a.y, tl = Math.hypot(tx, ty) || 1;
     return { x: a.x + tx * k, y: a.y + ty * k, nx: ty / tl, ny: -tx / tl };
   };
-  return { line, length: len, at, mouth: waypoints[0] };
+  return { line, length: len, at };
 }
 
 /** The level's derived geometry, built once per level object. */
@@ -161,19 +145,13 @@ export function levelGeometry(level: TdLevel): TdGeometry {
   const base = level.turret;
   const lanes = [level.waypoints, ...(level.lanes ?? [])].map((w) => laneOf(w, level.spawnY));
   const road = lanes[0].line, roads = lanes.map((l) => l.line);
-  const { pts, cum } = walkOf(road, level.spawnY), len = lanes[0].length, roadAt = lanes[0].at;
-  const roadDistanceOf = (x: number, y: number): number => {
-    let best = Infinity, at = 0;
-    for (let i = 0; i < pts.length; i++) { const p = pts[i], d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; at = cum[i]; } }
-    return at;
-  };
   const flightLength = (route: number): number => Math.hypot(base.x - level.flyerSpawns[route].x, base.y - level.flyerSpawns[route].y);
   const flightAt = (route: number, d: number): RoadPoint => {
     const a = level.flyerSpawns[route], fl = flightLength(route), k = Math.max(0, Math.min(1, d / fl));
     const tx = (base.x - a.x) / fl, ty = (base.y - a.y) / fl;
     return { x: a.x + (base.x - a.x) * k, y: a.y + (base.y - a.y) * k, nx: ty, ny: -tx };
   };
-  const pads: Pad[] = level.pads.map((p, id) => ({ id, x: p.x, y: p.y, name: p.name, s: roadDistanceOf(p.x, p.y) }));
+  const pads: Pad[] = level.pads.map((p, id) => ({ id, x: p.x, y: p.y, name: p.name }));
   const basePad = pads.length;
   const padOrder = (turned: boolean, band = 12): number[] => {
     const all = [...pads.map((p) => ({ id: p.id, x: p.x, y: p.y })), { id: basePad, x: base.x, y: base.y }]
@@ -188,9 +166,8 @@ export function levelGeometry(level: TdLevel): TdGeometry {
     return rows.flatMap((r) => r.sort((a, b) => a.cross - b.cross).map((p) => p.id));
   };
   const geo: TdGeometry = {
-    level, road, roads, lanes, roadLength: len, roadAt, roadDistanceOf,
+    level, road, roads, lanes, roadLength: lanes[0].length, roadAt: lanes[0].at,
     distanceToRoad: (p) => Math.min(...roads.map((l) => distanceToLine(p, l))),
-    roadPolyline: (step = 4) => pts.filter((_, i) => i % step === 0 || i === pts.length - 1),
     routes: level.flyerSpawns.length, flightLength, flightAt,
     pads, basePad, base,
     laneSpread: level.laneSpread ?? LANE_SPREAD, bossRadius: level.bossRadius ?? BOSS_RADIUS,
@@ -202,9 +179,6 @@ export function levelGeometry(level: TdLevel): TdGeometry {
   cache.set(level, geo);
   return geo;
 }
-
-/** Pad radius, shared by every level. */
-export { PAD_R };
 
 /** The geometry of a snapshot's level (level 0 for fixtures that predate levels). */
 export const geoOf = (s: { level?: TdLevel }): TdGeometry => levelGeometry(s.level ?? LEVEL_0);

@@ -5,12 +5,12 @@
 import type { SfxName } from '../../../audio/sfx';
 
 /** one-shots that may start in one frame */
-export const MAX_VOICES = 4;
+const MAX_VOICES = 4;
 /** ± fraction of pitch a combat sound varies by */
 export const JITTER = 0.07;
 
 /** how much a sound matters when the frame is crowded (higher plays first); unlisted sounds are 3 */
-export const PRIORITY: Partial<Record<SfxName, number>> = {
+const PRIORITY: Partial<Record<SfxName, number>> = {
   // the rider's own inputs and menus: always
   uiMove: 10, uiSelect: 10, uiBack: 10, deny: 10, swap: 10, go: 10, buy: 10,
   // the big moments

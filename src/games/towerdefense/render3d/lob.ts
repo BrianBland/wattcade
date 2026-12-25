@@ -1,4 +1,4 @@
-// Lobbed munitions for the 3D test page: the turret's Fireball and the Mortar shell.
+// Lobbed munitions: the turret's Fireball and the Mortar shell.
 // Both fly a ballistic arc to a lead point. A shared soft-particle system (one additive and one smoke layer, drawn as
 // point sprites) carries flame, smoke, dust, sparks and embers, so a dozen effects cost two draw calls.
 //   Mortar: a finned shell with a hazard band and a smoke trail; impact flash, light pulse, shock ring, a dust column,
@@ -81,7 +81,6 @@ function colour(kind: number, t: number, age: number): [number, number, number, 
       return [1.5 - k * 0.7 - j * 0.6, 0.42 - k * 0.24 - j * 0.12, 0.05 - k * 0.03, (1 - smooth(0.5, 1, t)) * 0.7];
     }
     case 7: return [1.7, 0.5, 0.07, 1 - t]; // lava flash
-    case 11: return [1.2, 1.5, 3, (1 - t) * 0.6]; // blue-white throat of the jet
     case 10: { // flamethrower jet: a yellow-orange throat cooling to orange and red tongues
       const k = smooth(0, 0.3, t), j = smooth(0.3, 1, t);
       return [2.3 - k * 0.7 - j * 1.1, 1.0 - k * 0.62 - j * 0.32, 0.25 - k * 0.2 - j * 0.04, smooth(0, 0.04, t) * (1 - smooth(0.45, 1, t)) * 0.55];
@@ -126,13 +125,13 @@ interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; 
 interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number; flame: number }
 
 /** a lobbed shot's arc height over flat ground for a throw of `dist`: Lobber flies a + (b - a) k + sin(pi k) apex */
-export const lobApex = (dist: number) => 0.35 + dist * 0.28;
+const lobApex = (dist: number) => 0.35 + dist * 0.28;
 /** the arc's launch elevation (radians) from a to b, so a launcher can point along it */
 export function lobPitch(a: THREE.Vector3, b: THREE.Vector3) { const dist = Math.hypot(b.x - a.x, b.z - a.z); return Math.atan2(b.y - a.y + Math.PI * lobApex(dist), Math.max(1e-3, dist)); }
 export class Lobber {
   private add: Layer; private smoke: Layer; private fire: Layer;
   private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number; cool?: THREE.MeshStandardMaterial }> = [];
-  private decals: Array<{ m: THREE.Mesh; age: number }> = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
+  private decals: THREE.Mesh[] = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
   private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
   private flashT = 0; private R = rng(909); private now = 0;
   /** how big the shells and lava bombs (and their trails) are drawn: the game's far camera wants them larger than the close-up test page */
@@ -166,12 +165,11 @@ export class Lobber {
   /** flames clinging to something for T seconds (target returns null once it's gone) */
   ignite(at: () => THREE.Vector3 | null, radius: number, T: number, lava = false) { this.burns.push({ at, r: radius, t: 0, T, spawn: 0, flame: lava ? 6 : 0 }); }
 
-  /** one step of a flamethrower jet from `from` along `dir`: a blue-white throat at the nozzle, then a fan of fire that
+  /** one step of a flamethrower jet from `from` along `dir`: a fan of fire that
    *  spreads sideways to `cone` radians each way as it slows, swells and rolls upward, shedding embers, with dark smoke
    *  rolling off its far edge */
   jet(from: THREE.Vector3, dir: THREE.Vector3, reach: number, cone = 0.5) {
     const R = this.R, d = dir.clone().normalize(), side = V(-d.z, 0, d.x).normalize();
-    for (let i = 0; i < 0; i++) this.puff(11, from.clone().addScaledVector(d, 0.01 + R() * 0.03), d.clone().multiplyScalar(1.2).addScaledVector(side, (R() - 0.5) * 0.5), 0.03, 0.06, 0.09, 4);
     for (let i = 0; i < 2; i++) {
       const a = (R() * 2 - 1) * cone * (0.3 + 0.7 * R()), dd = d.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
       const v = dd.multiplyScalar(reach * 2.3 * (0.75 + R() * 0.4)).add(V(0, (R() - 0.3) * 0.25, 0));
@@ -184,8 +182,8 @@ export class Lobber {
     const layer = kind === 1 || kind === 2 || kind === 9 ? this.smoke : kind === 10 ? this.fire : this.add;
     layer.add({ p: at.clone(), v, age: 0, life, s0, s1, spin: this.R() * 6.3, spinV: (this.R() - 0.5) * 2, drag, grav, kind });
   }
-  private posAt(s: Shot, t: number, out = new THREE.Vector3()) {
-    const k = t / s.T; out.copy(s.a).lerp(s.b, k); out.y += Math.sin(Math.PI * k) * s.apex; return out;
+  private posAt(s: Shot, t: number) {
+    const k = t / s.T, out = s.a.clone().lerp(s.b, k); out.y += Math.sin(Math.PI * k) * s.apex; return out;
   }
 
   step(dt: number) {
@@ -241,9 +239,8 @@ export class Lobber {
     }
     for (const r of this.rings) { r.age += dt; r.m.scale.setScalar(0.05 + smooth(0, 0.35, r.age) * 0.9); (r.m.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - smooth(0.05, 0.4, r.age)); }
     this.rings = this.rings.filter((r) => { if (r.age > 0.45) { this.scene.remove(r.m); return false; } return true; });
-    for (const d of this.decals) d.age += dt;
     // a long fight leaves a capped number of scorch marks and settled chunks: the oldest go first
-    while (this.decals.length > MAX_DECALS) { const d = this.decals.shift()!; this.scene.remove(d.m); d.m.geometry.dispose(); (d.m.material as THREE.Material).dispose(); }
+    while (this.decals.length > MAX_DECALS) { const d = this.decals.shift()!; this.scene.remove(d); d.geometry.dispose(); (d.material as THREE.Material).dispose(); }
     while (this.rocks.length > MAX_ROCKS || (this.rocks.length && this.rocks[0].age > ROCK_LIFE)) { const r = this.rocks.shift()!; this.scene.remove(r.m); r.m.geometry.dispose(); }
     this.add.step(dt, this.ground); this.smoke.step(dt, this.ground); this.fire.step(dt, this.ground);
   }
@@ -287,7 +284,7 @@ export class Lobber {
   }
   private decal(p: THREE.Vector3, size: number) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0e0b09, roughness: 1, alphaMap: SCORCH, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
-    m.position.set(p.x, this.ground(p.x, p.z) + 0.005, p.z); m.rotation.y = this.R() * 6; m.receiveShadow = true; this.scene.add(m); this.decals.push({ m, age: 0 });
+    m.position.set(p.x, this.ground(p.x, p.z) + 0.005, p.z); m.rotation.y = this.R() * 6; m.receiveShadow = true; this.scene.add(m); this.decals.push(m);
   }
   /** points are sized in world units: convert to pixels for the current camera (perspective: per point's depth) */
   update(camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, heightPx: number) {
@@ -299,7 +296,7 @@ export class Lobber {
   clear() {
     for (const s of this.shots) this.scene.remove(s.mesh); this.shots.length = 0; this.burns.length = 0;
     for (const r of this.rocks) this.scene.remove(r.m); this.rocks.length = 0;
-    for (const d of this.decals) this.scene.remove(d.m); this.decals.length = 0;
+    for (const d of this.decals) this.scene.remove(d); this.decals.length = 0;
     this.add.clear(); this.smoke.clear(); this.fire.clear(); this.fireLight.intensity = 0;
   }
 }

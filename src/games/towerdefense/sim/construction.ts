@@ -5,14 +5,13 @@ import {
 import { LEVEL_0, levelGeometry, type TdGeometry } from './level';
 import type { WaveForecast } from './types';
 
-export interface CrewTower { pad: number; kind: TowerKind; level: number }
+interface CrewTower { pad: number; kind: TowerKind; level: number }
 export interface BuildSuggestion {
-  wave: number; kind: 'build' | 'upgrade' | 'repair'; pad: number; tower?: TowerKind;
-  /** Expected current level; prevents replaying an upgrade against a changed tower. */
-  level: number; targetLevel: number; cost: number; label: string;
+  kind: 'build' | 'upgrade' | 'repair'; pad: number; tower?: TowerKind;
+  targetLevel: number; cost: number;
 }
 export interface ConstructionState {
-  wave: number; brood: Element; counts: WaveForecast; towers: readonly CrewTower[];
+  brood: Element; counts: WaveForecast; towers: readonly CrewTower[];
   scrap: number; costMult: number; baseHp: number; baseMaxHp: number; repairCost: number;
   /** The highest tower level unlocked (default TOWER_MAX_LEVEL). */
   maxLevel?: number;
@@ -45,10 +44,9 @@ export function padCover(geo: TdGeometry): Record<TowerKind, number[]> {
 const NEUTRAL_SHARE = 0.2;
 
 export function suggestBuild(s: ConstructionState): BuildSuggestion | null {
-  const geo = s.geo ?? levelGeometry(LEVEL_0), BASE_PAD = geo.basePad, PAD_COVER = padCover(geo);
-  if (s.baseHp < s.baseMaxHp * 0.4 && s.scrap >= s.repairCost) return {
-    wave: s.wave, kind: 'repair', pad: BASE_PAD, level: 0, targetLevel: 0, cost: s.repairCost, label: 'Repair base',
-  };
+  const geo = s.geo ?? levelGeometry(LEVEL_0), PAD_COVER = padCover(geo);
+  const repair = (): BuildSuggestion => ({ kind: 'repair', pad: geo.basePad, targetLevel: 0, cost: s.repairCost });
+  if (s.baseHp < s.baseMaxHp * 0.4 && s.scrap >= s.repairCost) return repair();
   const candidates: Array<{ suggestion: BuildSuggestion; score: number }> = [];
   const c = s.counts;
   const off = ELEMENTS.filter(e => e !== s.brood);
@@ -93,16 +91,11 @@ export function suggestBuild(s: ConstructionState): BuildSuggestion | null {
       const rankedCost = existing ? cost : towerBuildCost(kind, s.costMult);
       const score = (demand + 0.15) / (1 + coverage) * gain / Math.max(1, rankedCost) * placement;
       candidates.push({ score, suggestion: {
-        wave: s.wave, kind: existing ? 'upgrade' : 'build', pad: p.id, tower: kind,
-        level: existing?.level ?? 0, targetLevel, cost,
-        label: `${existing ? `Upgrade ${TOWERS[kind].name} to Lv ${targetLevel}` : `${TOWERS[kind].name}${targetLevel > 1 ? ` · Lv ${targetLevel}` : ''}`} · ${p.name}`,
-      } });
+        kind: existing ? 'upgrade' : 'build', pad: p.id, tower: kind,
+        targetLevel, cost } });
     }
   }
   candidates.sort((a, b) => b.score - a.score || a.suggestion.pad - b.suggestion.pad);
   if (candidates.length) return candidates[0].suggestion;
-  if (s.baseHp < s.baseMaxHp && s.scrap >= s.repairCost) return {
-    wave: s.wave, kind: 'repair', pad: BASE_PAD, level: 0, targetLevel: 0, cost: s.repairCost, label: 'Repair base',
-  };
-  return null;
+  return s.baseHp < s.baseMaxHp && s.scrap >= s.repairCost ? repair() : null;
 }

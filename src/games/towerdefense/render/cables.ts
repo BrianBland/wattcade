@@ -2,17 +2,15 @@
 // it only along the outside edge of a bridge deck (anchored to its side) or through a culvert. The cables form a tree:
 // each pad's cable branches off the nearest cable already laid, so neighbouring towers share a trunk.
 // Pure and deterministic: a grid search on world units, then simplification and smoothing that keep the clearance.
-import { PAD_R, type Pt } from '../sim/road';
+import { distanceToLine, PAD_R, type Pt } from '../sim/road';
 import { LEVEL_0, levelGeometry, type TdLevel } from '../sim/level';
 import { decks } from './ground/deck';
 
 /** Cables keep this far from the road's centre line (road + shoulder + a margin), and clear of other pads. */
 export const cableRoadClear = (level: TdLevel): number => level.roadHalfWidth + level.shoulder + 1.5;
-/** Level 0's cable clearance. */
-export const CABLE_ROAD_CLEAR = cableRoadClear(LEVEL_0);
 
 /** The outside edges of a bridge deck, where a cable may be clamped to cross the road beneath. */
-export interface DeckSide { line: Pt[]; half: number; under: Pt[]; at: Pt }
+interface DeckSide { line: Pt[]; half: number; under: Pt[]; at: Pt }
 /** What a level's cables route around. */
 interface CableMap { roads: ReadonlyArray<readonly Pt[]>; pads: readonly Pt[]; turret: Pt; turretR: number; clear: number; culverts: readonly Pt[]; sides: DeckSide[]; loose: boolean }
 const PAD_CLEAR = PAD_R + 1.4;
@@ -23,7 +21,7 @@ const cell = (x: number, y: number) => Math.round((y - BOX.y0) / STEP) * W + Mat
 const at = (i: number): Pt => ({ x: BOX.x0 + (i % W) * STEP, y: BOX.y0 + Math.floor(i / W) * STEP });
 
 /** Projection of p onto a polyline: arc length along it, lateral distance, and the line's length. */
-export function project(p: Pt, line: readonly Pt[]): { s: number; d: number; len: number } {
+function project(p: Pt, line: readonly Pt[]): { s: number; d: number; len: number } {
   let best = Infinity, bs = 0, run = 0;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y, seg = Math.hypot(dx, dy), len2 = seg * seg || 1;
@@ -66,7 +64,7 @@ const roadOk = (m: CableMap, p: Pt, roadD: number, slack = 0) =>
 /** `through`: pads whose clearing the cable has to pass under (the tower there hides it); usually none.
  *  `parent`: the pad whose cable this one branches off (null: straight from the turret), at `branch` units along it;
  *  `pts` is the whole run from the turret, and `pts[ownFrom]` (the branch point) on is this cable's own stretch. */
-export interface CableRoute { pad: number; pts: Pt[]; length: number; through: number[]; parent: number | null; branch: number; ownFrom: number; /** had to pass under a bridge deck (no way round, nor along its side) */ underDeck?: boolean }
+interface CableRoute { pad: number; pts: Pt[]; length: number; through: number[]; parent: number | null; branch: number; ownFrom: number; /** had to pass under a bridge deck (no way round, nor along its side) */ underDeck?: boolean }
 
 /** Distance from each grid cell to the road centre line, capped (rasterised from the road samples). */
 function roadDistance(m: CableMap, cap: number): Float32Array {
@@ -82,16 +80,6 @@ function roadDistance(m: CableMap, cap: number): Float32Array {
   return d;
 }
 
-/** Shortest distance from a point to a polyline. */
-export function distanceToLine(p: Pt, line: readonly Pt[]): number {
-  let best = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-    best = Math.min(best, Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t));
-  }
-  return best;
-}
 /** True when every point along the polyline (sampled every ¼ unit) keeps the road clearance, and doesn't touch any
  * other pad's clearing it didn't already pass under (`through`). */
 function clear(m: CableMap, pts: readonly Pt[], pad: number, through: ReadonlySet<number> = new Set()): boolean {
@@ -267,7 +255,7 @@ export function cableRuns(routes: readonly CableRoute[], built: ReadonlySet<numb
 }
 
 /** A culvert's steel cover: centre, the road's heading there (radians) and its size (across × along the road). */
-export interface CulvertPlate { x: number; y: number; angle: number; across: number; along: number }
+interface CulvertPlate { x: number; y: number; angle: number; across: number; along: number }
 /** Where the level's culverts cover the road: across its full width plus the shoulders, aligned with the road. */
 export function culvertPlates(level: TdLevel): CulvertPlate[] {
   const roads = levelGeometry(level).roads, across = (level.roadHalfWidth + level.shoulder) * 2 + 1.5;
@@ -290,9 +278,4 @@ export function along(pts: readonly Pt[], length: number, f: number): Pt {
     d -= seg;
   }
   return pts[pts.length - 1];
-}
-/** Half crank revolutions crossed between two readings (capped): each sends a power pulse down every cable. */
-export function strokeCrossings(previous: number, current: number): number {
-  if (!Number.isFinite(previous) || !Number.isFinite(current) || current < previous) return 0;
-  return Math.min(8, Math.max(0, Math.floor(current * 2) - Math.floor(previous * 2)));
 }

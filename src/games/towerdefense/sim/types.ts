@@ -1,6 +1,5 @@
 // Snapshot view-model shared by the sim, renderer and tests. Plain data only.
 import type { Element, Kind, Matchup, TowerKind, Weapon } from './defs';
-import type { BuildSuggestion } from './construction';
 import type { WaveRole } from './waves';
 import type { TdLevel } from './level';
 import type { LevelSpec } from './campaign';
@@ -15,7 +14,7 @@ export interface EnemyView {
   element: Element; gold: boolean; hp: number; maxHp: number; hurt: number;
   charging: boolean; /** seconds until a prism changes colour, and the colour it changes to */
   shiftIn: number; next: Element | null; progress: number;
-  /** a Bulwark Tyrant's shield plates left (0..1 of their size when raised; 0 = none) */
+  /** the Broodmother's shield plates left (0..1 of their size when raised; 0 = none) */
   shield: number;
   bossPhase: number; telegraph: boolean; exposed: boolean; staggerS: number;
   /** last hit (sim time), its matchup class and the damage dealt that tick: renderer hit feedback */
@@ -38,16 +37,16 @@ export type Fx =
   | { id: number; t0: number; life: number; kind: 'death'; x: number; y: number; color: Element | 'gold'; big: boolean; eid: number; ekind: Kind; fire: boolean; /** body radius (a boss's is scaled) */ r?: number }
   | { id: number; t0: number; life: number; kind: 'text'; x: number; y: number; text: string; color: string }
   | { id: number; t0: number; life: number; kind: 'baseHit'; dmg: number };
-/** A turret fireball in flight (`k` 0 → 1) toward a road point; it bursts with radius `r`. */
-/** `tower`: a Mortar round; `pad` is the tower that fired it (its art's muzzle is the launch point). */
+/** A turret fireball in flight (`k` 0 → 1) toward a road point; it bursts with radius `r`. `tower`: a Mortar round;
+ *  `pad` is the tower that fired it (its art's muzzle is the launch point). */
 export interface ShellView { x0: number; y0: number; x1: number; y1: number; k: number; r: number; tower?: true; pad?: number }
 /** Burning road left by a fireball; `k` = share of its burn time left. */
 export interface BurnView { x: number; y: number; r: number; k: number }
 /** `burstAt`/`burstS`: a Flamethrower's last burst started then and lasts that long (its aim is locked meanwhile). */
 export interface TowerView { pad: number; kind: TowerKind; level: number; angle: number; charge: number; firedAt: number; burstAt?: number; burstS?: number }
-/** `locked`: a tower kind not yet earned with campaign stars (shown, never buildable). */
 /** A tower attribute on an upgrade row: stars now (`from`) and after the upgrade (`to`), out of `max`, and the change in words. */
 export interface RowStat { name: string; from: number; to: number; max: number; change: string }
+/** `locked`: a tower kind not yet earned with campaign stars (shown, never buildable). */
 export interface WorkshopRow { kind: 'build' | 'upgrade' | 'sell' | 'repair'; tower?: TowerKind; label: string; desc: string; cost: number; affordable: boolean; locked?: boolean; stats?: RowStat[] }
 export interface WorkshopView { pad: number; row: number; rows: WorkshopRow[]; idleLeft: number; revision: number }
 /** A ride-select row. `unlocks` shows the star count and the next unlock (A does nothing). */
@@ -70,7 +69,7 @@ export interface GarageView {
   /** On a level's result page: the map Next level (or Retry) starts, so the renderer can ready it. */
   nextMap?: Pick<LevelSpec, 'seed' | 'roadStyle' | 'ground' | 'pads'>;
 }
-export interface Banner { text: string; sub: string; color: string; t0: number; big: boolean }
+export interface Banner { text: string; sub: string; t0: number }
 export type TrainerMode = 'sim' | 'resistance' | 'erg';
 /** A wave's brood: its main colour, the turret weapon it calls for, and that weapon's trainer mode. */
 export interface BroodInfo {
@@ -83,7 +82,7 @@ export interface BroodView extends BroodInfo { countdownS: number; lullS: number
 /** A wave's aliens per colour (gold = boss, prism = shifting); `air` = Gliders among the blue. */
 export type WaveForecast = Record<Element | 'gold' | 'prism', number> & { air: number };
 export interface BossView {
-  /** One boss per colour: it keeps its colour, weapon and trainer mode all fight; `name` e.g. Swarm Tyrant. */
+  /** One boss per colour: it keeps its colour, weapon and trainer mode all fight; `name` e.g. Stormcrown. */
   id: number; name: string; phase: number; phaseCount: number; color: Element; weapon: Weapon;
   /** the next phase is announced and starts after `countdownS` */
   pending: boolean; countdownS: number; telegraph: boolean; exposed: boolean; windowLeftS: number;
@@ -91,16 +90,10 @@ export interface BossView {
   charge: 'warn' | 'on' | null; shield: number;
   /** HP left (0..1; 1 before it spawns) and seconds until it breaks through the base if still alive (the peak's cap) */
   hp: number; escapeS: number;
-  /** Optional hold-Up / touch ERG push, preserving the phase's trainer mode; A stays construction. */
-  sprintBoost: boolean;
 }
 
 /** Where the flow is in its set's curve. */
 export type FlowStage = 'warm-up' | 'build' | 'peak' | 'boss' | 'trough';
-/**
- * The enemy radar: the next `horizonS` seconds as blips by when they come into the turret's reach, across the level's `roads`
- * (plus the air when it has Glider routes); the colour leading the window, and a boss on the field (inS 0) or due.
- */
 /** One radar blip: a spawn group (one road or the air, one colour, spawning within a few seconds of each other). */
 export interface RadarBlip {
   /** seconds until it comes into the turret's reach (0 = in reach now); total HP; `prism` = Stalkers (the HUD cycles them through the colours) */
@@ -108,6 +101,10 @@ export interface RadarBlip {
   /** the road it walks (0-based), -1 = the air (Gliders); `n` aliens in it; `key` = its spawn window (stable jitter) */
   lane: number; n: number; key: number; boss?: boolean;
 }
+/**
+ * The enemy radar: the next `horizonS` seconds as blips by when they come into the turret's reach, across the level's `roads`
+ * (plus the air when it has Glider routes); the colour leading the window, and a boss on the field (inS 0) or due.
+ */
 export interface RadarView {
   horizonS: number; roads: number; air: boolean; blips: RadarBlip[];
   /** a slowly decaying high-water mark of a blip's HP (blips size against it) */ scale: number;
@@ -135,7 +132,6 @@ export interface TdSnapshot {
   brood: BroodView;
   boss: BossView | null; matchup: Matchup;
   baseHp: number; baseMaxHp: number; baseHurt: number;
-  /** read-only: follows `brood.weapon` */
   weapon: Weapon; swapLeft: number; swapS: number;
   /** the turret always aims itself; `lock` = the rider's decaying target lock (k 1 → 0), null when none */
   aimAngle: number; targetId: number; lock: { id: number; k: number } | null;
@@ -147,9 +143,9 @@ export interface TdSnapshot {
    * (the most of a tier's rated output that spinning over it pays) and every tier's rated ftpFraction (index = tier - 1). */
   power: { ftpW: number; nowFtp: number; cadence: number; refRpm: number; cap: number; rated: number[] };
   /** Railgun pulse: 1 when banked, progress toward the next pulse (railMaxCharges is 1). */
-  railCharges: number; railMaxCharges: number; railProgress: number; railCharging: boolean; zHold: number; railDumpHoldS: number;
+  railCharges: number; railMaxCharges: number; railProgress: number; railCharging: boolean;
   /** Flamer lobbing fireballs; `flameRange` = how far it can lob */
-  flaming: boolean; flameRange: number; flamePower: number; /** enemy the rail's targeting laser is burning (0 = none) */ laserId: number;
+  flameRange: number; /** enemy the rail's targeting laser is burning (0 = none) */ laserId: number;
   grid: number; overdrive: boolean; /** dynamo stalled (rider stopped): shields down, leaks hit harder */ stalled: boolean;
   scrap: number;
   /** The pad the D-pad has selected (A opens the build menu there; the base is `basePad`); -1 in a menu or out of a run. */

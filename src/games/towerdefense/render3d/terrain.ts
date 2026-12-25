@@ -12,12 +12,12 @@ import { buildHive } from './hive';
 let GW = 0, GD = 0, GX = 0, GZ = 0;
 /** ground mesh vertices a unit (and texture texels a unit) */
 const GRID_N = 15; let TEX_N = 114;
-/** the map's environment kit (td-3d-zones.ts): its ground, stones and props; the diorama is the outpost */
+/** the map's environment kit (zones.ts): its ground, stones and props; the diorama is the outpost */
 let ZONE: Zone = zoneOf(undefined);
 let GRID: Grid | null = null;
 /** the ground between the roads for a zone with its own pattern (the outpost's is the cracked rock above): its colour,
  *  its height for the bump map, and how much it glows. `plateFade` (0..1) eases Scrapyard deck plates into slag past the map edge. */
-function zoneGround(x: number, z: number, px: number, py: number, n: number, n2: number, rock: RGB, rockH: number, edgeW: number, crack: number, plateFade = 1, lavaFade = 1) {
+function zoneGround(x: number, z: number, n: number, n2: number, rock: RGB, rockH: number, edgeW: number, crack: number, plateFade = 1, lavaFade = 1) {
   const A = hex(ZONE.rockA), B = hex(ZONE.rockB), C = hex(ZONE.crack), ACC = hex(ZONE.accent);
   let lava = 0;
   switch (ZONE.pattern) {
@@ -66,11 +66,10 @@ function zoneGround(x: number, z: number, px: number, py: number, n: number, n2:
       break;
     }
   }
-  void px; void py;
   return { rock, rockH, lava };
 }
 /** Shared biome surface evaluation used by both the playable ground and outer ring so map edges stay seamless. */
-function zoneRockAt(x: number, z: number, px: number, py: number, n: number, n2: number, ROCK_A: RGB, ROCK_B: RGB, CRACK: RGB, MOSS: RGB, plateFade = 1, lavaFade = 1) {
+function zoneRockAt(x: number, z: number, n: number, n2: number, ROCK_A: RGB, ROCK_B: RGB, CRACK: RGB, MOSS: RGB, plateFade = 1, lavaFade = 1) {
   const wx = x * 1.5 + (fbm(x * 2, z * 2, 40) - 0.5) * 0.5, wz = z * 1.5 + (fbm(x * 2, z * 2, 41) - 0.5) * 0.5;
   const W = worley(wx, wz, 50), edgeW = W.f2 - W.f1;
   const crack = smooth(0.07, 0.015, edgeW);
@@ -80,7 +79,7 @@ function zoneRockAt(x: number, z: number, px: number, py: number, n: number, n2:
   if (ZONE.id === 'outpost') rock = mix(rock, MOSS, smooth(0.55, 0.8, fbm(x * 0.35 + 7, z * 0.35, 4)) * 0.55 * smooth(2, 7, x));
   rock = mix(rock, CRACK, clamp(crack * 0.95 + fine, 0, 0.95));
   let rockH = 0.55 + W.id * 0.15 + smooth(0.0, 0.25, edgeW) * 0.25 - crack * 0.5 - fine * 0.3 + n2 * 0.1, lava = 0;
-  if (ZONE.pattern !== 'cracked') ({ rock, rockH, lava } = zoneGround(x, z, px, py, n, n2, rock, rockH, edgeW, crack, plateFade, lavaFade));
+  if (ZONE.pattern !== 'cracked') ({ rock, rockH, lava } = zoneGround(x, z, n, n2, rock, rockH, edgeW, crack, plateFade, lavaFade));
   return { rock, rockH, lava };
 }
 /** Shared hive cave blight (purple-black crust + glowing veins) applied on both inner ground and outer terrain so the map edge never clips it. */
@@ -158,7 +157,7 @@ function buildGround(prepared?: GroundPixels): THREE.Mesh {
   const tex = paint(TW, TH, (px, py) => {
     const x = px * kx + X0, z = py * kz + Z0, d = D(px, py), ad = Math.abs(d);
     const n = fbm(x * 1.6, z * 1.6, 1), n2 = fbm(x * 6, z * 6, 2);
-    let { rock, rockH, lava } = zoneRockAt(x, z, px, py, n, n2, ROCK_A, ROCK_B, CRACK, MOSS);
+    let { rock, rockH, lava } = zoneRockAt(x, z, n, n2, ROCK_A, ROCK_B, CRACK, MOSS);
     // road: packed dirt, wheel ruts, scattered grit and small stones
     const P = worley(x * 9, z * 9, 60), stone = smooth(0.26, 0.14, P.f1) * (P.id > 0.8 ? 1 : 0);
     let dirt = mix(DIRT_A, DIRT_B, smooth(0.25, 0.8, fbm(x * 2.2, z * 2.2, 11)) * 0.7 + n2 * 0.3);
@@ -209,19 +208,19 @@ function buildGround(prepared?: GroundPixels): THREE.Mesh {
   });
   bctx.putImageData(bimg, 0, 0);
   const bump = new THREE.CanvasTexture(bc); bump.anisotropy = 4;
-  let emissive: THREE.Texture | undefined;
-  if (glow) {
-    const ec = textureCanvas(TW, TH); const eg = ec.getContext('2d')!, ei = eg.createImageData(TW, TH);
-    for (let i = 0, j = 0; i < glow.length; i += 3, j += 4) { ei.data[j] = glow[i]; ei.data[j + 1] = glow[i + 1]; ei.data[j + 2] = glow[i + 2]; ei.data[j + 3] = 255; }
-    eg.putImageData(ei, 0, 0); const et = new THREE.CanvasTexture(ec); et.colorSpace = THREE.SRGBColorSpace;
-    emissive = et;
-  }
+  const emissive = glow ? glowTexture(glow, TW, TH) : undefined;
   const m = new THREE.Mesh(geo, groundMaterial(tex, bump, emissive)); m.receiveShadow = true;
   return m;
 }
 
+/** the glow painted beside a ground's colour (RGB bytes), as its emissive map */
+function glowTexture(glow: Uint8Array, w: number, h: number): THREE.Texture {
+  const c = textureCanvas(w, h), g = c.getContext('2d')!, img = g.createImageData(w, h);
+  for (let i = 0, j = 0; i < glow.length; i += 3, j += 4) { img.data[j] = glow[i]; img.data[j + 1] = glow[i + 1]; img.data[j + 2] = glow[i + 2]; img.data[j + 3] = 255; }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 /** the slab's cut edge: rock strata under the battlefield, so it reads as a diorama from tilted cameras */
-function buildSkirt(): THREE.Mesh {
+export function buildSkirt(): THREE.Mesh {
   const strata = paint(512, 128, (x, y) => {
     const w = y / 128 + (fbm(x / 40, 0, 70) - 0.5) * 0.15, band = Math.floor(w * 7);
     const base = mix(hex(ZONE.strataA), hex(ZONE.strataB), h2(band, 0, 71)), k = 0.75 + fbm(x / 9, y / 3, 72) * 0.45;
@@ -245,7 +244,7 @@ function buildSkirt(): THREE.Mesh {
   return m;
 }
 
-/** the dusk haze the land past the play area fades into (also the renderer's clear colour, so the horizon is seamless) */
+/** the renderer's first clear colour (each zone then sets its own haze) */
 export const HAZE = 0x0c0e14;
 /** how far past the play area the land carries on (world units): to the sides, behind and in front */
 const OUTER = 26, BACK = 30, FRONT = 34;
@@ -293,7 +292,7 @@ function buildOuter(): THREE.Group {
     const qx = clamp(x, ex0, ex1), qz = clamp(z, ez0, ez1), out = Math.hypot(x - qx, z - qz);
     const n = fbm(x * 1.6, z * 1.6, 1), n2 = fbm(x * 6, z * 6, 2);
     const hRim = rimHeight(x, z);
-    const { rock, lava } = zoneRockAt(x, z, px, py, n, n2, ROCK_A, ROCK_B, CRACK, MOSS, smooth(8, 1.2, out), smooth(10, 0.5, out) * smooth(0.45, 0.05, hRim));
+    const { rock, lava } = zoneRockAt(x, z, n, n2, ROCK_A, ROCK_B, CRACK, MOSS, smooth(8, 1.2, out), smooth(10, 0.5, out) * smooth(0.45, 0.05, hRim));
     let col = rock;
     // Continue the hive's blight organically past EXTENT onto the outer terrain (2x2 supersampled so thin glowing veins stay smooth)
     if (MAP && CAVE && Math.abs(x - CAVE.x) < 16 && Math.abs(z - CAVE.z) < 16) {
@@ -316,13 +315,7 @@ function buildOuter(): THREE.Group {
   });
   tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
   tile.anisotropy = 4;
-  let outerEmissive: THREE.Texture | undefined;
-  if (glow) {
-    const ec = textureCanvas(TX, TZ), eg = ec.getContext('2d')!, ei = eg.createImageData(TX, TZ);
-    for (let i = 0, j = 0; i < glow.length; i += 3, j += 4) { ei.data[j] = glow[i]; ei.data[j + 1] = glow[i + 1]; ei.data[j + 2] = glow[i + 2]; ei.data[j + 3] = 255; }
-    eg.putImageData(ei, 0, 0);
-    outerEmissive = new THREE.CanvasTexture(ec); outerEmissive.colorSpace = THREE.SRGBColorSpace;
-  }
+  const outerEmissive = glow ? glowTexture(glow, TX, TZ) : undefined;
   const hazeColor = new THREE.Color(ZONE.lighting.haze);
   const outerC = new THREE.Vector2((ex0 + ex1) / 2, (ez0 + ez1) / 2), outerH = new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2), outerR = OUTER * 0.85;
   const mat = new THREE.MeshStandardMaterial({
@@ -531,9 +524,8 @@ function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
 
 export interface Terrain {
   disposeMaterials(): void;
-  ground: THREE.Mesh; skirt: THREE.Mesh; props: THREE.Group;
-  /** the ground without its bump map (what reflection cube cameras see: see PrismLens.reflect) */
-  groundFlat: THREE.MeshStandardMaterial; groundMat: THREE.MeshStandardMaterial;
+  ground: THREE.Mesh; props: THREE.Group;
+  groundMat: THREE.MeshStandardMaterial;
   pebbles: THREE.InstancedMesh | null;
   /** the land past the play area (the game draws it in place of the skirt) */
   outer: THREE.Group;
@@ -563,10 +555,8 @@ export function bakeGroundPixels(): GroundPixels {
 /** Build the scenery for the current map. A prepared surface skips painting it on the UI thread. */
 export function buildTerrain(opts: { pads?: boolean; texelsPerUnit?: number; prepared?: GroundPixels } = {}): Terrain {
   setupGround(opts.texelsPerUnit); MAT = makeMat();
-  const ground = buildGround(opts.prepared), skirt = buildSkirt();
-// the ground's bump map takes screen derivatives, which go to zero (and the normal to NaN) where the Prism's cube camera
-// sees the plane edge-on: it captures the reflections with a bump-free copy
-  const groundMat = ground.material as THREE.MeshStandardMaterial, groundFlat = groundMat.clone(); groundFlat.bumpMap = null;
+  const ground = buildGround(opts.prepared);
+  const groundMat = ground.material as THREE.MeshStandardMaterial;
   const props = new THREE.Group(); let pebbles: THREE.InstancedMesh | null = null;
 {
   const R = rng(7), geos = [1, 2, 3, 4, 5, 6].map((s) => rockGeo(s, 1)), area = (GW * GD) / 216;
@@ -617,7 +607,7 @@ export function buildTerrain(opts: { pads?: boolean; texelsPerUnit?: number; pre
   pebbles = peb; peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
 }
   const outer = buildOuter();
-  const materials = new Set([groundMat, groundFlat, skirt.material as THREE.MeshStandardMaterial,
+  const materials = new Set([groundMat,
     (outer.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial, ...Object.values(MAT)]);
   function disposeMaterials() {
     const textures = new Set<THREE.Texture>();
@@ -627,5 +617,5 @@ export function buildTerrain(opts: { pads?: boolean; texelsPerUnit?: number; pre
     }
     for (const texture of textures) texture.dispose();
   }
-  return { ground, skirt, outer, disposeMaterials, props, groundFlat, groundMat, pebbles, grid: GRID!, groundAt, zone: ZONE };
+  return { ground, outer, disposeMaterials, props, groundMat, pebbles, grid: GRID!, groundAt, zone: ZONE };
 }

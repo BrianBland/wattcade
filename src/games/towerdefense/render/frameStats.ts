@@ -6,13 +6,13 @@
 /** histogram resolution and range: frames slower than the last bucket land in it */
 const BIN_MS = 0.5, BINS = 500;
 /** a frame this slow is a visible stutter at 60 Hz (three missed vsyncs) */
-export const LONG_MS = 50;
+const LONG_MS = 50;
 /** seconds per fps block (thermal fade shows block to block) */
-export const BLOCK_S = 300;
+const BLOCK_S = 300;
 /** gaps longer than this (a background tab, a paused ride) are not frames */
 const GAP_MS = 1000;
 
-export interface FrameReport {
+interface FrameReport {
   frames: number; seconds: number;
   /** frame time percentiles (ms) */
   p50: number; p90: number; p99: number; worst: number;

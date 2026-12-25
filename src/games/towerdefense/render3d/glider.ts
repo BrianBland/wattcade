@@ -1,4 +1,4 @@
-// The Glider (blue brood flyer) for the 3D test page: a lean, menacing alien wyvern in dark iridescent
+// The Glider (blue brood flyer): a lean, menacing alien wyvern in dark iridescent
 // metal armour with a glowing blue core. Built in code:
 //   Head: a short barbed skull with big glowing compound eyes, long spines thrusting forward from the cheekbones, a
 //   hinged jaw over a blue-lit maw, and a crest of barbs, on a long S-curved neck.
@@ -79,21 +79,19 @@ const SHOCK = new THREE.Color(0xbfe8ff);
 
 // ---------- geometry
 /** a curved tapering talon/spine along +Y curling toward +X by `curl` radians (outward winding) */
-function talonGeo(len: number, r0: number, curl: number, flat = 0.75): THREE.BufferGeometry {
-  const g = surface(10, 30, (u, v, out) => {
+function talonGeo(len: number, r0: number, curl: number): THREE.BufferGeometry {
+  return surface(10, 30, (u, v, out) => {
     const a = curl * v, k = Math.abs(curl) < 1e-3 ? 1e-3 : curl, cx = (len * (1 - Math.cos(a))) / k, cy = (len * Math.sin(a)) / k;
     const th = -u * Math.PI * 2, r = r0 * Math.pow(1 - v, 0.8) + 0.0003, c = Math.cos(th) * r;
-    out.set(cx + Math.cos(a) * c, cy - Math.sin(a) * c, Math.sin(th) * r * flat);
+    out.set(cx + Math.cos(a) * c, cy - Math.sin(a) * c, Math.sin(th) * r * 0.75);
   });
-  g.computeVertexNormals(); return g;
 }
 /** a tapered limb segment along +Y */
 function limbGeo(len: number, r0: number, r1: number, bulge = 0): THREE.BufferGeometry {
-  const g = surface(14, 16, (u, t, out) => {
+  return surface(14, 16, (u, t, out) => {
     const th = -u * Math.PI * 2, cap = Math.min(1, Math.sqrt(Math.min(t, 1 - t) / 0.08) * 0.6 + 0.4), r = (r0 + (r1 - r0) * t + bulge * Math.sin(Math.PI * t)) * cap;
     out.set(Math.cos(th) * r, t * len, Math.sin(th) * r * 0.85);
   });
-  g.computeVertexNormals(); return g;
 }
 const kf = (keys: Array<[number, number]>, t: number) => { for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) { const [a, va] = keys[i - 1], [b, vb] = keys[i]; const k = (t - a) / (b - a), s = k * k * (3 - 2 * k); return va + (vb - va) * s; } return keys[keys.length - 1][1]; };
 /** the skull: short, wedge-shaped, with a low crest; local −Z forward, origin at the neck joint */
@@ -101,31 +99,28 @@ const SKULL_L = 0.09;
 const skullW = (t: number) => kf([[0, 0.016], [0.15, 0.024], [0.42, 0.021], [0.72, 0.012], [1, 0.004]], t);
 const skullH = (t: number) => kf([[0, 0.015], [0.2, 0.02], [0.45, 0.016], [0.8, 0.009], [1, 0.003]], t);
 function skullGeo(): THREE.BufferGeometry {
-  const g = surface(36, 36, (u, t, out) => {
+  return surface(36, 36, (u, t, out) => {
     const th = -u * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), w = skullW(t), h = skullH(t), top = s > 0;
     let y = top ? h * Math.pow(s, 0.6) : -0.01 * Math.pow(-s, 0.8) * kf([[0, 0.9], [0.5, 0.8], [1, 0.35]], t);
     if (top) y += 0.003 * Math.exp(-((c / 0.12) ** 2)) * smooth(0.05, 0.3, t);
     out.set(w * c * (top ? 1 : 0.92), y, 0.004 - t * SKULL_L);
   });
-  g.computeVertexNormals(); return g;
 }
 function jawGeo(): THREE.BufferGeometry {
-  const g = surface(24, 24, (u, t, out) => {
+  return surface(24, 24, (u, t, out) => {
     const th = -u * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), w = skullW(0.08 + t * 0.9) * 0.86, h = kf([[0, 0.009], [0.6, 0.007], [1, 0.003]], t);
     out.set(w * c, s > 0 ? h * 0.25 * s : -h * Math.pow(-s, 0.7), -t * SKULL_L * 0.93);
   });
-  g.computeVertexNormals(); return g;
 }
 /** the stinger: a double-edged blade curving down along +Z, broad at the root, tapering to a needle point */
-function stingerGeo(len = 0.1, sweep = 1.25): THREE.BufferGeometry {
-  const R = len / sweep;
-  const g = surface(16, 36, (u, v, out) => {
+function stingerGeo(): THREE.BufferGeometry {
+  const sweep = 1.25, R = 0.1 / sweep;
+  return surface(16, 36, (u, v, out) => {
     const a = sweep * v, cy = -R * (1 - Math.cos(a)), cz = R * Math.sin(a), Ny = Math.cos(a), Nz = Math.sin(a);
     const w = 0.017 * Math.pow(1 - v, 0.75) * (0.75 + 0.25 * smooth(0, 0.2, v)) + 0.0004 + 0.004 * Math.exp(-(((v - 0.12) / 0.08) ** 2));
     const th = -u * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), x = w * c, y = w * 0.42 * Math.sign(s) * Math.pow(Math.abs(s), 1.6);
     out.set(x, cy + Ny * y, cz + Nz * y);
   });
-  g.computeVertexNormals(); return g;
 }
 /** a tube rebuilt every frame along a sampled curve, with an elliptical section (rx across, ry up) */
 class Tube {
@@ -154,7 +149,6 @@ class Tube {
   }
   set(pts: THREE.Vector3[], rx: (t: number) => number, ry: (t: number) => number, up: THREE.Vector3, capA = true, capB = true) {
     const a = this.pos.array as Float32Array, na = this.nrm.array as Float32Array, { n, m, T, N, B } = this; let k = 0;
-    if (pts.length !== n + 1) { const src = pts; pts = []; for (let j = 0; j <= n; j++) pts.push(src[Math.round((j * (src.length - 1)) / n)]); }
     for (let j = 0; j <= n; j++) {
       T.copy(pts[Math.min(n, j + 1)]).sub(pts[Math.max(0, j - 1)]).normalize();
       N.copy(up).addScaledVector(T, -up.dot(T)).normalize(); B.crossVectors(T, N);
@@ -175,9 +169,8 @@ class Tube {
  *  (a Glider's membranes reshape every frame) */
 function vertexNormals(g: THREE.BufferGeometry) {
   const pa = g.attributes.position as THREE.BufferAttribute; let na = g.attributes.normal as THREE.BufferAttribute | undefined;
-  if (!g.index || pa.itemSize !== 3 || (pa as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || pa.normalized) { g.computeVertexNormals(); return; }
   if (!na || na.count !== pa.count) { na = new THREE.BufferAttribute(new Float32Array(pa.count * 3), 3); g.setAttribute('normal', na); }
-  const P = pa.array as Float32Array, N = na.array as Float32Array, I = g.index.array as ArrayLike<number>, n = g.index.count;
+  const P = pa.array as Float32Array, N = na.array as Float32Array, I = g.index!.array as ArrayLike<number>, n = g.index!.count;
   N.fill(0, 0, pa.count * 3);
   for (let i = 0; i < n; i += 3) {
     const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3;
@@ -200,7 +193,6 @@ function crPoint(l: number, t: number, out: THREE.Vector3) {
 const _e0 = new THREE.Vector3(), _e3 = new THREE.Vector3(), _ca = new THREE.Vector3(), _cb = new THREE.Vector3();
 const sampleCurve = (ctrl: THREE.Vector3[], n: number) => {
   const l = ctrl.length;
-  if (l - 1 > 64 || Math.max(12, n * 3) >= LEN.length) { const c = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal'); c.arcLengthDivisions = Math.max(12, n * 3); return c.getSpacedPoints(n); }
   for (let i = 0; i < l - 1; i++) {
     const p0 = i > 0 ? ctrl[i - 1] : _e0.subVectors(ctrl[0], ctrl[1]).add(ctrl[0]), p1 = ctrl[i], p2 = ctrl[i + 1], p3 = i + 2 < l ? ctrl[i + 2] : _e3.subVectors(ctrl[l - 1], ctrl[l - 2]).add(ctrl[l - 1]);
     let dt0 = Math.pow(p0.distanceToSquared(p1), 0.25), dt1 = Math.pow(p1.distanceToSquared(p2), 0.25), dt2 = Math.pow(p2.distanceToSquared(p3), 0.25);
@@ -247,18 +239,14 @@ function bow(A: P2, B: P2, k: number, t: number): P2 {
   const dx = B[0] - A[0], dz = B[1] - A[1], cx = (A[0] + B[0]) / 2 + dz * k, cz = (A[1] + B[1]) / 2 - dx * k, s = 1 - t;
   return [s * s * A[0] + 2 * s * t * cx + t * t * B[0], s * s * A[1] + 2 * s * t * cz + t * t * B[1]];
 }
-/** a wing: where it roots, its size, how far its beat lags the front pair, its fingers (length, angle in the plane),
- *  and where its inner membrane meets the flank (relative to the shoulder) */
-interface WingDef { shoulder: THREE.Vector3; scale: number; phase: number; fingers: Array<{ len: number; a: number }>; attach: P2 }
+/** where a wing roots, and where its inner membrane meets the flank (relative to the shoulder) */
+const SHOULDER = V(0.03, 0.026, -0.045), ATTACH: P2 = [-0.014, 0.17];
 const LH = 0.1, LF = 0.14, AH0 = 0.3, AF0 = -0.6, HUM_BOW = 0.14, FORE_BOW = 0.22, FBOW = [0.2, 0.22, 0.24];
 const FINGERS = [{ len: 0.27, a: 0.42 }, { len: 0.29, a: 0.82 }, { len: 0.25, a: 1.2 }];
-const WINGS: WingDef[] = [
-  { shoulder: V(0.03, 0.026, -0.045), scale: 1, phase: 0, fingers: FINGERS, attach: [-0.014, 0.17] },
-];
 const NU0 = 9, NV0 = 9, NU30 = 12, SAMPLES = 44, CYCLE = 5.6;
 
 interface WingRig {
-  side: number; def: WingDef; root: THREE.Group; hum: Tube; fore: Tube; fing: Tube[];
+  side: number; root: THREE.Group; hum: Tube; fore: Tube; fing: Tube[];
   elbow: THREE.Mesh; wrist: THREE.Mesh; knuck: THREE.Mesh[]; thumb: THREE.Mesh; tips: THREE.Mesh[]; spurs: THREE.Mesh[]; elbowSpur: THREE.Mesh;
   mem: THREE.Mesh; mat: THREE.MeshPhysicalMaterial; tears: THREE.Vector4[]; tearN: { value: number };
   torn: boolean; pos: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3; rest: boolean;
@@ -351,7 +339,7 @@ export class Glider implements Alien {
     }
     // ---- wings: one pair, rooted along the flank from the shoulders back to the tail root
     const knobG = new THREE.SphereGeometry(1, 14, 10);
-    for (const def of WINGS) for (const s of [-1, 1]) {
+    for (const s of [-1, 1]) {
       const root = new THREE.Group(); env.scene.add(root); this.all.push(root);
       const memGeo = new THREE.BufferGeometry(), nVerts = 2 * (this.NU + 1) * (this.NV + 1) + (this.NU3 + 1) * (this.NV + 1);
       memGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nVerts * 3), 3));
@@ -387,14 +375,14 @@ export class Glider implements Alien {
       mat.customProgramCacheKey = () => 'gliderwing4';
       const mem = new THREE.Mesh(memGeo, mat); mem.castShadow = true; mem.receiveShadow = true; mem.frustumCulled = false; mem.renderOrder = 1; root.add(mem);
       const tube = () => { const t = new Tube(this.S, 12, BONE); root.add(t.mesh); return t; };
-      const k = def.scale, knob = (r: number) => { const o = mesh(knobG, BONE, root); o.scale.set(r * k, r * 0.85 * k, r * k); return o; };
+      const knob = (r: number) => { const o = mesh(knobG, BONE, root); o.scale.set(r, r * 0.85, r); return o; };
       this.wings.push({
-        side: s, def, root, hum: tube(), fore: tube(), fing: def.fingers.map(() => tube()),
-        elbow: knob(0.014), wrist: knob(0.012), knuck: def.fingers.map(() => knob(0.0062)),
-        thumb: mesh(talonGeo(0.075 * k, 0.0075 * k, 1.9), CLAW, root),
-        spurs: [0, 1, 2, 3].map((i) => mesh(talonGeo((0.034 - i * 0.005) * k, 0.0038 * k, 1.2), CLAW, root)),
-        elbowSpur: mesh(talonGeo(0.085 * k, 0.0075 * k, 0.6), CLAW, root),
-        tips: def.fingers.map((_, i) => mesh(talonGeo((0.032 - i * 0.004) * k, 0.0032 * k, 0.7), CLAW, root)),
+        side: s, root, hum: tube(), fore: tube(), fing: FINGERS.map(() => tube()),
+        elbow: knob(0.014), wrist: knob(0.012), knuck: FINGERS.map(() => knob(0.0062)),
+        thumb: mesh(talonGeo(0.075, 0.0075, 1.9), CLAW, root),
+        spurs: [0, 1, 2, 3].map((i) => mesh(talonGeo(0.034 - i * 0.005, 0.0038, 1.2), CLAW, root)),
+        elbowSpur: mesh(talonGeo(0.085, 0.0075, 0.6), CLAW, root),
+        tips: FINGERS.map((_, i) => mesh(talonGeo(0.032 - i * 0.004, 0.0032, 0.7), CLAW, root)),
         mem, mat, tears, tearN, torn: false, pos: V(0, 0, 0), vel: V(0, 0, 0), q: new THREE.Quaternion(), spin: V(0, 0, 0), rest: false,
       });
     }
@@ -511,24 +499,23 @@ export class Glider implements Alien {
     const f = 1.35 + climb * 0.9, phi = t * f * Math.PI * 2;
     return { b, c, phi };
   }
-  /** pose for a wing whose beat lags the front pair by `lag` radians */
-  private wingPose(t: number, mode: string, lag: number): WingPose {
+  private wingPose(t: number, mode: string): WingPose {
     if (mode === 'still') return { eS: 0.1, eT: 0.2, fold: 0, sweep: 0, spread: 1, billow: 0.012 };
-    const { b, phi } = this.beat(t), p = phi - lag, psi = p + 0.3 * Math.sin(p); // the downstroke (ψ from π/2 to 3π/2) takes longer than the recovery
+    const { b, phi } = this.beat(t), psi = phi + 0.3 * Math.sin(phi); // the downstroke (ψ from π/2 to 3π/2) takes longer than the recovery
     const up = Math.max(0, Math.cos(psi)) ** 1.3; // cos ψ > 0 while the wing rises
     return {
-      eS: 0.08 + b * (0.62 * Math.sin(psi) + 0.08 * Math.sin(2 * psi)) + (1 - b) * 0.02 * Math.sin(t * 1.3 - lag),
-      eT: 0.16 + b * 0.75 * Math.sin(psi - 0.85) + (1 - b) * 0.03 * Math.sin(t * 1.3 - 0.6 - lag),
+      eS: 0.08 + b * (0.62 * Math.sin(psi) + 0.08 * Math.sin(2 * psi)) + (1 - b) * 0.02 * Math.sin(t * 1.3),
+      eT: 0.16 + b * 0.75 * Math.sin(psi - 0.85) + (1 - b) * 0.03 * Math.sin(t * 1.3 - 0.6),
       fold: b * 0.6 * up, sweep: b * 0.16 * Math.cos(psi), spread: 1 - b * 0.4 * up,
       billow: b * -0.03 * Math.cos(psi) + (1 - b) * 0.016,
     };
   }
-  private wingPoints(side: number, def: WingDef, P: WingPose) {
-    const k = def.scale, a1 = AH0 + P.sweep * 0.5 + P.fold * 0.35, E: P2 = [Math.cos(a1) * LH * k, Math.sin(a1) * LH * k];
-    const a2 = AF0 + P.sweep * 0.4 + P.fold * 1.15, W: P2 = [E[0] + Math.cos(a2) * LF * k, E[1] + Math.sin(a2) * LF * k];
-    const mid = def.fingers[1].a - AF0;
-    const F: P2[] = def.fingers.map((f) => { const a = a2 + mid + (f.a - AF0 - mid) * P.spread - P.fold * 0.75; return [W[0] + Math.cos(a) * f.len * k, W[1] + Math.sin(a) * f.len * k]; });
-    const span = 0.55 * k, bend = P.eT - P.eS, sh = def.shoulder;
+  private wingPoints(side: number, P: WingPose) {
+    const a1 = AH0 + P.sweep * 0.5 + P.fold * 0.35, E: P2 = [Math.cos(a1) * LH, Math.sin(a1) * LH];
+    const a2 = AF0 + P.sweep * 0.4 + P.fold * 1.15, W: P2 = [E[0] + Math.cos(a2) * LF, E[1] + Math.sin(a2) * LF];
+    const mid = FINGERS[1].a - AF0;
+    const F: P2[] = FINGERS.map((f) => { const a = a2 + mid + (f.a - AF0 - mid) * P.spread - P.fold * 0.75; return [W[0] + Math.cos(a) * f.len, W[1] + Math.sin(a) * f.len]; });
+    const span = 0.55, bend = P.eT - P.eS, sh = SHOULDER;
     // elevation rises along the span: the shoulder sets it and the tip lags behind (a wave travelling out the wing)
     const to3i = (x: number, z: number, extra: number, out: THREE.Vector3) => {
       const xx = Math.max(0, x), q = Math.min(1, xx / span), e = P.eS + bend * q * q * (3 - 2 * q), m = (P.eS + e) / 2;
@@ -545,11 +532,11 @@ export class Glider implements Alien {
   /** `twin`: the other wing of the pair, already posed this frame with the same pose: its bones and membrane are
    *  copied across the body's mid-plane instead of worked out again (the shapes are exact mirror images) */
   private poseWing(w: WingRig, P: WingPose, twin?: WingRig) {
-    const def = w.def, k = def.scale, { E, W, F, to3, to3i, put3 } = this.wingPoints(w.side, def, P), S: P2 = [0, 0];
+    const { E, W, F, to3, to3i, put3 } = this.wingPoints(w.side, P), S: P2 = [0, 0];
     const hum = (t: number) => bow(S, E, HUM_BOW, t), fore = (t: number) => bow(E, W, FORE_BOW, t);
     const fing = F.map((f, i) => (t: number) => bow(W, f, FBOW[i], t));
     const up = V(-w.side * Math.sin(P.eS), Math.cos(P.eS), 0);
-    const NS = this.S, bufs = (w.bufs ??= Array.from({ length: 2 + def.fingers.length }, () => Array.from({ length: NS + 1 }, () => new THREE.Vector3())));
+    const NS = this.S, bufs = (w.bufs ??= Array.from({ length: 2 + FINGERS.length }, () => Array.from({ length: NS + 1 }, () => new THREE.Vector3())));
     // each bone's centreline into its own reused points (the tubes copy them out)
     const pts = (c: (t: number) => P2, lift: number, b: number) => { const out = bufs[b]; for (let j = 0; j <= NS; j++) { const p = c(j / NS); to3i(p[0], p[1], lift, out[j]); } return out; };
     const p3 = (p: P2, lift = 0.004) => to3(p[0], p[1], lift);
@@ -558,9 +545,9 @@ export class Glider implements Alien {
     const rib = (t: number, n: number) => { const f = (t * n) % 1; return 1 + 0.2 * f ** 3 * smooth(1, 0.85, f); };
     if (twin) { w.hum.mirror(twin.hum); w.fore.mirror(twin.fore); w.fing.forEach((f, i) => f.mirror(twin.fing[i])); }
     else {
-    w.hum.set(pts(hum, 0.002, 0), (t) => (0.015 - t * 0.004 + 0.005 * Math.sin(Math.PI * Math.min(1, t * 1.6))) * k * rib(t, 7), (t) => (0.012 - t * 0.003) * k * rib(t, 7), up);
-    w.fore.set(pts(fore, 0.004, 1), (t) => (0.0105 - t * 0.003 + knuckle(t, 0.05, 0.003)) * k * rib(t, 10), (t) => (0.0095 - t * 0.0025) * k * rib(t, 10), up);
-    fing.forEach((c, i) => { const r = (t: number) => ((0.0062 - i * 0.0005) * (1 - t * 0.6) + knuckle(t, 0.38, 0.0016) + knuckle(t, 0.7, 0.001)) * k * rib(t, 16); w.fing[i].set(pts(c, 0.004, 2 + i), r, r, up); });
+    w.hum.set(pts(hum, 0.002, 0), (t) => (0.015 - t * 0.004 + 0.005 * Math.sin(Math.PI * Math.min(1, t * 1.6))) * rib(t, 7), (t) => (0.012 - t * 0.003) * rib(t, 7), up);
+    w.fore.set(pts(fore, 0.004, 1), (t) => (0.0105 - t * 0.003 + knuckle(t, 0.05, 0.003)) * rib(t, 10), (t) => (0.0095 - t * 0.0025) * rib(t, 10), up);
+    fing.forEach((c, i) => { const r = (t: number) => ((0.0062 - i * 0.0005) * (1 - t * 0.6) + knuckle(t, 0.38, 0.0016) + knuckle(t, 0.7, 0.001)) * rib(t, 16); w.fing[i].set(pts(c, 0.004, 2 + i), r, r, up); });
     }
     w.elbow.position.copy(p3(E, 0.003)); w.wrist.position.copy(p3(W, 0.005));
     fing.forEach((c, i) => w.knuck[i].position.copy(p3(c(0.38), 0.005)));
@@ -592,11 +579,11 @@ export class Glider implements Alien {
         const u = i / nu, v = j / this.NV, a = A[i], b = B[i], l = Lv[j], r = Rv[j];
         const x = (1 - v) * a[0] + v * b[0] + (1 - u) * l[0] + u * r[0] - ((1 - u) * (1 - v) * p00[0] + u * (1 - v) * p10[0] + (1 - u) * v * p01[0] + u * v * p11[0]);
         const z = (1 - v) * a[1] + v * b[1] + (1 - u) * l[1] + u * r[1] - ((1 - u) * (1 - v) * p00[1] + u * (1 - v) * p10[1] + (1 - u) * v * p01[1] + u * v * p11[1]);
-        put3(arr, n, x, z, P.billow * k * lift * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)); n += 3;
+        put3(arr, n, x, z, P.billow * lift * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)); n += 3;
       }
     };
     for (let f = 0; f < 2; f++) coons(() => W, (u) => scallop(F[f], F[f + 1], W, 0.24, u), fing[f], fing[f + 1], this.NU, 1);
-    const at = def.attach, arm = (u: number): P2 => (u < 0.5 ? fore(1 - u * 2) : hum(1 - (u - 0.5) * 2));
+    const at = ATTACH, arm = (u: number): P2 => (u < 0.5 ? fore(1 - u * 2) : hum(1 - (u - 0.5) * 2));
     const flank = (v: number): P2 => [S[0] + (at[0] - S[0]) * v, S[1] + (at[1] - S[1]) * v];
     coons(arm, (u) => scallop(F[2], at, E, 0.3, u), fing[2], flank, this.NU3, 1.2);
     attr.needsUpdate = true; vertexNormals(w.mem.geometry);
@@ -640,22 +627,18 @@ export class Glider implements Alien {
       const bank = THREE.MathUtils.clamp(-yawRate * 3.2, -0.5, 0.5), pitchBeat = live ? b * 0.05 * Math.sin(psi - 1.2) : 0;
       this.pos.copy(P);
       this.q.setFromEuler(new THREE.Euler(pitchBeat + this.pitch - te * 0.12, yaw, bank + this.roll + (te ? Math.sin(t * 71) * 0.04 * te : 0), 'YXZ'));
-      const pose = (lag: number): WingPose => {
-        const W = this.wingPose(t, mode, lag);
-        return te > 0.05 ? { eS: 0.05 + Math.sin(t * 83 + lag) * 0.03 * te, eT: 0.05, fold: 0, sweep: 0, spread: 1, billow: 0 }
+      const W = this.wingPose(t, mode);
+      const pose: WingPose = te > 0.05 ? { eS: 0.05 + Math.sin(t * 83) * 0.03 * te, eT: 0.05, fold: 0, sweep: 0, spread: 1, billow: 0 }
           : this.flinch > 0 ? { ...W, fold: Math.max(W.fold, this.flinch * 0.6), eS: W.eS + this.flinch * 0.5, eT: W.eT + this.flinch * 0.8 } : W;
-      };
       this.pose(t, pose, mode, te, heave, live ? b : 0, psi, yawRate);
     } else {
       const upY = V(0, 1, 0).applyQuaternion(this.q).y;
       // grounded wings slope down just far enough to lie on the ground, not through it
       const droop = Math.atan2(Math.max(0, this.pos.y - this.env.ground(this.pos.x, this.pos.z) - 0.004), 0.3);
-      const pose = (lag: number): WingPose => {
-        const flap = this.landed ? 0 : Math.sin(this.deadT * 11 - lag) * 0.25;
-        return te > 0.05 ? { eS: 0.05 + this.jolt * 0.5 * Math.sin(t * 47 + lag), eT: 0.05, fold: 0, sweep: 0, spread: 1, billow: 0 }
+      const flap = this.landed ? 0 : Math.sin(this.deadT * 11) * 0.25;
+      const pose: WingPose = te > 0.05 ? { eS: 0.05 + this.jolt * 0.5 * Math.sin(t * 47), eT: 0.05, fold: 0, sweep: 0, spread: 1, billow: 0 }
           : this.landed ? { eS: -droop * Math.sign(upY || 1), eT: -droop * 1.15 * Math.sign(upY || 1), fold: 0.15, sweep: 0.1, spread: 0.85, billow: -0.01 }
           : { eS: 0.35 + flap, eT: 0.6 + flap, fold: 0.35 + flap * 0.4, sweep: 0.2, spread: 0.6, billow: 0.03 };
-      };
       this.pose(t, pose, 'dead', te, 0, 0, 0, 0);
       // once down, lift the carcass by however far its body, tail or head has sunk into the ground
       if (this.landed) { const pen = this.penetration(); if (pen > 0.0005) { this.pos.y += pen; this.lift += pen; this.vel.y = Math.max(0, this.vel.y); this.pose(t, pose, 'dead', te, 0, 0, 0, 0); } }
@@ -673,7 +656,7 @@ export class Glider implements Alien {
     this.head.getWorldPosition(w).multiplyScalar(1 / (this.env.unit ?? 1)); pen = Math.max(pen, this.env.ground(w.x, w.z) - (w.y - 0.02));
     return pen;
   }
-  private pose(t: number, wingPose: (lag: number) => WingPose, mode: string, te: number, heave: number, b: number, psi: number, yawRate: number) {
+  private pose(t: number, P: WingPose, mode: string, te: number, heave: number, b: number, psi: number, yawRate: number) {
     this.body.position.copy(this.pos); this.body.quaternion.copy(this.q); this.body.updateMatrixWorld();
     this.centre.copy(this.pos);
     const live = mode !== 'still' && mode !== 'dead', dead = mode === 'dead', down = dead && this.landed;
@@ -740,13 +723,12 @@ export class Glider implements Alien {
     }
     // ---- wings: attached at the shoulders, or flying free when torn. The two wings of a pair share a pose, so the
     // second is the first mirrored
-    let prev: WingRig | undefined, prevP: WingPose | undefined;
+    let twin: WingRig | undefined;
     for (const w of this.wings) {
       if (w.torn) { w.root.position.copy(w.pos); w.root.quaternion.copy(w.q); this.poseWing(w, { eS: 0.1, eT: 0.2, fold: 0.3 + Math.sin(this.deadT * 11 + w.side) * 0.1 * (w.rest ? 0 : 1), sweep: 0.1, spread: 0.7, billow: 0.02 }); }
       else {
         w.root.position.copy(this.pos); w.root.quaternion.copy(this.q);
-        const P = wingPose(w.def.phase), twin = prev && prev.def === w.def && samePose(prevP!, P) ? prev : undefined;
-        this.poseWing(w, P, twin); prev = w; prevP = P;
+        this.poseWing(w, P, twin); twin = w;
       }
     }
     this.glow.position.copy(this.pos); this.glow.intensity = (this.dead ? 0.3 * (1 - smooth(0, 2, this.deadT)) : 0.6) + this.flash * 0.6 + te * 0.6;
@@ -756,8 +738,6 @@ export class Glider implements Alien {
   setVisible(v: boolean) { for (const o of this.all) o.visible = v; this.glow.visible = v; this.ichor.visible = v; }
 }
 
-/** the two wings of a pair pose alike when their poses match exactly */
-function samePose(a: WingPose, b: WingPose) { return a.eS === b.eS && a.eT === b.eT && a.fold === b.fold && a.sweep === b.sweep && a.spread === b.spread && a.billow === b.billow; }
 /** a membrane mirrored across x = 0, as vertexNormals would leave it: positions (-x, y, z); a face normal's x part
  *  keeps its sign and y, z flip (cross products of mirrored edges), so normals are (nx, -ny, -nz), to the bit */
 function mirrorMembrane(src: THREE.BufferGeometry, dst: THREE.BufferGeometry) {

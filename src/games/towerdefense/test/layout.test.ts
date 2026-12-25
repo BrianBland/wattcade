@@ -11,12 +11,12 @@ const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y <
 
 describe('Dynamo Defense layout vs HUD inset', () => {
   const sizes: Array<[number, number]> = [[1180, 820], [1366, 1024], [1024, 768], [820, 1180], [390, 844], [844, 390], [1920, 1080]];
-  for (const [W, H] of sizes) for (const inset of [0, 90, 160]) for (const hudControls of [false, true]) {
-    it(`${W}x${H} inset ${inset} HUD controls ${hudControls}: nothing foreground under the HUD`, () => {
-      const L = layout(W, H, inset, hudControls);
+  for (const [W, H] of sizes) for (const inset of [0, 90, 160]) {
+    it(`${W}x${H} inset ${inset}: nothing foreground under the HUD`, () => {
+      const L = layout(W, H, inset);
       const limit = H - inset + 0.5;
       const field = fieldRect(L.field);
-      for (const [name, b] of Object.entries({ field, area: L.area, status: L.status, ride: L.ride, current: L.current, bossBar: L.bossBar, workshop: L.workshop, garage: L.garage, brood: L.brood, ...(L.objective ? { objective: L.objective } : {}), ...(!hudControls ? { construct: L.dock.construct, workshopButton: L.dock.workshop, ...Object.fromEntries(L.dock.actions.map((b, i) => [`action${i}`, b])) } : {}) })) {
+      for (const [name, b] of Object.entries({ field, area: L.area, status: L.status, ride: L.ride, current: L.current, bossBar: L.bossBar, garage: L.garage, brood: L.brood })) {
         expect(bottom(b), name).toBeLessThanOrEqual(limit);
         expect(b.y, name).toBeGreaterThanOrEqual(0);
         expect(b.x, name).toBeGreaterThanOrEqual(0);
@@ -24,7 +24,6 @@ describe('Dynamo Defense layout vs HUD inset', () => {
       }
       expect(bottom(field), 'field, turret apron included, above bottom cockpit').toBeLessThanOrEqual(L.current.y + 0.5);
       expect(L.banner.y).toBeLessThan(limit);
-      for (const a of hudControls ? [] : L.dock.actions) { expect(a.h).toBeGreaterThanOrEqual(44); expect(overlaps(field, a)).toBe(false); }
       for (const p of [{ x: 0, y: 0 }, { x: W, y: H }, { x: W / 2, y: H / 2 }]) {
         for (const count of [2, 3, 4]) {
           for (const detail of [false, true]) {
@@ -42,7 +41,7 @@ describe('Dynamo Defense layout vs HUD inset', () => {
         }
       }
       expect(L.brood.y + L.brood.h, 'announcement above bottom cockpit').toBeLessThanOrEqual(L.current.y);
-      for (const b of [L.status, L.ride, L.current, ...(L.objective ? [L.objective] : []), ...(!hudControls ? [L.dock.construct, ...L.dock.actions] : [])]) {
+      for (const b of [L.status, L.ride, L.current]) {
         expect(overlaps(field, b), 'map does not overlap HUD').toBe(false);
         expect(overlaps(L.brood, b), 'announcement does not overlap HUD').toBe(false);
       }
@@ -55,9 +54,8 @@ describe('Dynamo Defense layout vs HUD inset', () => {
     });
   }
   it('landscape iPad uses full-width play area between floating top pills and centered unified cockpit', () => {
-    const L = layout(1180, 820, 0, false);
-    expect(L.wide && L.column && L.field.turned).toBe(true);
-    expect(L.objective).toBeNull();
+    const L = layout(1180, 820, 0);
+    expect(L.column && L.field.turned).toBe(true);
     expect(L.status.y).toBe(L.ride.y);
     expect(L.status.h).toBe(L.ride.h);
     expect(L.ride.x + L.ride.w).toBeLessThanOrEqual(1180 - 75); // clears 55px minimal-chrome corner Menu button + gap
@@ -68,13 +66,13 @@ describe('Dynamo Defense layout vs HUD inset', () => {
     expect(L.field.k).toBeGreaterThan(7.5); // full-width battlefield without sidebar squeeze
     expect(L.bossBar.y).toBe(L.status.y); // nestled cleanly between status and ride pills
     // portrait iPad keeps unified cockpit in a single horizontal bar and un-turns the field
-    const P = layout(820, 1180, 0, false);
+    const P = layout(820, 1180, 0);
     expect(P.field.turned).toBe(false);
     expect(P.column).toBe(true);
     expect(P.field.y + (BASE_Y + TURRET_R) * P.field.k).toBeCloseTo(fieldRect(P.field).y + fieldRect(P.field).h);
     expect(BASE_X).toBe(40);
     // narrow phone portrait stacks the cockpit into two rows
-    const phone = layout(390, 844, 0, false);
+    const phone = layout(390, 844, 0);
     expect(phone.column).toBe(false);
     expect(phone.current.h).toBeGreaterThanOrEqual(116);
     // workshop popover clears the centered pad so the rider can inspect the pad and its range ring
@@ -84,7 +82,7 @@ describe('Dynamo Defense layout vs HUD inset', () => {
   });
   it('centers the bottom cockpit above UH and places top pills across tablet landscape sizes', () => {
     for (const [W, H] of [[1180, 820], [1366, 1024], [1024, 768]]) for (const inset of [0, 90, 160]) {
-      const L = layout(W, H, inset, false);
+      const L = layout(W, H, inset);
       expect(L.status.y).toBe(L.ride.y);
       expect(bottom(L.current)).toBeLessThan(L.UH);
       expect(bottom(fieldRect(L.field))).toBeLessThanOrEqual(L.current.y);
@@ -93,21 +91,20 @@ describe('Dynamo Defense layout vs HUD inset', () => {
     }
   });
   it('uses the empty strip above a compact HUD without changing legacy inset layout', () => {
-    const legacy = layout(820, 1180, 188, true);
+    const legacy = layout(820, 1180, 188);
     const inset: Insets = { top: 0, right: 0, left: 0, bottom: 188, occlusions: [{ x: 8, y: 1075, w: 804, h: 101 }] };
-    const shaped = layout(820, 1180, inset, true);
+    const shaped = layout(820, 1180, inset);
     expect(shaped.UH - legacy.UH).toBe(83);
     expect(shaped.field.k).toBeGreaterThan(legacy.field.k);
     expect(fieldClearsHud(shaped.field, inset.occlusions!)).toBe(true);
-    expect(layout(820, 1180, { ...inset, occlusions: undefined }, true)).toEqual(legacy);
+    expect(layout(820, 1180, { ...inset, occlusions: undefined })).toEqual(legacy);
   });
   it('uses short compact chrome on phone landscape while keeping the turned road clear', () => {
-    const L = layout(844, 390, 0, false);
+    const L = layout(844, 390, 0);
     expect(L.column).toBe(true);
     expect(L.short).toBe(true);
-    expect(L.objective).toBeNull();
     expect(L.field.k).toBeGreaterThan(2.9);
-    const minimum = layout(844, 390, 150, false);
+    const minimum = layout(844, 390, 150);
     expect(minimum.column).toBe(true);
     expect(bottom(minimum.current)).toBeLessThan(minimum.UH);
   });
@@ -117,10 +114,10 @@ describe('Dynamo Defense layout vs HUD inset', () => {
       { x: 4, y: H - h, w: side, h }, { x: side + 10, y: H - h + 75, w: W - 2 * side - 20, h: h - 79 },
       { x: W - side - 4, y: H - h, w: side, h },
     ] };
-    const L = layout(W, H, inset, true);
-    expect(L.field.k).toBeGreaterThanOrEqual(layout(W, H, h, true).field.k);
+    const L = layout(W, H, inset);
+    expect(L.field.k).toBeGreaterThanOrEqual(layout(W, H, h).field.k);
     expect(fieldClearsHud(L.field, inset.occlusions!)).toBe(true);
-    for (const b of [L.status, L.ride, L.current, L.garage, L.workshop, L.brood]) {
+    for (const b of [L.status, L.ride, L.current, L.garage, L.brood]) {
       expect(inset.occlusions!.some(hood => overlaps(b, hood))).toBe(false);
     }
   });
@@ -129,7 +126,7 @@ describe('Dynamo Defense layout vs HUD inset', () => {
 describe('Dynamo Defense boss name card', () => {
   const sizes: Array<[number, number]> = [[1180, 820], [1366, 1024], [1024, 768], [820, 1180], [390, 844], [844, 390], [1920, 1080]];
   for (const [W, H] of sizes) for (const inset of [0, 90]) it(`${W}x${H} inset ${inset}: card stays over the play area, clear of top pills and bottom cockpit`, () => {
-    const L = layout(W, H, inset, true);
+    const L = layout(W, H, inset);
     for (const [titleW, subW] of [[300, 200], [900, 700], [2000, 1200]]) {
       const c = bossCard(L, titleW, subW);
       const half = Math.max(titleW, subW) * BOSS_CARD_SLAM * c.fit / 2;
@@ -148,13 +145,13 @@ describe('Dynamo Defense layout while the build menu changes the HUD', () => {
   const play: Insets = { top: 0, right: 0, left: 0, bottom: 230, occlusions: [band, { x: 600, y: 950, w: 212, h: 120 }] };
   const menu: Insets = { top: 0, right: 0, left: 0, bottom: 105, occlusions: [band] };
   it('a fresh layout for the menu HUD would move the field, so the renderer keeps the in-play one', () => {
-    const inPlay = layout(W, H, play, true), forMenu = layout(W, H, menu, true);
+    const inPlay = layout(W, H, play), forMenu = layout(W, H, menu);
     expect(forMenu.field).not.toEqual(inPlay.field);
     expect(layoutStillFits(inPlay, W, H, menu)).toBe(true);
     expect(fieldClearsHud(inPlay.field, menu.occlusions!)).toBe(true);
   });
   it('a taller HUD or one over the combat sprites re-lays the field', () => {
-    const inPlay = layout(W, H, menu, true);
+    const inPlay = layout(W, H, menu);
     expect(layoutStillFits(inPlay, W, H, play)).toBe(false);
     expect(layoutStillFits(inPlay, W, H, 300)).toBe(false);
     const c = fieldRect(inPlay.field);

@@ -30,7 +30,7 @@ export interface LevelSpec {
  * Rough minutes per segment of the flow (segmentS 120 s, troughS 100 s; a boss peak lasts until its boss dies,
  * capped at bossPeakMaxS). Sizes the segment lists so a level runs close to its minutes.
  */
-export const WAVE_MIN = { work: 2, boss: 2.75, easy: 1.75 } as const;
+const WAVE_MIN = { work: 2, boss: 2.75, easy: 1.75 } as const;
 export interface LevelWave { role: WaveRole; warmup?: boolean; set: number; pos: number; of: number }
 
 /** Bosses for a level length: 0–1 at 15 min, 1 at 20–25, 2 at 30–40, 3 at 60 (the seed picks within a band). */

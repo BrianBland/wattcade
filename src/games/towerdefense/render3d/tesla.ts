@@ -1,4 +1,4 @@
-// The Tesla tower (levels 1-5) for the 3D test page, built in code, in Dynamo's Tesla colours (dark steel, copper, electric blue):
+// The Tesla tower (levels 1-5), built in code, in Dynamo's Tesla colours (dark steel, copper, electric blue):
 //   riveted tread-plate plinth with pipe stubs, glowing vents, feed cables, gauge, warning lamp and a live spark gap;
 //   a flat spiral primary coil on comb insulators around a ceramic stack; a wound secondary with blue-lit bands;
 //   a blue plasma globe with arcs crawling over it and a corona ring. L2 adds two capacitors with their own discharges,
@@ -6,6 +6,7 @@
 // Lightning is a branching, tapered bolt with a white-hot core, a blue sheath, an afterimage and end flares.
 import * as THREE from './three';
 import { RoundedBoxGeometry } from './three';
+import { mesh } from './kit';
 import { V, fbm, h2, hex, paint } from './util';
 import { GOLD, Levels, armour, masterwork } from './levels';
 
@@ -42,15 +43,13 @@ export const M = {
   lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.6, 0.3) }),
   blueLit: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 1.1, 2.6) }),
   vent: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.08, 0.45, 1.3) }),
-  blueSteel: (() => { const m = metal(0x2a3346, 46, 0.3, 0.85, 0.2); return m; })(),
+  blueSteel: metal(0x2a3346, 46, 0.3, 0.85, 0.2),
   // a thin tinted shell (not transmission, so the plasma inside still draws through it)
   globe: new THREE.MeshPhysicalMaterial({ color: 0x0c2a66, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.38, depthWrite: false, envMapIntensity: 1.6 }),
   globeFill: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.0, 0.22, 0.75), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
   insul: new THREE.MeshPhysicalMaterial({ color: 0x1b1b1d, roughness: 0.3, clearcoat: 0.8 }),
 };
-export const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Mesh => {
-  const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o;
-};
+export { mesh };
 /** lathe from (radius, height) pairs */
 export const lathe = (pts: Array<[number, number]>, seg = 40) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
 /** chamfered regular polygon slab (prism) of radius r, height h */
@@ -99,7 +98,7 @@ function taperTube(pts: THREE.Vector3[], w0: number, w1: number, radial: number,
 /** jagged path a→b by midpoint displacement: big kinks first, finer jitter at each level */
 function jagged(a: THREE.Vector3, b: THREE.Vector3, R: () => number, amp: number, depth: number, arch = 0): THREE.Vector3[] {
   let pts = [a.clone(), b.clone()];
-  const dir = b.clone().sub(a), len = dir.length(); dir.normalize();
+  const dir = b.clone().sub(a).normalize();
   let k = amp;
   for (let d = 0; d < depth; d++) {
     const next: THREE.Vector3[] = [pts[0]];
@@ -111,11 +110,10 @@ function jagged(a: THREE.Vector3, b: THREE.Vector3, R: () => number, amp: number
     pts = next; k *= 0.55;
   }
   if (arch) pts.forEach((p, i) => { p.y += Math.sin((i / (pts.length - 1)) * Math.PI) * arch; });
-  void len; return pts;
+  return pts;
 }
 const boltMat = (r: number, g: number, b: number, opacity: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: true });
 
-/** a branching lightning bolt: a white-hot core, a saturated blue sheath, a fading afterimage of the last strike, and flares at both ends */
 /** gauge cover glass: thin enough that plain transparency reads the same as refraction, and it keeps the Tesla out of
  *  the renderer's extra transmission pass (a second full-scene render for a 3 cm lens) */
 const GAUGE_GLASS = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.12, depthWrite: false });
@@ -125,7 +123,7 @@ const EMPTY: Strike = { p: new Float32Array(0), i: new Uint32Array(0) };
 /** every bolt of one tower drawn as three meshes (cores, sheaths, afterimages) instead of three per bolt: each bolt
  *  keeps its last strike as plain arrays and `flush()` packs the shown ones into shared buffers. Additive blending makes
  *  a vertex colour the same as an opacity, so each strike keeps its own brightness */
-export class BoltSet {
+class BoltSet {
   private bolts: Bolt[] = [];
   private layers: Array<{ mesh: THREE.Mesh; cap: number; icap: number }>;
   constructor(private root: THREE.Object3D) {
@@ -162,6 +160,7 @@ export class BoltSet {
   }
 }
 
+/** a branching lightning bolt: a white-hot core, a saturated blue sheath, a fading afterimage of the last strike, and flares at both ends */
 export class Bolt {
   readonly group = new THREE.Group();
   private coreM?: THREE.Mesh; private haloM?: THREE.Mesh; private ghostM?: THREE.Mesh;
@@ -236,13 +235,41 @@ class Spiral extends THREE.Curve<THREE.Vector3> {
   getPoint(t: number, out = new THREE.Vector3()) { const a = t * this.turns * Math.PI * 2, r = this.r0 + (this.r1 - this.r0) * t; return out.set(Math.cos(a) * r, this.y, Math.sin(a) * r); }
 }
 
+const gaugeFace = paint(64, 64, (x, y) => { const dx = x - 32, dy = y - 32, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); const tick = d > 22 && d < 28 && Math.abs(((a / (Math.PI / 8)) % 1 + 1) % 1 - 0.5) > 0.42 ? 1 : 0; const red = d > 22 && d < 28 && a > 0.3 && a < 1.2 ? 1 : 0; return red ? [200, 40, 30] : tick ? [40, 34, 28] : [236, 226, 204]; });
+/** a small round gauge facing +Z, with a needle the caller can turn */
+export function gauge(parent: THREE.Object3D, r: number): THREE.Object3D {
+  const g = new THREE.Group(); parent.add(g);
+  mesh(new THREE.CylinderGeometry(r, r, r * 0.5, 24), M.brass, g).rotation.x = Math.PI / 2;
+  const f = mesh(new THREE.CircleGeometry(r * 0.82, 24), new THREE.MeshStandardMaterial({ map: gaugeFace, roughness: 0.4 }), g, 0, 0, r * 0.26); f.castShadow = false;
+  const needle = new THREE.Group(); needle.position.z = r * 0.3; g.add(needle);
+  mesh(new THREE.BoxGeometry(r * 0.08, r * 0.7, r * 0.05), new THREE.MeshBasicMaterial({ color: 0x8a1a10 }), needle, 0, r * 0.3, 0);
+  g.userData.needle = needle; return g;
+}
+/** the shared base: dark footing, tread-plate octagon, brass band and rivets, vents lit in the tower's colour, pipe stubs */
+export function plinth(r: THREE.Object3D, vent: THREE.Material) {
+  mesh(chamferPoly(8, 0.52, 0.06, 0.012), M.dark, r);
+  mesh(chamferPoly(8, 0.48, 0.08, 0.014), M.plate, r, 0, 0.05, 0);
+  mesh(new THREE.TorusGeometry(0.46, 0.008, 6, 8), M.brass, r, 0, 0.125, 0).rotation.set(Math.PI / 2, 0, Math.PI / 8);
+  ring(r, new THREE.SphereGeometry(0.011, 8, 6), M.brass, 0.445, 0.13, 32, Math.PI / 32);
+  const slit = new THREE.BoxGeometry(0.05, 0.007, 0.006);
+  for (let i = 0; i < 8; i++) {
+    if (i % 4 === 0) continue;
+    const a = (i / 8) * Math.PI * 2, ap = 0.48 * Math.cos(Math.PI / 8) - 0.012;
+    for (let k = 0; k < 3; k++) { const v = mesh(slit, vent, r, Math.cos(a) * ap, 0.072 + k * 0.016, Math.sin(a) * ap); v.rotation.y = -a - Math.PI / 2; v.castShadow = false; }
+  }
+  for (const s of [-1, 1]) {
+    const g = new THREE.Group(); g.position.set(s * 0.47, 0.08, 0); r.add(g);
+    mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 18), M.copper, g).rotation.z = Math.PI / 2;
+    for (const x of [-0.04, 0.05]) mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.014, 18), M.brass, g, x * s, 0, 0).rotation.z = Math.PI / 2;
+  }
+}
+
 // ---------- the tower ----------
 export class TeslaTower {
   readonly root = new THREE.Group();
   private bolts = new BoltSet(this.root);
   readonly light = new THREE.PointLight(0x3a9cff, 2.5, 4.5, 1.6);
-  /** world-space orb centre (where shots leave from) */
-  /** world-space orb centre now (it rises off the coil at L5) */
+  /** world-space orb centre now, where shots leave from (it rises off the coil at L5) */
   get orbAt() { this.root.updateMatrixWorld(true); return this.root.localToWorld(this.orbC.clone()); }
   private orbC = V(0, 0.9, 0); private globeG = new THREE.Group();
   private tendrils: Bolt[] = []; private crawl: Bolt[] = []; private arcs: Bolt[] = []; private podArcs: Bolt[] = []; private gapArc: Bolt;
@@ -254,25 +281,8 @@ export class TeslaTower {
 
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
-    // ---- plinth: chamfered tread-plate octagon on a dark footing, brass edge band, rivets
-    mesh(chamferPoly(8, 0.52, 0.06, 0.012), M.dark, r);
-    mesh(chamferPoly(8, 0.48, 0.08, 0.014), M.plate, r, 0, 0.05, 0);
-    mesh(new THREE.TorusGeometry(0.46, 0.008, 6, 8), M.brass, r, 0, 0.125, 0).rotation.set(Math.PI / 2, 0, Math.PI / 8);
-    ring(r, new THREE.SphereGeometry(0.011, 8, 6), M.brass, 0.445, 0.13, 32, Math.PI / 32);
-    // glowing vent slits on each face of the plinth, three per face
-    const slit = new THREE.BoxGeometry(0.05, 0.007, 0.006);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2, ap = 0.48 * Math.cos(Math.PI / 8) - 0.012;
-      if (i % 4 === 0) continue; // the pipe stubs sit on the side faces
-      for (let k = 0; k < 3; k++) { const v = mesh(slit, M.vent, r, Math.cos(a) * ap, 0.072 + k * 0.016, Math.sin(a) * ap); v.rotation.y = -a - Math.PI / 2; v.castShadow = false; }
-    }
-    // pipe stubs on the sides, as on the 2D pad
-    for (const s of [-1, 1]) {
-      const g = new THREE.Group(); g.position.set(s * 0.47, 0.08, 0); r.add(g);
-      mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 18), M.copper, g).rotation.z = Math.PI / 2;
-      for (const x of [-0.04, 0.05]) mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.014, 18), M.brass, g, x * s, 0, 0).rotation.z = Math.PI / 2;
-      ring(g, new THREE.SphereGeometry(0.005, 6, 4), M.steel, 0.036, 0, 6).rotation.z = Math.PI / 2;
-    }
+    plinth(r, M.vent);
+    for (const s of [-1, 1]) { const o = ring(r, new THREE.SphereGeometry(0.005, 6, 4), M.steel, 0.036, 0, 6); o.position.set(s * 0.47, 0.08, 0); o.rotation.z = Math.PI / 2; } // rivets round the pipe stubs
     // back buttresses with bolt heads
     for (const a of [Math.PI * 1.25, Math.PI * 1.75]) {
       const g = new THREE.Group(); g.position.set(Math.cos(a) * 0.36, 0.13, Math.sin(a) * 0.36); g.rotation.y = -a; r.add(g);
@@ -289,13 +299,8 @@ export class TeslaTower {
       mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.04, 14), M.brass, r, s * 0.08, 0.175, 0.265).rotation.x = 1.1;
     }
     // pressure gauge on the front of the tier
-    const gauge = new THREE.Group(); gauge.position.set(0.0, 0.165, 0.3); gauge.rotation.x = -0.25; r.add(gauge);
-    mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 24), M.brass, gauge).rotation.x = Math.PI / 2;
-    const face = paint(64, 64, (x, y) => { const dx = x - 32, dy = y - 32, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); const tick = d > 22 && d < 28 && Math.abs(((a / (Math.PI / 8)) % 1 + 1) % 1 - 0.5) > 0.42 ? 1 : 0; const red = d > 22 && d < 28 && a > 0.3 && a < 1.2 ? 1 : 0; return red ? [200, 40, 30] : tick ? [40, 34, 28] : [236, 226, 204]; });
-    const fm = mesh(new THREE.CircleGeometry(0.033, 24), new THREE.MeshStandardMaterial({ map: face, roughness: 0.4 }), gauge, 0, 0, 0.011); fm.castShadow = false;
-    this.needle = new THREE.Group(); this.needle.position.z = 0.013; gauge.add(this.needle);
-    mesh(new THREE.BoxGeometry(0.003, 0.027, 0.002), new THREE.MeshBasicMaterial({ color: 0x8a1a10 }), this.needle, 0, 0.012, 0);
-    mesh(new THREE.SphereGeometry(0.031, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), GAUGE_GLASS, gauge, 0, 0, 0.011).rotation.x = Math.PI / 2;
+    const dial = gauge(r, 0.04); dial.position.set(0, 0.165, 0.3); dial.rotation.x = -0.25; this.needle = dial.userData.needle;
+    mesh(new THREE.SphereGeometry(0.031, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), GAUGE_GLASS, dial, 0, 0, 0.011).rotation.x = Math.PI / 2;
     // front corners: an amber warning lamp in a cage, and a spark gap between two brass balls
     const lampAt = V(Math.cos(Math.PI / 4) * 0.37, 0.13, Math.sin(Math.PI / 4) * 0.37);
     mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.025, 16), M.dark, r, lampAt.x, lampAt.y + 0.012, lampAt.z);
@@ -412,7 +417,6 @@ export class TeslaTower {
     // the globe when it fires
     const L5 = this.lv.at(r, 5);
     this.inlay = masterwork(L5, new THREE.Color(0.3, 1.2, 3));
-    const top = TeslaTower.ORB.y + TeslaTower.LIFT;
     for (const a of [Math.PI / 2, Math.PI * 7 / 6, Math.PI * 11 / 6]) {
       const c = V(Math.cos(a), 0, Math.sin(a)), g = new THREE.Group(); g.position.set(c.x * 0.38, 0.13, c.z * 0.38); L5.add(g);
       mesh(lathe([[0, 0], [0.058, 0], [0.062, 0.012], [0.046, 0.03], [0, 0.03]], 24), M.blueSteel, g);
@@ -429,13 +433,12 @@ export class TeslaTower {
       this.pylonTips.push(V(c.x * 0.38 + tipL.x, 0.13 + tipL.y, c.z * 0.38 + tipL.z));
       for (let k = 0; k < 2; k++) { const b = new Bolt(0.0035, 0.06, this.bolts); this.tethers.push(b); L5.add(b.group); }
     }
-    this.column = new Bolt(0.005, 0.07, this.bolts); L5.add(this.column.group); void top;
+    this.column = new Bolt(0.005, 0.07, this.bolts); L5.add(this.column.group);
     this.lv.set(3);
     for (let i = 0; i < 4; i++) { const b = new Bolt(0.0045, 0.07, this.bolts); this.arcs.push(b); r.add(b.group); }
     this.light.position.set(0, 1.2, 0); r.add(this.light);
   }
 
-  get level() { return this.lv.level; }
   setLevel(l: number) {
     this.lv.set(l); this.orS = [0.72, 0.82, 0.92, 1, 1.05][l - 1];
     this.bolts.flush();
@@ -453,12 +456,12 @@ export class TeslaTower {
       b.set(O.clone(), onSphere(a, e, OR * 0.93), R, 8, 0.03, 1);
     });
     // arcs crawling over the outside of the globe: a jagged path between two surface points, pressed onto the sphere
-    this.crawl.forEach((b, i) => {
+    this.crawl.forEach((b) => {
       const live = firing || R() < 0.75; b.visible = live; if (!live) return;
       const a = R() * Math.PI * 2, e = (R() - 0.3) * 1.2, d = 0.5 + R() * 0.7, h = R() * Math.PI * 2;
       const p0 = onSphere(a, e, OR * 1.01), p1 = onSphere(a + Math.cos(h) * d, e + Math.sin(h) * d * 0.7, OR * 1.01);
       b.warp = (p) => { p.sub(O).setLength(OR * (1.01 + 0.01 * R())).add(O); };
-      b.set(p0, p1, R, 10, 0.04, 2); void i;
+      b.set(p0, p1, R, 10, 0.04, 2);
     });
     this.arcs.forEach((b, i) => {
       const live = firing || R() < 0.6; b.visible = live; if (!live) return;
@@ -478,7 +481,7 @@ export class TeslaTower {
     this.podArcs.forEach((b, i) => {
       const live = L >= 2 && (firing || R() < 0.5); b.visible = live; if (!live) return;
       const p = this.podTops[i];
-      if (L >= 3 && R() < 0.35) b.set(p, this.electrodes[Math.floor(R() * this.electrodes.length)].clone().multiplyScalar(1), R, 10, 0.05, 2, 0.04); // jump to the ring
+      if (L >= 3 && R() < 0.35) b.set(p, this.electrodes[Math.floor(R() * this.electrodes.length)].clone(), R, 10, 0.05, 2, 0.04); // jump to the ring
       else b.set(p, p.clone().add(V((R() - 0.5) * 0.12, 0.08 + R() * 0.1, (R() - 0.5) * 0.12)), R, 8, 0.03, 1);
     });
     const g3 = L >= 3 && (firing || R() < 0.8); this.gapArc3.visible = g3; if (g3) this.gapArc3.set(this.gap3[0], this.gap3[1], R, 7, 0.02, 1, 0.03);

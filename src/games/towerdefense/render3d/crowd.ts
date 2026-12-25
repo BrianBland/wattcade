@@ -14,12 +14,10 @@ import { Warrior } from './warrior';
 import { Glider } from './glider';
 import { Broodmother } from './brood';
 import { makeSpecies } from './species';
-import { Insect } from './insect';
 import type { Alien, AlienEnv } from './kit';
 import { V } from './util';
 
-export { speciesOf, START, Track, type Species } from './track';
-import { START, Track, type Species } from './track';
+import { Track, type Species } from './track';
 const GROW = 4;
 
 /** room behind an alien's arc position for its body and tail (its rig wraps arc positions before this) */
@@ -35,9 +33,9 @@ class Route {
  * hit radius is 2.7 game units, its model ~2.5 long). A species lives in its own scaled group: its rig works in that
  * group's units, and the crowd converts its track, ground and hits.
  */
-export const SPECIES_SCALE: Partial<Record<Species, number>> = { glider: 1.5, brood: 1.6, tyrant: 1.35, molten: 1.35, storm: 1.35 };
-export const WALKER_SCALE = 1.8;
-export const scaleOf = (s: Species) => SPECIES_SCALE[s] ?? WALKER_SCALE;
+const SPECIES_SCALE: Partial<Record<Species, number>> = { glider: 1.5, brood: 1.6, tyrant: 1.35, molten: 1.35, storm: 1.35 };
+const WALKER_SCALE = 1.8;
+const scaleOf = (s: Species) => SPECIES_SCALE[s] ?? WALKER_SCALE;
 export interface Member {
   readonly a: Alien; readonly species: Species; readonly tops: THREE.Object3D[];
   readonly route: Route;
@@ -70,7 +68,7 @@ export class Crowd {
     return r;
   }
   buildMs = 0;
-  constructor(private scene: THREE.Scene, private terrain: (x: number, z: number) => number, private detail = 0.3) {
+  constructor(private scene: THREE.Scene, private terrain: (x: number, z: number) => number) {
     const POOL = new THREE.CanvasTexture((() => {
       const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
       gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c;
@@ -91,7 +89,7 @@ export class Crowd {
     let built = 0;
     for (let i = 0; i < n; i++) {
       const t0 = performance.now();
-      withDetail(this.detail, () => {
+      withDetail(0.3, () => {
         const route = new Route((x, z) => this.terrain(x, z));
         const env: AlienEnv = {
           scene, length: 1e4, unit: S,
@@ -212,4 +210,3 @@ function collectInert(o: THREE.Object3D, out: THREE.Object3D[]): boolean {
   return false;
 }
 const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Color();
-export { Insect };

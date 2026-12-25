@@ -41,11 +41,11 @@ function onDeck(x: number, z: number): { y: number; x: number; z: number } | nul
   return null;
 }
 
-/** a game-space polyline as world points every `step`, laid on the ground (or a deck's side) at height `lift` */
-function lay(pts: readonly Pt[], ground: (x: number, z: number) => number, lift: number, step = 0.12): THREE.Vector3[] {
+/** a game-space polyline as world points every 0.12, laid on the ground (or a deck's side) at height `lift` */
+function lay(pts: readonly Pt[], ground: (x: number, z: number) => number, lift: number): THREE.Vector3[] {
   const w = pts.map((p) => toWorld(p)), out: THREE.Vector3[] = [];
   for (let i = 1; i < w.length; i++) {
-    const a = w[i - 1], b = w[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+    const a = w[i - 1], b = w[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.12));
     for (let j = i === 1 ? 0 : 1; j <= n; j++) {
       const x = a.x + (b.x - a.x) * (j / n), z = a.z + (b.z - a.z) * (j / n), d = onDeck(x, z);
       out.push(d ? V(d.x, d.y, d.z) : V(x, ground(x, z) + lift, z));

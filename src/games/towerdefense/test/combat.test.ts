@@ -3,7 +3,7 @@ import { createGameSession, makeRng, testProfile, TimelineInput } from '../../..
 import type { Button, GameEvent, InputState } from '../../../contracts';
 import { module } from '../index';
 import { advanceBoss, bossHpFloor, createBossState, clutchFor, openBoss, shieldHit, swarmPackFor, type BossTricks } from '../sim/boss';
-import { ELEMENTS, MATCHUP, suggestedTower, TOWER_KINDS, TOWER_WEAPON, towerMatch, WEAPONS } from '../sim/defs';
+import { ELEMENTS, MATCHUP, TOWER_KINDS, TOWER_WEAPON, WEAPONS } from '../sim/defs';
 import { waveRole } from '../sim/waves';
 import type { TdSnapshot } from '../sim/types';
 
@@ -26,15 +26,6 @@ describe('element matchups', () => {
       s.tuning.set(`towerdefense.match_${w}_${e}`, 1.25);
       expect(snapshot(s).matchup[w][e]).toBe(1.25);
     }
-  });
-  it('suggests strong off-colour coverage, never a resisted tower, including live matrix overrides', () => {
-    for (const brood of ELEMENTS) for (const target of ELEMENTS.filter((e) => e !== brood)) {
-      const counts = { blue: 0, red: 0, purple: 0, [brood]: 100, [target]: 20 };
-      const k = suggestedTower(counts, brood);
-      expect(towerMatch(k, target)).toBe(1.5);
-    }
-    const tuned = { ...MATCHUP, gatling: { ...MATCHUP.gatling, red: 2 }, flame: { ...MATCHUP.flame, red: 0.5 } };
-    expect(suggestedTower({ blue: 100, red: 20, purple: 0 }, 'blue', tuned)).toBe('tesla');
   });
   it('chains fire kills with a shared burst budget and emits renderer events', () => {
     const events: GameEvent[] = [];
@@ -155,7 +146,6 @@ describe('boss ladder', () => {
     expect(snapshot(s).suggestedTier).toBe(5);
     expect(s.sim.hud!().targetZone?.min).toBe(5);
     expect(s.sim.hud!().controls!.find((c) => c.button === 'a')?.label).toBe('Build menu at the selected pad');
-    expect(snapshot(s).boss?.sprintBoost).toBe(false);
   });
   it('sprinting only in Exposed windows kills a boss faster at the same cadence and power', () => {
     const ride = (sprint: boolean) => {
@@ -170,7 +160,7 @@ describe('boss ladder', () => {
       s.tuning.set('towerdefense.bossHpMult', 10); // a short boss fight: this isolates the sprint bonus, not the long peak
       // Hold watts and cadence identical to isolate the sprint bonus from extra fire rate / watts.
       const bike = s.ctx.bike;
-      // Rail sprint windows free the ERG lock, so the scripted rider holds the Rail demand through the Rail fight.
+      // Both rides are lifted to the Rail demand through the Rail fight.
       s.ctx.bike = () => { const b = bike(), boss = snapshot(s).boss;
         const rail = boss?.weapon === 'rail' && !boss.pending;
         return { ...b, sprinting: sprint && Boolean(boss?.exposed), ...(rail ? { ftpFraction: 0.95, power3s: 0.95 * (s.ctx.profile.ftp || 200), powerZone: 4 as const } : {}) }; };

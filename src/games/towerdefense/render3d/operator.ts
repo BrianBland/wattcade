@@ -1,4 +1,4 @@
-// The turret's operator for the 3D test page: a rider in kit on the saddle behind the gun, hands on the grips, pedalling
+// The turret's operator: a rider in kit on the saddle behind the gun, hands on the grips, pedalling
 // the crank that drives the core. Built from shaped lathe segments (a tapered, muscled limb or torso per bone) so it
 // reads as a person at the turret's scale: aero helmet with vents and a tinted visor, a striped jersey with a race
 // number on the back, bib shorts, gloves, socks and cleated shoes. The crank turns at the rider's real cadence (the
@@ -7,7 +7,7 @@
 // Coordinates are the turret's operator frame: +Z toward the gun, saddle top at y 0.145, crank centre (0, 0.06, 0.15).
 import * as THREE from './three';
 import { V, paint } from './util';
-import { ik } from './kit';
+import { ik, mesh as part } from './kit';
 import { M } from './tesla';
 
 // ---------- materials ----------
@@ -38,7 +38,7 @@ const numberMat = new THREE.MeshStandardMaterial({ map: NUMBER, roughness: 0.7 }
 function bone(len: number, r0: number, r1: number, bulge = 0.12, at = 0.4, n = 14) {
   const pts: THREE.Vector2[] = [];
   const cap0 = r0 * 0.7, cap1 = r1 * 0.7;
-  for (let i = 0; i <= 4; i++) { const a = (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.sin(a) * r0, -Math.cos(a) * cap0 + 0)); }
+  for (let i = 0; i <= 4; i++) { const a = (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.sin(a) * r0, -Math.cos(a) * cap0)); }
   for (let i = 1; i < 10; i++) { const t = i / 10, r = (r0 + (r1 - r0) * t) * (1 + bulge * Math.exp(-(((t - at) / 0.25) ** 2))); pts.push(new THREE.Vector2(r, t * len)); }
   for (let i = 0; i <= 4; i++) { const a = (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(a) * r1 + 1e-4, len + Math.sin(a) * cap1)); }
   return new THREE.LatheGeometry(pts, n);
@@ -51,7 +51,6 @@ function span(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, twist?: THR
   const x = twist.clone().addScaledVector(d, -twist.dot(d)).normalize(), z = x.clone().cross(d);
   o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, d, z));
 }
-function part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D) { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }
 
 const THIGH = 0.11, SHIN = 0.1, UPPER = 0.074, FORE = 0.07;
 const CRANK = V(0, 0.06, 0.15), CRANK_R = 0.03;
@@ -107,7 +106,6 @@ export class Operator {
   pose(crankA: number) {
     // hips rock with each stroke, shoulders counter it
     const rock = Math.sin(crankA) * 0.035;
-    this.root.rotation.set(0, 0, 0);
     this.torso.rotation.set(0, 0, -rock * 0.6);
     const knee = V(0, 0, 0), elbow = V(0, 0, 0);
     for (const L of this.legs) {

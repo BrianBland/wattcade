@@ -1,15 +1,14 @@
-// The Broodmother (purple brood carrier) for the 3D test page, built in code, and the Skitter brood she carries.
+// The Broodmother (purple brood carrier), built in code, and the Skitter brood she carries.
 //   Broodmother: crowned head with a cluster of glowing eyes and pincer mandibles → heavy pro/mesothorax → a swollen
 //   brood chest (a translucent sac full of squirming eggs, caged by armour ribs and six hinged petal plates) → two
 //   abdominal plates → a posterior fan of blades. Three leg pairs with hooked claws walk a slow wave gait (five feet
 //   always down), so she rolls and the sac sways and jiggles with each step.
 //   Death: she buckles and drops; then the chest bursts: the petals swing open (or tear off, under a shell blast),
 //   the sac splits, eggs and goo spill, and three Skitters pop out, land, right themselves and run off.
-//   Alive she also gives birth (as in the sim): a vent under the abdomen drops a Skitter that runs ahead.
 // Skitter: small eight-legged blue brood alien, curled while airborne, unfurling on landing, fast alternating gait.
 import * as THREE from './three';
 import { V, fbm, paint, rng, smooth } from './util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount, rigM } from './kit';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount, rigM, gaitFoot, mesh } from './kit';
 
 // Rich royal-violet & luminous amethyst carapace (cohesive across Clutchbearer, Broodmother, and Slagback)
 const M = broodMaterials({ dark: 0x240b38, light: 0x983ec2, vein: 0x0c0314, glow: [255, 118, 232], membrane: 0x381048, memGlow: 0xe64cc8, blade: 0x2e0e44, bladeGlow: 0x761e92, eye: 0xffc8f0, ichor: 0x9a1e7a, ichorGlow: 0x700e5c, veinW: 0.028, glowK: 1.3 }, 141);
@@ -52,7 +51,7 @@ const CHEST = 3;
 const LEG = { coxa: 0.09, femur: 0.3, claw: 0.44 };
 // (lateral, forward: negative = ahead), and which segment carries each pair
 const REST: Array<[number, number, number, number]> = [[0.46, -0.3, 1, -0.02], [0.54, 0.0, 2, 0], [0.5, 0.32, 3, -0.14]];
-const STRIDE = 0.3, DUTY = 0.78, LIFT = 0.1, SPEED = 0.16;
+const STRIDE = 0.3, GAIT = { stride: STRIDE, duty: 0.78, lift: 0.1 }, SPEED = 0.16;
 /** wave gait: each side ripples rear → front, the sides half a cycle apart */
 const PHASE = (pair: number, side: number) => ((2 - pair) / 3 + (side > 0 ? 0.5 : 0)) % 1;
 
@@ -73,7 +72,7 @@ export class Broodmother implements Alien {
   private sacJ = { p: 0, v: 0 };
   private ichor: Ichor; private pups: Skitter[] = []; private fliers: Flier[] = [];
   private dead = false; private deadT = 0; private burstAt = 0; private burst = false; private kills = 0; private deathKind: Weapon = 'kinetic'; private deathS = 0; private side = 1;
-  private tense = 0; private stall = 0; private daze = 0; private burn = 0; private char = 0; private flash = 0; private birthT = 0; private births = 0;
+  private tense = 0; private stall = 0; private daze = 0; private burn = 0; private char = 0; private flash = 0;
   private s = 0; private all: THREE.Object3D[] = [];
   /** legs (femur + claw) and fan blades torn off by a heavy hit */
   private legOff = new Set<LegRig>(); private fanOff = new Set<THREE.Group>();
@@ -82,7 +81,6 @@ export class Broodmother implements Alien {
   /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
   drive: number | null = null;
   constructor(private env: AlienEnv, private s0: number) {
-    const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
     const R = rng(23);
     SEGS.forEach((d, i) => {
       const g = new THREE.Group(); g.name = d.name; env.scene.add(g); this.segs.push(g); this.all.push(g);
@@ -133,7 +131,7 @@ export class Broodmother implements Alien {
     for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, sh = mesh(spikeGeo(0.03, 0.08 + R() * 0.05, 0.8, 0.2), SAC, this.shreds); sh.position.set(Math.cos(a) * 0.2, 0.02, Math.sin(a) * 0.17); sh.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); }
     this.goo = mesh(new THREE.CircleGeometry(0.2, 32).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0x320624, emissive: 0x6b0a4c, emissiveIntensity: 0.5, roughness: 0.08, clearcoat: 1 }), this.segs[CHEST]);
     this.goo.scale.set(1.42, 1, 1.08); this.goo.position.y = 0.012; this.goo.visible = false;
-    for (let i = 0; i < 4; i++) { const p = new Skitter(env, 300 + i); p.hide(); this.pups.push(p); }
+    for (let i = 0; i < 3; i++) { const p = new Skitter(env, 300 + i); p.hide(); this.pups.push(p); }
     env.scene.add(this.glow);
     this.s = s0;
   }
@@ -235,14 +233,6 @@ export class Broodmother implements Alien {
     }
     this.flash = 1.5; this.sacJ.v += 8;
   }
-  /** a live birth (the sim drops a Skitter every 6 s): a vent under the abdomen drops one that runs ahead */
-  birth() {
-    if (this.dead) return;
-    const pup = this.pups[3]; this.births++;
-    const at = this.segs[4].position.clone().add(V(0, -0.08, 0)), f = this.frameAt(this.s - SEGS[4].off).f;
-    pup.pop(at, f.clone().multiplyScalar(-0.2).add(V(0, 0.4, 0)), 0, this.s + 0.6, (this.births % 2 ? 1 : -1) * 0.22);
-    this.sacJ.v += 4; this.birthT = 0.4;
-  }
   rebuild() {
     this.dead = false; this.burst = false; this.tense = this.daze = this.burn = this.char = 0; this.spasms.stop(); this.jolt = 0;
     const loose = new Set<THREE.Object3D>();
@@ -250,7 +240,7 @@ export class Broodmother implements Alien {
     for (const g of this.fanOff) { this.segs[5].add(g); g.position.set(0, 0.03, SEGS[5].L * 0.55); g.quaternion.identity(); loose.add(g); } this.fanOff.clear();
     this.fliers = this.fliers.filter((f) => !loose.has(f.obj));
     this.sac.visible = true; this.sacTorn.visible = false; this.shreds.visible = false; this.goo.visible = false; this.clutch.visible = true;
-    for (const f of this.fliers) { if (f.obj.parent === this.env.scene) { const p = this.petals.find((q) => q.g === f.obj); if (p) this.segs[CHEST].attach(p.g); else this.segs[CHEST].attach(f.obj); } }
+    for (const f of this.fliers) if (f.obj.parent === this.env.scene) this.segs[CHEST].attach(f.obj);
     this.fliers.length = 0;
     for (const r of this.ribs) { if (r.m.parent !== this.segs[CHEST]) this.segs[CHEST].attach(r.m); r.m.position.copy(r.base); r.m.quaternion.identity(); r.m.scale.copy(r.scale); }
     // re-seat petals and eggs in the chest's local frame
@@ -264,7 +254,7 @@ export class Broodmother implements Alien {
   step(dt: number) {
     for (const sp of this.springs) { sp.v.addScaledVector(sp.p, -90 * dt).multiplyScalar(Math.exp(-9 * dt)); sp.p.addScaledVector(sp.v, dt); }
     this.sacJ.v += (-120 * this.sacJ.p - 6 * this.sacJ.v) * dt; this.sacJ.p += this.sacJ.v * dt;
-    this.flash = Math.max(0, this.flash - dt * 3); this.daze = Math.max(0, this.daze - dt * 1.2); this.burn = Math.max(0, this.burn - dt); this.birthT = Math.max(0, this.birthT - dt);
+    this.flash = Math.max(0, this.flash - dt * 3); this.daze = Math.max(0, this.daze - dt * 1.2); this.burn = Math.max(0, this.burn - dt);
     if (this.tense > 0) { if (!this.dead) this.stall += dt * Math.min(1, this.tense * 1.6); this.tense = Math.max(0, this.tense - dt * (this.dead ? 1.5 : 2.2)); }
     if (this.dead && (this.deathKind === 'fire' || this.deathKind === 'fireball')) this.char = Math.min(1, this.char + dt * 0.6); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);
     if (this.dead) { this.deadT += dt; if (!this.burst && this.deadT >= this.burstAt) this.doBurst(); }
@@ -289,13 +279,7 @@ export class Broodmother implements Alien {
     const x = fr.x + fr.right.x * lat * L.side - fr.f.x * fwd, z = fr.z + fr.right.z * lat * L.side - fr.f.z * fwd;
     return V(x, this.env.ground(x, z), z);
   }
-  private foot(L: LegRig, s: number, out: THREE.Vector3) {
-    const g = PHASE(L.pair, L.side), ph = s / STRIDE + g, k = Math.floor(ph), f = ph - k;
-    const plant = (c: number) => this.foothold(L, (c + (1 - DUTY) + DUTY / 2 - g) * STRIDE);
-    if (f >= 1 - DUTY) return out.copy(plant(k));
-    const t = f / (1 - DUTY), e = t * t * (3 - 2 * t); out.copy(plant(k - 1)).lerp(plant(k), e);
-    out.y = this.env.ground(out.x, out.z) + Math.sin(t * Math.PI) * LIFT; return out;
-  }
+  private foot(L: LegRig, s: number, out: THREE.Vector3) { return gaitFoot(this.env, GAIT, PHASE(L.pair, L.side), s, (q) => this.foothold(L, q), out); }
 
   update(t: number, mode: string) {
     const dead = this.dead, te = Math.min(1, this.tense), dz = Math.min(1, this.daze);
@@ -339,10 +323,8 @@ export class Broodmother implements Alien {
     // fan: spreads and folds with her breathing, flares under lightning, droops dead
     this.fan.forEach((g, k) => { if (this.fanOff.has(g)) return; const a = (k - 3) * (0.28 + (idle ? 0.04 * Math.sin(t * 1.6) : 0) + te * 0.1) * (1 - kc * 0.3); g.rotation.set(-0.2 * kc + te * -0.2, a, 0); });
     // mandible pincers
-    const hm = this.segs[0].matrixWorld, hq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hm));
     const open = (idle ? 0.3 + 0.2 * Math.sin(t * 1.4) : 0.3) * act + te * 0.8 + kc * 0.2;
     for (const m of this.mandibles) { m.m.position.set(m.side * 0.05, -0.03, -0.09); m.m.quaternion.setFromUnitVectors(V(0, 1, 0), V(m.side * Math.sin(open), -0.2, -Math.cos(open)).normalize()); m.m.rotateY(m.side > 0 ? Math.PI : 0); }
-    void hq;
     // ---- legs: two-bone IK onto feet from the wave gait; buckle outward on death
     const F = new THREE.Vector3(), knee = new THREE.Vector3(), up = V(0, 1, 0);
     for (const L of this.legs) {
@@ -380,7 +362,6 @@ class Skitter {
   private s = 0; private lane = 0; private scale = 0.6; private runT = 0; private R: () => number;
   readonly parts: number; readonly tris: number;
   constructor(private env: AlienEnv, seed: number) {
-    const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
     this.R = rng(seed * 7); env.scene.add(this.root); this.body = new THREE.Group(); this.root.add(this.body);
     mesh(podGeo({ L: 0.1, W: 0.065, Ht: 0.045, Hb: 0.035, keel: 0.008, rim: 0.05, seed, k: 2.3, kBack: 5, nose: 0.7 }, 40, 18), P.plate, this.body).position.z = -0.03;
     this.abd = mesh(podGeo({ L: 0.12, W: 0.075, Ht: 0.06, Hb: 0.05, keel: 0.01, rim: 0.06, seed: seed + 1, k: 2.2, kBack: 3, tail: 0.6 }, 40, 18), P.shell, this.body); this.abd.position.set(0, 0.012, 0.07);
@@ -415,13 +396,12 @@ class Skitter {
       const p = this.env.path(this.s), want = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.atan2(-p.tx, -p.tz), 0));
       this.q.slerp(want, Math.min(1, dt * 9));
       const tgt = V(p.x - p.tz * this.lane, 0, p.z + p.tx * this.lane); this.pos.lerp(tgt.setY(this.pos.y), Math.min(1, dt * 1.5));
-      if (this.t > 0.45) { this.state = 'run'; this.t = 0; this.s = this.nearestS(); }
+      if (this.t > 0.45) { this.state = 'run'; this.t = 0; }
     } else if (this.state === 'run') {
       this.runT += dt; const speed = 0.55 * smooth(0, 0.3, this.runT) * (1 - smooth(3.5, 4.5, this.runT) * 0.85);
       this.s = Math.min(this.env.length - 0.5, this.s + speed * dt);
     }
   }
-  private nearestS() { return this.s; }
   update(t: number) {
     if (this.state === 'hidden' || this.state === 'wait') return;
     const curl = this.state === 'air' ? 1 : this.state === 'land' ? 1 - smooth(0, 0.4, this.t) : 0;

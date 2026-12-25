@@ -2,8 +2,8 @@
 import { CAMPAIGN, LEVELS_PER_STYLE } from './campaign';
 import { GROUND_STYLES, type GroundStyle } from './generator';
 
-export type UnlockId = 'mortar' | 'tier4' | 'hard' | 'tier5';
-export interface UnlockDef { id: UnlockId; stars: number; name: string; desc: string }
+type UnlockId = 'mortar' | 'tier4' | 'hard' | 'tier5';
+interface UnlockDef { id: UnlockId; stars: number; name: string; desc: string }
 /**
  * In star order. The three colour towers are open from the start: each answers one brood colour, so a locked one
  * would leave a colour with no tower to counter it. The neutral Mortar is the first thing stars earn (its concussion

@@ -8,10 +8,10 @@ export interface Callout { key: string; x: number; y: number; text: string; size
 
 /** A hit on a heavy alien or the boss counts as big at this fraction of max HP, or when a strong hit lands on an Exposed
  *  boss. Small aliens never show numbers (any hit is a big fraction of their HP, and a swarm would bury the field). */
-export const BIG_HIT_FRAC = 0.18;
+const BIG_HIT_FRAC = 0.18;
 /** Per-class event budget per 100 ms, and the per-enemy minimum gap, so a 150-alien swarm stays readable. */
 export const BUDGET: Record<HitClass, number> = { strong: 10, resisted: 6, neutral: 4 };
-export const PER_ENEMY_GAP = 0.08;
+const PER_ENEMY_GAP = 0.08;
 /** Deaths within this window that make a multikill callout. */
 export const MULTIKILL_N = 8, MULTIKILL_S = 1;
 

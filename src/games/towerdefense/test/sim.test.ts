@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createGameSession, makeRng, runHeadless, testProfile, TimelineInput } from '../../../core';
-import type { InputState, Profile } from '../../../contracts';
+import type { Button, Profile } from '../../../contracts';
 import { module } from '../index';
 import { scenarios } from '../scenarios';
 import { scenarioTests } from '../../scenarioTests';
@@ -11,6 +11,7 @@ import { UNLOCKS, VETERAN_STARS, isUnlocked, maxTowerLevel, nextUnlock, starTota
 import { CAMPAIGN } from '../sim/campaign';
 import { readSave } from '../sim/sim';
 import type { TdSnapshot } from '../sim/types';
+import { Pad } from './pad';
 
 const snap = (s: { sim: { snapshot(): unknown } }) => s.sim.snapshot() as TdSnapshot;
 const s_noErg = (s: ReturnType<typeof createGameSession>) => expect(s.mixer.debug().activeEffects.some((e) => e.mode === 'erg')).toBe(false);
@@ -36,7 +37,6 @@ describe('field geometry', () => {
     expect(PADS).toHaveLength(12);
     for (const p of PADS) { expect(p.x).toBeGreaterThan(0); expect(p.x).toBeLessThan(FIELD_W); expect(p.y).toBeGreaterThan(0); expect(p.y).toBeLessThan(FIELD_H); expect(p.name).toBeTruthy(); }
     for (const a of PADS) for (const b of PADS) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(9);
-    expect(PADS.find((p) => p.id === 1)!.s).toBeLessThan(PADS.find((p) => p.id === 6)!.s); // spawn ridge before turret flank
   });
   it('orders pads and the base the way each orientation shows them', () => {
     const at = (id: number) => id === BASE_PAD ? { x: BASE_X, y: BASE_Y } : PADS[id];
@@ -315,23 +315,24 @@ describe('brood waves', () => {
     expect(heals.length).toBeGreaterThan(0);
   });
   it('the game is the gearbox: resistance mode all run, the shifters step the tier and the level eases after it', () => {
-    const h = rigged('z2');
-    h.session.step(30 * 2);
-    expect(weaponEffect(h.session).mode).toBe('resistance');
-    expect(snap(h.session).tier).toBe(1);
-    const lv1 = weaponEffect(h.session).levelPct!;
-    h.pressed.clear(); h.pressed.add('shiftUpR'); h.fresh(); h.session.step(1);
-    h.pressed.clear(); h.pressed.add('shiftUpL'); h.fresh(); h.session.step(1);
-    expect(snap(h.session).tier).toBe(3);
-    expect(weaponEffect(h.session).levelPct!).toBeLessThan(lv1 * 1.5); // eases in, not a wall
-    h.session.step(30 * 5);
-    expect(weaponEffect(h.session).levelPct!).toBeCloseTo(lv1 * 0.75 / 0.45, 0);
-    for (let i = 0; i < 4; i++) { h.pressed.clear(); h.pressed.add('shiftUpR'); h.fresh(); h.session.step(1); }
-    expect(snap(h.session).tier).toBe(5);
-    h.pressed.clear(); h.pressed.add('shiftDnL'); h.fresh(); h.session.step(1);
-    expect(snap(h.session).tier).toBe(4);
-    expect(h.session.mixer.debug().gear).toBe(6); // the shifters never move a trainer gear in a run
-    s_noErg(h.session);
+    const pad = new Pad(), session = createGameSession({ game: module, profile: testProfile(), input: pad, fake: { script: 'z2' }, seed: 3, simOpts: { stars: 99, skipGarage: true } });
+    const shift = (b: Button) => { pad.tap(b); session.step(1); };
+    session.step(30 * 2);
+    expect(weaponEffect(session).mode).toBe('resistance');
+    expect(snap(session).tier).toBe(1);
+    const lv1 = weaponEffect(session).levelPct!;
+    shift('shiftUpR');
+    shift('shiftUpL');
+    expect(snap(session).tier).toBe(3);
+    expect(weaponEffect(session).levelPct!).toBeLessThan(lv1 * 1.5); // eases in, not a wall
+    session.step(30 * 5);
+    expect(weaponEffect(session).levelPct!).toBeCloseTo(lv1 * 0.75 / 0.45, 0);
+    for (let i = 0; i < 4; i++) { shift('shiftUpR'); }
+    expect(snap(session).tier).toBe(5);
+    shift('shiftDnL');
+    expect(snap(session).tier).toBe(4);
+    expect(session.mixer.debug().gear).toBe(6); // the shifters never move a trainer gear in a run
+    s_noErg(session);
   });
 });
 
@@ -398,15 +399,6 @@ describe('workshop', () => {
     expect(TOWERS.flamer.air).toBe(false); expect(TOWERS.tesla.air && TOWERS.lens.air).toBe(true);
   });
 });
-
-function rigged(script = 'intervals') {
-  const held = new Set<string>(), pressed = new Set<string>(), released = new Set<string>();
-  const st = { held, pressed, released, paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' } as unknown as InputState;
-  let skip = false;
-  const input = { beginTick() { if (skip) skip = false; else { pressed.clear(); released.clear(); } }, state: () => st };
-  const session = createGameSession({ game: module, profile: testProfile(), input, fake: { script }, seed: 3, simOpts: { stars: 99, skipGarage: true } });
-  return { fresh: () => { skip = true; }, session, held, pressed, released, charges: () => snap(session).railCharges };
-}
 
 describe('rail', () => {
   it('fires only full pulses by itself, no button, along the line through the most aliens', () => {

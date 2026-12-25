@@ -1,15 +1,14 @@
 // Wave composition. Pure: everything random comes from the `rng` argument.
 import { ELEMENTS, KIND_FROM, KINDS, type Element, type Kind } from './defs';
 
-/** `route`: -1 walks the road; 0.. is a Glider flight from that level flyer spawn. */
-/** `lane`: the road a walker takes, fixed by the sim when the segment starts (unset in a plan). */
+/** `route`: -1 walks the road; 0.. is a Glider flight from that level flyer spawn. `lane`: the road a walker takes, fixed by the sim when the segment starts (unset in a plan). */
 export interface Spawn { at: number; kind: Kind; route: number; lane?: number }
 /**
  * The flow comes in segments ("waves" in the code) grouped in sets, like workout intervals: in Endless three work
  * segments build to a boss peak, then an easy trough (a light stream at recovery effort) before the next set.
  */
 export type WaveRole = 'work' | 'boss' | 'easy';
-export const SET_LENGTH = 5;
+const SET_LENGTH = 5;
 export function waveRole(w: number): WaveRole {
   const pos = (w - 1) % SET_LENGTH;
   return pos === 3 ? 'boss' : pos === 4 ? 'easy' : 'work';
@@ -35,7 +34,7 @@ export interface WaveOpts {
   /** The wave's role when a level's wave list sets it (default: its place in endless sets of five). */
   role?: WaveRole;
 }
-export interface BroodOrderOpts {
+interface BroodOrderOpts {
   /** No colour more than this many waves in a row. */
   maxRun: number;
   /** Every run of this many consecutive waves has all three colours (< 3 = off). */

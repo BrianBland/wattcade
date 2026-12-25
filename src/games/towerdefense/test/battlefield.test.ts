@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_X, BASE_Y, PADS, ROAD_LENGTH, roadAt } from '../sim/defs';
 import { FIELD_H, FIELD_W, TURRET_R } from '../sim/road';
-import { face, fieldRect, toScreen, toWorld, type FieldView } from '../render/fieldView';
+import { fieldRect, toScreen, toWorld, type FieldView } from '../render/fieldView';
 import { layout } from '../render/layout';
 
 describe('field view', () => {
@@ -20,15 +20,9 @@ describe('field view', () => {
     expect(toScreen(up, { x: BASE_X, y: BASE_Y }).y).toBeGreaterThan(toScreen(up, roadAt(0)).y);
     const r = fieldRect(turned); expect(r.w).toBeCloseTo(FIELD_H * turned.k); expect(r.h).toBeCloseTo(FIELD_W * turned.k);
   });
-  it('turns world headings with the field: a step along `face(a)` on screen matches the world step', () => {
-    for (const v of views) for (const a of [0, 0.7, -1.2, 2.5]) {
-      const p = { x: 40, y: 60 }, q = { x: p.x + Math.sin(a), y: p.y - Math.cos(a) }, s0 = toScreen(v, p), s1 = toScreen(v, q), b = face(v, a);
-      expect((s1.x - s0.x) / v.k).toBeCloseTo(Math.sin(b), 9); expect((s1.y - s0.y) / v.k).toBeCloseTo(-Math.cos(b), 9);
-    }
-  });
   it('the turret, its apron and the whole road stay inside the field above the HUD', () => {
     for (const [w, h] of [[1366, 1024], [1180, 820], [820, 1180], [390, 844], [844, 390]]) for (const inset of [0, 90, 160]) {
-      const L = layout(w, h, inset, true), r = fieldRect(L.field);
+      const L = layout(w, h, inset), r = fieldRect(L.field);
       expect(r.y + r.h).toBeLessThanOrEqual(h - inset + 0.5);
       const apron = toScreen(L.field, { x: BASE_X, y: BASE_Y + TURRET_R });
       expect(L.field.turned ? toScreen(L.field, { x: BASE_X + TURRET_R, y: BASE_Y }).y : apron.y).toBeLessThanOrEqual(h - inset + 0.5);

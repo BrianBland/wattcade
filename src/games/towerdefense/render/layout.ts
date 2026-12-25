@@ -2,11 +2,11 @@
 import type { Insets, HudOcclusion } from '../../../contracts';
 import { FIELD_H, FIELD_W } from '../sim/road';
 import { LEVEL_0, levelGeometry, type TdLevel } from '../sim/level';
-import { fieldRect, toScreen, type FieldView } from './fieldView';
+import { toScreen, type FieldView } from './fieldView';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface TdLayout {
-  UH: number; wide: boolean; u: number;
+  UH: number; u: number;
   /** Compact single-height cockpit mode (false on narrow phone portrait where cockpit stacks into two rows). */
   column: boolean;
   /** Short viewport (phone landscape) where cockpit and top pills tighten slightly. */
@@ -20,19 +20,15 @@ export interface TdLayout {
   ride: Box;
   /** Bottom floating unified brass cockpit (weapons, watts/RPM + tier ladder, enemy radar). */
   current: Box;
-  workshop: Box; brood: Box; garage: Box;
-  /** Kept null in the unified cockpit layout (announcements use transient field banners & boss bar). */
-  objective: Box | null;
-  /** Legacy fallback dock boxes kept populated inside UH for layout contract compatibility. */
-  dock: { construct: Box; workshop: Box; actions: Box[] };
+  brood: Box; garage: Box;
   banner: { x: number; y: number; w: number };
   /** The boss health bar: nestled between the top pills on wide screens, or along the top of the field area. */
   bossBar: Box;
 }
 /** World units of hive kept visible beyond the spawn edge in landscape, so the enemy side reads. */
-export const HIVE_SHOW = 20;
+const HIVE_SHOW = 20;
 
-export function layout(W: number, H: number, inset: number | Insets, _hudControls = false, level: TdLevel = LEVEL_0): TdLayout {
+export function layout(W: number, H: number, inset: number | Insets, level: TdLevel = LEVEL_0): TdLayout {
   const shape = typeof inset === 'number' ? undefined : inset.occlusions;
   // The reserved CSS envelope is intentionally conservative. Only shaped renderers use actual coverage.
   const insetB = shape ? Math.max(0, ...shape.map(b => H - b.y)) : typeof inset === 'number' ? inset : inset.bottom;
@@ -68,14 +64,6 @@ export function layout(W: number, H: number, inset: number | Insets, _hudControl
   const areaBot = Math.max(areaTop, current.y - pad);
   const area: Box = { x: pad, y: areaTop, w: Math.max(0, W - 2 * pad), h: Math.max(0, areaBot - areaTop) };
 
-  // Keep legacy dock geometry cleanly tucked inside current so callers/tests inspecting L.dock stay within bounds.
-  const aw = Math.max(0, (current.w - 12) / 3);
-  const dock = {
-    construct: { x: current.x, y: current.y, w: Math.round(current.w * 0.7), h: Math.min(44, current.h) },
-    workshop: { x: current.x + Math.round(current.w * 0.72), y: current.y, w: Math.round(current.w * 0.28), h: Math.min(44, current.h) },
-    actions: [0, 1, 2].map(i => ({ x: current.x + i * (aw + 6), y: current.y, w: aw, h: Math.min(44, current.h) })),
-  };
-
   // One uniform scale. Turned: the turret sits at the area's left and the hive shows on the right.
   const turned = wide;
   const k = Math.max(0.01, turned ? Math.min(area.h / FIELD_W, area.w / (FIELD_H + HIVE_SHOW)) : Math.min(area.w / FIELD_W, area.h / FIELD_H));
@@ -85,8 +73,6 @@ export function layout(W: number, H: number, inset: number | Insets, _hudControl
   // Announcements and menus share the free play area, never overlapping the top pills or bottom cockpit.
   const bw = Math.min(area.w, 520), bh = Math.min(area.h, 240);
   const brood = { x: area.x + (area.w - bw) / 2, y: area.y + (area.h - bh) / 2, w: bw, h: bh };
-  const ww = Math.min(area.w, 480);
-  const workshop = { x: area.x + (area.w - ww) / 2, y: area.y, w: ww, h: area.h };
   const gw = Math.min(W - 2 * pad, (field.turned ? 980 : 620) * u);
   const topGap = ride.x - (status.x + status.w) - 2 * pad;
   const bossW = Math.min(460, topGap);
@@ -94,7 +80,7 @@ export function layout(W: number, H: number, inset: number | Insets, _hudControl
     ? { x: Math.round(status.x + status.w + pad + (topGap - bossW) / 2), y: pad, w: bossW, h: topH }
     : { x: area.x, y: area.y, w: area.w, h: Math.min(38, Math.max(28, 34 * u)) };
   return {
-    UH, wide, u, column, short, field, area, status, ride, current, dock, workshop, brood, objective: null,
+    UH, u, column, short, field, area, status, ride, current, brood,
     banner: { x: area.x + area.w / 2, y: area.y + area.h / 2, w: area.w },
     bossBar,
     garage: { x: (W - gw) / 2, y: pad, w: gw, h: Math.max(0, UH - 2 * pad) },
@@ -113,9 +99,6 @@ export function layoutStillFits(prev: TdLayout, W: number, H: number, inset: num
   if (H - Math.max(0, insetB) < prev.UH - 0.5) return false;
   return !shape?.length || fieldClearsHud(prev.field, shape, level);
 }
-
-/** The field rectangle as a Box (tests and hit areas). */
-export const fieldBox = (L: TdLayout): Box => fieldRect(L.field);
 
 // Sprite clearance is deliberately broader than the painted road and pad discs (including bosses,
 // upright tower heads and gliders). These points describe play focus, not full-bleed ground art.

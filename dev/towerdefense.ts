@@ -56,7 +56,7 @@ window.addEventListener(HUD_LAYOUT_EVENT, resize);
 await r.ready?.();
 await r.prepare?.(session.sim.snapshot());
 paint();
-const L0 = () => layout(innerWidth, innerHeight, insets(), true).field;
+const L0 = () => layout(innerWidth, innerHeight, insets()).field;
 let raf = 0;
 if (q.get('manual') !== '1') {
   let last = performance.now();
@@ -68,7 +68,7 @@ window.__td = {
   advance: (seconds: number) => { session.step(Math.round(seconds * 30)); paint(); },
   send: (a: unknown) => { session.sim.receive?.(a); },
   ui: () => {
-    const L = layout(innerWidth, innerHeight, insets(), true), s = session.sim.snapshot() as TdSnapshot, ws = s.workshop;
+    const L = layout(innerWidth, innerHeight, insets()), s = session.sim.snapshot() as TdSnapshot, ws = s.workshop;
     const p = ws?.pad == null || ws.pad === BASE_PAD ? { x: BASE_X, y: BASE_Y } : PADS[ws.pad];
     return { layout: L, base: toScreen(L.field, { x: BASE_X, y: BASE_Y }),
       pads: PADS.map(p => ({ id: p.id, ...toScreen(L.field, p) })),

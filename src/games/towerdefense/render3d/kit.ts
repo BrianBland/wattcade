@@ -1,7 +1,7 @@
-// Shared building blocks for the code-built aliens on the 3D test page: parametric shell and limb geometry,
+// Shared building blocks for the code-built aliens: parametric shell and limb geometry,
 // rigid placement and two-bone IK, brood-coloured chitin materials, ichor droplets, and the common enemy API.
 import * as THREE from './three';
-import { seg, detail } from './three';
+import { detail } from './three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './util';
 
@@ -88,26 +88,16 @@ export function podGeo(o: PodOpts, nu = 72, nv = 36): THREE.BufferGeometry {
   });
 }
 /** lathe along +Y from 0 to len: radius profile r(t), plus a knuckle at the base */
-export function limbGeo(len: number, r: (t: number) => number, opts: { spines?: number; spineLen?: number; seed?: number; flat?: number } = {}): THREE.BufferGeometry {
-  const flat = opts.flat ?? 0.8;
+export function limbGeo(len: number, r: (t: number) => number, seed: number): THREE.BufferGeometry {
   const body = surface(20, 24, (u, v, out) => {
-    const th = u * Math.PI * 2, rr = r(v) * (1 + (fbm(u * 6, v * 6, opts.seed ?? 3) - 0.5) * 0.12);
+    const th = u * Math.PI * 2, rr = r(v) * (1 + (fbm(u * 6, v * 6, seed) - 0.5) * 0.12);
     const cap = v < 0.04 ? Math.sqrt(v / 0.04) : v > 0.96 ? Math.sqrt((1 - v) / 0.04) : 1;
-    out.set(Math.cos(th) * rr * cap, v * len, Math.sin(th) * rr * flat * cap);
+    out.set(Math.cos(th) * rr * cap, v * len, Math.sin(th) * rr * 0.8 * cap);
   });
-  const parts = [body];
-  const knuckle = new THREE.SphereGeometry(r(0) * 1.05, 14, 10); parts.push(knuckle);
-  const n = opts.spines ?? 0;
-  for (let i = 0; i < n; i++) {
-    const t = 0.2 + (i / Math.max(1, n - 1)) * 0.65, sl = (opts.spineLen ?? 0.03) * (1 - t * 0.4);
-    const sp = new THREE.ConeGeometry(r(t) * 0.32, sl, 6); sp.translate(0, sl / 2, 0);
-    sp.rotateZ(-1.15); sp.translate(r(t) * 0.85, t * len, 0); // spines along the inner (−X after placement → toward body) edge
-    sp.rotateY(Math.PI); parts.push(sp);
-  }
-  return mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g))!;
+  return mergeGeometries([body, new THREE.SphereGeometry(r(0) * 1.05, 14, 10)].map((g) => g.toNonIndexed()))!;
 }
 /** a section that is pointed at ±X (blade edges) and lens-shaped in Z */
-export const bladeSection = (th: number, w: number, t: number) => [Math.sign(Math.cos(th)) * Math.pow(Math.abs(Math.cos(th)), 0.55) * w, Math.sign(Math.sin(th)) * Math.pow(Math.abs(Math.sin(th)), 1.4) * t] as const;
+const bladeSection = (th: number, w: number, t: number) => [Math.sign(Math.cos(th)) * Math.pow(Math.abs(Math.cos(th)), 0.55) * w, Math.sign(Math.sin(th)) * Math.pow(Math.abs(Math.sin(th)), 1.4) * t] as const;
 /** an armoured limb segment along +Y: blade-edged section, overlapping plate bands, optional spur off the far end toward +X */
 /** a fleshy limb along +Y from 0 to len (a reptile's or an elephant's, not a plated insect's): round, tapering from r0
  *  to r1 with a muscle bulge and wrinkled skin; `foot` ends it in a broad pad with blunt claws splayed toward local +X */
@@ -171,6 +161,9 @@ export function bladeGeo(len: number, width: number, bulge: number, teeth: numbe
 export const spikeGeo = (r: number, l: number, bend = 0.4, flat = 1) => { const g = new THREE.ConeGeometry(r, l, 7, 3); g.scale(flat, 1, 1); const p = g.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + l / 2) / l; p.setZ(i, p.getZ(i) + t * t * bend * l); } g.translate(0, l / 2, 0); g.computeVertexNormals(); return g; };
 
 // ---------- placement ----------
+export const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Mesh => {
+  const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o;
+};
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m4 = new THREE.Matrix4();
 /** orient a +Y part so +Y points along dir and +X toward `side` (rigid; no stretch) */
 export function orient(o: THREE.Object3D, at: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3) {
@@ -191,31 +184,24 @@ export function ik(a: THREE.Vector3, target: THREE.Vector3, l1: number, l2: numb
 // ---------- brood-coloured chitin ----------
 export interface Palette { dark: number; light: number; vein: number; glow: RGB; membrane: number; memGlow: number; blade: number; bladeGlow: number; eye: number; ichor: number; ichorGlow: number;
   /** glowing seams: how wide (default 0.016) and how bright on the shell (x1); the orange brood runs both hot */
-  veinW?: number; glowK?: number;
-  /** molten cracks: a second, wide, unmasked crack network (width; ~0.06 covers about a third) and a matte shell */
-  cracks?: number; matte?: boolean }
+  veinW?: number; glowK?: number }
 export function broodMaterials(P: Palette, seed: number) {
   const CH = paint(512, 512, (x, y) => {
     const n = fbm(x / 26, y / 26, seed), m = fbm(x / 7, y / 7, seed + 3), v = fbm(x / 9, y / 55, seed + 1);
     const pit = smooth(0.62, 0.7, fbm(x / 3, y / 3, seed + 4)) * 0.35;
     const c = mix(hex(P.dark), hex(P.light), smooth(0.3, 0.8, n) * 0.75 + (m - 0.5) * 0.25);
-    const o = mix(c, hex(P.vein), smooth(0.02, 0, Math.abs(v - 0.5)) * 0.42 + pit);
-    return [o[0], o[1], o[2]];
+    return mix(c, hex(P.vein), smooth(0.02, 0, Math.abs(v - 0.5)) * 0.42 + pit);
   });
   const GL = paint(512, 512, (x, y) => {
     const v = fbm(x / 9, y / 55, seed + 1), g = smooth(P.veinW ?? 0.022, 0, Math.abs(v - 0.5)) * smooth(0.36, 0.68, fbm(x / 40, y / 40, seed + 2));
-    if (!P.cracks) return [g * P.glow[0], g * P.glow[1], g * P.glow[2]];
-    // sparse molten cracks, a little hotter at the core, so the shell stays dark between them
-    const c = smooth(P.cracks, 0, Math.abs(fbm(x / 22, y / 22, seed + 5) - 0.5)) * smooth(0.38, 0.6, fbm(x / 60, y / 60, seed + 6));
-    const k = Math.min(1, g + c), w = k * k;
-    return [k * P.glow[0], k * P.glow[1] * (0.7 + 0.3 * w), k * P.glow[2] * (0.7 + 0.6 * w)];
+    return [g * P.glow[0], g * P.glow[1], g * P.glow[2]];
   });
   const BU = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, seed + 3) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, seed + 4))) * 0.4) * 255; return [k, k, k]; }, false);
   // Native PBR grazing-angle sheen keeps alien silhouettes crisp against dark biome terrain while staying 100% AlienSkin-batchable
   const rimCol = new THREE.Color(P.glow[0] / 255, P.glow[1] / 255, P.glow[2] / 255).lerp(new THREE.Color(0xffffff), 0.28);
   const chitin = (tint: number, glow: number) => new THREE.MeshPhysicalMaterial({
     map: CH, emissiveMap: GL, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: glow * 1.15, bumpMap: BU, bumpScale: 0.6,
-    color: new THREE.Color(tint, tint, tint), roughness: P.matte ? 0.72 : 0.34, metalness: 0.14, clearcoat: P.matte ? 0.18 : 0.85, clearcoatRoughness: P.matte ? 0.65 : 0.28,
+    color: new THREE.Color(tint, tint, tint), roughness: 0.34, metalness: 0.14, clearcoat: 0.85, clearcoatRoughness: 0.28,
     sheen: 0.75, sheenRoughness: 0.42, sheenColor: rimCol, envMapIntensity: 1.35,
   });
   return {
@@ -226,7 +212,7 @@ export function broodMaterials(P: Palette, seed: number) {
     ichor: new THREE.MeshStandardMaterial({ color: P.ichor, roughness: 0.2, emissive: P.ichorGlow }),
     /** how hot the seams burn (the shells' glow multiplier), smouldering in and out */
     heat: P.glowK ?? 1,
-    tex: { CH, GL, BU },
+    tex: { GL },
   };
 }
 
@@ -235,7 +221,7 @@ const SPLAT = (() => { let t: THREE.Texture | null = null; return () => t ??= pa
 export class Ichor {
   private drops: THREE.InstancedMesh; private st: Array<{ p: THREE.Vector3; v: THREE.Vector3; r: number; landed: boolean }> = [];
   private splats: Array<{ m: THREE.Mesh; t: number; size: number }> = [];
-  constructor(private env: AlienEnv, private mat: THREE.Material, private splatColor: number, private max = 120) {
+  constructor(private env: AlienEnv, mat: THREE.Material, private splatColor: number, private max = 120) {
     this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), mat, max); this.drops.count = 0; this.drops.frustumCulled = false; this.drops.layers.set(31); env.scene.add(this.drops); // drawn only while it holds drops
   }
   spray(at: THREE.Vector3, dir: THREE.Vector3, n: number, power: number, seed: number) {
@@ -269,12 +255,20 @@ export class Ichor {
   set visible(v: boolean) { this.drops.visible = v; for (const s of this.splats) s.m.visible = v; }
 }
 
+/** a foot at arc length s: planted for `duty` of each stride (offset by phase g), else swinging between two footholds */
+export function gaitFoot(env: AlienEnv, G: { stride: number; duty: number; lift: number }, g: number, s: number, hold: (sBody: number) => THREE.Vector3, out: THREE.Vector3) {
+  const ph = s / G.stride + g, k = Math.floor(ph), f = ph - k;
+  const plant = (c: number) => hold((c + (1 - G.duty) + G.duty / 2 - g) * G.stride);
+  if (f >= 1 - G.duty) return out.copy(plant(k));
+  const t = f / (1 - G.duty), e = t * t * (3 - 2 * t); out.copy(plant(k - 1)).lerp(plant(k), e);
+  out.y = env.ground(out.x, out.z) + Math.sin(t * Math.PI) * G.lift; return out;
+}
+
 /** count triangles under a set of objects */
 export function triCount(objs: Iterable<THREE.Object3D>): number {
   let n = 0; for (const o of objs) o.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (g) n += (g.index ? g.index.count : g.attributes.position.count) / 3 * ((c as THREE.InstancedMesh).isInstancedMesh ? (c as THREE.InstancedMesh).count : 1); });
   return Math.round(n);
 }
-void clamp;
 
 /** post-mortem spasms after an electrical kill: a seeded schedule of jolts, more and harder at higher tiers */
 export class Spasms {
@@ -290,5 +284,119 @@ export class Spasms {
     const fade = this.left / (1 + this.lvl * 2);
     this.wait = 0.18 + R() * 0.35 + (1 - fade) * 0.5;
     return (0.45 + 0.25 * this.lvl) * (0.6 + 0.4 * fade) * (0.8 + R() * 0.4);
+  }
+}
+
+export interface Part { obj: THREE.Object3D; r: number; vel: THREE.Vector3; ang: THREE.Vector3; rest: boolean }
+interface Spring { p: THREE.Vector3; v: THREE.Vector3; yaw: number; yv: number; pitch: number; pv: number }
+/** what the Warrior and the configurable Insect share: hit springs, burning, tetany, the break-up at death, its gibs */
+export abstract class Walker {
+  readonly parts: Part[] = []; readonly centre = new THREE.Vector3(); readonly gibCentre = new THREE.Vector3();
+  protected segs: THREE.Group[] = []; protected springs: Spring[] = [];
+  protected gibbed = false; protected gibT = 0; protected flash = 0;
+  /** pieces broken off at death (chain followers ride along as children of their leader) and the leaders in flight */
+  protected detached = new Set<THREE.Object3D>(); private airborne: Part[] = [];
+  protected kills = 0; protected deathSide = 1; protected deathDelay = 0; protected deathS = 0; protected deathKind: Weapon = 'kinetic';
+  /** lightning tetany: 1 = fully locked, decays; `stall` is gait time lost while locked */
+  protected tense = 0; protected stall = 0; private spasms = new Spasms(); protected jolt = 0; private spasmR = rng(1);
+  /** mortar concussion (staggers, legs splay), burning (seams flare orange) and how charred the shell is */
+  protected daze = 0; protected burn = 0; protected char = 0;
+  protected s = 0; protected ichor!: Ichor;
+  /** big bodies shrug more off */ private heft: number;
+  /** `struck`: the segments a round can hit (first, how many; 0 = all) */
+  constructor(protected env: AlienEnv, private size: number, private seed: number, private struck: [number, number]) { this.heft = Math.min(1, 0.16 / size); }
+  /** breakable chains and their weights: rounds take small pieces, heavy hits (`big`) whole legs, the head, the abdomen */
+  protected abstract chains(big: boolean): Array<[THREE.Object3D[], number]>;
+  get partCount() { return this.parts.length; }
+  get isGibbed() { return this.gibbed; }
+  roots() { return this.segs; }
+  triangles() { return triCount(this.parts.map((p) => p.obj)); }
+  protected frame(s: number) { const p = this.env.path(s); return { x: p.x, z: p.z, f: V(p.tx, 0, p.tz), right: V(-p.tz, 0, p.tx) }; }
+  private spray(at: THREE.Vector3, dir: THREE.Vector3, n: number, power: number) { this.ichor.spray(at.clone().add(V(0, 0.05, 0)), dir, n, power * Math.sqrt(this.size / 0.16), this.kills * 7 + n); }
+
+  hit(from: THREE.Vector3, power = 1, kind: Weapon = 'kinetic') {
+    if (this.gibbed) return;
+    const R = rng(Math.floor(this.s * 1000) + 7 + this.kills * 13), k = this.struck[0] + Math.floor(R() * (this.struck[1] || this.segs.length));
+    const dir = this.centre.clone().sub(from).setY(0).normalize(), heft = this.heft;
+    if (kind === 'lightning') { this.tense = Math.min(1.25, this.tense + 1.05 * power); this.flash = 0.5; return; }
+    if (kind === 'fire') { this.burn = Math.max(this.burn, 2.4 * power); this.flash = 0.6; this.springs.forEach((s) => { s.v.addScaledVector(dir, 0.35 * power * heft); s.pv += -2 * power * heft; }); return; }
+    if (kind === 'fireball') this.burn = Math.max(this.burn, 2.4 * power);
+    if (kind === 'laser') this.burn = Math.max(this.burn, 0.8 * power);
+    if (kind === 'blast' || kind === 'fireball') {
+      this.daze = Math.min(1.2, this.daze + power * heft);
+      this.springs.forEach((s, i) => { s.v.addScaledVector(dir, 1.6 * power * heft).y += (1.3 - i * 0.04) * power * heft; s.yv += (R() - 0.5) * 6 * power * heft; s.pv += (R() - 0.5) * 8 * power * heft; });
+      this.flash = 1; this.spray(this.centre, dir, 14, 1.4); return;
+    }
+    this.springs.forEach((s, i) => { const w = Math.exp(-(((i - k) / 1.8) ** 2)) * power * heft; s.v.addScaledVector(dir, 1.1 * w).y += 0.5 * w; s.yv += (R() - 0.5) * 9 * w; s.pv += -5 * w; });
+    this.flash = 1; this.spray(this.segs[k].position, dir, 10, 1.3);
+  }
+  /** death by weapon: lightning and fire leave it whole, rounds chip a piece or two off, heavy hits tear it apart */
+  gib(from: THREE.Vector3, kind: Weapon = 'kinetic', level = 1) {
+    if (this.gibbed) return;
+    this.gibbed = true; this.gibT = 0; this.deathS = this.s; this.gibCentre.copy(this.centre);
+    const R = rng(this.seed + 91 + 37 * this.kills++), c = this.centre.clone(), dir = c.clone().sub(from).setY(0).normalize();
+    const style = gibStyle(kind), heavy = kind === 'blast' || kind === 'fireball', big = style === 'dramatic';
+    this.deathSide = R() < 0.5 ? -1 : 1; this.deathKind = kind;
+    this.deathDelay = kind === 'lightning' ? 0.38 : heavy ? 0.22 : kind === 'fire' ? 0.15 : 0.06;
+    if (kind === 'lightning') { this.tense = 1 + 0.15 * level; this.spasmR = rng(311 + this.kills * 19); this.spasms.start(level, this.spasmR); }
+    if (kind === 'fire' || kind === 'fireball') this.burn = Math.max(this.burn, 3.5);
+    if (kind === 'laser') this.burn = Math.max(this.burn, 1.2);
+    const heft = this.heft;
+    if (heavy) this.springs.forEach((s, i) => { s.v.addScaledVector(dir, 1.8 * heft).y += (1.6 - i * 0.04) * heft; s.yv += (R() - 0.5) * 8 * heft; });
+    const roll = R(), n = style === 'intact' ? 0 : big ? 4 + Math.floor(roll * 3) : roll < 0.1 ? 0 : roll < 0.55 ? 1 : roll < 0.87 ? 2 : 3;
+    const fling = (heavy ? 2.2 : 1) * Math.sqrt(this.size / 0.16);
+    const chains = this.chains(big);
+    for (let i = 0; i < n; i++) {
+      const free = chains.filter(([ch]) => !ch.some((o) => this.detached.has(o)));
+      const tot = free.reduce((a, [, w]) => a + w, 0); let x = R() * tot;
+      const pick = free.find(([, w]) => (x -= w) < 0); if (!pick) break;
+      const [ch] = pick, lead = this.parts.find((p) => p.obj === ch[0])!;
+      for (const o of ch) { this.detached.add(o); if (o !== ch[0]) ch[0].attach(o); }
+      lead.r = Math.max(lead.r, ...ch.map((o) => this.parts.find((p) => p.obj === o)!.r));
+      const out = lead.obj.position.clone().sub(c).setY(0); if (out.lengthSq() < 1e-6) out.set(R() - 0.5, 0, R() - 0.5); out.normalize();
+      const mass = ch.length > 3 ? 0.6 : 1;
+      lead.vel.copy(out).multiplyScalar((0.25 + R() * 0.35) * fling * mass).addScaledVector(dir, (0.2 + R() * 0.3) * fling * mass); lead.vel.y = (0.55 + R() * 0.6) * Math.sqrt(fling) * mass;
+      lead.ang.set((R() - 0.5) * 9 * mass, (R() - 0.5) * 9 * mass, (R() - 0.5) * 9 * mass); lead.rest = false;
+      this.airborne.push(lead);
+      this.spray(lead.obj.position, out, big ? 10 : 7, big ? 1 : 0.7);
+    }
+    this.flash = kind === 'lightning' ? 0.8 : 1.2;
+    this.spray(c, dir, style === 'intact' ? 5 : big ? 34 : 16, heavy ? 1.5 : 0.9);
+    this.ichor.pool(V(c.x + dir.x * 0.05, 0, c.z + dir.z * 0.05), this.size * 3.2);
+  }
+  rebuild() {
+    for (const o of this.detached) if (o.parent !== this.env.scene) this.env.scene.attach(o);
+    this.detached.clear(); this.airborne.length = 0; this.tense = 0; this.daze = 0; this.burn = 0; this.char = 0; this.deathKind = 'kinetic'; this.spasms.stop();
+    this.gibbed = false; this.ichor.clear();
+    for (const s of this.springs) { s.p.set(0, 0, 0); s.v.set(0, 0, 0); s.yaw = s.yv = s.pitch = s.pv = 0; }
+  }
+
+  step(dt: number) {
+    for (const s of this.springs) {
+      s.v.addScaledVector(s.p, -140 * dt).multiplyScalar(Math.exp(-11 * dt)); s.p.addScaledVector(s.v, dt);
+      s.yv += -140 * s.yaw * dt; s.yv *= Math.exp(-11 * dt); s.yaw += s.yv * dt;
+      s.pv += -140 * s.pitch * dt; s.pv *= Math.exp(-11 * dt); s.pitch += s.pv * dt;
+    }
+    this.flash = Math.max(0, this.flash - dt * 4);
+    this.daze = Math.max(0, this.daze - dt * 1.4); this.burn = Math.max(0, this.burn - dt);
+    if (this.gibbed && (this.deathKind === 'fire' || this.deathKind === 'fireball')) this.char = Math.min(1, this.char + dt * 0.7); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);
+    if (this.tense > 0) { if (!this.gibbed) this.stall += dt * Math.min(1, this.tense * 1.6); this.tense = Math.max(0, this.tense - dt * (this.gibbed ? 1.6 : 2.3)); }
+    if (this.gibbed) {
+      this.gibT += dt;
+      const j = this.spasms.step(dt), R = this.spasmR;
+      if (j) {
+        this.tense = Math.max(this.tense, 0.35 + j * 0.6); this.flash = Math.max(this.flash, 0.25 * j); this.jolt = j;
+        this.springs.forEach((s, i) => { s.v.y += j * (0.5 + R() * 0.4); s.v.x += (R() - 0.5) * j * 0.6; s.v.z += (R() - 0.5) * j * 0.6; s.yv += (R() - 0.5) * 10 * j; s.pv += (R() - 0.5) * 10 * j * (i > 4 ? 1.6 : 1); });
+      }
+      this.jolt = Math.max(0, this.jolt - dt * 5);
+      for (const p of this.airborne) {
+        if (p.rest) continue;
+        p.vel.y -= 6.5 * dt; p.obj.position.addScaledVector(p.vel, dt);
+        p.obj.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.ang.x * dt, p.ang.y * dt, p.ang.z * dt)));
+        const gy = this.env.ground(p.obj.position.x, p.obj.position.z) + p.r * 0.35;
+        if (p.obj.position.y < gy) { p.obj.position.y = gy; p.vel.y = Math.abs(p.vel.y) * 0.28; p.vel.x *= 0.55; p.vel.z *= 0.55; p.ang.multiplyScalar(0.5); if (p.vel.lengthSq() < 0.004) p.rest = true; }
+      }
+    }
+    this.ichor.step(dt);
   }
 }

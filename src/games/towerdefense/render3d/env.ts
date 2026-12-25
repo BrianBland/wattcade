@@ -20,25 +20,25 @@ export let MZ = 1;
 /** whether a level's hive (where its road enters the field) lies on the near half, so the 3D view mirrors it */
 export const mirrors = (level: TdLevel) => { const p = levelGeometry(level).road.find((q) => q.y >= 0 && q.x >= 0 && q.x <= FIELD_W) ?? level.hiveMouth; return p.x > FIELD_W / 2; };
 export interface MapSpec {
-  level: TdLevel; key: string;
+  level: TdLevel;
   /** every route's walk (spawn edge to turret), world (x, z) */
   roads: THREE.Vector2[][];
-  bridges: THREE.Vector3[]; base: THREE.Vector3; mouth: THREE.Vector3; baseR: number; padR: number;
+  bridges: THREE.Vector3[]; base: THREE.Vector3; baseR: number; padR: number;
   /** the slab: field plus a margin, and room off the right edge for the hive's cave */
   x0: number; x1: number; z0: number; z1: number;
 }
 /** a campaign map by name ('Outpost I') or key */
-export function mapSpec(name: string): MapSpec | null {
+function mapSpec(name: string): MapSpec | null {
   const key = Object.keys(BAKED_LEVELS).find((k) => k === name || BAKED_LEVELS[k].name.toLowerCase() === name.toLowerCase());
-  return key ? specOf(BAKED_LEVELS[key], key) : null;
+  return key ? specOf(BAKED_LEVELS[key]) : null;
 }
 /** any level (a campaign map, a generated Quick Ride or Endless map) as the 3D world lays it out */
-export function specOf(level: TdLevel, key = level.name): MapSpec {
+function specOf(level: TdLevel): MapSpec {
   const geo = levelGeometry(level), w = (p: { x: number; y: number }, y = 0) => { const q = toWorld(p); return V(q.x, y, q.z); };
   const roads = geo.lanes.map((l) => { const pts: THREE.Vector2[] = []; for (let d = 0; d < l.length; d += 0.75) { const q = toWorld(l.at(d)); pts.push(new THREE.Vector2(q.x, q.z)); } const e = toWorld(l.at(l.length)); pts.push(new THREE.Vector2(e.x, e.z)); return pts; });
   const M = 0.7;
   return {
-    level, key, roads, bridges: (level.bridges ?? []).map((b) => w(b)), base: w(level.turret), mouth: w(level.hiveMouth), baseR: level.turretR * K, padR: 4.2 * K,
+    level, roads, bridges: (level.bridges ?? []).map((b) => w(b)), base: w(level.turret), baseR: level.turretR * K, padR: 4.2 * K,
     x0: toWorld({ x: 0, y: FIELD_H }).x - M, x1: toWorld({ x: 0, y: level.spawnY }).x + 2.6, z0: -FIELD_W / 2 * K - M, z1: FIELD_W / 2 * K + M,
   };
 }
@@ -49,18 +49,18 @@ export let ROAD: THREE.Vector2[] = (() => {
   return c.getSpacedPoints(160);
 })();
 /** every road on the ground (the diorama has one) */
-export let ROADS: THREE.Vector2[][] = [ROAD];
+let ROADS: THREE.Vector2[][] = [ROAD];
 /** arc length at each road point */
 export let ROAD_S: number[] = arcs(ROAD);
 function arcs(r: THREE.Vector2[]) { const s = [0]; for (let i = 1; i < r.length; i++) s.push(s[i - 1] + r[i].distanceTo(r[i - 1])); return s; }
 export function roadAt(s: number) {
   const L = ROAD_S[ROAD_S.length - 1], q = clamp(s, 0, L - 1e-4);
   let i = 1; while (ROAD_S[i] < q) i++;
-  const a = ROAD[i - 1], b = ROAD[i], t = (q - ROAD_S[i - 1]) / (ROAD_S[i] - ROAD_S[i - 1]), len = b.distanceTo(a);
+  const a = ROAD[i - 1], b = ROAD[i], t = (q - ROAD_S[i - 1]) / (ROAD_S[i] - ROAD_S[i - 1]);
   // smooth the tangent across polyline corners
   const nb = ROAD[Math.min(ROAD.length - 1, i + 1)], pa = ROAD[Math.max(0, i - 2)];
   const t0x = (b.x - pa.x), t0z = (b.y - pa.y), t1x = (nb.x - a.x), t1z = (nb.y - a.y);
-  let tx = t0x + (t1x - t0x) * t, tz = t0z + (t1z - t0z) * t; const n = Math.hypot(tx, tz) || 1; tx /= n; tz /= n; void len;
+  let tx = t0x + (t1x - t0x) * t, tz = t0z + (t1z - t0z) * t; const n = Math.hypot(tx, tz) || 1; tx /= n; tz /= n;
   return { x: a.x + (b.x - a.x) * t, z: a.y + (b.y - a.y) * t, tx, tz };
 }
 
@@ -75,23 +75,22 @@ export function gridGround(GRID: Grid, x: number, z: number, outside: (x: number
 }
 
 export let ROAD_HALF = 0.78;
-/** signed distance to the nearest road's centre line (+ = right of travel), the arc position along that road, and
- *  which road */
-export function roadDist(x: number, z: number): { d: number; s: number; r: number } {
-  let best = 1e9, sd = 0, bs = 0, br = 0;
-  for (let r = 0; r < ROADS.length; r++) {
-    const R = ROADS[r]; let acc = 0;
+/** signed distance to the nearest road's centre line (+ = right of travel), and the arc position along that road */
+export function roadDist(x: number, z: number): { d: number; s: number } {
+  let best = 1e9, sd = 0, bs = 0;
+  for (const R of ROADS) {
+    let acc = 0;
     for (let i = 0; i < R.length - 1; i++) {
       const a = R[i], b = R[i + 1], ex = b.x - a.x, ez = b.y - a.y, L2 = ex * ex + ez * ez, L = Math.sqrt(L2);
       // far segments are skipped on a cheap bound (a map's roads have thousands)
       if (Math.abs(x - a.x) - L > best || Math.abs(z - a.y) - L > best) { acc += L; continue; }
       const t = clamp(((x - a.x) * ex + (z - a.y) * ez) / L2, 0, 1), px = a.x + ex * t, pz = a.y + ez * t;
       const d = Math.hypot(x - px, z - pz);
-      if (d < best) { best = d; sd = Math.sign(ex * (z - a.y) - ez * (x - a.x)) * d; bs = acc + L * t; br = r; }
+      if (d < best) { best = d; sd = Math.sign(ex * (z - a.y) - ez * (x - a.x)) * d; bs = acc + L * t; }
       acc += L;
     }
   }
-  return { d: sd, s: bs, r: br };
+  return { d: sd, s: bs };
 }
 
 export let TOWER_AT = V(-1.55, 0, -1.05);
@@ -144,11 +143,11 @@ export function caveFrame(x: number, z: number) { const c = CAVE!, dx = x - c.x,
 export interface Bridge { x: number; z: number; s1: number; s2: number; top: number; tx: number; tz: number }
 export let BRIDGES: Bridge[] = [];
 /** deck height over the lower road, the deck's half length along the upper road, and each ramp's length */
-export const DECK = 0.52;
+const DECK = 0.52;
 export const spanHalf = () => ROAD_HALF + 0.7;
 const RAMP = 3.2;
 /** 1 on the deck and its approaches, easing to 0 down each ramp */
-export const rampK = (ds: number) => smooth(spanHalf() + 0.5 + RAMP, spanHalf() + 0.5, Math.abs(ds));
+const rampK = (ds: number) => smooth(spanHalf() + 0.5 + RAMP, spanHalf() + 0.5, Math.abs(ds));
 /** distance from a point to the road between arc positions s0 and s1, and the arc position there */
 function roadDistRange(x: number, z: number, s0: number, s1: number) {
   let best = 1e9, bs = 0, acc = 0;
@@ -175,7 +174,7 @@ function hills(x: number, z: number) {
   return (fbm(x * 0.09 + 11, z * 0.09 - 4, 81, 3) - 0.5) * 2.2 * HILL + (fbm(x * 0.3, z * 0.3, 82, 3) - 0.5) * 1.1 * HILL + smooth(0.55, 0.95, ridge) * 0.35 * HILL + (fbm(x * 1.1, z * 1.1, 83, 2) - 0.5) * 0.08;
 }
 /** how hilly a map is (?hills=) */
-export let HILL = 1.7;
+let HILL = 1.7;
 export function setHills(v: number) { HILL = v; }
 /** the road bed: the hills smoothed (wide samples) so it rolls gently, sunk by INSET */
 export let INSET = 0;

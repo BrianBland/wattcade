@@ -4,7 +4,7 @@ import * as THREE from './three';
 import type { ZoneId } from './zones';
 import { rng } from './util';
 
-export interface AtmoStyle {
+interface AtmoStyle {
   count: number;
   colorA: number;
   colorB: number;
@@ -66,9 +66,9 @@ export class BiomeAtmosphere {
     zone: ZoneId,
     bounds: { x0: number; x1: number; z0: number; z1: number },
     private readonly groundAt: (x: number, z: number) => number,
-    seed = 701,
+    seed: number,
   ) {
-    this.style = ATMO_STYLES[zone] ?? ATMO_STYLES.outpost;
+    this.style = ATMO_STYLES[zone];
     this.x0 = bounds.x0; this.dx = Math.max(1, bounds.x1 - bounds.x0);
     this.z0 = bounds.z0; this.dz = Math.max(1, bounds.z1 - bounds.z0);
     const R = rng(seed);

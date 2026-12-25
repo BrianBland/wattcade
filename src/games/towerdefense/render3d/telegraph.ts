@@ -1,6 +1,6 @@
 // Boss tells drawn in the world (game-feel item 4), so a rider reads what the boss is about to do from the battlefield
 // itself rather than from a 2D mark over it:
-//  - Ram Tyrant charge: a streak of chevrons glows down its road ahead of it, pulsing while the charge is announced
+//  - Emberglut's charge: a streak of chevrons glows down its road ahead of it, pulsing while the charge is announced
 //    ('warn') and burning steady, racing forward, while it charges ('on');
 //  - sprint window opening (telegraph): a gold ring on the ground closes in on the boss as the window nears;
 //  - Exposed: a hot gold glow pulses on the boss's body (it catches the bloom).
@@ -52,7 +52,7 @@ export class Telegraphs {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 64).rotateX(-Math.PI / 2), this.ringMat); this.ring.visible = false; this.ring.renderOrder = 2;
     this.glowMat = new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(2.2, 1.4, 0.3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
     this.glow = new THREE.Sprite(this.glowMat); this.glow.visible = false; this.glow.renderOrder = 3;
-    for (const o of [this.streak, this.ring, this.glow]) { o.matrixAutoUpdate = true; scene.add(o); }
+    for (const o of [this.streak, this.ring, this.glow]) scene.add(o);
   }
 
   clear() { this.streak.visible = this.ring.visible = this.glow.visible = false; }

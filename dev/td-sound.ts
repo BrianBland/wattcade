@@ -6,14 +6,14 @@ import { DynamoSound, type DynamoIn } from '../src/games/towerdefense/render/dyn
 const STEPS: Array<{ at: number; label: string; set: (t: number) => Partial<DynamoIn>; shots?: Array<[number, Parameters<typeof play>[0]]> }> = [
   { at: 0, label: 'Gatling · spin up 60 → 110 rpm', set: (u) => ({ weapon: 'gatling', cadence: 60 + 50 * u, ftpFraction: 0.6, gatlingFiring: 3 }) },
   { at: 6, label: 'Gatling · power steps 50% → 130% FTP at 90 rpm', set: (u) => ({ weapon: 'gatling', cadence: 90, ftpFraction: 0.5 + 0.8 * Math.floor(u * 4) / 3, gatlingFiring: 3 }) },
-  { at: 12, label: 'Flamer · watts ramp (roar brightens)', set: (u) => ({ weapon: 'flame', cadence: 75, ftpFraction: 0.6 + 0.6 * u, flaming: true, flamePower: 0.3 + 1.1 * u }) },
+  { at: 12, label: 'Flamer · watts ramp (roar brightens)', set: (u) => ({ weapon: 'flame', cadence: 75, ftpFraction: 0.6 + 0.6 * u }) },
   { at: 18, label: 'Railgun · capacitor charging at threshold', set: (u) => ({ weapon: 'rail', cadence: 85, ftpFraction: 0.95, railCharging: true, railProgress: (u * 2.5) % 1 }), shots: [[23.5, 'railShot']] },
   { at: 24, label: 'Sprint → Overdrive', set: () => ({ weapon: 'gatling', cadence: 115, ftpFraction: 1.4, overdrive: true, gatlingFiring: 3 }) },
   { at: 27, label: 'One-shots: tesla · mortar · prism · crunch · ignite · build · bolt-on · clank', set: () => ({ weapon: 'gatling', cadence: 80, ftpFraction: 0.6 }),
     shots: [[27, 'teslaCrack'], [27.4, 'mortarThump'], [27.9, 'prismBeam'], [28.4, 'chitinCrunch'], [28.6, 'chitinCrunchBig'], [29.1, 'ignite'], [29.6, 'rivetBuild'], [30.5, 'boltOn'], [31.3, 'clank'], [31.7, 'hiveHorn'], [33.4, 'waveClearTd']] },
 ];
 const END = 35;
-const base: DynamoIn = { active: true, cadence: 0, ftpFraction: 0, crankRevs: 0, overdrive: false, weapon: 'gatling', gatlingFiring: 0, flaming: false, flamePower: 0, railCharging: false, railProgress: 0, railFull: false };
+const base: DynamoIn = { active: true, cadence: 0, ftpFraction: 0, crankRevs: 0, overdrive: false, weapon: 'gatling', gatlingFiring: 0, railCharging: false, railProgress: 0, railFull: false };
 const w = window as unknown as { __start: () => Promise<void>; __label: string; __done: boolean };
 const g = (document.getElementById('c') as HTMLCanvasElement).getContext('2d')!;
 w.__start = async () => {

@@ -6,9 +6,9 @@ import type { TdLevel } from '../sim/level';
 /** What the cables show: off (dynamo stalled), low (under the towers' rated power), ok, over (overclocked: towers run
  *  faster on the extra watts), overdrive (sprinting). `amount` 0..1 says how far into low/over the rider is. */
 export type PowerKind = 'off' | 'low' | 'ok' | 'over' | 'overdrive';
-export interface PowerState { kind: PowerKind; amount: number }
+interface PowerState { kind: PowerKind; amount: number }
 /** The ok band around rated power (grid 1 = the towers' rated speed). */
-export const POWER_OK_LOW = 0.9, POWER_OK_HIGH = 1.08;
+const POWER_OK_LOW = 0.9, POWER_OK_HIGH = 1.08;
 export function powerState(grid: number, stalled: boolean, overdrive: boolean, maxBoost = 1.6): PowerState {
   if (overdrive && grid > 0) return { kind: 'overdrive', amount: 1 };
   if (stalled || grid <= 0) return { kind: 'off', amount: 1 };
@@ -28,8 +28,8 @@ export function lampLook(p: PowerState, t: number): { color: string; on: number;
 }
 
 /** A run cut into the stretches on open ground and those clamped along a bridge deck's side (drawn above the deck). */
-export interface CablePiece { pts: Pt[]; load: number; bridge: boolean }
-export function splitAtBridges(run: CableRun, onBridge: (p: Pt) => boolean): CablePiece[] {
+interface CablePiece { pts: Pt[]; load: number; bridge: boolean }
+function splitAtBridges(run: CableRun, onBridge: (p: Pt) => boolean): CablePiece[] {
   const len = polyLength(run.pts), n = Math.max(2, Math.ceil(len / 0.25)), out: CablePiece[] = [];
   let from = 0, cur = onBridge(along(run.pts, len, 0.5 / n));
   for (let i = 1; i <= n; i++) {

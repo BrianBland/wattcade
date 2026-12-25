@@ -24,7 +24,7 @@ export function shakeOffset(trauma: number, t: number, pxPerUnit: number): { x: 
 }
 
 /** the rider's shake comfort: 'full', 'low' (a third) or 'off'; reduced motion on the device means low */
-export type ShakeComfort = 'full' | 'low' | 'off';
+type ShakeComfort = 'full' | 'low' | 'off';
 export const COMFORT_SCALE: Record<ShakeComfort, number> = { full: 1, low: 0.35, off: 0 };
 /** from `?shake=` (kept in localStorage td.shake), else the OS reduced-motion setting */
 export function shakeComfort(): ShakeComfort {

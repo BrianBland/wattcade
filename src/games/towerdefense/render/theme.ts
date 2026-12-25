@@ -4,7 +4,7 @@
 export const TD = {
   plateHi: '#2b251d', plate: '#1d1914', plateLo: '#120f0c', well: '#0b0907',
   edge: '#6e5130', edgeDim: '#43321f', brass: '#e8b24a', brassHi: '#ffdb8e', brassLo: '#9a6a28', copper: '#c8743c',
-  text: '#f2e7d0', dim: '#b9a685', mute: '#7d6e58', ink: '#140f08',
+  text: '#f2e7d0', dim: '#b9a685', ink: '#140f08',
   hp: '#9ccf45', hpHi: '#cdf27a', bad: '#ff5a3a',
   blue: '#5cc8ff', red: '#ff7040', purple: '#ec4cb0', yellow: '#f6ea62',
 } as const;
@@ -13,13 +13,13 @@ export const TD = {
 export const TOWER_TINT = { tesla: TD.blue, flamer: TD.red, lens: TD.purple, mortar: TD.yellow } as const;
 
 /** Custom properties on `.td-hud`; the CSS below only refers to these. */
-export const THEME_VARS = Object.entries(TD).map(([k, v]) => `--td-${k}:${v};`).join('');
+const THEME_VARS = Object.entries(TD).map(([k, v]) => `--td-${k}:${v};`).join('');
 
 const rivet = (x: string, y: string) => `radial-gradient(circle at ${x} ${y}, ${TD.brassHi} 0 1.4px, ${TD.brass} 2.2px, ${TD.brassLo} 3.1px, #000c 4px, transparent 4.8px)`;
 /** Four corner rivets, layered over any plate background. */
-export const RIVETS = [rivet('9px', '9px'), rivet('calc(100% - 9px)', '9px'), rivet('9px', 'calc(100% - 9px)'), rivet('calc(100% - 9px)', 'calc(100% - 9px)')].join(',');
+const RIVETS = [rivet('9px', '9px'), rivet('calc(100% - 9px)', '9px'), rivet('9px', 'calc(100% - 9px)'), rivet('calc(100% - 9px)', 'calc(100% - 9px)')].join(',');
 /** A brushed gunmetal plate. */
-export const PLATE = `repeating-linear-gradient(90deg, #ffffff06 0 1px, transparent 1px 3px), linear-gradient(180deg, ${TD.plateHi}f4, ${TD.plate}f2 42%, ${TD.plateLo}f5)`;
+const PLATE = `repeating-linear-gradient(90deg, #ffffff06 0 1px, transparent 1px 3px), linear-gradient(180deg, ${TD.plateHi}f4, ${TD.plate}f2 42%, ${TD.plateLo}f5)`;
 
 export const THEME_CSS = `
 .td-hud { ${THEME_VARS} --fg:var(--td-text); --dim:var(--td-dim); color:var(--td-text); }
@@ -37,8 +37,6 @@ export const THEME_CSS = `
 .td-hud .td-brood b, .td-hud .td-count { font-style:normal; letter-spacing:.03em; text-shadow:0 0 12px color-mix(in srgb, var(--brood) 45%, transparent), 0 2px 0 #000; }
 .td-hud .td-event b { color:var(--td-brass); font-style:normal; letter-spacing:.05em; text-shadow:0 2px 0 #000, 0 0 18px #e8b24a55; -webkit-text-stroke:1px #0008; }
 .td-hud .td-event span { color:var(--td-text); text-shadow:0 1px 3px #000; }
-.td-hud .td-objective h3 { color:var(--td-brass); font-style:normal; letter-spacing:.04em; text-shadow:0 2px 0 #000; }
-.td-hud .td-crew { border-top:1px solid var(--td-edgeDim); box-shadow:0 -1px 0 #ffdca00d; }
 .td-hud .td-menu h2, .td-hud .td-loading-card h2 { font-style:normal; text-transform:uppercase; letter-spacing:.06em;
   background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 55%, var(--td-copper)); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 0 #000); }
 .td-hud .td-menu header { padding-bottom:8px; border-bottom:1px solid var(--td-edgeDim); box-shadow:0 1px 0 #ffdca014; }

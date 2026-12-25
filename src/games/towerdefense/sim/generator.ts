@@ -2,8 +2,8 @@
 // validators. Pure and deterministic (its own seeded rng): no DOM, no Math.random. Findings behind the numbers:
 // docs/towerdefense/LEVELS-HANDOFF.md §5 (branch td-ground-spike) and scripts/td-map-lab.
 import { makeRng } from '../../../core/rng';
-import { NARROW_ROAD, distanceToLine, type TdLevel } from './level';
-import { FIELD_H, FIELD_W, PAD_R, splineLine, type Pt } from './road';
+import { NARROW_ROAD, type TdLevel } from './level';
+import { distanceToLine, FIELD_H, FIELD_W, FLYER_SPAWNS, HIVE_MOUTH, PAD_R, SPAWN_Y, splineLine, TURRET, type Pt } from './road';
 
 export type RoadStyle = 'zigzag' | 'trident' | 'lasso' | 'ring' | 'switchback' | 'crossover' | 'fork' | 'merge';
 export const ROAD_STYLES: readonly RoadStyle[] = ['zigzag', 'trident', 'lasso', 'ring', 'switchback', 'crossover', 'fork', 'merge'];
@@ -11,27 +11,24 @@ export const ROAD_STYLES: readonly RoadStyle[] = ['zigzag', 'trident', 'lasso', 
 export const GROUND_STYLES = ['outpost', 'scrapyard', 'badlands', 'volcanic', 'overgrown', 'blight'] as const;
 export type GroundStyle = typeof GROUND_STYLES[number];
 
-const TURRET: Pt = { x: 40, y: 101 };
-const FLYERS: Pt[] = [{ x: 6, y: -6 }, { x: 40, y: -6 }, { x: 74, y: -6 }];
-const HIVE: Pt[] = [{ x: 74, y: -40 }, { x: 71, y: -24 }];
+const HIVE: Pt[] = [HIVE_MOUTH, { x: 71, y: -24 }];
 /** A second hive, top left, for roads with two entrances. */
 const HIVE_WEST: Pt[] = [{ x: 6, y: -40 }, { x: 9, y: -24 }];
-const SPAWN_Y = -10;
 const SHOULDER = 1;
 /** Pads stay where both orientations' HUDs leave them visible (short landscape is the tightest). */
-export const PAD_BOX = { x0: PAD_R + 1, x1: 71, y0: 14, y1: 97 };
+const PAD_BOX = { x0: PAD_R + 1, x1: 71, y0: 14, y1: 97 };
 /** Walked length band (level 0 is 257): long roads need more pads or faster aliens. */
-export const LENGTH_BAND = { min: 230, max: 335 };
+const LENGTH_BAND = { min: 230, max: 335 };
 /** Separate road passes keep this far apart (centre lines), away from bridges: a visible strip of ground between. */
 const MIN_SELF_CLEAR = 13;
 /** A level may hold fewer pads than asked for when its road leaves less room, but never fewer than this (for 12 asked). */
-export const MIN_PADS = 10;
+const MIN_PADS = 10;
 /** The fewest pads a level asking for `n` may settle for: two short of `n`, at most MIN_PADS, at least 4. */
 export const minPads = (n: number) => Math.min(MIN_PADS, Math.max(4, n - 2));
 const PAD_GAP = PAD_R * 2 + 4; // centre to centre
 const PAD_ROAD = NARROW_ROAD.roadHalfWidth + SHOULDER + PAD_R + 1; // centre to road centre line
 
-export interface GenOpts {
+interface GenOpts {
   style?: RoadStyle; ground?: GroundStyle; pads?: number; iterations?: number;
   /** Collects why attempts were rejected (tuning and tests). */
   log?: string[];
@@ -67,24 +64,35 @@ class Path {
 type Rng = () => number;
 const between = (rng: Rng, a: number, b: number) => a + (b - a) * rng();
 
+/** Rows between xL and xR joined by U-turns (they bulge past both), then a last turn of radius ≤ `r2Max` into the turret. */
+function serpentine(rows: number, sp: number, xL: number, xR: number, y0: number, r2Max: number): Pt[] {
+  const r = sp / 2, p = new Path(...HIVE, { x: xR + r, y: -8 }).line({ x: xR + r, y: y0 - r }).arc({ x: xR, y: y0 - r }, 90);
+  let left = true;
+  for (let i = 0; i < rows - 1; i++) {
+    const y = y0 + i * sp;
+    if (left) p.line({ x: xL, y }).arc({ x: xL, y: y + r }, -180);
+    else p.line({ x: xR, y }).arc({ x: xR, y: y + r }, 180);
+    left = !left;
+  }
+  const yl = y0 + (rows - 1) * sp, r2 = Math.min(r2Max, (TURRET.y - yl) / 2.5);
+  if (left) p.line({ x: 40 + r2, y: yl }).arc({ x: 40 + r2, y: yl + r2 }, -90);
+  else p.line({ x: 40 - r2, y: yl }).arc({ x: 40 - r2, y: yl + r2 }, 90);
+  return p.line(TURRET).pts;
+}
+
 /** Even switchbacks across the field, then down the middle into the turret. */
 function zigzag(rng: Rng): Pt[] {
   const rows = rng() < 0.5 ? 3 : 4, sp = rows === 3 ? between(rng, 24, 27) : between(rng, 22, 23.5), r = sp / 2;
   // runs go from xL to xR; the U-turns bulge r beyond them, and stay inside the field
   const xR = between(rng, 68, 72) - r, xL = between(rng, 8, 12) + r, y0 = between(rng, 12, 18);
-  const p = new Path(...HIVE, { x: xR + r, y: -8 }).line({ x: xR + r, y: y0 - r }).arc({ x: xR, y: y0 - r }, 90);
-  let left = true;
-  for (let i = 0; i < rows; i++) {
-    const y = y0 + i * sp;
-    if (i === rows - 1) break;
-    if (left) p.line({ x: xL, y }).arc({ x: xL, y: y + r }, -180);
-    else p.line({ x: xR, y }).arc({ x: xR, y: y + r }, 180);
-    left = !left;
-  }
-  const yl = y0 + (rows - 1) * sp, r2 = Math.min(10, (TURRET.y - yl) / 2.5);
-  if (left) p.line({ x: 40 + r2, y: yl }).arc({ x: 40 + r2, y: yl + r2 }, -90);
-  else p.line({ x: 40 - r2, y: yl }).arc({ x: 40 - r2, y: yl + r2 }, 90);
-  return p.line(TURRET).pts;
+  return serpentine(rows, sp, xL, xR, y0, 10);
+}
+
+/** Tight switchbacks in a narrow middle column (no room for pads between rows): pads line the flanks. */
+function switchback(rng: Rng): Pt[] {
+  const sp = between(rng, 16.5, 17.5), r = sp / 2; // rows a visible strip apart, too close for pads between
+  const xL = between(rng, 19, 21) + r, xR = between(rng, 59, 61) - r, y0 = between(rng, 14, 17);
+  return serpentine(5, sp, xL, xR, y0, 8);
 }
 
 /** Dive down one side, climb the middle, descend the other side into the turret. */
@@ -112,24 +120,6 @@ function ring(rng: Rng): Pt[] {
   const entry = { x: c.x + Math.cos(a0) * r0 * sx, y: c.y + Math.sin(a0) * r0 };
   return new Path(...HIVE, { x: 68, y: -6 }).line(entry).spiral(c, between(rng, 320, 345), r1, sx)
     .line({ x: 40, y: 92 }).line(TURRET).pts;
-}
-
-/** Tight switchbacks in a narrow middle column (no room for pads between rows): pads line the flanks. */
-function switchback(rng: Rng): Pt[] {
-  const rows = 5, sp = between(rng, 16.5, 17.5), r = sp / 2; // rows a visible strip apart, too close for pads between
-  const xL = between(rng, 19, 21) + r, xR = between(rng, 59, 61) - r, y0 = between(rng, 14, 17);
-  const p = new Path(...HIVE, { x: xR + r, y: -8 }).line({ x: xR + r, y: y0 - r }).arc({ x: xR, y: y0 - r }, 90);
-  let left = true;
-  for (let i = 0; i < rows - 1; i++) {
-    const y = y0 + i * sp;
-    if (left) p.line({ x: xL, y }).arc({ x: xL, y: y + r }, -180);
-    else p.line({ x: xR, y }).arc({ x: xR, y: y + r }, 180);
-    left = !left;
-  }
-  const yl = y0 + (rows - 1) * sp, r2 = Math.min(8, (TURRET.y - yl) / 2.5);
-  if (left) p.line({ x: 40 + r2, y: yl }).arc({ x: 40 + r2, y: yl + r2 }, -90);
-  else p.line({ x: 40 - r2, y: yl }).arc({ x: 40 - r2, y: yl + r2 }, 90);
-  return p.line(TURRET).pts;
 }
 
 /** Down the side, back across in two rows climbing the field, then straight down the middle over both on bridges. */
@@ -260,16 +250,7 @@ function laneClearance(roads: readonly Road[]): number {
   return best;
 }
 
-/**
- * Cells (2-unit grid over the field) that a power cable can reach from the turret without crossing a road; it may
- * pass under a bridge deck or through a culvert. Pads must sit on reachable ground.
- */
 const RS = 2, RX0 = -10, RY0 = -16, RW = Math.ceil((FIELD_W + 22) / RS) + 1, RH = Math.ceil((FIELD_H + 22) / RS) + 1;
-/**
- * Exact distance to a polyline, only over the segments near `p`: each line's segments are bucketed by bounding box
- * once, so a query within `r` reads a few buckets instead of the whole line. Returns the same value as
- * `distanceToLine` whenever that is below `r`, and Infinity (or a value ≥ r) when it is not.
- */
 const SEG_CELL = 4;
 type SegIndex = Map<number, number[]> & { stamp?: Int32Array; tick?: number };
 const segIndexes = new WeakMap<readonly Pt[], SegIndex>();
@@ -289,6 +270,11 @@ function segIndex(line: readonly Pt[]): SegIndex {
   segIndexes.set(line, idx);
   return idx;
 }
+/**
+ * Exact distance to a polyline, only over the segments near `p`: each line's segments are bucketed by bounding box
+ * once, so a query within `r` reads a few buckets instead of the whole line. Returns the same value as
+ * `distanceToLine` whenever that is below `r`, and Infinity (or a value ≥ r) when it is not.
+ */
 function distanceNear(p: Pt, line: readonly Pt[], r: number): number {
   const idx = segIndex(line), seen = idx.stamp!, tick = ++idx.tick!;
   let best = Infinity;
@@ -339,6 +325,10 @@ const reachOf = (seen: Uint8Array) => (p: Pt) => {
   const i = Math.round((p.x - RX0) / RS), j = Math.round((p.y - RY0) / RS);
   return i >= 0 && j >= 0 && i < RW && j < RH && seen[j * RW + i] === 1;
 };
+/**
+ * Cells (2-unit grid over the field) that a power cable can reach from the turret without crossing a road; it may
+ * pass under a bridge deck or through a culvert. Pads must sit on reachable ground.
+ */
 function reachable(lines: ReadonlyArray<readonly Pt[]>, crossingPts: readonly Pt[], clear: number): (p: Pt) => boolean {
   return reachOf(flood(openGrid(lines, clear), crossingPts, clear));
 }
@@ -372,11 +362,11 @@ function placeCulverts(roads: readonly Road[], bridges: readonly Pt[], roadDist:
 
 // ---------- pads ----------
 export interface LevelMetrics {
-  length: number; flame: number; gap: number; tesla: number; air: number; twoPass: number; selfClear: number; bridges: number;
+  length: number; flame: number; gap: number;
   /** Walking routes (2 for a fork or merge). */
   lanes: number;
 }
-interface Field { roads: Road[]; bridges: Pt[]; air: Pt[]; reach: (p: Pt) => boolean; samples: RoadPt[][]; roadDist: (p: Pt) => number; selfClear: number }
+interface Field { roads: Road[]; air: Pt[]; reach: (p: Pt) => boolean; samples: RoadPt[][]; roadDist: (p: Pt) => number }
 
 /** Distance to the road centre line on a ½-unit grid (rasterised once per road; exact enough for pad clearance). */
 // `cap` sits above every threshold the distance is compared with (PAD_ROAD + 0.8 at most), so a far cell reads `cap`.
@@ -402,31 +392,21 @@ function roadDistance(lines: ReadonlyArray<readonly Pt[]>, cap = PAD_ROAD + 2): 
     return i < 0 || j < 0 || i >= W || j >= H ? cap : d[j * W + i];
   };
 }
-/** Coverage along one route's samples: Flamer reach, the longest uncovered run, Tesla overlap, pads seeing two passes. */
+/** Coverage along one route's samples: Flamer reach and the longest uncovered run. */
 function laneCover(samples: readonly RoadPt[], L: number, pads: readonly Pt[]) {
-  const n = pads.length, first = new Float64Array(n).fill(-1), last = new Float64Array(n);
-  let flame = 0, tesla = 0, gap = 0, run = 0;
+  let flame = 0, gap = 0, run = 0;
   for (const p of samples) {
-    let w15 = 0, w24 = 0;
-    for (let i = 0; i < n; i++) {
-      const dx = pads[i].x - p.x, dy = pads[i].y - p.y, d2 = dx * dx + dy * dy;
-      if (d2 <= 576) { w24++; if (d2 <= 225) { w15++; if (first[i] < 0) first[i] = p.s; last[i] = p.s; } }
-    }
-    if (w15) flame++;
-    tesla += Math.min(3, w24); run = w15 ? 0 : run + 1; gap = Math.max(gap, run);
+    const near = pads.some(q => { const dx = q.x - p.x, dy = q.y - p.y; return dx * dx + dy * dy <= 225; });
+    if (near) flame++;
+    run = near ? 0 : run + 1; gap = Math.max(gap, run);
   }
-  let twoPass = 0;
-  for (let i = 0; i < n; i++) if (first[i] >= 0 && last[i] - first[i] > 40) twoPass++;
-  return { flame: flame / samples.length, gap: gap * L / samples.length, tesla: tesla / samples.length, twoPass };
+  return { flame: flame / samples.length, gap: gap * L / samples.length };
 }
-/** A level's coverage: each route weighted by its length, the worst gap of any route; pads seeing two passes of lane 0. */
+/** A level's coverage: each route weighted by its length, the worst gap of any route. */
 function metrics(f: Field, pads: readonly Pt[]): LevelMetrics {
   const per = f.roads.map((r, i) => laneCover(f.samples[i], r.length, pads)), total = f.roads.reduce((a, r) => a + r.length, 0);
-  const mean = (k: 'flame' | 'tesla') => per.reduce((a, c, i) => a + c[k] * f.roads[i].length, 0) / total;
-  let air = 0;
-  for (const p of f.air) for (const q of pads) { const dx = q.x - p.x, dy = q.y - p.y; if (dx * dx + dy * dy <= 576) { air++; break; } }
-  return { length: Math.round(f.roads[0].length), flame: mean('flame'), gap: Math.max(...per.map(c => c.gap)), tesla: mean('tesla'),
-    air: air / f.air.length, twoPass: per[0].twoPass, selfClear: f.selfClear, bridges: f.bridges.length, lanes: f.roads.length };
+  return { length: Math.round(f.roads[0].length), flame: per.reduce((a, c, i) => a + c.flame * f.roads[i].length, 0) / total,
+    gap: Math.max(...per.map(c => c.gap)), lanes: f.roads.length };
 }
 /**
  * The pad search's objective, kept incrementally: per candidate, the samples (and flyer points) it covers are listed
@@ -574,12 +554,8 @@ export function validateLevel(level: TdLevel): string[] {
 
 const mirrorX = (p: Pt): Pt => ({ x: FIELD_W - p.x, y: p.y });
 
-/**
- * A level from a seed: road style (given or seeded), mirrored half the time, narrow-road sizes, searched pads. Retries
- * with derived seeds until the level validates and clears its style's coverage bar (STYLE_FIT), else the best-covered try.
- */
 /** Everything an attempt needs, drawn up front so attempts can run independently (and in parallel). */
-export interface LevelPlan { seed: number; style: RoadStyle; ground: GroundStyle; nPads: number; attemptSeeds: number[] }
+interface LevelPlan { seed: number; style: RoadStyle; ground: GroundStyle; nPads: number; attemptSeeds: number[] }
 export const MAX_ATTEMPTS = 12;
 
 export function planLevel(seed: number, opts: GenOpts = {}): LevelPlan {
@@ -602,11 +578,11 @@ export function runAttempt(plan: LevelPlan, attempt: number, opts: GenOpts = {})
   if (short) { log?.push(`${style} len ${short.length.toFixed(0)}`); return null; }
   const bridges = crossings(road.walk);
   const samples = roads.map(r => r.walk.filter((_, i) => i % 3 === 0));
-  const air = FLYERS.flatMap(a => Array.from({ length: 30 }, (_, i) => ({ x: a.x + (TURRET.x - a.x) * i / 29, y: a.y + (TURRET.y - a.y) * i / 29 })));
+  const air = FLYER_SPAWNS.flatMap(a => Array.from({ length: 30 }, (_, i) => ({ x: a.x + (TURRET.x - a.x) * i / 29, y: a.y + (TURRET.y - a.y) * i / 29 })));
   const selfClear = Math.min(...roads.map(r => selfClearance(r.walk, bridges)), laneClearance(roads));
   if (selfClear < MIN_SELF_CLEAR) { log?.push(`${style} clear ${selfClear.toFixed(1)} bridges ${bridges.length}`); return null; }
   const roadDist = roadDistance(roads.map(r => r.line)), culverts = lanes.length > 1 ? placeCulverts(roads, bridges, roadDist) : [];
-  const field: Field = { roads, bridges, air, samples, selfClear, roadDist,
+  const field: Field = { roads, air, samples, roadDist,
     reach: reachable(roads.map(r => r.line), [...bridges, ...culverts], NARROW_ROAD.roadHalfWidth + SHOULDER + 1.5) };
   const pads = searchPads(field, rng, nPads, iterations, opts.log);
   if (pads.length < minPads(nPads)) { log?.push(`${style} no room for ${minPads(nPads)} pads`); return null; }
@@ -614,7 +590,7 @@ export function runAttempt(plan: LevelPlan, attempt: number, opts: GenOpts = {})
   const level: TdLevel = {
     id: `gen-${seed}`, name: `${style[0].toUpperCase()}${style.slice(1)} ${seed}`, style: ground, seed, roadStyle: style,
     waypoints, pads: pads.map((p, i) => ({ ...p, name: names[i] })), turret: TURRET, shoulder: SHOULDER,
-    hiveMouth: waypoints[0], spawnY: SPAWN_Y, flyerSpawns: FLYERS, bridges, ...NARROW_ROAD,
+    hiveMouth: waypoints[0], spawnY: SPAWN_Y, flyerSpawns: FLYER_SPAWNS, bridges, ...NARROW_ROAD,
     ...(lanes.length > 1 ? { lanes: lanes.slice(1) } : {}), ...(culverts.length ? { culverts } : {}),
   };
   const m = metrics(field, pads), problems = validateLevel(level);
@@ -637,6 +613,10 @@ export function pickAttempt(plan: LevelPlan, outcomes: Array<{ result: Generated
   throw new Error(`no valid ${plan.style} level for seed ${plan.seed}`);
 }
 
+/**
+ * A level from a seed: road style (given or seeded), mirrored half the time, narrow-road sizes, searched pads. Retries
+ * with derived seeds until the level validates and clears its style's coverage bar (STYLE_FIT), else the best-covered try.
+ */
 export function generateLevel(seed: number, opts: GenOpts = {}): Generated {
   const plan = planLevel(seed, opts), outcomes: Array<{ result: Generated; passed: boolean } | null> = [];
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {

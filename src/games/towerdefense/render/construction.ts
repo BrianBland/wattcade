@@ -2,20 +2,17 @@
 import type { RowStat, TdSnapshot } from '../sim/types';
 import type { Box, TdLayout } from './layout';
 import { geoOf } from '../sim/level';
-import { toScreen } from './fieldView';
-import { drawActionButton, effortFlourish, effortTint } from '../../kit/actionButton';
 import type { Hit } from './panels';
 import { TD, TOWER_TINT } from './theme';
 
-/** A riveted gunmetal plate with a bronze rim (theme.ts), shared by the workshop body and the fallback dock. */
-export function plate(g: CanvasRenderingContext2D, b: Box, r: number, rivets = true) {
+/** A riveted gunmetal plate with a bronze rim (theme.ts): the workshop body. */
+function plate(g: CanvasRenderingContext2D, b: Box, r: number) {
   const fill = g.createLinearGradient(0, b.y, 0, b.y + b.h);
   fill.addColorStop(0, TD.plateHi); fill.addColorStop(0.4, TD.plate); fill.addColorStop(1, TD.plateLo);
   g.save(); g.shadowColor = '#000a'; g.shadowBlur = 18; g.shadowOffsetY = 6;
   g.fillStyle = fill; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, r); g.fill(); g.restore();
   g.strokeStyle = TD.edge; g.lineWidth = 1; g.beginPath(); g.roundRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, r); g.stroke();
   g.strokeStyle = '#c99a4e22'; g.beginPath(); g.roundRect(b.x + 4, b.y + 4, b.w - 8, b.h - 8, Math.max(1, r - 3)); g.stroke();
-  if (!rivets) return;
   for (const [x, y] of [[b.x + 8, b.y + 8], [b.x + b.w - 8, b.y + 8], [b.x + 8, b.y + b.h - 8], [b.x + b.w - 8, b.y + b.h - 8]]) {
     const rv = g.createRadialGradient(x - 0.6, y - 0.6, 0, x, y, 2.6);
     rv.addColorStop(0, TD.brassHi); rv.addColorStop(0.55, TD.brassLo); rv.addColorStop(1, '#0000');
@@ -123,27 +120,8 @@ function button(g: CanvasRenderingContext2D, b: Box, label: string, sub: string,
   g.restore();
 }
 
-const WEAPON_KEYS = [['Y', 'gatling', 'Gatling', '#3cb8e8'], ['Z', 'flame', 'Fireball', '#ff7040'], ['B', 'rail', 'Railgun', '#ec4cb0']] as const;
-
-export function drawDock(g: CanvasRenderingContext2D, s: TdSnapshot, L: TdLayout, powerZone: number): Hit[] {
-  const hits: Hit[] = [], d = L.dock;
-  button(g, d.construct, 'A · Construction', `${s.scrap} scrap · build · upgrade · repair`, false, !s.workshop && !s.over);
-  hits.push({ ...d.construct, action: s.workshop || s.over ? null : { type: 'construct', epoch: s.inputEpoch } });
-  button(g, d.workshop, s.workshop ? 'Exit' : 'Workshop', s.workshop ? 'Close the build menu' : 'Build · upgrade · repair', !!s.workshop, !s.over);
-  hits.push({ ...d.workshop, action: s.over ? null : { type: s.workshop ? 'close' : 'pad', pad: -1, epoch: s.inputEpoch } });
-  // Y / B / Z mount the turret's weapons: the mounted one is lit, and fills while it mounts.
-  WEAPON_KEYS.forEach(([glyph, w, label, color], i) => {
-    const b = d.actions[i], on = s.weapon === w, fill = on && s.swapLeft > 0 ? 1 - s.swapLeft / s.swapS : 1;
-    drawActionButton(g, { ...b, label: on ? (fill < 1 ? `${label} · mounting` : `${label} · mounted`) : label,
-      glyph, fill: on ? fill : 1, ready: on && fill >= 1, usable: !s.over, readyColor: color,
-      effortTint: effortTint(powerZone), flourish: effortFlourish(powerZone), t: s.t, scale: Math.min(1, b.h / 60) });
-    hits.push({ ...b, action: s.over || on ? null : { type: 'weapon', weapon: w, epoch: s.inputEpoch } });
-  });
-  return hits;
-}
-
 /** Height of the upgrade detail strip (before/after stars) under the options. */
-export const DETAIL_H = 58;
+const DETAIL_H = 58;
 export function radialLayout(W: number, UH: number, anchor: { x: number; y: number }, count: number, detail = false): { body: Box; options: Box[]; close: Box; detail: Box | null } {
   const gap = 8, w = Math.min(154, (W - 3 * gap) / 2), h = 48;
   // A two-column grid the D-pad walks (the four towers read as a 2x2), with Exit across the bottom. A lone option
@@ -167,12 +145,11 @@ export function radialLayout(W: number, UH: number, anchor: { x: number; y: numb
   return { body, options, close: { x: body.x, y: body.y + bh - 44, w: bw, h: 44 }, detail: strip };
 }
 
-/** `at`: where a field point is on screen (the 3D battlefield's projection), else the 2D field's */
-export function drawConstruction(g: CanvasRenderingContext2D, s: TdSnapshot, L: TdLayout, W: number, at?: (p: { x: number; y: number }) => { x: number; y: number }): Hit[] {
+export function drawConstruction(g: CanvasRenderingContext2D, s: TdSnapshot, L: TdLayout, W: number, at: (p: { x: number; y: number }) => { x: number; y: number }): Hit[] {
   const ws = s.workshop!;
   const geo = geoOf(s), p = ws.pad < geo.basePad ? geo.pads[ws.pad] : { ...geo.base, name: 'Base' };
   const stats = ws.rows.find((row) => row.stats)?.stats ?? null;
-  const r = radialLayout(W, L.UH, (at ? at(p) : toScreen(L.field, p)), ws.rows.length, !!stats);
+  const r = radialLayout(W, L.UH, at(p), ws.rows.length, !!stats);
   const font = getComputedStyle(g.canvas).fontFamily, cx = r.body.x + r.body.w / 2;
   g.save(); plate(g, { x: r.body.x - 4, y: r.body.y - 4, w: r.body.w + 8, h: r.body.h + 8 }, 7);
   g.fillStyle = TD.brass; g.font = `800 13px ${font}`; g.textAlign = 'center';

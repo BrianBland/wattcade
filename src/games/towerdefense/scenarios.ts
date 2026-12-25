@@ -81,8 +81,7 @@ export const scenarios: Scenario[] = [
       const f: string[] = [];
       const total = n(s, 'turretDamage') + n(s, 'towerDamage');
       const share = n(s, 'turretDamage') / total;
-      // With the continuous flow the towers always have work, and a zone-2 rider sits in tier II, so the towers
-      // carry more than half; the phase-5 balance pass settles this band (it was 0.40–0.65 with waves and lulls).
+      // The towers always have work and a zone-2 rider sits in tier II, so the towers carry more than half.
       if (!(share >= 0.25 && share <= 0.65)) f.push(`turret damage share ${share.toFixed(2)} outside 0.25–0.65 (towerDamage ${s.towerDamage} of ${total})`);
       if (!(n(s, 'wavesSurvived') >= 10)) f.push(`wavesSurvived ${s.wavesSurvived} < 10`);
       if (!(n(s, 'towersBuilt') >= 6)) f.push(`towersBuilt ${s.towersBuilt} < 6`);

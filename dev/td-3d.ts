@@ -26,7 +26,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeStatic } from '../src/games/towerdefense/render3d/merge';
 import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, setMap, setInset, setHills, type Grid } from '../src/games/towerdefense/render3d/env';
 import { buildBridge } from '../src/games/towerdefense/render3d/bridge';
-import { buildTerrain, groundAt } from '../src/games/towerdefense/render3d/terrain';
+import { buildSkirt, buildTerrain, groundAt } from '../src/games/towerdefense/render3d/terrain';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
@@ -94,8 +94,11 @@ function fitShadow() {
 }
 
 // ---------- terrain (render3d/terrain.ts) ----------
-const TERRAIN = buildTerrain(), ground = TERRAIN.ground, props = TERRAIN.props, groundMat = TERRAIN.groundMat, groundFlat = TERRAIN.groundFlat;
-scene.add(ground, TERRAIN.skirt, props);
+const TERRAIN = buildTerrain(), ground = TERRAIN.ground, props = TERRAIN.props, groundMat = TERRAIN.groundMat;
+// the bump map takes screen derivatives, which go to zero (and the normal to NaN) where the Prism's cube camera sees
+// the plane edge-on: it captures the reflections with a bump-free copy
+const groundFlat = groundMat.clone(); groundFlat.bumpMap = null;
+scene.add(ground, buildSkirt(), props);
 const GW = EXTENT.x1 - EXTENT.x0, GD = EXTENT.z1 - EXTENT.z0, GX = (EXTENT.x0 + EXTENT.x1) / 2, GZ = (EXTENT.z0 + EXTENT.z1) / 2;
 const ALIEN_AT = MAP ? (() => { const p = roadAt(ROAD_S[ROAD_S.length - 1] * 0.5); return V(p.x, 0, p.z); })() : V(1.25, 0, -0.08);
 if (MAP) { CABLES = buildCables(MAP.level, new Set(PADS.map((_, i) => i)), groundHeight); props.add(CABLES.root); }
@@ -224,7 +227,7 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Shriekwing: 1.2, Clutchbearer: 1.5, Slagback: 1.2, Broodmother: 2.8, 'Emberglut': 2.4, 'Maw Wyrm': 3, Stormcrown: 3, Reaper: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
+  let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Shriekwing: 1.2, Clutchbearer: 1.5, Slagback: 1.2, Broodmother: 2.8, 'Emberglut': 2.4, Stormcrown: 3, Reaper: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   if (MAP && S.zoom === 'game') { // the whole slab (as the game shows a map), fitted to the screen
     const e0 = THREE.MathUtils.degToRad(S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55);
@@ -308,7 +311,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
   ['power', 'Power (map cables)', [['ok', 'OK'], ['low', 'Low'], ['off', 'Stalled'], ['over', 'Overclocked'], ['overdrive', 'Overdrive']]],
-  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Shriekwing'], ['brood', 'Clutchbearer'], ['ram', 'Gorehorn'], ['bulwark', 'Slagback'], ['stalker', 'Reaper'], ['tyrant', 'Broodmother'], ['molten', 'Emberglut'], ['hydra', 'Maw Wyrm'], ['storm', 'Stormcrown'], ['skitter', 'Skitter']]],
+  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Shriekwing'], ['brood', 'Clutchbearer'], ['ram', 'Gorehorn'], ['bulwark', 'Slagback'], ['stalker', 'Reaper'], ['tyrant', 'Broodmother'], ['molten', 'Emberglut'], ['storm', 'Stormcrown'], ['skitter', 'Skitter']]],
   ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar'], ['outpost', 'Outpost (turret)']]],
   ['head', 'Turret head', [['gatling', 'Gatling'], ['fireball', 'Fireball'], ['rail', 'Railgun']]],
   ['damage', 'Turret damage', [['0', 'None'], ['1', 'Stage 1'], ['2', 'Stage 2']]],
@@ -360,7 +363,6 @@ function buildBar() {
   const fire = (kill: boolean) => WEAPONS.find(([n]) => n === weapon)![1](kill);
   act.appendChild(btn('Hit', () => fire(false), 'go'));
   act.appendChild(btn('Kill', () => fire(true), 'go kill'));
-  if (alien instanceof Broodmother) act.appendChild(btn('Birth', () => (alien as Broodmother).birth()));
   act.appendChild(btn('↺', () => { alien.rebuild(); lob.clear(); holes.clear(); }, 'icon')).title = 'Rebuild the alien';
   act.appendChild(btn('⚙', () => { optsOpen = !optsOpen; try { localStorage.setItem('td3d.opts', optsOpen ? '1' : '0'); } catch { /* private mode */ } buildBar(); }, 'icon' + (optsOpen ? ' on' : ''))).title = 'Options';
   bar.appendChild(act);
@@ -391,9 +393,9 @@ applyLight(); resize(); buildBar();
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
 const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
-// screenshot events: ev=zap|shot|laser|rail|burn|fire|mortar|birth, kill=1, at=seconds after the event
+// screenshot events: ev=zap|shot|laser|rail|burn|fire|mortar, kill=1, at=seconds after the event
 const shotEvent: [string, boolean, number] | null = Q.has('ev') ? [Q.get('ev')!, Q.get('kill') === '1', Number(Q.get('at') ?? 0.3)] : null;
-function fire(ev: string, kill: boolean) { if (ev === 'zap') zap(kill); else if (ev === 'shot') shoot(kill); else if (ev === 'laser') laser(kill); else if (ev === 'rail') rail(kill); else if (ev === 'burn') burn(kill); else if (ev === 'fire' || ev === 'mortar') lobAt(ev, kill); else if (ev === 'birth' && alien instanceof Broodmother) alien.birth(); }
+function fire(ev: string, kill: boolean) { if (ev === 'zap') zap(kill); else if (ev === 'shot') shoot(kill); else if (ev === 'laser') laser(kill); else if (ev === 'rail') rail(kill); else if (ev === 'burn') burn(kill); else if (ev === 'fire' || ev === 'mortar') lobAt(ev, kill); }
 let shotDone = false, physAcc = 0;
 /** adaptive render scale (Resolution: Auto): when frames average over ~22 ms for a second, drop the pixel ratio a
  *  step (never below 1.5);

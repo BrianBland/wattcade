@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile } from '../../../core';
-import type { Button, CoachCue, InputState } from '../../../contracts';
+import type { Button, CoachCue } from '../../../contracts';
 import { module } from '../index';
 import { LEVEL_0 } from '../sim/level';
 import { MATCHUP, WEAPON_ELEMENT, type Element, type Weapon } from '../sim/defs';
 import { BROOD_TINT, LEARNED_HOLD_S, WEAPON_BUTTON, WEAPON_MATCH_CUE, WeaponCoach, type WeaponCoachView } from '../sim/coach';
 import { armsHtml, coachBrood, coachCopy, radarHtml } from '../render/panels';
+import { Pad } from './pad';
 import type { TdSnapshot } from '../sim/types';
 
 const strongVs = (el: Element): Weapon => (Object.keys(MATCHUP) as Weapon[]).reduce((a, b) => MATCHUP[b][el] > MATCHUP[a][el] ? b : a);
@@ -59,13 +60,6 @@ describe('WeaponCoach (the wrong-weapon trigger)', () => {
   });
 });
 
-class Pad {
-  held = new Set<Button>(); private pressed = new Set<Button>();
-  private st: InputState = { held: this.held, pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' };
-  tap(b: Button) { this.pressed.add(b); }
-  beginTick() { this.st = { ...this.st, pressed: this.pressed }; this.pressed = new Set(); }
-  state() { return this.st; }
-}
 describe('Dynamo Defense publishes the nudge through hud().cues', () => {
   it('a rider on the wrong weapon gets the cue; mounting its counter reports it learned', () => {
     const pad = new Pad(), s = createGameSession({ game: module, profile: testProfile(), input: pad, fake: { script: 'z2' }, seed: 1,
@@ -79,7 +73,7 @@ describe('Dynamo Defense publishes the nudge through hud().cues', () => {
     expect(snap.weapon).toBe('gatling');
     expect(WEAPON_ELEMENT[counter]).toBe(coachBrood(snap));
     // the radar names the counter while the Coach shows it
-    expect(radarHtml(snap, 'h', undefined, counter)).toContain(coachCopy(coachBrood(snap)!, counter));
+    expect(radarHtml(snap, undefined, counter)).toContain(coachCopy(coachBrood(snap)!, counter));
     // and lights the counter's weapon button (touch riders mount it there)
     expect(armsHtml(snap, counter)).toMatch(new RegExp(`class="td-arm coach"[^>]*data-weapon="${counter}"`));
     expect(armsHtml(snap)).not.toContain(' coach');

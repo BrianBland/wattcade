@@ -51,7 +51,7 @@ const waiting = new Map<number, { resolve: (o: Outcome) => void; reject: (e: Err
 let nextId = 1;
 
 /** Workers to use: leave a core for the main thread, at most 4 (the slow maps need about 11 attempts). */
-export const poolSize = () => Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1));
+const poolSize = () => Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1));
 
 let workerFailed = false;
 function pool() {

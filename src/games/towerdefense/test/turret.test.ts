@@ -3,19 +3,18 @@ import { describe, it, expect } from 'vitest';
 import { createGameSession, testProfile } from '../../../core';
 import type { Button, InputState } from '../../../contracts';
 import { module } from '../index';
-import { chooseTarget, stepTarget, targetQueue, threatOf, type TargetCand, type TargetOpts } from '../sim/targeting';
-import { padOrder } from '../sim/defs';
+import { chooseTarget, stepTarget, targetQueue, type TargetCand, type TargetOpts } from '../sim/targeting';
 import type { TdSnapshot } from '../sim/types';
+import { Pad } from './pad';
 
 const snap = (s: { sim: { snapshot(): unknown } }) => s.sim.snapshot() as TdSnapshot;
 const cand = (id: number, eta: number, element: TargetCand['element'] = 'blue', o: Partial<TargetCand> = {}): TargetCand =>
-  ({ id, element, eta, dist: 4 * eta + 8, angle: 0.2, dmg: 4, flying: false, ...o });
+  ({ id, element, eta, dist: 4 * eta + 8, angle: 0.2, flying: false, ...o });
 const opts = (o: Partial<TargetOpts> = {}): TargetOpts => ({ element: 'blue', reach: 999, groundOnly: false, lock: null, current: 0, stickS: 3, ...o });
 
 describe('turret targeting (pure)', () => {
   it('takes the soonest-arriving alien of the brood colour', () => {
-    const cs = [cand(1, 30), cand(2, 12), cand(3, 5, 'red', { dmg: 10 }), cand(4, 40)];
-    expect(threatOf(cs[2])).toBeGreaterThan(threatOf(cs[0]));
+    const cs = [cand(1, 30), cand(2, 12), cand(3, 5, 'red'), cand(4, 40)];
     expect(chooseTarget(cs, opts())).toBe(2); // the red one arrives first but the Gatling doesn't beat it
   });
   it('falls back to any colour rather than idling, and returns 0 with nothing in reach', () => {
@@ -49,18 +48,9 @@ describe('turret targeting (pure)', () => {
   });
 });
 
-/** Input whose presses/paddles the test sets per tick. */
-class Pad {
-  private next = new Set<Button>();
-  paddleL = 0; paddleR = 0;
-  private st: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 99, source: 'script' };
-  press(b: Button) { this.next.add(b); }
-  beginTick() { this.st = { ...this.st, pressed: this.next, paddleL: this.paddleL, paddleR: this.paddleR }; this.next = new Set(); }
-  state() { return this.st; }
-}
 const session = (input: Pad | { beginTick(): void; state(): InputState }, script = 'z2') =>
   createGameSession({ game: module, profile: testProfile(), input, fake: { script }, seed: 2, simOpts: { skipGarage: true, level: LEVEL_0 } });
-/** Steps until the turret mounts the Gatling (sim mode, where gears change the trainer). */
+/** Steps until the turret mounts the Gatling. */
 function toGatlingWave(s: ReturnType<typeof session>) {
   s.step(1);
   for (let i = 0; i < 30 * 60 * 10 && !(snap(s).weapon === 'gatling' && snap(s).lull === 0); i++) s.step(1);
@@ -72,7 +62,7 @@ describe('input map (#120)', () => {
     const pad = new Pad(), ref = session(new Pad()), s = session(pad);
     toGatlingWave(s); toGatlingWave(ref);
     const g0 = s.mixer.gear, t0 = snap(s).tier;
-    for (const b of ['shiftUpL', 'shiftUpR', 'shiftUpR', 'shiftDnL'] as Button[]) { pad.press(b); s.step(1); ref.step(1); }
+    for (const b of ['shiftUpL', 'shiftUpR', 'shiftUpR', 'shiftDnL'] as Button[]) { pad.tap(b); s.step(1); ref.step(1); }
     expect(snap(s).tier).toBe(t0 + 2);
     expect(s.mixer.gear).toBe(g0); // the game is the gearbox: no trainer gear moves in a run
     const a = snap(s), b = snap(ref);

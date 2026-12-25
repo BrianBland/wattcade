@@ -33,10 +33,10 @@ const CUES: Record<string, { s: SfxName; gap?: number; vol?: number; pitch?: num
   shoot: { s: 'shoot', gap: 0.07, vol: 0.45 }, zap: { s: 'teslaCrack', gap: 0.08, vol: 0.7 }, fireball: { s: 'mortarThump', gap: 0.12, vol: 0.8 }, flameTower: { s: 'shoot', gap: 0.5, vol: 0.12, pitch: 0.5 }, mortar: { s: 'mortarThump', gap: 0.15, vol: 0.55, pitch: 0.8 },
   explode: { s: 'explode', gap: 0.12, vol: 0.55 }, lens: { s: 'prismBeam', gap: 0.1 }, rail: { s: 'railShot' }, railReady: { s: 'railReady' },
   swap: { s: 'swap' }, kill: { s: 'chitinCrunchBig', gap: 0.05, vol: 0.9 }, bossStart: { s: 'bossStart' }, bossDie: { s: 'bossDie' },
-  build: { s: 'rivetBuild' }, upgrade: { s: 'boltOn' }, deny: { s: 'deny' }, coin: { s: 'coin' }, repair: { s: 'potion' }, buy: { s: 'buy' },
+  build: { s: 'rivetBuild' }, upgrade: { s: 'boltOn' }, deny: { s: 'deny' }, coin: { s: 'coin' }, repair: { s: 'potion' },
   select: { s: 'uiMove' }, uiOpen: { s: 'uiSelect' }, uiClose: { s: 'uiBack' }, waveStart: { s: 'hiveHorn' }, waveClear: { s: 'waveClearTd' },
   baseHit: { s: 'hurt', gap: 0.15, vol: 0.5 }, baseHitHeavy: { s: 'hurt', gap: 0.15, vol: 1, pitch: 0.8 }, baseFell: { s: 'lampOut' },
-  surge: { s: 'surge' }, emp: { s: 'emp' }, overdrive: { s: 'overdrive' }, spin: { s: 'chime' }, overclock: { s: 'overdrive', pitch: 1.5 }, alarm: { s: 'alarm' }, go: { s: 'go' }, gameOver: { s: 'gameOver' },
+  overdrive: { s: 'overdrive' }, alarm: { s: 'alarm' }, go: { s: 'go' },
 };
 
 interface Particle { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; color: string; kind: 'spark' | 'ember' | 'smoke' | 'ring' | 'text' | 'shard' | 'streak'; text?: string; grow?: number; rot?: number; spin?: number; key?: string }
@@ -81,8 +81,6 @@ export class TdRenderer implements GameRenderer {
   /** per pad: the tower's last seen level and when (sim time, so pauses freeze it) its build/upgrade drop started; landing dust fired? */
   private drops = new Map<number, { kind: string; level: number; from: number; at: number; built: boolean; landed: number }>();
   private alarmAt = -99; private ventAt = 0;
-  /** base-damage sparks and steam: drawn after the outpost, which would otherwise cover them */
-  private baseFx: Particle[] = [];
   /** boss arrival name card start (wall clock) and wave; Exposed window bookkeeping for the first-hit slow-down */
   private intro: { at: number; wave: number; color: 'blue' | 'red' | 'purple' } = { at: -99, wave: 0, color: 'purple' };
   private exposedWindow = { open: false, since: 0, slowed: false };
@@ -90,18 +88,12 @@ export class TdRenderer implements GameRenderer {
   /** The level being drawn (from the snapshot; level 0 until the first frame). */
   private geo: TdGeometry = levelGeometry(LEVEL_0);
   private onPointer = (e: PointerEvent) => this.tap(e);
-  private heldPointers = new Map<number, { epoch: number; kind: 'rail' | 'boost' }>();
-  private onUp = (e: PointerEvent) => { this.releaseHold(e.pointerId, false); this.touchUp(e); };
-  private onCancel = (e: PointerEvent) => { this.releaseHold(e.pointerId, true); this.touches.delete(e.pointerId); };
+  private onUp = (e: PointerEvent) => { this.touchUp(e); };
+  private onCancel = (e: PointerEvent) => { this.touches.delete(e.pointerId); };
   /** 3D: fingers on the battlefield (a tap picks a pad when it lifts; a drag, pinch or twist moves the camera) */
   private touches = new Map<number, { x: number; y: number; x0: number; y0: number; moved: boolean }>();
   private lastTap = { t: -1, x: 0, y: 0 };
   private recenter: HTMLButtonElement | null = null;
-  private onBlur = () => {
-    for (const id of [...this.heldPointers.keys()]) this.releaseHold(id, true);
-    this.send?.({ type: 'railCancel' }); this.send?.({ type: 'boostCancel' });
-  };
-  private onVisibility = () => { if (document.hidden) this.onBlur(); };
   private onMove = (e: PointerEvent) => {
     const f = this.touches.get(e.pointerId);
     if (f && this.world) {
@@ -114,14 +106,8 @@ export class TdRenderer implements GameRenderer {
       else this.world.gesture([prev], [q]);
       return;
     }
-    if (!this.heldPointers.has(e.pointerId)) return;
-    const r = this.canvas.getBoundingClientRect();
-    const px = (e.clientX - r.left) * this.W / r.width, py = (e.clientY - r.top) * this.H / r.height;
-    const b = this.heldPointers.get(e.pointerId)!.kind === 'boost' ? this.L.dock.workshop : this.L.dock.actions[2];
-    if (px < b.x || px > b.x + b.w || py < b.y || py > b.y + b.h) this.releaseHold(e.pointerId, true);
   };
 
-  private hudControls = false;
   private profile?: Readonly<Profile>;
   private world!: World3D;
   private worldLoad?: Promise<void>;
@@ -134,7 +120,6 @@ export class TdRenderer implements GameRenderer {
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets; hudControls?: boolean }) {
     this.mounted = true;
     this.profile = ctx.profile;
-    this.hudControls = !!ctx.hudControls;
     this.insets = ctx.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
     this.debugStats = !!ctx.profile.settings?.debugStats;
     this.comfort = COMFORT_SCALE[shakeComfort()];
@@ -170,8 +155,6 @@ export class TdRenderer implements GameRenderer {
     this.canvas.addEventListener('pointercancel', this.onCancel);
     this.canvas.addEventListener('lostpointercapture', this.onCancel);
     this.canvas.addEventListener('pointermove', this.onMove);
-    window.addEventListener('blur', this.onBlur);
-    document.addEventListener('visibilitychange', this.onVisibility);
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
   }
   async ready() { await this.worldLoad; }
@@ -189,7 +172,6 @@ export class TdRenderer implements GameRenderer {
     if (!s.garage) await build;
   }
   resize(w: number, h: number) {
-    for (const id of [...this.heldPointers.keys()]) this.releaseHold(id, true);
     const same = this.W === Math.max(1, w) && this.H === Math.max(1, h);
     this.W = Math.max(1, w); this.H = Math.max(1, h);
     if (!this.canvas) return;
@@ -208,8 +190,6 @@ export class TdRenderer implements GameRenderer {
   unmount() {
     this.mounted = false;
     this.art.stop();
-    this.onBlur(); window.removeEventListener('blur', this.onBlur);
-    document.removeEventListener('visibilitychange', this.onVisibility);
     this.canvas?.removeEventListener('pointerdown', this.onPointer);
     this.canvas?.removeEventListener('pointerup', this.onUp);
     this.canvas?.removeEventListener('pointercancel', this.onCancel);
@@ -226,10 +206,6 @@ export class TdRenderer implements GameRenderer {
     this.drops.clear();
     if (this.canvas) this.relayout(true);
   }
-  /**
-   * Lay out for the current size and HUD. While the build menu is open (and briefly after it closes, until the
-   * HUD returns) a HUD change keeps the in-play layout when it still fits, so the battlefield never moves.
-   */
   /** the D-pad steps pads as the map lies on screen: the 3D view always lies turret-left like the 2D landscape field, mirrored on some levels */
   private sendPadOrder(force = true) {
     if (!this.world) return;
@@ -238,6 +214,10 @@ export class TdRenderer implements GameRenderer {
     this.padKey = key; this.send?.({ type: 'padOrder', turned, mirrored });
   }
   private padKey = '';
+  /**
+   * Lay out for the current size and HUD. While the build menu is open (and briefly after it closes, until the
+   * HUD returns) a HUD change keeps the in-play layout when it still fits, so the battlefield never moves.
+   */
   private relayout(force = false) {
     const key = JSON.stringify(this.insets);
     if (!force && this.L && this.menuHold) {
@@ -245,7 +225,7 @@ export class TdRenderer implements GameRenderer {
       if (layoutStillFits(this.L, this.W, this.H, this.insets, this.geo.level)) return;
     }
     this.laidInsets = key; this.insetsDirty = false;
-    this.L = layout(this.W, this.H, this.insets, this.hudControls, this.geo.level); this.hud?.resize(this.L, this.W);
+    this.L = layout(this.W, this.H, this.insets, this.geo.level); this.hud?.resize(this.L, this.W);
     this.world?.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
     this.sendPadOrder();
   }
@@ -299,19 +279,12 @@ export class TdRenderer implements GameRenderer {
 
   // ---------- taps ----------
   private tap(e: PointerEvent) {
-    const r = this.canvas.getBoundingClientRect();
-    const px = (e.clientX - r.left) * (this.W / r.width), py = (e.clientY - r.top) * (this.H / r.height);
+    const { x: px, y: py } = this.local(e);
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const h = this.hits[i];
       if (px >= h.x && px <= h.x + h.w && py >= h.y && py <= h.y + h.h) {
         e.preventDefault();
-        const a = h.action as { type?: string; epoch?: number } | null;
-        if (a?.type === 'railHold' || a?.type === 'boostHold') {
-          const kind = a.type === 'railHold' ? 'rail' : 'boost';
-          this.heldPointers.set(e.pointerId, { epoch: a.epoch!, kind });
-          this.canvas.setPointerCapture?.(e.pointerId);
-          this.send?.({ type: `${kind}Down`, pointer: e.pointerId, epoch: a.epoch });
-        } else if (h.action) this.send?.(h.action);
+        if (h.action) this.send?.(h.action);
         return;
       }
     }
@@ -352,13 +325,6 @@ export class TdRenderer implements GameRenderer {
     }
     return false;
   }
-  private releaseHold(id: number, cancel: boolean) {
-    const pointer = this.heldPointers.get(id); if (!pointer) return;
-    this.heldPointers.delete(id);
-    this.send?.({ type: `${pointer.kind}${cancel ? 'Cancel' : 'Up'}`, pointer: id, epoch: pointer.epoch });
-    if (this.canvas.hasPointerCapture?.(id)) this.canvas.releasePointerCapture(id);
-  }
-
   /** a regular polygon (n sides, radius r game units) lying on the 3D ground around (x, y), as a path */
   private groundPoly(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number, a0: number) {
     g.beginPath();
@@ -453,21 +419,14 @@ export class TdRenderer implements GameRenderer {
   private baseDamage(g: CanvasRenderingContext2D, s: TdSnapshot, bx: number, by: number) {
     if (s.over) return;
     const st = damageState(s.baseHp / s.baseMaxHp), k = this.k;
-    const fx = this.baseFx, dt = 1 / 60;
-    if (st.sparks && fx.length < 80 && Math.random() < (st.steam ? 0.35 : 0.15)) { // a short fizz somewhere on the rim
+    const fx = this.particles;
+    if (st.sparks && fx.length < 600 && Math.random() < (st.steam ? 0.35 : 0.15)) { // a short fizz somewhere on the rim
       const a = Math.random() * TAU, x = bx + Math.cos(a) * 9.5 * k, y = by + Math.sin(a) * 9.5 * k;
       for (let i = 0; i < 4; i++) { const b = a + (Math.random() - 0.5) * 1.6, v = (8 + Math.random() * 16) * k; fx.push({ x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, age: 0, life: 0.3, size: 0.32 * k, color: Math.random() < 0.5 ? '#ffd08a' : '#ffffff', kind: 'spark' }); }
     }
-    if (st.steam && this.wall - this.ventAt > 0.12 && fx.length < 80) { // the generator vents
+    if (st.steam && this.wall - this.ventAt > 0.12 && fx.length < 600) { // the generator vents
       this.ventAt = this.wall; const gx = bx + 8 * k, gy = by + 3 * k;
       fx.push({ x: gx, y: gy, vx: (Math.random() - 0.3) * 4 * k, vy: -(6 + Math.random() * 5) * k, age: 0, life: 1.1, size: 1.4 * k, color: 'steam', kind: 'smoke' });
-    }
-    for (const p of fx) { p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.kind === 'smoke') { p.vy -= 8 * dt; p.size *= 1 + dt * 1.2; } else { const d = Math.exp(-5 * dt); p.vx *= d; p.vy *= d; } }
-    this.baseFx = fx.filter((p) => p.age < p.life);
-    for (const p of this.baseFx) {
-      const f = 1 - p.age / p.life;
-      if (p.kind === 'smoke') { g.fillStyle = `rgba(225,230,236,${0.32 * f})`; g.beginPath(); g.arc(p.x, p.y, p.size, 0, TAU); g.fill(); }
-      else { g.fillStyle = p.color; g.globalAlpha = f; g.beginPath(); g.arc(p.x, p.y, p.size * f + 0.5, 0, TAU); g.fill(); g.globalAlpha = 1; }
     }
     if (st.lights) { // two rotating amber beacons on the deck rim, and the alarm
       g.save(); g.globalCompositeOperation = 'lighter';
@@ -489,7 +448,6 @@ export class TdRenderer implements GameRenderer {
       p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.kind === 'spark' || p.kind === 'shard') { const d = Math.exp(-5 * dt); p.vx *= d; p.vy *= d; }
       else if (p.kind === 'ember') { p.vy *= Math.exp(-0.8 * dt); p.vx += Math.sin(p.age * 6 + (p.spin ?? 0)) * 6 * this.k * dt; }
-      else if (p.kind === 'smoke' && p.color === 'soot') { p.vx *= Math.exp(-0.5 * dt); p.size *= 1 + dt * 0.9; }
       else if (p.kind === 'smoke') { p.vy -= 8 * dt; p.size *= 1 + dt * 1.2; }
       else if (p.kind === 'text') p.vy *= 0.94;
     }
@@ -509,7 +467,7 @@ export class TdRenderer implements GameRenderer {
         g.strokeStyle = p.color; g.globalAlpha = f; g.lineWidth = Math.max(1, 0.25 * this.k); g.lineCap = 'round';
         g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx / sp * p.size * 3, p.y - p.vy / sp * p.size * 3); g.stroke(); g.globalAlpha = 1;
       } else if (p.kind === 'smoke') {
-        g.fillStyle = p.color === 'steam' ? `rgba(225,230,236,${0.3 * f})` : p.color === 'soot' ? `rgba(38,32,30,${0.22 * f * Math.min(1, p.age * 3)})` : `rgba(40,40,48,${0.35 * f})`; g.beginPath(); g.arc(p.x, p.y, p.size, 0, TAU); g.fill();
+        g.fillStyle = p.color === 'steam' ? `rgba(225,230,236,${0.3 * f})` : `rgba(40,40,48,${0.35 * f})`; g.beginPath(); g.arc(p.x, p.y, p.size, 0, TAU); g.fill();
       } else if (p.kind === 'text') {
         g.globalAlpha = Math.min(1, f * 2); g.font = `800 ${Math.round(p.size)}px system-ui, sans-serif`; g.textAlign = 'center';
         g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.strokeText(p.text ?? '', p.x, p.y); g.fillStyle = p.color; g.fillText(p.text ?? '', p.x, p.y);
@@ -584,12 +542,8 @@ export class TdRenderer implements GameRenderer {
         if (f.dmg >= 5) this.flash = { color: '#ff3020', a: Math.min(0.42, 0.14 + f.dmg / 60), vignette: true };
         const b = this.P(this.geo.base.x, this.geo.base.y - 5); this.burst(b.x, b.y, '#ff7a5a', 8, 30 * k, 0.7 * k, 0.4);
       } else if (f.kind === 'beam') {
-        // Keep the battlefield crisp: subtle edge vignette (RailTrace owns the 3D beam, muzzle flare & shock rings; 2D fallback keeps sparks)
+        // Keep the battlefield crisp: subtle edge vignette (RailTrace owns the 3D beam, muzzle flare & shock rings)
         this.flash = { color: COL.purple, a: Math.max(this.flash.a, 0.14), vignette: true }; this.shake = Math.max(this.shake, 0.45);
-        if (!this.world) {
-          const m = this.P(this.geo.base.x + Math.sin(f.angle) * 6.4, this.geo.base.y - Math.cos(f.angle) * 6.4);
-          this.burst(m.x, m.y, LIGHT.purple, 7, 26 * k, 0.42 * k, 0.24);
-        }
       } else if (f.kind === 'text') {
         const q = this.P(f.x, f.y);
         this.particles.push({ x: q.x, y: q.y, vx: 0, vy: -16 * k, age: 0, life: 1.1, size: Math.max(12, 3.2 * k), color: f.color, kind: 'text', text: f.text });
@@ -612,12 +566,10 @@ export class TdRenderer implements GameRenderer {
   // ---------- frame ----------
   render(snapshot: unknown, bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as TdSnapshot;
-    for (const [id, pointer] of this.heldPointers) if (s.inputEpoch !== pointer.epoch || s.phase !== 'run' || s.over ||
-      (pointer.kind === 'boost' && (s.workshop || s.boss?.weapon !== 'rail' || !(s.boss.telegraph || s.boss.exposed)))) this.releaseHold(id, true);
     if (!this.world) return;
     if (s.garage && this.snap?.phase === 'run') {
       this.world.resetRun(); this.dynamo.stop();
-      this.lastT = -1; this.particles.length = this.baseFx.length = 0;
+      this.lastT = -1; this.particles.length = 0;
       this.drops.clear(); this.intro.at = -99; this.shake = this.flash.a = this.hitStopUntil = 0;
     }
     this.snap = s;
@@ -625,7 +577,6 @@ export class TdRenderer implements GameRenderer {
     this.holdForMenu(!!s.workshop);
     if (this.insetsDirty) { this.insetsDirty = false; this.relayout(); }
     this.prefetchMaps(s);
-    if (!this.L) this.relayout();
     const target = s.garage ? this.menuLevel(s) : s.level;
     if (s.garage?.page === 'modes' && s.garage.rows.some(r => r.kind === 'quick')) {
       this.art.want((s.nextMaps ?? []).map(knownLevel).filter((l): l is TdLevel => !!l));
@@ -689,7 +640,7 @@ export class TdRenderer implements GameRenderer {
     this.dynamo.update({
       active: s.phase === 'run' && !s.over, cadence: this.quickCadence(bike), ftpFraction: bike.ftpFraction, crankRevs: bike.crankRevs, overdrive: s.overdrive,
       weapon: s.weapon, gatlingFiring: s.fx.reduce((n, f) => n + (f.kind === 'tracer' && t - f.t0 < 0.2 ? 1 : 0), 0),
-      flaming: s.flaming, flamePower: s.flamePower, railCharging: s.railCharging, railProgress: s.railProgress, railFull: s.railCharges >= s.railMaxCharges,
+      railCharging: s.railCharging, railProgress: s.railProgress, railFull: s.railCharges >= s.railMaxCharges,
     }, s.t, realDt);
     this.sfx.flush();
     // hit-stop: the world holds still for a few frames (the DOM HUD and sound carry on); its first frame is drawn hot
@@ -795,7 +746,7 @@ export class TdRenderer implements GameRenderer {
     this.drawParticles(g);
     this.drawWorldUi(g, s, t, marks);
     this.baseDamage(g, s, bx, by);
-    if (s.weapon === 'rail' && s.swapLeft <= 0) this.railRing(g, s, bx, by, k, t);
+    if (s.weapon === 'rail' && s.swapLeft <= 0) this.railRing(g, s, k, t);
   }
   /** Build the 3D world for the level the sim is on (once per level; a newer level cancels an older build). */
   private ensureWorld(level: TdLevel): Promise<void> {
@@ -888,7 +839,7 @@ export class TdRenderer implements GameRenderer {
    * The Railgun's charge as a ground-plane ring around the turret deck: it fills with banked watts in true 3D
    * perspective so it hugs the Outpost rim instead of floating over it or clipping the HUD.
    */
-  private railRing(g: CanvasRenderingContext2D, s: TdSnapshot, _x: number, _y: number, k: number, t: number) {
+  private railRing(g: CanvasRenderingContext2D, s: TdSnapshot, k: number, t: number) {
     const p = Math.max(0, Math.min(1, s.railProgress)), ready = p >= 1;
     const gx = this.geo.base.x, gy = this.geo.base.y, gr = 7.3;
     g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
@@ -905,8 +856,7 @@ export class TdRenderer implements GameRenderer {
     g.restore();
   }
 
-  /** The turret's target gets a white reticle; a rider's lock gets a gold one that holds still. */
-  /** Purple's shield plates ring the boss and fall away as they break; red's charge warning flashes ahead of it. */
+  /** Purple's shield plates ring the boss and fall away as they break. */
   private bossTrick(g: CanvasRenderingContext2D, e: EnemyView, x: number, y: number, t: number) {
     const r = (e.radius + 2.2) * this.k;
     if (e.shield > 0) {
@@ -920,6 +870,7 @@ export class TdRenderer implements GameRenderer {
       g.restore();
     }
   }
+  /** The turret's target gets a white reticle; a rider's lock gets a gold one that holds still. */
   private reticle(g: CanvasRenderingContext2D, e: EnemyView, x: number, y: number, t: number, locked = false) {
     const r = (e.radius + 1.6) * this.k, a = locked ? Math.PI / 4 : t * 2;
     g.strokeStyle = locked ? '#ffd24a' : 'rgba(255,255,255,0.75)'; g.lineWidth = locked ? 2.5 : 1.5;
@@ -936,6 +887,4 @@ export class TdRenderer implements GameRenderer {
     }
     g.restore();
   }
-
-  /** Fireballs climb from the launcher's mouth and drop onto their road point; Mortar rounds arc high from their barrel's mouth. */
 }

@@ -13,7 +13,7 @@ export const BOSS_TRICK: Record<Element, string> = { blue: 'births swarm packs',
 /** What the next phase brings, for the phase countdown. */
 export const BOSS_ESCALATION: Record<Element, string> = { blue: 'Bigger swarms', red: 'Longer charges', purple: 'New plates, bigger clutches' };
 
-export interface BossTiming {
+interface BossTiming {
   phaseCountdownS: number; exposedEveryS: number; telegraphS: number; exposedS: number;
 }
 export interface BossTricks {

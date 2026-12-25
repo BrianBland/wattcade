@@ -27,7 +27,6 @@ function arc(w: number, h: number, n: number, rev = false) {
 export function buildHive(ground: (x: number, z: number) => number, edgeBack: number): THREE.Group {
   const c = CAVE!, g = new THREE.Group(); g.name = 'hive';
   // local frame: x across the road, y up, z back into the hill
-  g.matrixAutoUpdate = true;
   const m = new THREE.Matrix4().makeBasis(V(-c.tz, 0, c.tx), V(0, 1, 0), V(-c.tx, 0, -c.tz)); g.quaternion.setFromRotationMatrix(m);
   const floor = ground(c.x, c.z); g.position.set(c.x, floor - 0.04, c.z);
   const R = rng(77), add = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };

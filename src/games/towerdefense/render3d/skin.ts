@@ -6,6 +6,7 @@
 // they just move to a hidden layer. A hidden original gets a zero matrix, so its vertices vanish with it.
 import { finish, type Work } from '../../kit/sliced';
 import * as THREE from 'three';
+import { matPrint, PRINT_SKIP, printPlain } from './util';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SHADOW_ONLY, depthOnly, depthPlain } from './shadow';
 
@@ -43,14 +44,13 @@ function eligible(m: THREE.Mesh): boolean {
 interface Bone { o: THREE.Object3D; inv: THREE.Matrix4 | null; mesh: number[]; alien: number; vis: boolean }
 
 export class AlienSkin {
-  readonly meshes: THREE.SkinnedMesh[] = [];
   readonly bones: Bone[] = [];
   private skeleton: THREE.Skeleton | null = null;
-  private byGroup: Array<THREE.SkinnedMesh | null> = []; private shown = true; private live: boolean[] = [];
-  /** take over drawing the eligible meshes under each alien's top-level objects (`aliens[i]`), adding the skinned
-   *  meshes to `scene`. `half[i]`: 0 if alien i is posed every frame, else 1 or 2, posed when (frame + half) is even */
+  private byGroup: Array<THREE.SkinnedMesh | null> = []; private live: boolean[] = [];
   /** The build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
   readonly work: Work;
+  /** take over drawing the eligible meshes under each alien's top-level objects (`aliens[i]`), adding the skinned
+   *  meshes to `scene`. `half[i]`: 0 if alien i is posed every frame, else 1 or 2, posed when (frame + half) is even */
   constructor(scene: THREE.Scene, aliens: THREE.Object3D[][], private half: number[], defer = false) {
     this.work = this.build(scene, aliens, half);
     if (!defer) finish(this.work);
@@ -96,7 +96,7 @@ export class AlienSkin {
       const sm = new THREE.SkinnedMesh(geo, gr.vars.length > 1 ? this.variants(gr.vars) : gr.mat); sm.name = gr.shadow ? 'alien skin shadow' : 'alien skin';
       sm.bind(this.skeleton, new THREE.Matrix4()); sm.frustumCulled = false; sm.castShadow = gr.cast; sm.receiveShadow = !gr.shadow;
       sm.matrixAutoUpdate = false; scene.add(sm); this.byGroup.push(sm);
-      if (gr.shadow) { sm.visible = false; sm.userData.on = true; SHADOW_ONLY.add(sm); } else this.meshes.push(sm);
+      if (gr.shadow) { sm.visible = false; sm.userData.on = true; SHADOW_ONLY.add(sm); }
       yield;
     }
     for (const gr of groups.values()) gr.geos.forEach((x) => x.dispose());
@@ -133,13 +133,12 @@ export class AlienSkin {
     if (m.castShadow && !own) { const side = mat.shadowSide ?? -1; into('shadow|' + mat.side + '|' + side, depthOnly(mat.side, mat.shadowSide), true, true); }
     m.layers.set(HIDDEN_LAYER); m.userData.skinned = true;
   }
-  setVisible(v: boolean) { this.shown = v; for (const m of this.byGroup) if (m) { if (m.userData.on !== undefined) m.userData.on = v; else m.visible = v; } }
   /** bone matrices from the originals' world matrices: call once a frame after the scene's updateMatrixWorld and
    *  before rendering, with the wave's frame count. A half-rate alien's bones move on the frames it was posed (the
    *  latest pose becomes the one before); a part that is hidden or shown again jumps straight there. A skinned mesh
    *  none of whose originals is visible (every alien using that material is dead or hidden) is switched off */
   sync(frame: number) {
-    const sk = this.skeleton; if (!sk || !this.shown) return;
+    const sk = this.skeleton; if (!sk) return;
     const out = sk.boneMatrices!, _m = TMP, live = this.live, first = this.lastFrame < 0; live.length = this.byGroup.length; live.fill(false);
     const posed = this.posed; for (let a = 0; a < this.half.length; a++) { const h = this.half[a]; posed[a] = first || !h || ((frame + h) & 1) === 0; }
     if (frame !== this.lastFrame) { out[0] = frame & 1; this.lastFrame = frame; } // a frozen frame keeps drawing its pose
@@ -168,22 +167,8 @@ const TMP = new THREE.Matrix4();
 const MAX_VARS = 64;
 /** a material's settings apart from its colours (colour, emissive, emissive strength): materials that print the same
  *  can share one skin with per-vertex colours. Textures by identity; anything unusual keeps the material apart */
-const LOOK_SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', '_listeners', 'needsUpdate', 'color', 'emissive', 'emissiveIntensity']);
-function lookKey(m: THREE.Material): string {
-  const r = m as unknown as Record<string, unknown>, out: string[] = [m.type];
-  for (const k of Object.keys(r).sort()) {
-    if (LOOK_SKIP.has(k) || k.startsWith('_')) continue;
-    const v = r[k];
-    if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') out.push(k + '=' + v);
-    else if ((v as THREE.Color).isColor) out.push(k + '=' + (v as THREE.Color).getHexString());
-    else if ((v as THREE.Texture).isTexture) out.push(k + '=' + (v as THREE.Texture).uuid);
-    else if ((v as THREE.Vector2).isVector2) out.push(k + '=' + (v as THREE.Vector2).x + ',' + (v as THREE.Vector2).y);
-    else if ((v as THREE.Euler).isEuler) out.push(k + '=' + (v as THREE.Euler).toArray().join(','));
-    else if (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype) out.push(k + '=' + JSON.stringify(v)); // defines
-    else return m.uuid;
-  }
-  return out.join(';');
-}
+const LOOK_SKIP = new Set([...PRINT_SKIP, 'color', 'emissive', 'emissiveIntensity']);
+const lookKey = (m: THREE.Material) => matPrint(m, LOOK_SKIP, printPlain) ?? m.uuid;
 type Groups = Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[]; id: number; shadow: boolean; vars: THREE.Material[] }>;
 
 

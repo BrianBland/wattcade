@@ -60,8 +60,8 @@ export function splineLine(pts: readonly Pt[]): Pt[] {
 
 export const ROAD: readonly Pt[] = splineLine(ROAD_WAYPOINTS);
 
-/** Shortest distance from a point to the sampled road centre line. */
-export function distanceToRoad(p: Pt, line: readonly Pt[] = ROAD): number {
+/** Shortest distance from a point to a sampled centre line. */
+export function distanceToLine(p: Pt, line: readonly Pt[]): number {
   let best = Infinity;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1;
@@ -69,15 +69,4 @@ export function distanceToRoad(p: Pt, line: readonly Pt[] = ROAD): number {
     best = Math.min(best, Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t));
   }
   return best;
-}
-
-/** Road length from the spawn edge (SPAWN_Y) to where it meets the turret deck. */
-export function walkedLength(line: readonly Pt[] = ROAD): number {
-  let s = 0;
-  for (let i = 1; i < line.length; i++) {
-    if (line[i].y < SPAWN_Y) continue;
-    if (Math.hypot(line[i].x - TURRET.x, line[i].y - TURRET.y) < TURRET_R) break;
-    s += Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
-  }
-  return s;
 }

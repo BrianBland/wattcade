@@ -1,4 +1,4 @@
-// Tower levels 1-5 for the 3D test page, after the 2D upgrade art: each tower carries its upgrade parts from build,
+// Tower levels 1-5, after the 2D upgrade art: each tower carries its upgrade parts from build,
 // in groups shown from their level. Shared pieces: L2 pressure bottles, L4 riveted armour skirts on the plinth's
 // diagonal faces, and the L5 "masterwork" trim (a gilded plinth band, gold corner caps and a glowing inlay ring in the
 // tower's colour) that marks the unlock-only final level before the tower's own crowning piece.
@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from './three';
 import { lathe, mesh, metal } from './tesla';
 import { V, fbm, paint } from './util';
 
-export const MAX_LEVEL = 5;
+const MAX_LEVEL = 5;
 /** level-gated groups: each is shown while min <= level <= max */
 export class Levels {
   level = 3; private parts: Array<[THREE.Object3D, number, number]> = [];
@@ -21,7 +21,7 @@ const hazardMat = new THREE.MeshStandardMaterial({ map: HAZARD, roughness: 0.6, 
 /** polished gold for the L5 trim: brighter and smoother than the working brass */
 export const GOLD = new THREE.MeshPhysicalMaterial({ color: 0xf0c060, metalness: 1, roughness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 1.4 });
 const ARMOUR = metal(0x5c5952, 70, 0.42, 0.82, 0.5);
-const BOTTLE = (() => { const m = metal(0x8d8f90, 71, 0.3, 0.9, 0.2); return m; })();
+const BOTTLE = metal(0x8d8f90, 71, 0.3, 0.9, 0.2);
 
 /** plinth face centres: faces sit at multiples of 45 degrees (0 and 180 carry the pipe stubs) */
 const APO = 0.48 * Math.cos(Math.PI / 8);

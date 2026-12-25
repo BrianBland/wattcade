@@ -6,17 +6,15 @@ import type { Weapon } from '../sim/defs';
 export interface DynamoIn {
   active: boolean; cadence: number; ftpFraction: number; crankRevs: number; overdrive: boolean;
   weapon: Weapon; /** Gatling shots in the last ~0.2 s (0 = idle) */ gatlingFiring: number;
-  /** (the Fireball has no continuous roar: its launch and impact cues carry it, owner 2026-12-01) */
-  flaming: boolean; flamePower: number;
   railCharging: boolean; railProgress: number; railFull: boolean;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const frac = (x: number) => x - Math.floor(x);
-export const PREFIX = 'td-';
+const PREFIX = 'td-';
 
 /** Flywheel hum pitch: 40 Hz at rest, ~90 Hz at 90 rpm, one octave up in Overdrive. */
-export const humHz = (cadence: number, overdrive: boolean) => (40 + clamp(cadence, 0, 140) * 0.55) * (overdrive ? 2 : 1);
+export const humHz = (cadence: number) => 40 + clamp(cadence, 0, 140) * 0.55;
 /** A soft swell on each pedal stroke (two per crank rev): 1 right after the stroke, decaying to 0. */
 export const strokePulse = (crankRevs: number) => Math.exp(-frac(crankRevs * 2) * 6);
 /** Load growl: silent below 55% FTP, full by 130%. */
@@ -28,7 +26,7 @@ export const railHz = (progress: number) => 280 + 1500 * clamp(progress, 0, 1);
 
 export function dynamoMix(i: DynamoIn): Record<string, VoiceSpec> {
   const on = i.active ? 1 : 0, spin = clamp(i.cadence / 90, 0, 1.4), g = growl(i.ftpFraction), od = i.overdrive ? 1 : 0;
-  const hz = humHz(i.cadence, false), pulse = strokePulse(i.crankRevs) * clamp(i.cadence / 40, 0, 1);
+  const hz = humHz(i.cadence), pulse = strokePulse(i.crankRevs) * clamp(i.cadence / 40, 0, 1);
   const out: Record<string, VoiceSpec> = {
     hum: { wave: 'sawtooth', freq: hz, gain: on * (0.012 + 0.016 * spin) * (1 + 0.45 * pulse), filter: { type: 'lowpass', freq: 220 + 380 * g + 300 * od, q: 1.2 }, glide: 0.05 },
     humOd: { wave: 'square', freq: hz * 2, gain: on * od * 0.012 * (1 + 0.5 * pulse), filter: { type: 'lowpass', freq: 900, q: 0.8 }, glide: 0.08 },

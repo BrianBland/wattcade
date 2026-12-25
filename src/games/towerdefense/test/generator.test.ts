@@ -45,7 +45,7 @@ describe('level generator', () => {
       expect(metrics.gap).toBeLessThanOrEqual(bar.gap / ease + 4);
       expect(level.bridges?.length ?? 0).toBe(style === 'crossover' ? 2 : style === 'lasso' || style === 'ring' ? 1 : 0);
       for (const [W, H] of [[820, 1180], [1180, 820], [390, 844], [844, 390]]) {
-        const L = layout(W, H, { top: 0, bottom: 110, left: 0, right: 0 }, false, level);
+        const L = layout(W, H, { top: 0, bottom: 110, left: 0, right: 0 }, level);
         expect(fieldClearsHud(L.field, [{ x: 0, y: H - 110, w: W, h: 110 }], level), `${W}×${H}`).toBe(true);
       }
       expect(cableRoutes(level).map((r) => r.pad)).toEqual(level.pads.map((_, i) => i));

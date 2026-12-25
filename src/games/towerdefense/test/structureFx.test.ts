@@ -9,9 +9,9 @@ describe('level pips', () => {
 
 describe('base damage states', () => {
   it('escalate with lost HP', () => {
-    expect(damageState(1)).toEqual({ sparks: false, steam: false, lights: false, stage: 0 });
-    expect(damageState(0.7)).toMatchObject({ sparks: true, steam: false, stage: 0 });
-    expect(damageState(0.4)).toMatchObject({ sparks: true, steam: true, lights: false, stage: 1 });
-    expect(damageState(0.2)).toMatchObject({ sparks: true, steam: true, lights: true, stage: 2 });
+    expect(damageState(1)).toEqual({ sparks: false, steam: false, lights: false });
+    expect(damageState(0.7)).toMatchObject({ sparks: true, steam: false });
+    expect(damageState(0.4)).toMatchObject({ sparks: true, steam: true, lights: false });
+    expect(damageState(0.2)).toMatchObject({ sparks: true, steam: true, lights: true });
   });
 });

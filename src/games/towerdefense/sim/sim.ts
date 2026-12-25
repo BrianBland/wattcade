@@ -1,6 +1,6 @@
 // Dynamo Defense sim: pure logic, deterministic (ctx.rng + fixed dt only).
 // Your pedalling is the base's dynamo: crank revs feed the Gatling, watts feed the Flame and the towers,
-// sustained threshold power charges the Railgun, sprints trigger Overdrive and Power Surges fire an EMP.
+// sustained threshold power charges the Railgun, and sprints trigger Overdrive.
 import type { Button, ControlHint, GameContext, GameHud, GameSim, InputState, Seconds } from '../../../contracts';
 import { makeRng } from '../../../core/rng';
 import { PressGuard, COMMIT_GUARD_S } from '../../../core/pressGuard';
@@ -9,7 +9,7 @@ import { LEVEL_0, levelGeometry, type TdLevel } from './level';
 import { CAMPAIGN, INTENSITIES, LEVELS_PER_STYLE, INTENSITY_NAME, QUICK_MINUTES, bossCount, campaignOpen, estimateMinutes, levelWaves, quickRide, endlessMap, starsFor, type Intensity, type LevelSpec, type LevelWave } from './campaign';
 import {
   AIM_LIMIT, ELEMENTS, ELEMENT_NAME, ELEMENT_WEAPON, KINDS, LEVEL_DMG, LEVEL_RANGE, MATCHUP, upgradeStats,
-  TOWERS, TOWER_KINDS, TOWER_MAX_LEVEL, TOWER_WEAPON, WEAPON_ELEMENT, towerMatch, WEAPON_NAME, WEAPONS, towerBuildCost, towerUpgradeCost,
+  TOWERS, TOWER_KINDS, TOWER_MAX_LEVEL, TOWER_WEAPON, WEAPON_ELEMENT, WEAPON_NAME, WEAPONS, towerBuildCost, towerUpgradeCost,
   type Element, type Matchup, type Kind, type TowerKind, type Weapon,
 } from './defs';
 import { BOSS_ESCALATION, BOSS_NAME, BOSS_TRICK, advanceBoss, bossHpFloor, clutchFor, createBossState, openBoss, shieldHit, swarmPackFor, type BossState, type BossTricks } from './boss';
@@ -23,13 +23,10 @@ import { chooseTarget, stepTarget, type Lock, type TargetCand } from './targetin
 import { nextBrood, planWave, setOf, troughHealFor, waveRole, type Spawn, type WavePlan, type WaveRole } from './waves';
 import type { Banner, BossView, FlowStage, RadarView, BroodInfo, BroodView, BurnView, EnemyView, Fx, HitClass, GarageRow, GarageView, LevelTile, ShellView, TdSnapshot, TowerView, WorkshopRow, WorkshopView } from './types';
 
-export * from './defs';
-export type { TdSnapshot } from './types';
-
 /** What a new version of the sim needs to carry on in the Garage (live updates); the rest is in the save. */
-export interface TdResume {
+interface TdResume {
   at: 'garage'; garageSel: number; menuPage: 'modes' | 'campaign'; levelSel: number; campaignSel: number; chain: number;
-  lastEndless: boolean; result: { spec: LevelSpec; stars: number; failed: boolean } | null; intensity: Intensity; loadGate: boolean; untilReady?: boolean; padsTurned: boolean;
+  lastEndless: boolean; result: { spec: LevelSpec; stars: number; failed: boolean } | null; intensity: Intensity; loadGate: boolean; padsTurned: boolean;
 }
 
 export interface TdOpts {
@@ -129,7 +126,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   // Levels swap the map between runs (useLevel). Endless plays `opts.level` when given (tests, dev pages), else a
   // new generated map per run (`endlessMap(save.endlessSeed)`). Level 0 sits behind the first menu.
   let level = opts?.level ?? LEVEL_0, geo = levelGeometry(level);
-  let { pads: PADS, basePad: BASE_PAD, roadLength: ROAD_LENGTH, flightAt, flightLength, angleTo, distTo } = geo;
+  let { pads: PADS, basePad: BASE_PAD, flightAt, flightLength, angleTo, distTo } = geo;
   let BASE_X = geo.base.x, BASE_Y = geo.base.y, BASE_R = geo.baseR;
   /** ◀▶ workshop order: pads and the base (BASE_PAD = repair) as the screen shows them, per orientation. */
   let PAD_ORDERS = { portrait: geo.padOrder(false), landscape: geo.padOrder(true) };
@@ -137,7 +134,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   function useLevel(l: TdLevel) {
     if (l === level) return;
     level = l; geo = levelGeometry(l);
-    ({ pads: PADS, basePad: BASE_PAD, roadLength: ROAD_LENGTH, flightAt, flightLength, angleTo, distTo } = geo);
+    ({ pads: PADS, basePad: BASE_PAD, flightAt, flightLength, angleTo, distTo } = geo);
     BASE_X = geo.base.x; BASE_Y = geo.base.y; BASE_R = geo.baseR;
     PAD_ORDERS = { portrait: geo.padOrder(false), landscape: geo.padOrder(true) };
     towers = PADS.map(() => null);
@@ -146,7 +143,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   // Keep future broods, packs and swarm intervals stable when damage or rider actions change.
   const waveRng = makeRng(Math.floor(ctx.rng() * 0x1_0000_0000));
   const swarmRng = makeRng(Math.floor(ctx.rng() * 0x1_0000_0000));
-  // weapons (spec)
   // Menu commits (buy, confirm, open/close the build menu, start, back) are debounced: a second commit inside this
   // window is a double tap or a bouncing button, and is dropped. D-pad moves and weapon/tier buttons are not.
   const commitGuardS = T.num('commitGuardS', COMMIT_GUARD_S, 0, 1, 0.05, 'ignore a second menu commit (buy/confirm/open/start/back) within this many seconds');
@@ -199,7 +195,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const garageAutostart = T.num('garageAutostartS', 30, 5, 120, 1, 'pedalling seconds before a run auto-starts');
   const garageCadence = T.num('garageCadenceRpm', 30, 15, 90, 1, 'cadence needed for Garage auto-start');
   const garageBreatherS = T.num('garageBreatherS', 6, 0, 30, 1, 'breather before the next auto-start countdown');
-  const levelLoadMaxS = T.num('levelLoadMaxS', 12, 0, 60, 1, 'longest a level start waits for the renderer to ready its art (trainer neutral)');
   const hpScale = T.num('hpScalePerWave', 0.2, 0, 2, 0.01);
   const hpScale2 = T.num('hpScaleQuad', 0.02, 0, 0.2, 0.001, 'extra HP per wave^2');
   const countScale = T.num('waveCountScale', 1, 0.3, 3, 0.1, 'heavy enemies per wave multiplier');
@@ -275,7 +270,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const flamerCoolS = T.num('flamerCoolS', 0.7, 0, 5, 0.1, 'seconds a Flamethrower cools off between bursts (at rated power)');
   const teslaChain = T.num('teslaChain', 3, 1, 10, 1, 'Tesla chain targets at Lv 1');
   const teslaChainPerLv = T.num('teslaChainPerLevel', 0.5, 0, 2, 0.25, 'extra Tesla chain targets per level (floored)');
-  const towerCostT = T.num('towerCostMult', 1, 0.2, 5, 0.05, 'all tower build/upgrade costs x');
+  const towerCostMult = T.num('towerCostMult', 1, 0.2, 5, 0.05, 'all tower build/upgrade costs x');
   const overdriveMult = T.num('overdriveMult', 1.5, 1, 3, 0.1, 'damage / tower speed while sprinting');
   const startScrapT = T.num('startScrap', 60, 0, 1000, 10);
   const scrapScale = T.num('scrapMult', 1, 0.2, 5, 0.1);
@@ -311,8 +306,8 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const hpK = () => intensity === 'easy' ? intensityEasyHp() : intensity === 'hard' ? intensityHardHp() : 1;
   let started = false;
   // Load gate: a renderer that sends `loadGate` holds each new level/run (time, trainer, input) until it sends
-  // `levelReady`. Older renderers use the timed gate. Headless sessions start immediately.
-  let loadGate = false, untilReady = false, loading = false, loadingS = 0;
+  // `levelReady`. Headless sessions start immediately.
+  let loadGate = false, loading = false;
   let garageSel = 0, garageT = 0, garageBreather = 0;
   let menuPage: 'modes' | 'campaign' = 'modes', levelSel = 0;
   let t = 0, nextId = 1, fxId = 0, cueId = 0;
@@ -349,7 +344,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   let inputEpoch = 0, workshopRevision = 0, discardEdges = false;
   /** The pad the D-pad has selected outside the build menu (A opens it there); BASE_PAD = the base. */
   let padCursor = -1;
-  let flaming = false, flamePower = 0, grid = 0, overdrive = false;
+  let grid = 0, overdrive = false;
   /** Seconds at tier IV+ (Redline), weapon mounts (Quick Change), and whether the live boss has seen anything under tier V. */
   let highTierS = 0, weaponSwitches = 0, bossBelowV = false;
   let scrap = 0;
@@ -363,7 +358,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   // Live updates: a new version of this sim carrying on in the Garage between runs (see checkpoint())
   const resumed = (opts as { resume?: TdResume } | undefined)?.resume;
   if (resumed?.at === 'garage') {
-    ({ garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, loadGate, untilReady = false, padsTurned } = resumed);
+    ({ garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, loadGate, padsTurned } = resumed);
     intensity = resumed.intensity;
   }
   const PAD_ORDER = () => PAD_ORDERS[padsTurned ? 'landscape' : 'portrait'];
@@ -383,7 +378,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     fx.push({ ...f, id: ++fxId, t0: t } as Fx);
     if (fx.length > 160) fx.splice(0, fx.length - 160);
   }
-  function say(text: string, sub = '', color = '#ffffff', big = false) { banner = { text, sub, color, t0: t, big }; }
+  function say(text: string, sub = '') { banner = { text, sub, t0: t }; }
   /** A tier's rated power for this ride (Easy/Hard scale it like every trainer target). */
   const ratedFtp = (t: number) => tierFtpT[clampTier(t) - 1]() * targetK();
   const gearTuning = (): FireballLevelTuning => ({ cueRpm: gearRefRpm(), alpha: gearAlpha(), minPct: 1, maxPct: gearMaxLevel(), tauS: gearCalTau() });
@@ -404,7 +399,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     ctx.resistance.set({ id: 'weapon', mode: 'resistance', levelPct: +(gearLevel * gearRelief).toFixed(1) });
   }
   trainerSync();
-  const towerCostMult = () => towerCostT();
   const repairCost = () => 30 + wave * 3;
   const gainScrap = (n: number) => { const v = Math.max(0, Math.round(n * scrapScale())); scrap += v; stats.scrapEarned += v; return v; };
 
@@ -453,7 +447,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       const b = e.boss;
       ctx.emit({ type: 'bossSpawned', data: { wave, id: e.id, color: b.color } });
       addFx({ kind: 'bossIntro', life: 3, wave, color: b.color });
-      say(`${BOSS_NAME[b.color]} incoming`, `${BOSS_TRICK[b.color]} · shift to V when Exposed`, '#ffd24a', true);
+      say(`${BOSS_NAME[b.color]} incoming`, `${BOSS_TRICK[b.color]} · shift to V when Exposed`);
       cue('bossStart');
       bossEvents(e, openBoss(b, e.maxHp, bossTricks()));
     }
@@ -513,7 +507,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     if (e.kind === 'boss') {
       stats.bosses++; save.totals.bosses++;
       if (e.boss && !save.bossColors.includes(e.boss.color)) save.bossColors.push(e.boss.color);
-      say(`${e.boss ? BOSS_NAME[e.boss.color] : def.name} destroyed!`, `+${got} scrap`, '#ffd24a', true);
+      say(`${e.boss ? BOSS_NAME[e.boss.color] : def.name} destroyed!`, `+${got} scrap`);
       ctx.emit({ type: 'bossKilled', data: { wave, phases: e.boss?.phases ?? 0, color: e.boss?.color ?? 'gold', exposedSprinted: exposedBossIds.delete(e.id), topGear: !bossBelowV } });
       addFx({ kind: 'hitStop', life: 0.1, seconds: 0.08 });
       persist();
@@ -577,17 +571,15 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     const sets = play ? play.waves.reduce((n, w) => Math.max(n, w.set), 0) : 0;
     const of = sets ? ` of ${sets}` : '';
     const want = roman(suggestedTier());
-    if (stage === 'warm-up') say('Warm-up', `${play!.spec.name} · tier ${want} · build your first towers`, '#7dffb0');
-    else if (stage === 'trough') say('Light wave', `Round ${set}${of} · ride easy and build · no leaks heals the base`, '#7dffb0');
-    else if (stage === 'build') say('Rising wave', `Round ${set}${of} · tier ${want} · ${lead}`, '#cfe3ff');
-    else if (stage === 'peak') say('Heavy wave', `Round ${set}${of} · tier ${want} · ${lead}`, '#ffd24a');
+    if (stage === 'warm-up') say('Warm-up', `${play!.spec.name} · tier ${want} · build your first towers`);
+    else if (stage === 'trough') say('Light wave', `Round ${set}${of} · ride easy and build · no leaks heals the base`);
+    else if (stage === 'build') say('Rising wave', `Round ${set}${of} · tier ${want} · ${lead}`);
+    else if (stage === 'peak') say('Heavy wave', `Round ${set}${of} · tier ${want} · ${lead}`);
     cue('waveStart');
   }
   /** The current segment is over: the next rolls straight in (a boss still alive escapes; a trough heals). */
   function clearWave() {
-    for (const e of enemies) if (!e.dead && e.boss) {
-      e.dead = true; ctx.emit({ type: 'bossEscaped', data: { wave } });
-    }
+    if (enemies.some((e) => !e.dead && e.boss)) throw new Error('PROBE19 live boss in clearWave');
     enemies = enemies.filter((e) => !e.dead);
     wavesSurvived++; wavesCleared++; bestRunWaves = Math.max(bestRunWaves, wavesSurvived);
     save.totals.waves++;
@@ -600,7 +592,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     else runSpotless = 0;
     ctx.emit({ type: 'waveCleared', data: { wave, heal, leakDmg, spotless, runSpotless } });
     if (trough && !setView(wave).warmup) {
-      say(heal ? `Base +${heal} HP` : 'Light wave over', `${leakDmg === 0 ? 'No leaks' : 'Leaks cost the heal'} · +${bonus} scrap`, '#7dffb0');
+      say(heal ? `Base +${heal} HP` : 'Light wave over', `${leakDmg === 0 ? 'No leaks' : 'Leaks cost the heal'} · +${bonus} scrap`);
       cue('waveClear');
     }
     leakDmg = 0;
@@ -705,11 +697,10 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     botWeaponT -= dt;
     if (botWeaponT > 0 || !radar || swapLeft > 0) return;
     botWeaponT = 12;
-    const soon = leadHp;
     const boss = enemies.find((e) => !e.dead && e.boss);
     if (boss) { selectWeapon(ELEMENT_WEAPON[elementOf(boss)]); return; }
     // the weapon whose matchups pay most against what's coming (Fireball can't reach Gliders, so blue counts less for it)
-    const score = (w: Weapon) => ELEMENTS.reduce((sum, c) => sum + soon[c] * match[w][c]() * (w === 'flame' && c === 'blue' ? 0.5 : 1), 0);
+    const score = (w: Weapon) => ELEMENTS.reduce((sum, c) => sum + leadHp[c] * match[w][c]() * (w === 'flame' && c === 'blue' ? 0.5 : 1), 0);
     const best = WEAPONS.reduce((a, b) => score(b) > score(a) ? b : a);
     if (best !== weapon && score(best) > 1.15 * score(weapon)) selectWeapon(best);
   }
@@ -755,13 +746,13 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     enemies = []; spawned.length = 0; shells = []; burns = []; schedule = []; fx = [];
     towers.fill(null); workshop = null; pending.length = 0;
     escorts.length = 0;
-    exposedBossIds.clear(); grid = 0; overdrive = false; flaming = false; flamePower = 0; targetId = 0;
+    exposedBossIds.clear(); grid = 0; overdrive = false; targetId = 0;
     railBank = 0;
     resetCombat();
-    loading = loadGate && (untilReady || levelLoadMaxS() > 0); loadingS = 0;
+    loading = false;
     trainerSync();
-    if (reason === 'done') say(`${result!.spec.name} cleared`, `${'★'.repeat(result!.stars)}${'☆'.repeat(3 - result!.stars)}`, '#ffd24a', true);
-    else say(reason === 'fell' ? 'Base fell' : 'Back to the ride select', 'take a breather', '#ffd24a', true);
+    if (reason === 'done') say(`${result!.spec.name} cleared`, `${'★'.repeat(result!.stars)}${'☆'.repeat(3 - result!.stars)}`);
+    else say(reason === 'fell' ? 'Base fell' : 'Back to the ride select', 'take a breather');
     cue(reason === 'fell' ? 'baseFell' : reason === 'done' ? 'waveClear' : 'uiClose');
     play = null;
   }
@@ -855,7 +846,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const lock = (): Lock | null => (lockLeft > 0 && lockId > 0 ? { id: lockId, k: lockLeft / lockS() } : null);
   const reachOpts = () => ({ reach: weapon === 'flame' ? flameRange() : turretRange(), groundOnly: weapon === 'flame' });
   const candidates = (): TargetCand[] => enemies.filter((e) => !e.dead).map((e) => ({
-    id: e.id, element: elementOf(e), eta: (e.len - e.d) / Math.max(0.1, travelSpeed(e)), dist: e.dist, angle: e.angle, dmg: e.dmg, flying: e.route >= 0,
+    id: e.id, element: elementOf(e), eta: (e.len - e.d) / Math.max(0.1, travelSpeed(e)), dist: e.dist, angle: e.angle, flying: e.route >= 0,
   }));
   /** Paddles / D-pad ◀▶ step a lock one alien closer (-1) or further (+1) from the current target. */
   function stepLock(dir: -1 | 1) {
@@ -884,9 +875,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   }
   function updateTowers(dt: number) {
     const boost = grid * odMult();
-    // A watt weapon's brood is that weapon's job. Any tower the brood does not resist answers to the same
-    // watts, or the others cover the wave and the push never matters. A resisted tower, and every tower
-    // during a Gatling wave (the turret spends revs there), keeps its cadence-powered rate.
     // A watt weapon's brood is that weapon's job: a tower the brood does not resist answers to how close the rider
     // is to the tier the flow calls for, or the towers cover the wave and the push never matters. Resisted towers,
     // and every tower during a Gatling wave, keep their cadence-powered rate.
@@ -991,9 +979,8 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     shells.push({ x0: BASE_X, y0: BASE_Y, x1: ahead.x, y1: ahead.y, t: 0, flight, dmg: damage * (1 - share), r: shape.radius, burnS: shape.burnS, burnDps: damage * share / Math.max(0.1, shape.burnS), tier });
     cue('fireball');
   }
-  /** Where the slow field starts on lane 0 (each road is covered from the same share of its length). */
   function travelSpeed(e: Enemy) {
-    // a Ram Tyrant charging through tier IV+ ground fire bogs down
+    // Emberglut charging through tier IV+ ground fire bogs down
     const bogged = e.charging && e.boss && burns.some((b) => b.tier >= 4 && Math.hypot(e.x - b.x, e.y - b.y) <= b.r + radiusOf(e));
     // a boss strides in, then crawls once the turret can reach it: the fight happens in range, not on the march
     const crawl = e.boss && e.route < 0 && e.d >= reach(e.lane) ? bossCrawl() : 1;
@@ -1125,7 +1112,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     if (!plan) return null;
     // The live segment while it is young (or still in its quiet start), then the next one.
     const coming = lull > 0 || waveElapsed < segmentS() / 2 ? plan : nextPlan;
-    return suggestBuild({ wave: coming.wave, brood: coming.brood, counts: coming.counts,
+    return suggestBuild({ brood: coming.brood, counts: coming.counts,
       towers: towers.filter((tw): tw is Tower => !!tw), scrap, costMult: towerCostMult(), maxLevel: towerCap(),
       baseHp, baseMaxHp, repairCost: repairCost(), matchup: matchup(), pad, geo, kinds: TOWER_KINDS.filter(kindOpen) });
   }
@@ -1248,7 +1235,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   function garageUpdate(dt: number, inp: Readonly<InputState>) {
     if (menuPage === 'campaign' && !result) { levelSelectUpdate(dt, inp); return; }
     const p = (b: Button) => inp.pressed.has(b);
-    let rows = garageRows();
+    const rows = garageRows();
     let act = false, touchStep = 0;
     for (const a of pending.splice(0)) if (a.type === 'garageRow' && typeof a.row === 'number' && a.row >= 0 && a.row < rows.length) { garageSel = a.row; act = true; }
       // a card's own ◀ ▶ (or a swipe on it): select that row and step it, without starting anything
@@ -1270,7 +1257,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     }
     if (p('y') && row.kind === 'quick') rerollQuick();
     // B starts the first row (the campaign level, or the next level on the clear screen; Endless again after Endless)
-    rows = garageRows();
     if (p('b') && commit()) { if (garageAct(rows[0], false)) return; }
     if ((p('a') || act) && commit()) { garageT = 0; if (garageAct(rows[garageSel], true)) return; }
     if (garageBreather > 0) garageBreather = Math.max(0, garageBreather - dt);
@@ -1297,11 +1283,11 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     revAcc = 0; railBank = 0; gearLevel = 0; gearRelief = 1;
     tier = clampTier(typeof opts?.tier === 'number' ? opts.tier : startTier());
     highTierS = 0; bossBelowV = false; radar = null; radarPeak = 1; botWeaponT = 0; weaponCoach.restart();
-    flaming = false; flamePower = 0; grid = 0; overdrive = false;
+    grid = 0; overdrive = false;
     wavesSurvived = 0; runSpotless = 0; waveElapsed = 0; lull = 0; segOverAt = -1; miniTimer = 2;
     baseHurt = 99;
     resetCombat();
-    loading = loadGate && (untilReady || levelLoadMaxS() > 0); loadingS = 0;
+    loading = loadGate;
     trainerSync();
     baseMaxHp = baseHpMax(); baseHp = baseMaxHp; levelDmg = 0;
     wave = play ? 1 : Math.max(1, Math.round(opts?.startWave ?? 1));
@@ -1318,11 +1304,11 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     for (const event of events) {
       if (event === 'phaseAnnounced') {
         ctx.emit({ type: 'bossPhaseAnnounced', data: { wave, phase: b.phase + 2, color: b.color, weapon, countdownS: b.countdownS } });
-        say(`Phase ${b.phase + 2} incoming`, `${BOSS_ESCALATION[b.color]} in ${Math.ceil(b.countdownS)}s`, '#ffd24a', true);
+        say(`Phase ${b.phase + 2} incoming`, `${BOSS_ESCALATION[b.color]} in ${Math.ceil(b.countdownS)}s`);
         cue('alarm');
       } else if (event === 'phaseStarted') {
         ctx.emit({ type: 'bossPhaseStarted', data: { wave, phase: b.phase + 1, color: b.color, weapon } });
-        say(`Phase ${b.phase + 1} · ${name}`, BOSS_ESCALATION[b.color], '#ffd24a', true);
+        say(`Phase ${b.phase + 1} · ${name}`, BOSS_ESCALATION[b.color]);
         addFx({ kind: 'hitStop', life: 0.1, seconds: 0.06 });
         cue('alarm');
       } else if (event === 'swarm') {
@@ -1333,29 +1319,29 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       } else if (event === 'brood') {
         const n = clutchFor(b, bossTricks());
         for (let i = 0; i < n; i++) escorts.push({ at: t + i * 0.6, from: e, offset: -3 - i * 3, kind: 'carrier' });
-        say(`${name} lays a clutch`, `${n} Clutchbearer${n > 1 ? 's' : ''} · kill them before they hatch Skitters`, '#c694ff', true);
+        say(`${name} lays a clutch`, `${n} Clutchbearer${n > 1 ? 's' : ''} · kill them before they hatch Skitters`);
         ctx.emit({ type: 'bossBrood', data: { wave, count: n } });
         cue('alarm');
       } else if (event === 'chargeWarn') {
-        say(`${name} charging!`, `Charge in ${Math.ceil(b.warnS)}s · tier IV+ fire bogs it down`, '#ff6a5a', true);
+        say(`${name} charging!`, `Charge in ${Math.ceil(b.warnS)}s · tier IV+ fire bogs it down`);
         ctx.emit({ type: 'bossChargeWarn', data: { wave, seconds: b.warnS } });
         cue('alarm');
       } else if (event === 'charge') {
         ctx.emit({ type: 'bossCharge', data: { wave, seconds: b.chargeS } });
       } else if (event === 'shield') {
-        say('Shield plates up', 'Tier IV+ Railgun pulses crack them', '#c694ff', true);
+        say('Shield plates up', 'Tier IV+ Railgun pulses crack them');
         ctx.emit({ type: 'bossShield', data: { wave, hp: Math.round(b.shieldMax) } });
         cue('alarm');
       } else if (event === 'shieldBroken') {
-        say('Plates broken!', `${name} is open`, '#7dffb0');
+        say('Plates broken!', `${name} is open`);
         ctx.emit({ type: 'bossShieldBroken', data: { wave } });
         addFx({ kind: 'hitStop', life: 0.1, seconds: 0.05 });
       } else if (event === 'telegraph') {
-        say('Boss opening soon', `Sprint in ${Math.ceil(b.windowLeftS)}s`, '#ffd24a', true);
+        say('Boss opening soon', `Sprint in ${Math.ceil(b.windowLeftS)}s`);
         cue('alarm');
         ctx.emit({ type: 'bossTelegraph', data: { wave, seconds: b.windowLeftS } });
       } else if (event === 'exposed') {
-        say('Exposed!', 'Double damage · sprint for another ×1.5', '#7dffb0', true);
+        say('Exposed!', 'Double damage · sprint for another ×1.5');
         ctx.emit({ type: 'bossExposed', data: { wave, seconds: b.windowLeftS } });
       }
     }
@@ -1412,7 +1398,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         menuHandled = true;
         if (!commit()) continue;
         purchased = true; openWorkshop(cursorPad()); menuHandled = true;
-      } else if (a.type === 'inputCancel') menuHandled = true;
+      }
     }
     if (opts?.tier === 'auto' || (opts?.tier == null && autopilot)) shift = riderTier(bike.ftpFraction, ratedFtp) - tier;
     if (shift) {
@@ -1440,7 +1426,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     lastPaddle = paddle;
     lockLeft = Math.max(0, lockLeft - dt);
     if (lockId && !enemies.some(e => e.id === lockId && !e.dead)) { lockId = 0; lockLeft = 0; }
-    grid = bike.cadence3s < 15 ? 0 : clamp(bike.ftpFraction / towerNominal(), 0, towerMaxBoost());
     if (swapLeft > 0) swapLeft = Math.max(0, swapLeft - dt);
     weaponSeconds[weapon] += dt;
     // learn how hard this trainer's brake is from the watts the rider makes at the level we set
@@ -1461,7 +1446,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     // a stalled dynamo drops the base's shields: leaks hit harder until the rider pedals again
     const wasStalled = stalled();
     stallT = bike.cadence3s < 15 ? stallT + dt : 0;
-    if (stalled() && !wasStalled) { say('Dynamo stalled!', `Shields down: leaks hit x${+stallMult().toFixed(1)} · pedal!`, '#ff6a5a', true); cue('alarm'); }
+    if (stalled() && !wasStalled) { say('Dynamo stalled!', `Shields down: leaks hit x${+stallMult().toFixed(1)} · pedal!`); cue('alarm'); }
     const wasOd = overdrive;
     overdrive = bike.sprinting;
     if (overdrive) stats.overdriveS += dt;
@@ -1490,7 +1475,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     updateBosses(dt);
 
     // --- firing
-    flaming = false; flamePower = 0;
     const ready = swapLeft <= 0;
     const revs = bike.crankRevs - lastRevs; lastRevs = bike.crankRevs;
     if (weapon === 'gatling' && ready) {
@@ -1517,8 +1501,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       if (shots) cue('shoot');
     } else if (weapon === 'flame' && ready && bike.power3s > 5) {
       // Watts set each fireball's damage, cadence its beat, the tier its size and how long the ground burns.
-      flaming = true;
-      flamePower = clamp(bike.power3s / (ctx.profile.ftp || 200), 0, 1.5);
       fireballT -= dt;
       if (fireballT <= 0 && tgt && tgt.route < 0 && angDiff(tgt.angle, aim) < 0.25) {
         const period = fireballPeriodAt(fireballPeriod(), bike.cadence3s, gearRefRpm());
@@ -1575,14 +1557,14 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     trainerSync(dt);
 
     // --- the flow: a segment ends on time (a boss peak: when its boss dies) and the next rolls in; the level's
-    // last segment then waits for its field to clear (or segmentTail more seconds) before the level is done
+    // last segment then waits for its field to clear (or 45 more seconds) before the level is done
     // a boss still alive when its peak runs out breaks through: it hits the base and leaves
     if (baseHp > 0 && lull <= 0 && plan?.boss && waveElapsed >= bossPeakMaxS()) for (const e of enemies) if (!e.dead && e.boss) {
       e.dead = true;
       const dmg = e.dmg;
       baseHp -= dmg; baseHurt = 0; leakDmg += dmg; levelDmg += dmg;
       addFx({ kind: 'baseHit', life: 0.5, dmg });
-      say(`${BOSS_NAME[e.boss.color]} broke through!`, `−${dmg} base · ride harder next boss`, '#ff6a5a', true);
+      say(`${BOSS_NAME[e.boss.color]} broke through!`, `−${dmg} base · ride harder next boss`);
       cue('baseHitHeavy');
       ctx.emit({ type: 'baseHit', data: { dmg, kind: 'boss' } });
       ctx.emit({ type: 'bossEscaped', data: { wave, color: e.boss.color, hpLeft: Math.round(e.hp / e.maxHp * 100) / 100 } });
@@ -1595,7 +1577,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         if (fieldClear || waveElapsed - segOverAt >= 45) clearWave();
       }
     }
-    // the radar is a 10 s-bucket picture: four refreshes a second are plenty
+    // the radar is a coarse picture: four refreshes a second are plenty
     radarAge += dt;
     if (phase !== 'run' || !plan) radar = null;
     else if (!radar || radarAge >= 0.25) { radar = radarView(radarAge); radarAge = 0; weaponCoach.observe(t, coachTarget()); }
@@ -1615,9 +1597,8 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     }
     if (phase === 'run' && loading) { // waiting for the renderer: the level holds still, the trainer stays neutral
       if (pending.some(a => a.type === 'bail')) { loading = false; endRun('bail'); return; }
-      loadingS += dt; pending.length = 0; discardEdges = true; lastRevs = ctx.bike().crankRevs;
+      pending.length = 0; discardEdges = true; lastRevs = ctx.bike().crankRevs;
       ctx.resistance.set({ id: 'weapon', mode: 'sim', gradePct: 0 });
-      if (!untilReady && loadingS >= levelLoadMaxS()) { loading = false; trainerSync(); }
       ctx.debug('phase', 'loading');
       return;
     }
@@ -1688,11 +1669,11 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       return { id: e.id, name: BOSS_NAME[color], phase: b.phase + 1, phaseCount: b.phases, color, weapon: ELEMENT_WEAPON[color],
         pending: b.pending, countdownS: b.countdownS, charge: b.chargeS > 0 ? 'on' : b.warnS > 0 ? 'warn' : null,
         shield: b.shieldMax > 0 ? b.shield / b.shieldMax : 0, hp: Math.max(0, e.hp / e.maxHp), escapeS: plan?.boss ? Math.max(0, bossPeakMaxS() - waveElapsed) : 0,
-        telegraph: b.telegraph && !b.pending, exposed: b.exposed && !b.pending, windowLeftS: b.windowLeftS, sprintBoost: false };
+        telegraph: b.telegraph && !b.pending, exposed: b.exposed && !b.pending, windowLeftS: b.windowLeftS };
     }
     if (plan?.boss && (lull > 0 || schedule.some((s) => s.kind === 'boss'))) {
       return { id: 0, name: BOSS_NAME[plan.brood], phase: 1, phaseCount: Math.max(2, Math.min(3, Math.round(bossPhases()))), color: plan.brood,
-        weapon: ELEMENT_WEAPON[plan.brood], pending: false, charge: null, shield: 0, hp: 1, escapeS: bossPeakMaxS() - waveElapsed + lull, countdownS: lull, telegraph: false, exposed: false, windowLeftS: 0, sprintBoost: false };
+        weapon: ELEMENT_WEAPON[plan.brood], pending: false, charge: null, shield: 0, hp: 1, escapeS: bossPeakMaxS() - waveElapsed + lull, countdownS: lull, telegraph: false, exposed: false, windowLeftS: 0 };
     }
     return null;
   }
@@ -1723,11 +1704,11 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     menuActions: () => phase === 'run' ? [{ id: 'garage', label: play ? 'Quit level · back to the level select' : 'End the run · back to the ride select', action: { type: 'bail' } }] : [],
     inMenu: () => phase === 'garage' && (started || !!resumed || !(opts?.skipGarage || autopilot)),
     checkpoint: (): TdResume | null => phase === 'garage' && !loading
-      ? { at: 'garage', garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, intensity, loadGate, untilReady, padsTurned } : null,
+      ? { at: 'garage', garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, intensity, loadGate, padsTurned } : null,
     receive(action: unknown) {
       const a = action as { type?: unknown } | null;
       if (a?.type === 'padOrder') { padsTurned = (a as { turned?: unknown }).turned === true; padsMirrored = (a as { mirrored?: unknown }).mirrored === true; return; }
-      if (a?.type === 'loadGate') { loadGate = true; untilReady = (a as { untilReady?: boolean }).untilReady === true; return; }
+      if (a?.type === 'loadGate') { loadGate = true; return; }
       if (a?.type === 'levelReady') { if (loading) { loading = false; trainerSync(); } return; }
       if (a?.type === 'inputCancel') { pending.length = 0; inputEpoch++; discardEdges = true; return; }
       if (a && typeof a.type === 'string' && pending.length < 32) pending.push({ ...a } as { type: string });
@@ -1779,8 +1760,8 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         aimAngle: aim, targetId, lock: lock(),
         tier, tierCount: 5, suggestedTier: suggestedTier(), tierFtp: ratedFtp(tier), tierOutput,
         power: { ftpW: ctx.profile.ftp || 200, nowFtp: seenBike.ftp, cadence: seenBike.rpm, refRpm: gearRefRpm(), cap: effortCap(), rated: [1, 2, 3, 4, 5].map((t) => ratedFtp(t)) },
-        railCharges: railBank >= railCost() ? 1 : 0, railMaxCharges: 1, railProgress: Math.min(1, railBank / Math.max(1e-6, railCost())), railCharging: weapon === 'rail' && railBank < railCost(), zHold: 0, railDumpHoldS: 0.5,
-        flaming, flameRange: flameRange(), flamePower, laserId: 0,
+        railCharges: railBank >= railCost() ? 1 : 0, railMaxCharges: 1, railProgress: Math.min(1, railBank / Math.max(1e-6, railCost())), railCharging: weapon === 'rail' && railBank < railCost(),
+        flameRange: flameRange(), laserId: 0,
         grid, overdrive, stalled: stalled(),
         scrap,
         padCursor: phase === 'run' && !workshop ? cursorPad() : -1, inputEpoch,

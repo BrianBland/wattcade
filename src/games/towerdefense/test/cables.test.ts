@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { along, cableRoadClear, cableRoutes, cableRuns, deckSides, distanceToLine, onDeckSide, polyLength, strokeCrossings, CABLE_ROAD_CLEAR } from '../render/cables';
+import { along, cableRoadClear, cableRoutes, cableRuns, deckSides, onDeckSide, polyLength } from '../render/cables';
 import { cablePlan, lampLook, powerState } from '../render/cableArt';
 import { BAKED_LEVELS } from '../sim/baked';
 import { levelGeometry } from '../sim/level';
-import { PAD_R, ROAD, ROAD_HALF_WIDTH, ROAD_PADS, SHOULDER, TURRET, TURRET_R } from '../sim/road';
+import { distanceToLine, PAD_R, ROAD, ROAD_HALF_WIDTH, ROAD_PADS, SHOULDER, TURRET, TURRET_R } from '../sim/road';
 
 describe('power cables', () => {
   const routes = cableRoutes();
@@ -21,7 +21,6 @@ describe('power cables', () => {
       if (Math.hypot(p.x - TURRET.x, p.y - TURRET.y) < TURRET_R - 1) continue; // under the deck, where the road ends
       expect(distanceToLine(p, ROAD), `pad ${r.pad} at ${f.toFixed(3)}`).toBeGreaterThan(ROAD_HALF_WIDTH + SHOULDER + 0.5);
     }
-    expect(CABLE_ROAD_CLEAR).toBeGreaterThan(ROAD_HALF_WIDTH + SHOULDER);
   });
   it('passes under another pad only where a pocket leaves no other way in', () => {
     for (const r of routes) for (let f = 0; f <= 1; f += 0.002) {
@@ -34,13 +33,6 @@ describe('power cables', () => {
   });
   it('is deterministic and cached', () => {
     expect(cableRoutes()).toBe(routes);
-  });
-  it('sends a pulse per pedal half-stroke, none when cadence stops or the reading resets', () => {
-    expect(strokeCrossings(10.1, 10.4)).toBe(0);
-    expect(strokeCrossings(10.4, 10.5)).toBe(1);
-    expect(strokeCrossings(10, 12)).toBe(4);
-    expect(strokeCrossings(12, 0)).toBe(0);
-    expect(strokeCrossings(0, 1000)).toBeLessThanOrEqual(8);
   });
 });
 

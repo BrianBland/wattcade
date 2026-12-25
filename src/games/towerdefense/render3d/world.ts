@@ -23,13 +23,14 @@ import { powerState } from '../render/cableArt';
 import { BRIDGES, EXTENT, K, MZ, PADS, MAP, groundOn, setInset, toWorld, useLevel } from './env';
 /** the road is carved this far into the ground (world units; owner 2026-12-02: carved structure, not a painted strip) */
 const ROAD_CUT = 0.16;
-import { HAZE, buildTerrain, groundAt, type GroundPixels, type Terrain } from './terrain';
+import { buildTerrain, groundAt, type GroundPixels, type Terrain } from './terrain';
 import { zoneOf, type ZoneLighting } from './zones';
 import { BiomeAtmosphere } from './atmosphere';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly, SHADOW_ONLY } from './shadow';
 import { mergeStatic, mergeStaticKind } from './merge';
-import { Crowd, START, Track, speciesOf, type Member } from './crowd';
+import { Crowd, type Member } from './crowd';
+import { START, Track, speciesOf } from './track';
 import { Outpost, type Head } from './outpost';
 import { Bolt, TeslaTower } from './tesla';
 import { Flamethrower, Mortar, PrismLens } from './towers';
@@ -40,7 +41,7 @@ import { SCORCHED } from './scorchMath';
 import { isPosed } from './pool';
 import type { Weapon } from './kit';
 import { V, deferPaints, endImportPaints, paintsDone, rng } from './util';
-import { Director, ZOOM, applyPose, setLook, type Pose, type Rect, type Stage } from './camera';
+import { Director, ZOOM, applyPose, setLook, toScreen3, type Pose, type Rect, type Stage } from './camera';
 import { shakeOffset } from './shake';
 import { Telegraphs } from './telegraph';
 import { FALL_S } from '../render/structureFx';
@@ -51,13 +52,13 @@ type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3; base: THREE.Vector3; dropAt: number; built: boolean }
 /** a corpse stays this long (sim seconds) before its alien goes back to the pool */
 const CORPSE_S = 6;
-/** world units from a Flame Tower's pad centre to its nozzle */
 /**
  * How much larger than the test page's models the game draws the towers and the turret (owner, 2026-12-02: the far
  * towers read small under the tilted camera): a tower's plinth then about fills its pad, and the turret its deck.
  * Towers may cover a little road; they are 3D.
  */
-export const TOWER_S = 1.6, TURRET_S = 1.45;
+const TOWER_S = 1.6, TURRET_S = 1.45;
+/** world units from a Flame Tower's pad centre to its nozzle */
 const FLAME_MUZZLE = 0.25 * TOWER_S;
 const TAU = Math.PI * 2;
 const MIN_TOWER_COST = Math.min(...Object.values(TOWERS).map((t) => t.cost));
@@ -68,7 +69,7 @@ const _padScl = new THREE.Vector3();
 const _padCol = new THREE.Color();
 
 /** game field point (and height above the ground) → world */
-export function worldAt(x: number, y: number, h = 0, out = new THREE.Vector3()) {
+function worldAt(x: number, y: number, h = 0, out = new THREE.Vector3()) {
   const q = toWorld({ x, y }); return out.set(q.x, groundAt(q.x, q.z) + h, q.z);
 }
 
@@ -81,8 +82,8 @@ export class World3D {
   readonly director = new Director();
   private environment: THREE.WebGLRenderTarget;
   private composer: EffectComposer; private bloom: UnrealBloomPass;
-  private hemi = new THREE.HemisphereLight(0x7286b4, 0x2e231a, 0.64);
-  private sun = new THREE.DirectionalLight(0xffbc82, 2.35);
+  private hemi = new THREE.HemisphereLight();
+  private sun = new THREE.DirectionalLight();
   private lighting: ZoneLighting = zoneOf(undefined).lighting;
   /** the level built (null: none yet), its geometry and the tracks its aliens walk */
   level: TdLevel | null = null;
@@ -138,17 +139,12 @@ export class World3D {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; hookShadowOnly(r);
     r.transmissionResolutionScale = 0.5; r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMappingExposure = 0.9;
-    r.setClearColor(HAZE); // the land past the play area fades into it
     const scene = this.scene;
     scene.matrixWorldAutoUpdate = false;
     const pm = new THREE.PMREMGenerator(r), room = new RoomEnvironment();
     this.environment = pm.fromScene(room, 0.04); scene.environment = this.environment.texture;
     room.dispose(); pm.dispose();
-    scene.environmentIntensity = 0.18;
-    // dusk, as the test page shows it
     const sun = this.sun; sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
-    sun.position.set(-10, 8.5, -4); // ~37° up: the bigger turret and the carved road walls keep their shadows short sun.target.position.set(0, 0, 0);
     scene.add(this.hemi, sun, sun.target, this.trace.group);
     this.lob = new Lobber(scene, (x, z) => groundAt(x, z));
     this.telegraphs = new Telegraphs(scene);
@@ -157,7 +153,7 @@ export class World3D {
     // bloom: only HDR-bright pixels spill light; the glow is added in the output pass (see dev/td-3d.ts for why)
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(800, 600, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(scene, this.camera));
-    const bloom = this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25);
+    const bloom = this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1, 0.35, 1);
     {
       const hp = (bloom as unknown as { materialHighPassFilter: THREE.ShaderMaterial }).materialHighPassFilter;
       hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0);');
@@ -224,7 +220,7 @@ export class World3D {
     if (cancelled()) return false;
     const T = this.terrain = buildTerrain({ prepared });
     this.applyLighting(T.zone.lighting);
-    this.scene.add(T.ground, T.outer, T.props); disposeTree(T.skirt); // the land carries on past the play area (no cut edge)
+    this.scene.add(T.ground, T.outer, T.props); // the land carries on past the play area (no cut edge)
     for (const o of [T.ground, T.outer, T.props]) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.matrixAutoUpdate = true; });
     mergeStatic(T.props);
     this.atmosphere = new BiomeAtmosphere(T.zone.id, EXTENT, (x, z) => groundAt(x, z), (level.seed ?? 1) + 701);
@@ -396,8 +392,7 @@ export class World3D {
   get k() { return this.director.scale(this.H) * K; }
   /** a game point (h world units above the ground) on screen, css px */
   project(x: number, y: number, h = 0): { x: number; y: number } {
-    const p = worldAt(x, y, h, this._v).project(this.camera);
-    return { x: (p.x + 1) / 2 * this.W, y: (1 - p.y) / 2 * this.H };
+    return toScreen3(this.camera, this.W, this.H, worldAt(x, y, h, this._v));
   }
   /** the game point under a screen point (on the ground) */
   pick(px: number, py: number): { x: number; y: number } {
@@ -411,7 +406,6 @@ export class World3D {
   render(s: TdSnapshot, bike: Readonly<BikeState>) {
     if (!this.level || !this.outpost || !this.crowd) return;
     const t = s.t, dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, t - this.lastT)); this.fresh = this.lastT < 0; this.lastT = t;
-    const run = s.phase === 'run';
     // the camera eases on sim time, or real time while the sim stands still (menus, loading)
     const now = performance.now() / 1000, real = this.realT ? Math.min(0.1, now - this.realT) : 0; this.realT = now;
     this.aim(dt > 0 ? dt : real, s);
@@ -425,8 +419,7 @@ export class World3D {
     if (want !== this.head && (s.swapLeft <= 0 || s.swapLeft < s.swapS * 0.5)) { this.head = want; this.outpost.setHead(want); }
     this.syncTowers(s);
     this.consumeFx(s);
-    if (run) this.syncEnemies(s);
-    else for (const m of this.slots.values()) this.crowd.release(m), this.slots.clear();
+    this.syncEnemies(s);
     this.syncShells(s); this.syncBurns(s);
     // the turret: it turns to the target (or holds the railgun shot line briefly) and shows its damage
     const hp = s.baseHp / Math.max(1, s.baseMaxHp); this.outpost.setDamage(s.over || hp < 0.4 ? 2 : hp < 0.75 ? 1 : 0);
@@ -436,14 +429,14 @@ export class World3D {
     // the flywheel follows the legs within a stroke (the 3 s cadence lags a surge by seconds)
     const rpm = bike.raw?.cadence ?? bike.cadence3s ?? 0; this.crank += (rpm - this.crank) * Math.min(1, (dt > 0 ? dt : real) / 0.35);
     this.outpost.setRailCharge(s.railCharges + s.railProgress);
-    this.outpost.update(t, dt, run ? aimAt : null, Math.max(0.2, this.crank / 60));
+    this.outpost.update(t, dt, aimAt, Math.max(0.2, this.crank / 60));
     this.updatePadRings(s, now);
     this.atmosphere?.update(now, this.camera, this.reducedMotion);
     this.updateTowers(s, t, dt);
     this.telegraphs.update(s, now, (e) => this.trackOf(e), (e) => this.centreOf(e));
     // fixed-step effects
     this.physAcc += dt;
-    while (this.physAcc >= 1 / 120) { this.lob.step(1 / 120); this.trace.step(1 / 120); this.stepFlames(s, 1 / 120); this.physAcc -= 1 / 120; }
+    while (this.physAcc >= 1 / 120) { this.lob.step(1 / 120); this.trace.step(1 / 120); this.stepFlames(s); this.physAcc -= 1 / 120; }
     this.stepBolts(t);
     if (this.cables) this.cables.update(t, powerState(s.grid, s.stalled, s.overdrive).kind);
     this.crowd.update(t, dt);
@@ -454,7 +447,6 @@ export class World3D {
     this.fitShadow(); this.shadowTick++;
     // walkers move well under a shadow texel a frame: the shadow map redraws every other frame
     this.renderer.shadowMap.needsUpdate = (this.shadowTick & 1) === 0 || dt === 0;
-    this.bloom.threshold = this.lighting.bloomThreshold;
     // impact frame: one frame drawn hot (a hit-stop then holds it)
     const hot = this.impact > 0; this.impact = 0;
     this.renderer.toneMappingExposure = hot ? this.lighting.exposure * 1.48 : this.lighting.exposure;
@@ -575,12 +567,12 @@ export class World3D {
     r.updateMatrixWorld(true);
   }
   private flaming(tv: TdSnapshot['towers'][number], s: TdSnapshot) { return tv.burstAt !== undefined && tv.burstS !== undefined && s.t >= tv.burstAt && s.t < tv.burstAt + tv.burstS; }
-  private stepFlames(s: TdSnapshot, dt: number) {
+  private stepFlames(s: TdSnapshot) {
     for (const [pad, e] of this.towers) {
       if (!(e.t instanceof Flamethrower)) continue;
       const tv = s.towers.find((x) => x.pad === pad); if (!tv || !this.flaming(tv, s)) continue;
       const m = e.t.muzzle(), reach = Math.max(0.4, TOWERS.flamer.range * LEVEL_RANGE[tv.level - 1] * K - FLAME_MUZZLE) * 0.92;
-      void dt; this.lob.jet(m.p, m.d.clone().setY(0), reach, (TOWERS.flamer.cone ?? 0.55) * e.t.spread);
+      this.lob.jet(m.p, m.d.clone().setY(0), reach, (TOWERS.flamer.cone ?? 0.55) * e.t.spread);
     }
   }
 
@@ -662,7 +654,7 @@ export class World3D {
         const x1 = base.x + Math.sin(f.angle) * reach, y1 = base.y - Math.cos(f.angle) * reach;
         const far = toWorld({ x: x1, y: y1 });
         const end = V(far.x, Math.max(o.root.position.y + 0.65, groundAt(far.x, far.z) + 0.3), far.z);
-        o.snapAim(end);
+        o.aimAt(end);
         o.fire();
         const m = o.muzzle();
         const origin = m.p.clone().addScaledVector(m.d, -0.06);

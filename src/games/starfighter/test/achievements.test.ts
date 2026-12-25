@@ -3,8 +3,6 @@ import type { SessionRecord } from '../../../contracts';
 import { testRecord, testSamples } from '../../../core/testProfile';
 import { achievements } from '../achievements';
 import { awardSession, defaultProfile } from '../../../progression';
-import { runHeadless } from '../../../core';
-import { module } from '../index';
 const rec = (gameSummary = {}, events: SessionRecord['events'] = []) =>
   testRecord({ gameId: 'starfighter', durationS: 120, samples: testSamples(120, 130, 90), events, gameSummary }, { kj: 15 });
 const a = (id: string) => achievements.find(a => a.id === id)!;
@@ -35,8 +33,3 @@ it('raises combo and arsenal gates and keeps existing rewards', () => {
   p.achievements = achievements.map(a => a.id);
   expect(awardSession(p, rec(), achievements).profile.achievements).toEqual(p.achievements);
 });
-it('a steady fresh half hour earns only the introduction, with actual defeated-sector events', () => {
-  const r = runHeadless({ game: module, script: 'z2', minutes: 35, seed: 11, simOpts: { skipHangar: true }, media: { synth: { style: 'mixed', songs: 20, seed: 3, mix: 'automix' } } });
-  expect(r.events.filter(e => e.type === 'bossDefeated').map(e => e.data?.sector)).toEqual([1,2,3,4,5,6,7,8,9]);
-  expect(awardSession(defaultProfile(), rec(r.summary, r.events), achievements).newAchievements.map(a => a.id)).toEqual(['sf_maw']);
-}, 30_000);

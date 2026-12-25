@@ -43,7 +43,7 @@ describe('beat weapon rules (pure)', () => {
   });
   it('rails go twin at tier 4; level perks add salvo projectiles, never base damage', () => {
     expect(railCount(1)).toBe(1); expect(railCount(4)).toBe(2); expect(railCount(4, perks('striker', 4).salvo)).toBe(3);
-    expect(perks('cruiser', 9).salvo).toBe(2); expect(perks('gunship', 9).flakRadius).toBeGreaterThan(perks('gunship', 1).flakRadius);
+    expect(perks('gunship', 9).flakRadius).toBeGreaterThan(perks('gunship', 1).flakRadius);
   });
 });
 

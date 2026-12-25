@@ -24,6 +24,9 @@ export class TerrainLOD {
     /** terrain clusters that changed level while moving, and their cube size on screen (px at 720p) when they did */ changes: 0, changePxMax: 0, changePxSum: 0 };
   private lod;
   private mats = new Map<string, THREE.Material>();
+  /** The newest finished dissolve material of each shader. three.js throws a shader away with its last material, and would
+   *  compile it again for the next patch of land that changes level. */
+  private keep = new Map<string, THREE.Material>();
   private clusters = new Map<string, Cluster>();
   private staged = new Map<string, Cluster>();
   private frameMs = 0;
@@ -59,6 +62,7 @@ export class TerrainLOD {
     this.staged.forEach((c) => this.dropGroup(c));
     this.fading.forEach((c) => this.dropGroup(c));
     this.mats.forEach((m) => m.dispose());
+    this.keep.forEach((m) => m.dispose());
   }
 
   /** Stream for a camera position (and its place on the route, for prefetch); swap in the new set when complete. */
@@ -211,7 +215,7 @@ export class TerrainLOD {
   private dropGroup(c: Cluster) {
     this.root.remove(c.group);
     c.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-    c.fade?.mats.forEach((m) => m.dispose());
+    this.endFade(c);
   }
 
   /** Remove a cluster from the live set: dissolve it out (or drop it now on cuts). */
@@ -232,8 +236,19 @@ export class TerrainLOD {
       const mat = this.mat(m.userData.role, m.userData.voxel, u);
       m.material = mat; mats.push(mat);
     });
-    c.fade?.mats.forEach((m) => m.dispose());
+    this.endFade(c);
     c.fade = { u, t0: this.time, mats };
+  }
+
+  /** Dispose a cluster's dissolve materials, but for the newest of each shader (`keep`). A kept one isn't used again:
+   *  three.js draws in the order materials were made, and that decides which of two dissolving patches shows. */
+  private endFade(c: Cluster) {
+    for (const m of c.fade?.mats ?? []) {
+      let done: THREE.Material | undefined = m;
+      if (m.userData.compiled) { const k = m.customProgramCacheKey(); done = this.keep.get(k); this.keep.set(k, m); }
+      done?.dispose();
+    }
+    c.fade = undefined;
   }
 
   private stepFades() {
@@ -241,7 +256,7 @@ export class TerrainLOD {
     const step = (c: Cluster) => { const f = c.fade!, k = Math.min(1, (this.time - f.t0) / T); f.u.value.x = k; return k >= 1; };
     for (const c of this.clusters.values()) if (c.fade && step(c)) { // faded in: back to the shared materials
       c.group.children.forEach((o) => { const m = o as THREE.Mesh; m.material = this.mat(m.userData.role, m.userData.voxel); });
-      c.fade.mats.forEach((m) => m.dispose()); c.fade = undefined;
+      this.endFade(c);
     }
     this.fading = this.fading.filter((c) => { if (this.instant || step(c)) { this.dropGroup(c); return false; } return true; });
   }

@@ -43,6 +43,9 @@
 - `worldView.ts`: eye / atmos / calm / roll / post (+ `shimmer` heat haze) per frame; streaming + dissolves on a wall
   clock; bar pitch from the view direction. `fishingRig.ts` shared rod; `traffic.ts`/`cars.ts`, `birds.ts`; HUD kit `pixelHud.ts` (bitmap font, pixel panels; the shop counter uses it too); `barsLight` dims the bars in dark sets; `shopView.ts` dioramas (+ seeds); `perf.ts` governor.
 - Sound (#197, `docs/seaside/AUDIO.md`): pure `soundMix.ts` (beds, voices, `SoundTicker`, `musicFor`); `sound.ts`, `music.ts` play it.
+- Shaders: one per kind of voxel material (its cache key names what changes the shader's text; cube size is a uniform).
+  `TerrainLOD` keeps the newest finished dissolve material of each: the last one disposed would take its shader along.
+  Never use a material again for another patch: three.js draws in the order materials were made, and the picture changes.
 ## Verification (no media committed): typecheck, test, `npm run sim -- --game seaside --script z2 --minutes 150`
 - `scripts/seaside-tour.ts` (3 stills per scene, rollers → angel), `scripts/seaside-{morning,belly,island,cavern,flight,ending,shop,sound}-review.ts`, `seaside-{bench,hitch,pops}.ts`, `/dev/seaside-play.html`. Frames are
   fill-bound (view capped at 1.5 px/CSS px). Swiftshader ms/frame: coast ≈ 250, belly ≈ 100, island 110–1100, cave ≈ 430, hall ≈ 290. iPad fps unmeasured.

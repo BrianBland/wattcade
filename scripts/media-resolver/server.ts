@@ -36,10 +36,11 @@ export function resolverServer(o: Options) {
       } else {
         if (typeof data.url !== 'string' || data.url.length > 2048) throw new Error('Invalid track URL.');
         if (typeof data.startS !== 'number' || typeof data.durationS !== 'number') throw new Error('Invalid audio range.');
+        const format = data.format === 'flac' ? 'flac' : 'wav';
         const abort = new AbortController();
         res.on('close', () => { if (!res.writableFinished) abort.abort(); });
-        const audio = await (o.extractRange ?? extractRange)(data.url, data.startS, data.durationS, undefined, abort.signal);
-        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length }); res.end(audio);
+        const audio = await (o.extractRange ?? extractRange)(data.url, data.startS, data.durationS, undefined, abort.signal, format);
+        res.writeHead(200, { 'Content-Type': `audio/${format}`, 'Content-Length': audio.length }); res.end(audio);
       }
     } catch (e) { if (!res.headersSent) json(400, { error: e instanceof Error ? e.message : 'Resolver failed.' }); }
     finally { active--; }

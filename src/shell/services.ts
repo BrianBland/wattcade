@@ -3,7 +3,7 @@ import { measureMedia, measureMediaSync, type MediaTimings } from '../media/onli
 import type { SongAnalysis, SongMeta } from '../media';
 import { unitsFor, measurementText } from '../units';
 import type { Button, GameModule, InputState, MediaTimeline, Profile, Seconds, SessionRecord, TrainerCommand, ResistanceEffect } from '../contracts';
-import { ANALYSIS_SR, analyzeInWorker, analyzeWindowInWorker, decodeMono, estimatedAnalysis, IdbStorage, loadAudioRange, MediaLibrary, mediaServerConfig, MixEngine, paletteFromImageBlob, renderSynthWav, RollingQueue } from '../media';
+import { ANALYSIS_SR, analyzeInWorker, analyzeWindowInWorker, decodeMono, estimatedAnalysis, IdbStorage, loadAudioWindow, MediaLibrary, mediaServerConfig, MixEngine, paletteFromImageBlob, renderSynthWav, RollingQueue } from '../media';
 import { createGameSession, DataHub, SCRIPTS, type GameSession } from '../core';
 import { InputHub } from '../input';
 import { ProfileStore, SessionStore, awardSession, updatePowerProfile, defaultProfile, levelForXp, xpForLevel, ACHIEVEMENTS, ACHIEVEMENT_GAME, achievementProgress, MIN_AWARD_ACTIVE_S } from '../progression';
@@ -438,8 +438,7 @@ function downmix(buffer: AudioBuffer): Float32Array {
  * features, tempo hint), so the ride can reuse it. Retain decoded audio within the picker budget for playback at Start.
  */
 export async function prepareStreamWindow(song: SongMeta, startS: number, durationS: number, signal: AbortSignal, timings?: MediaTimings) {
-  const data = await measureMedia(timings, 'fetch', () => loadAudioRange(song, startS, durationS, mediaServerConfig(), signal));
-  const buffer = await measureMedia(timings, 'decode', () => mediaEngine().ctx.decodeAudioData(data));
+  const buffer = await loadAudioWindow(song, startS, durationS, (data) => mediaEngine().ctx.decodeAudioData(data), mediaServerConfig(), signal, timings);
   if (signal.aborted) throw new Error('Preview was cancelled.');
   return async (hint?: { bpm: number }) => {
     if (signal.aborted) throw new Error('Preview was cancelled.');
@@ -464,8 +463,7 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
   const rolling = new RollingQueue(items, mode, config.bufferS, async (index, startS, durationS, signal) => {
     const meta = metas[index]!;
     if (meta.sourceUrl) {
-      const data = await measureMedia(timings, 'fetch', () => loadAudioRange(meta, startS, durationS, config, signal));
-      const buffer = await measureMedia(timings, 'decode', () => ctx.decodeAudioData(data));
+      const buffer = await loadAudioWindow(meta, startS, durationS, (data) => ctx.decodeAudioData(data), config, signal, timings);
       return async (hint?: { bpm: number }) => {
         if (signal.aborted) throw new Error('Media queue was closed.');
         const key = `${meta.id}:${startS}`, seeded = seedAnalysis.get(key);

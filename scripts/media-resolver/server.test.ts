@@ -21,6 +21,17 @@ it('serves browser-search and audio requests with origin/token protection and us
   expect(chunk.headers.get('Content-Type')).toBe('audio/wav'); expect(await chunk.text()).toBe('WAV'); expect(chunk.headers.get('Cache-Control')).toBe('no-store');
   expect((await fetch(base + '/chunk', { method: 'POST', headers, body: JSON.stringify({ url: 'https://youtu.be/BaW_jenozKc' }) })).status).toBe(400);
 });
+it('serves FLAC only when a request asks for it, and WAV to apps that do not', async () => {
+  const server = resolverServer({ origin: 'http://localhost:5173', extractRange: async (_url, _start, _duration, _run, _signal, format) => Buffer.from(`${format} bytes`) });
+  servers.push(server); await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const chunk = async (extra: object) => {
+    const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/chunk`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://youtu.be/BaW_jenozKc', startS: 28, durationS: 34, ...extra }) });
+    return [r.headers.get('Content-Type'), r.headers.get('Content-Length'), await r.text()];
+  };
+  expect(await chunk({ format: 'flac' })).toEqual(['audio/flac', '10', 'flac bytes']);
+  for (const extra of [{}, { format: 'wav' }, { format: 'exe' }, { format: ['flac'] }]) expect(await chunk(extra)).toEqual(['audio/wav', '9', 'wav bytes']);
+});
 it('runs two ranges concurrently and releases their slots when the browser cancels', async () => {
   let started!: () => void, cancelled!: () => void;
   const bothStarted = new Promise<void>(r => { started = r; });

@@ -94,7 +94,7 @@ export async function search(provider: Provider, query: string, run = runExtract
 }
 
 /** Download only the requested window; yt-dlp delegates range cutting to native ffmpeg. */
-export async function extractRange(value: string, startS: number, durationS: number, run = runExtractor, signal?: AbortSignal): Promise<Buffer> {
+export async function extractRange(value: string, startS: number, durationS: number, run = runExtractor, signal?: AbortSignal, format: 'wav' | 'flac' = 'wav'): Promise<Buffer> {
   const { url } = trackUrl(value);
   if (!Number.isFinite(startS) || !Number.isFinite(durationS) || startS < 0 || startS >= MAX_STREAM_DURATION_S || durationS <= 0 || durationS > 40 || startS + durationS > MAX_STREAM_DURATION_S + 4)
     throw new Error('Audio ranges must be between 0 and 12 hours and at most 40 seconds long.');
@@ -103,8 +103,11 @@ export async function extractRange(value: string, startS: number, durationS: num
     await run([...COMMON, '--match-filters', `duration <= ${MAX_STREAM_DURATION_S} & !is_live`,
       '-f', 'bestaudio/best', '--force-keyframes-at-cuts', '--download-sections', `*${startS}-${startS + durationS}`,
       '-x', '--audio-format', 'wav', '--postprocessor-args', 'ExtractAudio+ffmpeg_o:-ar 44100 -ac 2',
+      // FLAC is packed from that same WAV. Straight from the source, `--audio-format flac` passes FLAC originals through
+      // unconverted, and ffmpeg's resampler hands the encoder blocks too small to compress.
+      ...(format === 'flac' ? ['--recode-video', 'flac', '--postprocessor-args', 'VideoConvertor+ffmpeg_o:-sample_fmt s16'] : []),
       '-o', join(dir, 'track.%(ext)s'), '--', url], 90000, signal);
-    const audio = await readFile(join(dir, 'track.wav')).catch(() => { throw new Error('The source did not produce this audio range.'); });
+    const audio = await readFile(join(dir, `track.${format}`)).catch(() => { throw new Error('The source did not produce this audio range.'); });
     if (!audio.length || audio.length > MAX_BYTES) throw new Error('Audio range exceeds the output limit.');
     return audio;
   } finally { await rm(dir, { recursive: true, force: true }); }

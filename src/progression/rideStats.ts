@@ -15,15 +15,37 @@ export function speedFor(power: number, gradePct: number, riderKg: number): numb
   return (lo + hi) / 2;
 }
 
+/**
+ * Totals that carry on where the last call for the same samples array stopped: the award check reads the whole ride
+ * every 10 s, and a ride only ever appends. The additions and their order are those of a full count, so the result is
+ * the same to the bit. Counts afresh when the array got shorter, its last counted sample changed, or `kg` did.
+ * (An edit in place further back goes unseen: copy the array instead.)
+ */
+function running<T>(zero: () => T, add: (sum: T, s: SessionSample, kg: number) => void): (samples: readonly SessionSample[], kg?: number) => Readonly<T> {
+  /** `said`: what the last counted sample read when it was counted. */
+  const rides = new WeakMap<readonly SessionSample[], { n: number; kg: number; sum: T; last?: SessionSample; said?: SessionSample }>();
+  return (samples, kg = 0) => {
+    let r = rides.get(samples);
+    if (r?.kg !== kg || r.last !== samples[r.n - 1] || edited(r.last, r.said)) rides.set(samples, r = { n: 0, kg, sum: zero() });
+    if (r.n === samples.length) return r.sum;
+    while (r.n < samples.length) add(r.sum, samples[r.n++], kg);
+    r.last = samples[r.n - 1]; r.said = { ...r.last };
+    return r.sum;
+  };
+}
+const edited = (s: SessionSample | undefined, said: SessionSample | undefined): boolean =>
+  s?.power !== said?.power || s?.cadence !== said?.cadence || s?.grade !== said?.grade || s?.mode !== said?.mode;
+
+const distance = running(() => ({ m: 0, climb: 0 }), (sum, s, kg) => {
+  const grade = s.mode === 'sim' && s.grade != null ? s.grade : 0;
+  const v = speedFor(Math.max(0, s.power), grade, kg);
+  sum.m += v;
+  if (grade > 0) sum.climb += v * grade / 100;
+});
+
 /** Virtual distance (km) and climbing (m) for a ride: a flat road unless the trainer was in sim mode with a grade. */
 export function virtualRide(samples: readonly SessionSample[], riderKg: number): { km: number; climbM: number } {
-  let m = 0, climb = 0;
-  for (const s of samples) {
-    const grade = s.mode === 'sim' && s.grade != null ? s.grade : 0;
-    const v = speedFor(Math.max(0, s.power), grade, riderKg);
-    m += v;
-    if (grade > 0) climb += v * grade / 100;
-  }
+  const { m, climb } = distance(samples, riderKg);
   return { km: m / 1000, climbM: climb };
 }
 
@@ -46,21 +68,26 @@ export function longestRun(samples: readonly SessionSample[], pred: (s: SessionS
   return best;
 }
 
-export const activeSeconds = (r: Readonly<SessionRecord>): number => r.samples.filter((s) => s.cadence > 20).length;
+/** Over pedalling samples only: how many, their power, and the 30 s rolling average to the fourth (`last30` is a ring). */
+const pedalling = running(() => ({ n: 0, power: 0, roll: 0, acc4: 0, last30: new Array<number>(30).fill(0) }), (sum, s) => {
+  if (!(s.cadence > 20)) return;
+  const i = sum.n++, at = i % 30;
+  sum.power += s.power;
+  sum.roll += s.power;
+  if (i >= 30) sum.roll -= sum.last30[at];
+  sum.last30[at] = s.power;
+  if (i >= 29) sum.acc4 += (sum.roll / 30) ** 4;
+});
+
+export const activeSeconds = (r: Readonly<SessionRecord>): number => pedalling(r.samples).n;
 
 /** Variability index (normalized power / average power) over pedalling samples; 0 if too short to judge. */
 export function variabilityIndex(samples: readonly SessionSample[]): number {
-  const ps = samples.filter((s) => s.cadence > 20).map((s) => s.power);
-  if (ps.length < 60) return 0;
-  const avg = ps.reduce((a, b) => a + b, 0) / ps.length;
+  const { n, power, acc4 } = pedalling(samples);
+  if (n < 60) return 0;
+  const avg = power / n;
   if (avg <= 0) return 0;
-  let sum = 0, acc4 = 0, n = 0;
-  for (let i = 0; i < ps.length; i++) {
-    sum += ps[i];
-    if (i >= 30) sum -= ps[i - 30];
-    if (i >= 29) { acc4 += (sum / 30) ** 4; n++; }
-  }
-  return (acc4 / n) ** 0.25 / avg;
+  return (acc4 / (n - 29)) ** 0.25 / avg;
 }
 
 /** Days since 1970-01-01 in the rider's local calendar. */

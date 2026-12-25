@@ -12,7 +12,7 @@ BASE=${1:-$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)}
 content() {
   local index; index=$(mktemp)
   cp "$(git rev-parse --git-path index)" "$index"
-  GIT_INDEX_FILE=$index git add -A && GIT_INDEX_FILE=$index git write-tree
+  GIT_INDEX_FILE=$index git add -A && GIT_INDEX_FILE=$index git write-tree || echo "unknown-$$-$RANDOM" # never equal, so never a pass
   rm -f "$index"
 }
 passes=$(git rev-parse --git-path check-fast-passes)

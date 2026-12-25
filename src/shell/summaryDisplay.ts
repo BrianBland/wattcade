@@ -2,7 +2,7 @@ import type { UnitSystem } from '../contracts';
 import { rideMetricLabel, rideMetricValue } from './format';
 
 /** How one summary key reads on the post-ride screen. */
-export interface SummaryKeyDisplay {
+interface SummaryKeyDisplay {
   /** Readable label; defaults to the prettified key. */
   label?: string;
   /** Hide from the summary screen (the key stays in `summary()` for achievements). */
@@ -16,7 +16,7 @@ export interface SummaryKeyDisplay {
  * `summaryDisplay` field (`GameModule & { summaryDisplay: SummaryDisplay }`); keys it omits keep the automatic label/value.
  */
 export type SummaryDisplay = Readonly<Record<string, SummaryKeyDisplay>>;
-export interface SummaryRow { key: string; label: string; value: string }
+interface SummaryRow { key: string; label: string; value: string }
 
 const secs = (s: number): string => (s >= 120 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : `${Math.round(s)} s`);
 

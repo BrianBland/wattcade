@@ -1,7 +1,7 @@
 // Playback watchdog (pure): turns <video> events into "do nothing / reload / skip to the next channel".
 
 export type PlayEvent = 'loaded' | 'playing' | 'stalled' | 'error' | 'ended' | 'timeout';
-export type PlayAction = 'none' | 'retry' | 'skip';
+type PlayAction = 'none' | 'retry' | 'skip';
 export interface PlayState { fails: number; played: boolean }
 export const FRESH: PlayState = { fails: 0, played: false };
 /** After this many failures in a row on one channel it is skipped (and marked unavailable). */

@@ -4,7 +4,7 @@ import { onMenuPress } from './menuInput';
 import { play } from '../audio/sfx';
 import { shellCommit } from './commitGuard';
 
-export interface MenuNavOpts {
+interface MenuNavOpts {
   /** Start focused here. */
   initial?: number;
   /** Disabled entries are skipped by directional navigation. */

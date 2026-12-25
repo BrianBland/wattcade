@@ -30,7 +30,7 @@ export function zoneFloorWatts(z: number, ftp: number): number | null {
   return z <= 1 ? null : Math.round(POWER_BOUNDS[Math.min(5, z) - 2] * ftp);
 }
 
-export type CadenceStatus = 'ok' | 'low' | 'high';
+type CadenceStatus = 'ok' | 'low' | 'high';
 /** Where a cadence sits against a target band (null = no target). */
 export function cadenceStatus(rpm: number, t?: { min: number; max?: number } | null): CadenceStatus | null {
   if (!t) return null;

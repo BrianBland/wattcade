@@ -30,8 +30,3 @@ it('maps gears to shifters while preserving right-side game actions', () => {
   const defaultGears = buildPad([], true);
   expect(defaultGears.right.shift?.gears).toBe(true);
 });
-
-it('paddles hint applies to both hoods', () => {
-  const p = buildPad([{ button: 'paddles', label: 'Aim' }], false);
-  expect(p.left.paddle).toEqual({ label: 'Aim', mapped: true });
-});

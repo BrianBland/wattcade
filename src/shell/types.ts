@@ -1,4 +1,4 @@
-import type { Button, GameHud, GameSim, BikeState, GameModule, MediaTimeline, Profile, SessionRecord, TrainerCommand } from '../contracts';
+import type { Button, GameHud, GameSim, BikeState, GameModule, MediaTimeline, SessionRecord, TrainerCommand } from '../contracts';
 import type { MixItem, MixPlan, QueueMode } from '../media';
 
 export type DeviceKind = 'trainer' | 'controller' | 'hr';
@@ -50,4 +50,3 @@ export type Screen =
   | { name: 'unlocks'; award: AwardView };
 /** The music a game was started with (from the media picker). */
 export interface MediaRun { ids: string[]; mode: QueueMode; items: MixItem[]; plan: MixPlan; timeline: MediaTimeline; rolling?: import('../media/online/rolling').RangeSource; timings?: import('../media/online/timing').MediaTimings }
-export type { Profile };

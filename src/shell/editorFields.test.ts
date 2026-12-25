@@ -47,26 +47,15 @@ describe('player units', () => {
   });
 });
 
-it('keeps the general debug stats flag off by default and toggles only the selected player', () => {
-  const a = testProfile(), b = testProfile(), field = f('debugStats');
+it.each(['debugStats', 'reducedMotion'] as const)('keeps %s off by default and toggles only the selected player', (id) => {
+  const a = testProfile(), b = testProfile(), field = f(id);
   expect(field.kind).toBe('bool');
   if (field.kind !== 'bool') throw new Error('missing toggle');
   expect(field.get(a)).toBe(false);
   const enabled = activateField(field, a)!;
-  expect(enabled.settings.debugStats).toBe(true);
+  expect(enabled.settings[id]).toBe(true);
   expect(field.get(a)).toBe(false); expect(field.get(b)).toBe(false);
-  expect(adjustField(field, enabled, -1)!.settings.debugStats).toBe(false);
-});
-
-it('keeps reducedMotion off by default and toggles cleanly per player', () => {
-  const a = testProfile(), b = testProfile(), field = f('reducedMotion');
-  expect(field.kind).toBe('bool');
-  if (field.kind !== 'bool') throw new Error('missing reducedMotion toggle');
-  expect(field.get(a)).toBe(false);
-  const enabled = activateField(field, a)!;
-  expect(enabled.settings.reducedMotion).toBe(true);
-  expect(field.get(b)).toBe(false);
-  expect(adjustField(field, enabled, -1)!.settings.reducedMotion).toBe(false);
+  expect(adjustField(field, enabled, -1)!.settings[id]).toBe(false);
 });
 
 it('the FTP row shows the power profile estimate once a hard 20 min is on record', () => {

@@ -9,7 +9,7 @@ const bike = { power3s: 210, ftpFraction: .84, hr5s: 145, cadence3s: 80, activeS
 it('shows commanded trainer targets instead of an inactive gear, without confusing target and actual power', () => {
   const el = document.createElement('div');
   const connected = { ...bike, connected: { trainer: true, fake: false, controller: false, hr: true } };
-  const show = (command: TrainerCommand | null, b = connected, gears = false) => render(<ZoneWidget bike={b} ftp={250} view={{ source: 'power', pos: { zone: 3, within: .5, pos: .5 } }} command={command} gears={gears} bars={[]} />, el);
+  const show = (command: TrainerCommand | null, b = connected, gears = false) => render(<ZoneWidget bike={b} ftp={250} view={{ source: 'power', pos: { zone: 3, within: .5, pos: .5 } }} command={command} gears={gears} />, el);
   for (const [command, label] of [
     [{ mode: 'erg', watts: 173 }, 'ERG 173 W'],
     [{ mode: 'resistance', levelPct: 37.4 }, 'RES 37%'],
@@ -33,7 +33,7 @@ it('shows commanded trainer targets instead of an inactive gear, without confusi
 
 it('identifies the active metric, target band and position independently of color', () => {
   const el = document.createElement('div');
-  render(<ZoneWidget bike={bike} ftp={250} view={{ source: 'hr', pos: { zone: 3, within: .5, pos: .5 } }} target={{ min: 2, max: 3 }} bars={[]} />, el);
+  render(<ZoneWidget bike={bike} ftp={250} view={{ source: 'hr', pos: { zone: 3, within: .5, pos: .5 } }} target={{ min: 2, max: 3 }} />, el);
   expect(el.querySelector('.zw-icon')?.getAttribute('aria-label')).toContain('Heart rate');
   expect(el.textContent).not.toContain('Target Z2–3');
   expect(el.querySelector('.zw-icon')?.getAttribute('aria-label')).toContain('In target');
@@ -46,7 +46,7 @@ it('identifies the active metric, target band and position independently of colo
 
 it('shows power and cadence guidance together without placing gear controls among metrics', () => {
   const el = document.createElement('div');
-  render(<ZoneWidget bike={bike} ftp={250} view={{ source: 'power', pos: { zone: 3, within: .5, pos: .5 } }} target={{ min: 4, max: 5, source: 'power', label: 'Sprint' }} cadenceTarget={{ min: 90, max: 110, label: 'Spin faster' }} gears bars={[]} />, el);
+  render(<ZoneWidget bike={bike} ftp={250} view={{ source: 'power', pos: { zone: 3, within: .5, pos: .5 } }} target={{ min: 4, max: 5, source: 'power', label: 'Sprint' }} cadenceTarget={{ min: 90, max: 110, label: 'Spin faster' }} gears />, el);
   expect(el.querySelector('.zw-icon')?.getAttribute('aria-label')).toContain('Power');
   expect(el.querySelector('.zw-icon')?.getAttribute('aria-label')).toContain('Below target');
   expect(el.querySelector('.zw-icon')?.classList.contains('off-target')).toBe(true);
@@ -63,14 +63,14 @@ it('shows power and cadence guidance together without placing gear controls amon
 
 it('does not imply a current HR zone while the sensor is missing', () => {
   const el = document.createElement('div');
-  render(<ZoneWidget bike={{ ...bike, hr5s: null }} ftp={250} view={{ source: 'hr', pos: { zone: 1, within: 0, pos: 0 } }} target={{ min: 2, max: 3 }} bars={[]} />, el);
+  render(<ZoneWidget bike={{ ...bike, hr5s: null }} ftp={250} view={{ source: 'hr', pos: { zone: 1, within: 0, pos: 0 } }} target={{ min: 2, max: 3 }} />, el);
   expect(el.querySelector('.zw-icon')?.getAttribute('aria-label')).toContain('Waiting for HR');
   expect(el.querySelector('.zw-marker')).toBeNull();
 });
 
 it('replaces the cadence unit with directional target guidance without hiding the current cadence', () => {
   const el = document.createElement('div');
-  const show = (rpm: number, target?: { min: number; max: number }) => render(<ZoneWidget bike={{ ...bike, cadence3s: rpm }} ftp={250} view={{ source: 'power', pos: { zone: 3, within: .5, pos: .5 } }} cadenceTarget={target} bars={[]} />, el);
+  const show = (rpm: number, target?: { min: number; max: number }) => render(<ZoneWidget bike={{ ...bike, cadence3s: rpm }} ftp={250} view={{ source: 'power', pos: { zone: 3, within: .5, pos: .5 } }} cadenceTarget={target} />, el);
   show(88);
   expect(el.querySelector('.zw-cad .zw-unit')?.textContent).toBe('rpm');
   for (const [rpm, text, status] of [[88, '↑ 90–100', 'low'], [90, '90–100', 'ok'], [100, '90–100', 'ok'], [101, '↓ 90–100', 'high']] as const) {

@@ -9,7 +9,7 @@ const bounds = (el: HTMLElement, x: number, y: number, w: number, h: number) => 
 
 it('keeps conservative edge insets and supplies clipped HUD bounds relative to the surface', () => {
   const surface = document.createElement('div'), probe = document.createElement('div'), hud = document.createElement('div');
-  hud.className = 'hud'; hud.innerHTML = '<div></div><div></div><div></div>';
+  hud.className = 'ride-hud'; hud.innerHTML = '<div class="hud" data-hud-occlusion></div><div data-hud-occlusion></div><div data-hud-occlusion></div>';
   document.body.append(surface, probe, hud);
   Object.defineProperty(probe, 'offsetHeight', { value: 188 });
   bounds(surface, 10, 20, 820, 1180);
@@ -27,14 +27,6 @@ it('uses the rectangular fallback before the HUD mounts or when the warmup HUD i
   expect(readHudInsets(surface, probe)).toEqual({ top: 0, left: 0, right: 0, bottom: 168 });
   Object.defineProperty(probe, 'offsetHeight', { value: 0 });
   expect(readHudInsets(surface, probe)).toEqual({ top: 0, left: 0, right: 0, bottom: 0 });
-});
-
-it('reserves the whole opaque compact ribbon including its border and bottom padding', () => {
-  const surface=document.createElement('div'),probe=document.createElement('div'),hud=document.createElement('div');
-  hud.className='hud hud-ribbon';hud.innerHTML='<div></div><div></div>';document.body.append(surface,probe,hud);
-  Object.defineProperty(probe,'offsetHeight',{value:88});bounds(surface,0,0,1180,820);bounds(hud,0,732,1180,88);
-  bounds(hud.children[0] as HTMLElement,8,734,1164,50);bounds(hud.children[1] as HTMLElement,8,784,1164,32);
-  expect(readHudInsets(surface,probe).occlusions).toEqual([{x:0,y:732,w:1180,h:88}]);
 });
 
 it('includes floating status/touch bounds in the conservative envelope but excludes history and help', () => {

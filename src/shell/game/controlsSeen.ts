@@ -2,7 +2,7 @@
 // rider's input (touch vs controller) changed since. Seen signatures live in `profile.settings.controlsSeen`.
 import type { ControlHint, GameHud, Profile } from '../../contracts';
 
-export type InputKind = 'touch' | 'controller';
+type InputKind = 'touch' | 'controller';
 
 /** The gameplay mapping a card should teach: the post-menu controls while a pre-game menu is open. */
 export function playControls(hud: GameHud): ControlHint[] {
@@ -18,10 +18,9 @@ export function controlsSignature(controls: readonly ControlHint[], input: Input
 }
 
 export function needsControls(profile: Pick<Profile, 'settings'>, gameId: string, signature: string): boolean {
-  return profile.settings?.controlsSeen?.[gameId] !== signature;
+  return profile.settings.controlsSeen?.[gameId] !== signature;
 }
 
 export function markControlsSeen<P extends Pick<Profile, 'settings'>>(profile: P, gameId: string, signature: string): P {
-  const settings = profile.settings ?? ({} as Profile['settings']);
-  return { ...profile, settings: { ...settings, controlsSeen: { ...settings.controlsSeen, [gameId]: signature } } };
+  return { ...profile, settings: { ...profile.settings, controlsSeen: { ...profile.settings.controlsSeen, [gameId]: signature } } };
 }

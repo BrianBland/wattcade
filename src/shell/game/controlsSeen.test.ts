@@ -27,8 +27,4 @@ describe('controls card rule', () => {
     expect(playControls({ controls: play })).toBe(play);
     expect(playControls({})).toEqual([]);
   });
-  it('tolerates profiles without settings', () => {
-    expect(needsControls({} as Pick<Profile, 'settings'>, 'x', 'sig')).toBe(true);
-    expect(markControlsSeen({} as Pick<Profile, 'settings'>, 'x', 'sig').settings.controlsSeen).toEqual({ x: 'sig' });
-  });
 });

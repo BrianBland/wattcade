@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Button, Profile, SessionRecord } from '../contracts';
+import type { Button, GameModule, Profile, SessionRecord } from '../contracts';
 import { pickerGames } from '../games/registry';
 import { DebugOverlay } from '../debug/DebugOverlay';
-import { loadFlag } from '../debug/flag';
 import { Achievements } from './screens/Achievements';
 import { ArcadeMenu } from './screens/ArcadeMenu';
 import type { EndRideStatus } from './screens/EndRideConfirm';
@@ -38,11 +37,8 @@ import {
 } from './services';
 import type { MediaRun, Screen, SessionLike } from './types';
 
-/** Arcade picker list (games under construction included; their cards wear caution tape). */
-const games = pickerGames;
-
 /** Menus fade away after this long without menu input, leaving the ride as a screensaver. */
-export const SLEEP_S = 25;
+const SLEEP_S = 25;
 const SLEEPY: ReadonlyArray<Screen['name']> = ['profiles', 'menu', 'achievements', 'summary', 'locker'];
 const HUD_SCREENS: ReadonlyArray<Screen['name']> = ['menu', 'entering', 'achievements', 'connect', 'summary', 'media', 'locker', 'pick'];
 /** How long the summary waits after a game so the rider is seen riding back out of it first. */
@@ -126,7 +122,7 @@ export function App() {
   const edit = async (p: Profile | null) => {
     setDraft(p ?? await createProfile('')); go({ name: 'editor', profileId: p?.id ?? null });
   };
-  const play = async (g: (typeof games)[number], media?: MediaRun) => {
+  const play = async (g: GameModule, media?: MediaRun) => {
     if (g.requires?.media?.length && !media) { go({ name: 'media', game: g }); return; } // music games pick songs first (the ride keeps going)
     const p = profileRef.current;
     if (!p) return;
@@ -155,13 +151,13 @@ export function App() {
   const entryKey = useRef(0);
   const jumpAsked = useRef(false);
   const [entryReady, setEntryReady] = useState(false);
-  const jumpFallback = (g: (typeof games)[number], media?: MediaRun) => {
+  const jumpFallback = (g: GameModule, media?: MediaRun) => {
     const key = entryKey.current;
     window.setTimeout(() => { if (screenRef.current.name === 'entering' && entryKey.current === key) void enterGame(g, media); }, JUMP_FALLBACK_MS);
   };
   /** The rider went through the entrance (or the lobby isn't running): leave for the game. */
   const entering = useRef(false);
-  const enterGame = async (g: (typeof games)[number], media?: MediaRun) => {
+  const enterGame = async (g: GameModule, media?: MediaRun) => {
     if (entering.current) return;
     entering.current = true;
     captureLobbyFrame(); // the game holds this picture (the flash) up while it loads
@@ -173,7 +169,7 @@ export function App() {
   };
   /** Back on the road from a game: the rider rides out of its portal (or through confetti), then it clears. */
   const exitTimer = useRef(0);
-  const rideOut = (g: (typeof games)[number]) => {
+  const rideOut = (g: GameModule) => {
     setEntrance(entranceFor(g, 'exit'));
     clearTimeout(exitTimer.current);
     exitTimer.current = window.setTimeout(() => setEntrance((e) => (e?.kind === 'exit' ? null : e)), EXIT_CLEAR_MS);
@@ -193,12 +189,12 @@ export function App() {
     if (r) { applyCredit(r); rideEnded.current = true; setRestartKey((k) => k + 1); go({ name: 'summary', record: r.record, award: r.award }); return; }
     go({ name: 'profiles' }); // a short or demo ride is discarded when the lobby restarts for the picker
   };
-  const restartGame = async (g: (typeof games)[number], media?: MediaRun) => {
+  const restartGame = async (g: GameModule, media?: MediaRun) => {
     const p = profileRef.current;
     if (p) { const r = await finishSession(p); setProfile(r.profile); void refresh(); toast(`Ride saved · +${r.award.xpGained} XP`, 'good'); }
     go({ name: 'game', game: g, run: Date.now(), media });
   };
-  const quitGame = async (g: (typeof games)[number]) => {
+  const quitGame = async (g: GameModule) => {
     const p = profileRef.current;
     rideOut(g);
     if (!p) return go({ name: 'menu' });
@@ -215,7 +211,7 @@ export function App() {
         onSave={async (p) => { await saveProfile(p); await refresh(); go({ name: 'profiles' }); }}
         onDelete={screen.profileId ? async (p) => { await deleteProfile(p.id); await refresh(); go({ name: 'profiles' }); } : undefined} />; break;
     case 'connect': body = <Connect onDone={() => go({ name: profile ? 'menu' : 'profiles' })} />; break;
-    case 'menu': body = profile && <ArcadeMenu visible={!asleep} games={games} profile={profile} onPlay={(g) => void play(g)} onNav={(to) => go({ name: to })} onEndRide={() => void endRide()} endRideStatus={endRideStatus} minRideS={WARMUP_CREDIT_S} />; break;
+    case 'menu': body = profile && <ArcadeMenu visible={!asleep} games={pickerGames} profile={profile} onPlay={(g) => void play(g)} onNav={(to) => go({ name: to })} onEndRide={() => void endRide()} endRideStatus={endRideStatus} minRideS={WARMUP_CREDIT_S} />; break;
     case 'achievements': body = profile && <Achievements profile={profile} onBack={() => go({ name: 'menu' })} />; break;
     case 'locker': body = profile && <Locker profile={profile} onProfile={updateProfile} onPick={() => go({ name: 'pick' })} onBack={home} />; break;
     case 'pick': body = profile && <RewardPick profile={profile} onProfile={updateProfile} onDone={() => go({ name: 'locker' })} />; break;
@@ -239,10 +235,9 @@ export function App() {
     case 'unlocks': body = profile && <UnlockReveal profile={profile} items={screen.award.newItems} onProfile={updateProfile} onDone={()=>screen.award.picks>0?go({name:'pick'}):home()}/>; break;
   }
   const inGame = screen.name === 'game';
-  const driveInRider = screen.name === 'profiles' || screen.name === 'editor' ? null : profile;
-  useEffect(() => loadDriveIn(driveInRider?.id ?? null), [driveInRider?.id]);
-  useEffect(() => setDriveInVisible(screen.name === 'menu'), [screen.name]);
   const rider = screen.name === 'profiles' || screen.name === 'editor' ? null : profile;
+  useEffect(() => loadDriveIn(rider?.id ?? null), [rider?.id]);
+  useEffect(() => setDriveInVisible(screen.name === 'menu'), [screen.name]);
   const hud = !inGame && !!rider && !!lobby && HUD_SCREENS.includes(screen.name);
   return (
     <>

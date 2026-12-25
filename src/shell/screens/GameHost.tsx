@@ -30,7 +30,7 @@ import { LiveChip, LiveVersions } from '../../live/ui';
 import type { TuneDefault } from '../../live/types';
 
 /** Ride milestone toast every this many pedalling seconds. */
-export const MILESTONE_S = 600;
+const MILESTONE_S = 600;
 
 type Phase = 'intro' | 'menu' | 'play' | 'ending';
 const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;

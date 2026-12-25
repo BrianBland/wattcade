@@ -44,15 +44,14 @@ function useCompactInstruments() {
   return compact;
 }
 
-interface Frame { bike: BikeState; hud: GameHud; connected: boolean; menu: boolean; command?: TrainerCommand | null; held: ReadonlySet<any>; paddles: [number, number]; view: ZoneView; bars: Bar[] }
+interface Frame { bike: BikeState; hud: GameHud; connected: boolean; menu: boolean; command?: TrainerCommand | null; held: ReadonlySet<any>; view: ZoneView; bars: Bar[] }
 /** One ride history across lobby -> game -> lobby, independent of chart visibility. */
 const rideHistory = new History();
 function readFrame(session: SessionLike, profile: Profile): Frame {
   const bike = session.ctx.bike() as BikeState, hud = session.sim.hud?.() ?? {};
   const source = effectiveSource(profile.settings.zoneSource, bike.hr5s, hud.targetZone);
   const frac = source === 'hr' ? (bike.hr5s ?? 0) / profile.maxHr : bike.ftpFraction;
-  const st = input.state();
-  return { bike, hud, connected: hasConnectedController(), menu: !!session.sim.inMenu?.(), command: session.mixer?.command, held: st.held, paddles: [st.paddleL, st.paddleR], view: { pos: zonePosition(frac, boundsFor(source)), source }, bars: rideHistory.bars.slice() };
+  return { bike, hud, connected: hasConnectedController(), menu: !!session.sim.inMenu?.(), command: session.mixer?.command, held: input.state().held, view: { pos: zonePosition(frac, boundsFor(source)), source }, bars: rideHistory.bars.slice() };
 }
 
 /** Controller-accessible history, opened from the pause menu without adding a gameplay binding. */
@@ -86,7 +85,7 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   onControls?: () => void;
   /** Menus with their own contextual key hints replace the overworld reminder. */
   showNavigationLegend?: boolean;
-  menu?: () => { label: string; onClick: () => void; dim?: boolean };
+  menu?: () => { label: string; onClick: () => void };
 }) {
   const [f, setF] = useState<Frame>(() => readFrame(session, profile));
   const controller = resolveHudLayout(layout ?? loadHudLayout(), f.connected) === 'controller';
@@ -188,7 +187,7 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
       onClick={openMenu}><ToolIcon kind="menu" /><span>{gm?.label ?? 'Menu'}</span></button> :
     <div ref={root} data-hud-occlusion class="hud hud-ribbon hud-status">
       <div class="hud-center">
-        <ZoneWidget compact={compact} ftp={profile.ftp} bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} bars={f.bars} gears={gears} command={f.command} history={false}
+        <ZoneWidget compact={compact} ftp={profile.ftp} bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} gears={gears} command={f.command}
           gearControls={!compact && gearControls} />
         <nav ref={tools} class={`hud-utilities${toolsOpen ? ' tools-open' : ''}`} aria-label="Ride tools">
           {compact && <button ref={toolsButton} type="button" class="hud-tools-toggle" aria-label="Ride tools" aria-expanded={toolsOpen} aria-controls="ride-tools-list" onClick={() => { setPanel(null); setToolsOpen(!toolsOpen); }}><ToolIcon kind="menu" /></button>}
@@ -205,8 +204,8 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
       </div>
     </div>}
     {showTouch && <div ref={floating} data-hud-occlusion class="hud-control-row hud-ribbon no-pad floating-controls" key="touch">
-      {!f.hud.touchControls ? <Hood side="L" model={pad.left} held={f.held} paddle={f.paddles[0]} send={send} disabled={paused} compact /> : touchSide('L')}
-      {!f.hud.touchControls ? <Hood side="R" model={pad.right} held={f.held} paddle={f.paddles[1]} send={send} disabled={paused} compact /> : touchSide('R')}
+      {!f.hud.touchControls ? <Hood side="L" model={pad.left} held={f.held} send={send} disabled={paused} /> : touchSide('L')}
+      {!f.hud.touchControls ? <Hood side="R" model={pad.right} held={f.held} send={send} disabled={paused} /> : touchSide('R')}
     </div>}
     {navigationLegend && <div ref={floating} data-hud-occlusion class="controller-navigation" aria-label="Controller navigation"><NavigationLegend controls={f.hud.controls ?? []} /></div>}
     {statusCount > 0 && <div ref={floating} data-hud-occlusion class="action-indicators" aria-label="Action status" key="controller"><ActionIndicators controls={f.hud.controls ?? []} /></div>}

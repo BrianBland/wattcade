@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { downsample, formatDuration, formatNum, formatValue, levelProgress, packetsPerSecond, prettyKey, timeAgo, zoneFractions, rideMetricLabel, rideMetricValue } from './format';
+import { downsample, formatDuration, formatNum, formatValue, packetsPerSecond, prettyKey, timeAgo, zoneFractions, rideMetricLabel, rideMetricValue } from './format';
 
 describe('format', () => {
   it('durations', () => {
@@ -15,13 +15,11 @@ describe('format', () => {
     expect(formatValue(2.5)).toBe('2.50');
     expect(formatValue(true)).toBe('true');
   });
-  it('zones, packets, level', () => {
+  it('zones, packets', () => {
     expect(zoneFractions([0, 0])).toEqual([0, 0]);
     expect(zoneFractions([10, 30])).toEqual([0.25, 0.75]);
     expect(packetsPerSecond({ packets: 10 }, { packets: 20 }, 2)).toBe(5);
     expect(packetsPerSecond({ packets: 10 }, { packets: 20 }, 0)).toBe(0);
-    expect(levelProgress(150, 100, 200)).toBe(0.5);
-    expect(levelProgress(300, 100, 200)).toBe(1);
   });
 });
 

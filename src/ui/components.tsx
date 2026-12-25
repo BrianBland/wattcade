@@ -40,12 +40,9 @@ export function UiButton({
 export function UiPanel({
   children,
   class: cls = '',
-  focused = false,
   ...props
-}: ComponentProps<'section'> & {
-  focused?: boolean;
-}) {
-  return <section {...props} class={`ui-panel ${focused ? 'focused ' : ''}${cls}`}>{children}</section>;
+}: ComponentProps<'section'>) {
+  return <section {...props} class={`ui-panel ${cls}`}>{children}</section>;
 }
 export function UiReadout({
   label,
@@ -61,16 +58,14 @@ export function UiReadout({
 export function UiProgress({
   value,
   label,
-  tone = 'accent',
   class: cls = ''
 }: {
   value: number;
   label: string;
-  tone?: 'accent' | 'gold';
   class?: string;
 }) {
   const progress = clamp01(value);
-  return <div class={`ui-progress ${tone} ${cls}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}><i style={{
+  return <div class={`ui-progress ${cls}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}><i style={{
       width: `${progress * 100}%`
     }} /></div>;
 }
@@ -78,8 +73,7 @@ export function UiTabs<T extends string>({
   items,
   value,
   onChange,
-  label,
-  focusedValue
+  label
 }: {
   items: readonly {
     value: T;
@@ -89,10 +83,9 @@ export function UiTabs<T extends string>({
   value: T;
   onChange: (value: T) => void;
   label: string;
-  focusedValue?: T;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  return <div class="ui-tabs" role="tablist" aria-label={label} ref={ref}>{items.map((item, i) => <button key={item.value} type="button" role="tab" class={`ui-tab${item.value === focusedValue ? ' focused' : ''}`} aria-selected={item.value === value} tabIndex={item.value === value ? 0 : -1} disabled={item.disabled} onClick={() => onChange(item.value)} onKeyDown={e => {
+  return <div class="ui-tabs" role="tablist" aria-label={label} ref={ref}>{items.map((item, i) => <button key={item.value} type="button" role="tab" class="ui-tab" aria-selected={item.value === value} tabIndex={item.value === value ? 0 : -1} disabled={item.disabled} onClick={() => onChange(item.value)} onKeyDown={e => {
       nativeButtonKey(e);
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
       e.preventDefault();

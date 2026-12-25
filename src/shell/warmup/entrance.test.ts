@@ -23,8 +23,8 @@ describe('entranceFor', () => {
     expect(entranceFor(game, 'enter', 1)).toMatchObject({ key: 1, kind: 'enter', style: 'gate', color: '#ff7a45', label: 'Full Send' });
     expect(entranceFor({ id: 'y', title: 'Y' } as GameModule, 'exit', 2)).toMatchObject({ style: 'portal', color: '#ffffff' });
   });
-  it('never uses drawCard art: no clip (node, or none recorded) leaves the accent swirl', () => {
-    const e = entranceFor({ ...game, entry: 'portal', drawCard: () => { throw new Error('drawn'); } } as GameModule, 'enter', 3, { mp4: 'a.mp4', poster: 'a.webp' });
+  it('no clip (node, or none recorded) leaves the accent swirl', () => {
+    const e = entranceFor({ ...game, entry: 'portal' } as GameModule, 'enter', 3, { mp4: 'a.mp4', poster: 'a.webp' });
     expect(e.art).toBeUndefined();
     expect(e.dispose).toBeUndefined();
   });
@@ -33,7 +33,6 @@ describe('entranceFor', () => {
 describe('spawning ahead of the load', () => {
   it('takes the ride time to the spawn point, allowing for a speed-up', () => {
     expect(approachS(10, 25)).toBeCloseTo(spawnAheadM(10, 25) / 13);
-    expect(approachS(10, 25, MAX_APPROACH_S, 1)).toBeCloseTo(spawnAheadM(10, 25) / 10);
     expect(approachS(0, 25)).toBeCloseTo(spawnAheadM(0, 25) / 0.5); // stopped: as good as never
   });
   it('spawns early only with an estimate, once the rider would arrive after the padded estimate', () => {

@@ -19,7 +19,7 @@ function Badge({ a, i }: { a: AchievementView; i: number }) {
     <div class={`badge${a.unlocked ? ' on' : ''}${hidden ? ' secret' : ''}`} style={{ animationDelay: `${Math.min(i, 24) * 30}ms` }}>
       <span class="medal">{a.unlocked ? <PixelIcon kind="trophy"/> : hidden ? '?' : '·'}</span>
       <div><b>{hidden ? '???' : a.name}</b><div class="dim small">{hidden ? 'Secret achievement' : a.desc}</div>
-        {a.progress && !hidden && <div class="badge-prog"><UiProgress class="bar" value={a.progress.frac} label={`${a.name} progress`} tone="gold"/><small class="dim">{a.progress.label}</small></div>}
+        {a.progress && !hidden && <div class="badge-prog"><UiProgress class="bar" value={a.progress.frac} label={`${a.name} progress`}/><small class="dim">{a.progress.label}</small></div>}
       </div>
     </div>
   );
@@ -48,9 +48,9 @@ export function Achievements({ profile, onBack }: { profile: Profile; onBack: ()
       </div>
       <div class="panel stats">
         <Stat label="Lifetime energy" value={<><CountUp to={l.kj} /> kJ</>} />
-        <Stat label="Ride time" value={<CountUp to={l.seconds} format={formatDuration} />} delayMs={60} />
-        <Stat label="Sessions" value={<CountUp to={l.sessions} />} delayMs={120} />
-        <Stat label="Sprints" value={<CountUp to={l.sprints} />} delayMs={180} />
+        <Stat label="Ride time" value={<CountUp to={l.seconds} format={formatDuration} />} />
+        <Stat label="Sessions" value={<CountUp to={l.sessions} />} />
+        <Stat label="Sprints" value={<CountUp to={l.sprints} />} />
       </div>
       {next.length > 0 && <>
         <h2>Closest goals</h2>

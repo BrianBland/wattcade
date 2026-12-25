@@ -19,7 +19,7 @@ export function ridesByGame(records: readonly Pick<SessionRecord, 'gameId' | 'du
 }
 
 export interface Slot { x: number; w: number; opacity: number; z: number; /** offset from the selection, wrapped: the row loops */ k: number }
-export interface CarouselDims { W: number; activeW: number; sideW: number; gap: number }
+interface CarouselDims { W: number; activeW: number; sideW: number; gap: number }
 
 /** Offset of card i from the selection on a loop of n: -floor((n-1)/2) .. ceil((n-1)/2). */
 export function loopOffset(i: number, active: number, n: number): number {

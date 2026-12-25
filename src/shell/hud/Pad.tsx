@@ -48,52 +48,28 @@ export function PadKey({ b, held, merged, pos, send, disabled = false, block = f
   );
 }
 
-function Group({ c, held, send, disabled, compact = false, reference = false }: { c: Cluster; held: Held; send?: (a: unknown) => void; disabled?: boolean; compact?: boolean; reference?: boolean }) {
-  if (compact) {
-    const buttons = compactButtons(c);
-    if (!buttons.length) return null;
-    return <div class={`compact-family ${c.kind}`} role="group" aria-label={c.kind === 'dpad' ? 'Direction controls' : c.kind === 'face' ? 'Actions' : 'Shifter actions'}>
-      {c.label && <span class="compact-family-label" title={c.label}>{c.label}</span>}
-      <div class="compact-keys">{buttons.map(b => <PadKey key={b.id} b={{ ...b, label: b.label ?? c.label }} held={held} send={send} disabled={disabled} merged={!!c.label} compact />)}</div>
-    </div>;
-  }
-  if (c.kind === 'shift') {
-    return (
-      <div class={`pc shift${c.mapped ? '' : ' unused'}`}>
-        <div class="pc-btns">{c.buttons.map((b) => <PadKey key={b.id} b={b} held={held} send={send} disabled={disabled} merged={!!c.label} reference={reference} />)}</div>
-        {c.label && <small title={c.label}>{c.shortLabel ?? c.label}</small>}
-      </div>
-    );
-  }
-  return (
-    <div class={`pc ${c.kind}${c.mapped ? '' : ' unused'}`}>
-      <div class="pc-grid">{c.buttons.map((b) => <PadKey key={b.id} b={c.kind === 'face' ? { ...b, label: b.label ?? c.label } : b} held={held} send={send} disabled={disabled} merged={c.kind !== 'face' && !!c.label} pos={POS[b.id]} reference={reference} />)}</div>
-      {c.kind !== 'face' && c.label && <div class="pc-label" title={c.label}>{c.shortLabel ?? c.label}</div>}
-    </div>
-  );
-}
-
-/** Brake-lever paddle: analog, so display-only (fills from the centre). */
-function Paddle({ model, v }: { model: HoodModel['paddle']; v: number }) {
-  const h = Math.min(50, Math.abs(v) * 50);
-  return (
-    <div class={`pp${model.mapped ? ' mapped' : ''}`} title={model.label}>
-      <div class="pp-track"><i style={{ height: `${h}%`, [v >= 0 ? 'bottom' : 'top']: '50%' }} /></div>
-      <small>{model.shortLabel ?? model.label ?? ''}</small>
-    </div>
-  );
-}
-
-/** One hood, laid out outer→inner like the controller: left = paddle, shifters, D-pad; right = face buttons, shifters, paddle. */
-export function Hood({ side, model, held, paddle, send, disabled, compact = false, reference = false }: { side: 'L' | 'R'; model: HoodModel; held: Held; paddle: number; send?: (a: unknown) => void; disabled?: boolean; compact?: boolean; reference?: boolean }) {
-  if (compact) return <div class={`hood ${side === 'L' ? 'left' : 'right'} compact-hood`} role="group" aria-label={side === 'L' ? 'Navigation and steering' : 'Actions'}>
-    <Group c={model.stick} held={held} send={send} disabled={disabled} compact />
-    {model.shift?.mapped && (!model.shift.gears || reference) && <Group c={model.shift} held={held} send={send} disabled={disabled} compact />}
+function Group({ c, held, send, disabled }: { c: Cluster; held: Held; send?: (a: unknown) => void; disabled?: boolean }) {
+  const buttons = compactButtons(c);
+  if (!buttons.length) return null;
+  return <div class={`compact-family ${c.kind}`} role="group" aria-label={c.kind === 'dpad' ? 'Direction controls' : c.kind === 'face' ? 'Actions' : 'Shifter actions'}>
+    {c.label && <span class="compact-family-label" title={c.label}>{c.label}</span>}
+    <div class="compact-keys">{buttons.map(b => <PadKey key={b.id} b={{ ...b, label: b.label ?? c.label }} held={held} send={send} disabled={disabled} merged={!!c.label} compact />)}</div>
   </div>;
-  const pad = model.paddle.mapped && <Paddle model={model.paddle} v={paddle} />;
-  const shift = model.shift?.mapped && (!model.shift.gears || reference) && <Group c={model.shift} held={held} send={send} disabled={disabled} reference={reference} />;
-  const stick = <Group c={model.stick} held={held} send={send} disabled={disabled} reference={reference} />;
-  return side === 'L'
-    ? <div class="hood left" role="group" aria-label="Left controller">{pad}{shift}{stick}</div>
-    : <div class="hood right" role="group" aria-label="Right controller">{stick}{shift}{pad}</div>;
+}
+
+/** The controls guide's read-only picture of the D-pad or the face buttons. */
+export function PadMap({ c }: { c: Cluster }) {
+  return <div class="hood" role="group" aria-label={c.kind === 'face' ? 'Right controller' : 'Left controller'}>
+    <div class={`pc ${c.kind}${c.mapped ? '' : ' unused'}`}>
+      <div class="pc-grid">{c.buttons.map((b) => <PadKey key={b.id} b={c.kind === 'face' ? { ...b, label: b.label ?? c.label } : b} held={new Set()} disabled merged={c.kind !== 'face' && !!c.label} pos={POS[b.id]} reference />)}</div>
+    </div>
+  </div>;
+}
+
+/** One hood's touch keys: the D-pad or face group, then any shifter that isn't the gears. */
+export function Hood({ side, model, held, send, disabled }: { side: 'L' | 'R'; model: HoodModel; held: Held; send?: (a: unknown) => void; disabled?: boolean }) {
+  return <div class={`hood ${side === 'L' ? 'left' : 'right'} compact-hood`} role="group" aria-label={side === 'L' ? 'Navigation and steering' : 'Actions'}>
+    <Group c={model.stick} held={held} send={send} disabled={disabled} />
+    {model.shift?.mapped && !model.shift.gears && <Group c={model.shift} held={held} send={send} disabled={disabled} />}
+  </div>;
 }

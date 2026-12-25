@@ -1,12 +1,11 @@
 import type { ControlHint, GameHud } from '../../contracts';
 import { controlRows } from '../controlGlyphs';
-import { Hood } from './Pad';
+import { PadMap } from './Pad';
 import { buildPad } from './padModel';
 
 const ORDER = ['paddles', 'left', 'right', 'up', 'down', 'dpad', 'a', 'b', 'y', 'z'];
 export function legendRows(hints: readonly ControlHint[]) {
-  return controlRows(hints.slice().sort((a, b) => (a.displayOrder ?? 100 + ORDER.indexOf(a.button)) - (b.displayOrder ?? 100 + ORDER.indexOf(b.button)))
-    .map(h => ({ ...h, active: undefined })), Infinity);
+  return controlRows(hints.slice().sort((a, b) => (a.displayOrder ?? 100 + ORDER.indexOf(a.button)) - (b.displayOrder ?? 100 + ORDER.indexOf(b.button))));
 }
 function Rows({ hints }: { hints: ControlHint[] }) {
   return <div class="legend-rows">{legendRows(hints).map(row => <div class="legend-binding" key={row.label}>
@@ -22,8 +21,8 @@ export function ControlLegend({ hud }: { hud: GameHud }) {
   const directions = hints.filter(direction), extras = hints.filter(h => !face(h) && !direction(h));
   return <div class="control-legend">
     <div class="legend-columns">
-      {directions.length > 0 && <section><header><h2>Directions & paddles</h2><Hood side="L" model={pad.left} held={new Set()} paddle={0} disabled reference /></header><Rows hints={directions} /></section>}
-      {faces.length > 0 && <section><header><h2>Actions</h2><Hood side="R" model={pad.right} held={new Set()} paddle={0} disabled reference /></header><Rows hints={faces} /></section>}
+      {directions.length > 0 && <section><header><h2>Directions & paddles</h2><PadMap c={pad.left.stick} /></header><Rows hints={directions} /></section>}
+      {faces.length > 0 && <section><header><h2>Actions</h2><PadMap c={pad.right.stick} /></header><Rows hints={faces} /></section>}
     </div>
     {extras.length > 0 && <div class="legend-extras"><Rows hints={extras} /></div>}
     <p class="legend-learn"><i />Action colors match your controller. Find this guide again in Pause → Controls.</p>

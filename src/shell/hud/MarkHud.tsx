@@ -8,7 +8,7 @@ import { loadSideUses, saveSideUses, sideAt, SIDE_LESSONS, type Side } from './s
 
 type MarkChrome = Extract<GameChrome, { hud: 'mark' }>;
 /** How long the gear stays up after a shift. */
-export const GEAR_FLASH_MS = 1200;
+const GEAR_FLASH_MS = 1200;
 
 export function MarkHud({ gameId, chrome, touch, gears, gear, playing, onPause, label = 'Pause' }: {
   gameId: string; chrome: MarkChrome; touch: boolean;

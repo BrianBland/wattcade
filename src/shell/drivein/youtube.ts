@@ -51,7 +51,7 @@ interface Callbacks {
   error(reason: string, code?: number): void;
 }
 
-export function youtubeErrorReason(code: number): string {
+function youtubeErrorReason(code: number): string {
   switch (code) {
     case 2: return 'Invalid video link';
     case 5: return 'YouTube playback failed';

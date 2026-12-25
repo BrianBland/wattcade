@@ -1,4 +1,4 @@
-export type FakeAdjust = { k: 'cadence' | 'power' | 'hr'; delta: number };
+type FakeAdjust = { k: 'cadence' | 'power' | 'hr'; delta: number };
 const MAP: Record<string, FakeAdjust> = {
   KeyW: { k: 'cadence', delta: 5 }, KeyS: { k: 'cadence', delta: -5 },
   KeyE: { k: 'power', delta: 10 }, KeyD: { k: 'power', delta: -10 },

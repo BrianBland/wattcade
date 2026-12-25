@@ -22,8 +22,8 @@ function MetricIcon({ source }: { source: 'power' | 'hr' | 'cadence' | 'clock' |
   </svg>;
 }
 
-export function ZoneWidget({ bike, view, target, cadenceTarget, bars, ftp, fake, gears, gearControls, command, history = true, compact = false }: {
-  compact?: boolean; history?: boolean; command?: TrainerCommand | null; gearControls?: ComponentChildren; gears?: boolean; ftp: number; fake?: boolean; bike: Readonly<BikeState>; view: ZoneView; target?: GameHud['targetZone']; cadenceTarget?: GameHud['targetCadence']; bars: Bar[];
+export function ZoneWidget({ bike, view, target, cadenceTarget, ftp, gears, gearControls, command, compact = false }: {
+  compact?: boolean; command?: TrainerCommand | null; gearControls?: ComponentChildren; gears?: boolean; ftp: number; bike: Readonly<BikeState>; view: ZoneView; target?: GameHud['targetZone']; cadenceTarget?: GameHud['targetCadence'];
 }) {
   // The mixer's last issued command includes difficulty, safety caps and ramps; it is not trainer feedback.
   const trainer = bike.connected && !bike.connected.trainer && !bike.connected.fake ? 'Offline'
@@ -67,7 +67,6 @@ export function ZoneWidget({ bike, view, target, cadenceTarget, bars, ftp, fake,
           {!gears && <div class="zw-trainer" aria-label={`Trainer ${trainer}`} title="Trainer: last commanded target (not measured output)">{trainer}</div>}
         </div>
       </div>
-      {history && <RideHistory bars={bars} ftp={ftp} />}
     </div>
   );
 }

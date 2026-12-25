@@ -7,15 +7,14 @@ import { Choice, Field, Stepper, Toggle } from '../components/ui';
 import type { HudLayout } from '../hud/layout';
 import { debugActions, getDifficulty } from '../services';
 import { formatDuration } from '../format';
+import { TIPS_OPTS } from '../editorFields';
+import { clampStep } from '../../ui';
 import { FakeBikeHelp } from '../hud/FakeBikeHelp';
 import { useMenuNav } from '../useMenuNav';
 import { setSoundEnabled, soundEnabled } from '../../audio/sfx';
 import './pause.css';
 import { PaddleSettings, PADDLE_KEYS, type PaddleTuning } from './PaddleSettings';
 
-const clampDiff = (v: number) => Math.min(1.5, Math.max(0.5, +v.toFixed(2)));
-const TIPS: readonly TipsLevel[] = ['on', 'fewer', 'off'];
-const TIPS_OPTS: ReadonlyArray<{ value: TipsLevel; label: string }> = [{ value: 'on', label: 'On' }, { value: 'fewer', label: 'Fewer' }, { value: 'off', label: 'Off' }];
 /** Focus index of the first utility button (Controls), after Resume, End ride, Difficulty, layout, Sound, and Tips and Power bar (when shown). */
 export const pauseTailStart = (tips: boolean, bar = false) => 5 + Number(tips) + Number(bar);
 
@@ -29,7 +28,7 @@ export function PauseMenu({ onResume, onQuit, onHelp, onRestart, layout, onLayou
   tuning?: PaddleTuning; onVersions?: () => void; extensions?: readonly GameMenuAction[]; onExtension: (action: unknown) => void; initial?: number; fake?: boolean; onHistory?: () => void; quitLabel?: string; layout: HudLayout; onLayout: (v: HudLayout) => void; onResume: () => void; onQuit: () => void; onHelp: () => void; onRestart: () => void }) {
   const card = useRef<HTMLDivElement>(null);
   const [diff, setDiff] = useState(getDifficulty);
-  const setD = (v: number) => { const c = clampDiff(v); setDiff(c); debugActions.setDifficulty(c); };
+  const setD = (v: number) => { const c = clampStep(v, 0.5, 1.5, 2); setDiff(c); debugActions.setDifficulty(c); };
   const [sound, setSound] = useState(soundEnabled());
   const toggleSound = () => { setSoundEnabled(!sound); setSound(!sound); };
   const [steering, setSteering] = useState(false);
@@ -37,7 +36,7 @@ export function PauseMenu({ onResume, onQuit, onHelp, onRestart, layout, onLayou
   const tail = [{ label: 'Controls', run: onHelp }, ...(onHistory ? [{ label: 'History', run: onHistory }] : []), { label: '↻ Restart', run: onRestart }, ...(onVersions ? [{ label: 'Versions', run: onVersions }] : [])];
   const layouts = ['auto', 'touch', 'controller'] as const;
   const cycleLayout = (d: number) => onLayout(layouts[(layouts.indexOf(layout) + d + layouts.length) % layouts.length]);
-  const cycleTips = (d: number) => onTips?.(TIPS[(TIPS.indexOf(tips) + d + TIPS.length) % TIPS.length]);
+  const cycleTips = (d: number) => onTips?.(TIPS_OPTS[(TIPS_OPTS.findIndex((o) => o.value === tips) + d + TIPS_OPTS.length) % TIPS_OPTS.length].value);
   const t0 = pauseTailStart(!!onTips, !!onBar), barAt = pauseTailStart(!!onTips);
   const actions = [onResume, onQuit, () => setD(diff + 0.05), () => cycleLayout(1), toggleSound, ...(onTips ? [() => cycleTips(1)] : []), ...(onBar ? [() => onBar(!bar)] : []), ...tail.map(a => a.run), ...extensions.map(entry => () => onExtension(entry.action)), ...(hasPaddles ? [() => setSteering(true)] : [])];
   const [idx, setIdx] = useMenuNav(actions.length, [2, ...actions.slice(2).map(() => 1)], (i) => actions[i](), onResume, !steering, {

@@ -1,6 +1,6 @@
 // Shell adapters: shared flat widgets plus controller hints and animated progression.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { UiField, UiStepper, UiChoice, UiToggle, UiSpinner, UI } from '../../ui';
+import { UiField, UiStepper, UiChoice, UiToggle, UI } from '../../ui';
 import { play } from '../../audio/sfx';
 
 const KEY_STYLE: Record<string, { glyph: string; color: string }> = {
@@ -8,7 +8,7 @@ const KEY_STYLE: Record<string, { glyph: string; color: string }> = {
   dpad: { glyph: '✥', color: '#8a84b8' }, lr: { glyph: '◀▶', color: '#8a84b8' }, ud: { glyph: '▲▼', color: '#8a84b8' }, shift: { glyph: '±', color: '#b07cff' },
 };
 /** Ride-style button glyph. */
-export function Key({ k }: { k: keyof typeof KEY_STYLE | string }) {
+function Key({ k }: { k: keyof typeof KEY_STYLE | string }) {
   const s = KEY_STYLE[k] ?? { glyph: k.toUpperCase(), color: '#8a84b8' };
   return <span class="key" style={{ '--kc': s.color } as Record<string, string>}>{s.glyph}</span>;
 }
@@ -22,26 +22,25 @@ export function Stepper(p: Parameters<typeof UiStepper>[0]) { return <UiStepper 
 export function Choice<T extends string>(p: {value:T; options:ReadonlyArray<{value:T;label:string}>;onChange:(v:T)=>void}) { return <UiChoice {...p} onChange={v=>{play('uiTick');p.onChange(v);}}/>; }
 export function Toggle(p: Parameters<typeof UiToggle>[0]) { return <UiToggle {...p} onChange={v=>{play('uiTick');p.onChange(v);}}/>; }
 
+/** The app's setting (on <html>) or the device's. */
+export const reducedMotion = (): boolean =>
+  (typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true') ||
+  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 /** Animated number (ease-out). `delayMs` lets a screen reveal values one after another. */
-export function CountUp({ to, from = 0, ms = 900, delayMs = 0, format = (n: number) => String(Math.round(n)), tick = false }: { to: number; from?: number; ms?: number; delayMs?: number; format?: (n: number) => string; tick?: boolean }) {
-  const [v, setV] = useState(from);
+export function CountUp({ to, ms = 900, delayMs = 0, format = (n: number) => String(Math.round(n)), tick = false }: { to: number; ms?: number; delayMs?: number; format?: (n: number) => string; tick?: boolean }) {
+  const [v, setV] = useState(0);
   const lastTick = useRef(0);
   useEffect(() => {
-    const reduced =
-      (typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true') ||
-      (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-    if (!Number.isFinite(to) || reduced) { setV(to); return; }
+    if (!Number.isFinite(to) || reducedMotion()) { setV(to); return; }
     let raf = 0; const t0 = performance.now() + delayMs;
     const step = (now: number) => {
       const k = Math.min(1, Math.max(0, (now - t0) / ms)), e = 1 - Math.pow(1 - k, 3);
-      setV(from + (to - from) * e);
+      setV(to * e);
       if (tick && k > 0 && k < 1 && now - lastTick.current > 60) { lastTick.current = now; play('countTick'); }
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [to, from]);
+  }, [to]);
   return <>{format(v)}</>;
 }
-
-export function Spinner() { return <UiSpinner/>; }

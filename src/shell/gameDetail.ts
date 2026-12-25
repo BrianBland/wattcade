@@ -1,7 +1,7 @@
 import type { GameModule, SessionRecord } from '../contracts';
 
 /** What the host hands a detail panel's draw call. */
-export interface GameDetailDrawOpts {
+interface GameDetailDrawOpts {
   /** Seconds since the panel opened (stays 0 under reduced motion: draw a still frame). */
   t: number;
   reducedMotion: boolean;

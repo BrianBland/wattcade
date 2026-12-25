@@ -69,13 +69,10 @@
 .ride-hud .hud-ribbon .compact-key span { font:600 11px/1.25 system-ui; }
 .ride-hud .hud-ribbon .compact-key.merged { min-width:30px; min-height:38px; align-items:center; padding:3px; }
 .ride-hud .hud-ribbon .compact-family-label { color:#c4d3d7; font-size:11px; }
-.ride-hud .hud-ribbon .compact-paddles { max-width:54px; font-size:9px; }
 .ride-hud .hud-ribbon .compact-key.cd .pk-fill { bottom:0; left:7px; max-width:calc(100% - 14px); height:2px; }
 .ride-hud .hud-ribbon .compact-key.off { opacity:.55; }
 .ride-hud .hud-ribbon .compact-key.held { background:#5ae1bf20; }
 .ride-hud .compact-key.cd,.ride-hud .compact-key.cd.ready,.ride-hud .compact-key.cd.hot { animation:none; box-shadow:none; filter:none; }
-.ride-hud .compact-key.cd::before,.ride-hud .compact-key.cd::after { display:none; }
-.ride-hud .hud-peek { bottom:calc(var(--hud-h) + var(--hud-floating-h, 0px) + 12px); }
 @media(max-width:1050px) and (min-width:701px){
   .ride-hud .hud.hud-ribbon { padding-left:12px; padding-right:12px; }
   .ride-hud .hud-ribbon .zw-main { grid-template-columns:minmax(345px,1fr) minmax(150px,1fr); gap:14px; }
@@ -90,12 +87,6 @@
 }
 @media(max-width:700px){
   .ride-hud .hud.hud-ribbon { padding-left:12px; padding-right:12px; }
-  .ride-hud .hud-ribbon .hud-center { min-height:0; padding:3px 0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px; }
-  .ride-hud .hud-ribbon .zw,.ride-hud .hud-ribbon .zw-main { display:contents; }
-  .ride-hud .hud-ribbon .zw-nums { grid-row:1; grid-column:1/-1; gap:8px; }
-  .ride-hud .hud-ribbon .zw-zone { grid-row:2; grid-column:1; }
-  .ride-hud .hud-ribbon .zw-reading b { font-size:20px; }
-  .ride-hud .hud-ribbon .hud-utilities { grid-row:2; grid-column:2; position:static; gap:0; padding-left:8px; }
   .ride-hud .hud-ribbon .hud-utilities button { width:35px; min-width:35px; height:38px; }
   .ride-hud .floating-controls { width:max-content; max-width:calc(100% - 24px); flex-direction:row; gap:6px; align-items:stretch; flex-wrap:nowrap; bottom:calc(var(--hud-h) + 8px); }
   .ride-hud .hud-ribbon .hood,.ride-hud .hud-ribbon .hud-actions { width:max-content; max-width:100%; padding:3px 4px; gap:4px; }
@@ -104,8 +95,6 @@
   .ride-hud .hud-ribbon .compact-keys { gap:1px; flex-wrap:wrap; }
   .ride-hud .hud-ribbon .compact-key { min-width:48px; max-width:100px; padding:3px 5px; min-height:44px; }
   .ride-hud .hud-ribbon .compact-key span { font-size:10px; }
-  .ride-hud .hud-ribbon .compact-paddles { display:none; }
-  .ride-hud .hud-peek { bottom:calc(var(--hud-h) + var(--hud-floating-h, 0px) + 12px); }
 }
 /* The button names remain available to assistive technology on very narrow phones. */
 @media(max-width:360px){.ride-hud .floating-controls .compact-family-label{display:none}}
@@ -131,7 +120,6 @@
 
 /* Read-only phone instruments never inherit the size of their touch controls. */
 .hud-tools-list { display:contents; }
-.hud-tools-list[hidden] { display:none; }
 .zw-zone-range { display:none; }
 .ride-hud.compact-instruments .hud-ribbon .hud-center {
   min-height:0; padding:3px 0; display:grid; grid-template-columns:minmax(0,1fr) 44px;

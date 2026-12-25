@@ -3,7 +3,7 @@
 import type { CoachCue, CoachRecord, TipsLevel } from '../../contracts';
 
 /** The anti-nag layer. Times are ride seconds (play time, pauses excluded). */
-export interface CoachBudget {
+interface CoachBudget {
   /** No cue this soon after GO, except priority 3. */
   graceS: number;
   /** Quiet time after any cue ends before another one shows. */
@@ -33,12 +33,12 @@ export interface CoachTick {
 }
 /** What the HUD shows for the active cue. */
 export interface CoachShow { cue: CoachCue; key: string; caption: boolean; since: number }
-export type CoachEvent = { type: 'shown' | 'learned'; key: string; record: CoachRecord };
+type CoachEvent = { type: 'shown' | 'learned'; key: string; record: CoachRecord };
 
 export const coachKey = (gameId: string, cueId: string) => `${gameId}/${cueId}`;
 
 /** True once the rider has learned this cue often enough that it never shows again. */
-export const mastered = (r: CoachRecord | undefined, b: CoachBudget = DEFAULT_BUDGET) => (r?.learned ?? 0) >= b.masteredAt;
+const mastered = (r: CoachRecord | undefined) => (r?.learned ?? 0) >= DEFAULT_BUDGET.masteredAt;
 
 export class Coach {
   private records: Record<string, CoachRecord>;
@@ -50,11 +50,10 @@ export class Coach {
   /** Cue ids reporting `learned: true` on the previous tick (edges count once). */
   private learnedNow = new Set<string>();
 
-  constructor(private gameId: string, records: Record<string, CoachRecord> | undefined, private budget: CoachBudget = DEFAULT_BUDGET) {
+  constructor(private gameId: string, records: Record<string, CoachRecord> | undefined) {
     this.records = { ...records };
   }
 
-  current(): CoachShow | null { return this.active; }
   record(cueId: string): CoachRecord | undefined { return this.records[coachKey(this.gameId, cueId)]; }
 
   tick(i: CoachTick): { active: CoachShow | null; events: CoachEvent[] } {
@@ -72,7 +71,7 @@ export class Coach {
     // 2. the active cue stays while its condition holds, up to maxShowS; it follows the sim's latest wording
     if (this.active) {
       const live = cues.find((c) => c.id === this.active!.cue.id && !c.learned);
-      if (!live || i.tips === 'off' || i.t - this.active.since >= this.budget.maxShowS) this.end(i.t);
+      if (!live || i.tips === 'off' || i.t - this.active.since >= DEFAULT_BUDGET.maxShowS) this.end(i.t);
       else this.active = { ...this.active, cue: live };
     }
     // 3. maybe show one
@@ -92,17 +91,17 @@ export class Coach {
   }
 
   private pick(i: CoachTick): CoachCue | null {
-    if (i.tips === 'off' || i.hard || i.t - this.lastEnd < this.budget.gapS) return null;
+    if (i.tips === 'off' || i.hard || i.t - this.lastEnd < DEFAULT_BUDGET.gapS) return null;
     let best: CoachCue | null = null;
     for (const c of i.cues ?? []) {
       if (c.learned || !c.show) continue;
       if (i.tips === 'fewer' && c.priority < 3) continue;
-      if (i.t < this.budget.graceS && c.priority < 3) continue;
-      if (mastered(this.records[coachKey(this.gameId, c.id)], this.budget)) continue;
+      if (i.t < DEFAULT_BUDGET.graceS && c.priority < 3) continue;
+      if (mastered(this.records[coachKey(this.gameId, c.id)])) continue;
       const rd = this.ride.get(c.id);
       if (rd) {
-        if (rd.unlearned >= this.budget.ignoredAt) continue;
-        const wait = this.budget.repeatS[Math.min(rd.shows, this.budget.repeatS.length) - 1] ?? 0;
+        if (rd.unlearned >= DEFAULT_BUDGET.ignoredAt) continue;
+        const wait = DEFAULT_BUDGET.repeatS[Math.min(rd.shows, DEFAULT_BUDGET.repeatS.length) - 1] ?? 0;
         if (i.t - rd.endedAt < wait) continue;
       }
       if (!best || c.priority > best.priority) best = c;

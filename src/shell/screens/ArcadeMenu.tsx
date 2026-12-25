@@ -19,17 +19,16 @@ import { cardClip } from '../cardClip';
 import { carouselDims, carouselSlots, orderGames, ridesLine, type GameRides } from '../arcade';
 
 const TAG_LABEL: Record<string, string> = { zone2: 'Zone 2', sprint: 'Sprint', intervals: 'Intervals', erg: 'ERG' };
-const clip = cardClip;
 
 /** Fallback banner when a game has no recorded clip (local dev, or a new game before deploy records one): plain
- *  colour in the game's accent. Never drawCard's vector art. */
+ *  colour in the game's accent. */
 function CardArt({ game }: { game: GameModule }) {
   const a = game.accent ?? '#00f0ff';
   return <div class="card-media card-plain" style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${a} 55%, #0b1020) 0 50%, color-mix(in srgb, ${a} 35%, #0b1020) 50% 100%)` }} />;
 }
 
 /** Caution tape across a card's art for a game still under construction (purely decorative; the game stays playable). */
-export function CautionTape() {
+function CautionTape() {
   return (
     <div class="gc-tape" aria-hidden="true">
       <div class="tape a"><span>UNDER CONSTRUCTION · UNDER CONSTRUCTION · UNDER CONSTRUCTION</span></div>
@@ -39,13 +38,13 @@ export function CautionTape() {
 }
 
 /** The game's recorded clip: looping video on the focused card, still poster elsewhere. */
-function CardMedia({ game, color, live, selected }: { game: GameModule; color: string; live: boolean; selected: boolean }) {
+function CardMedia({ game, live, selected }: { game: GameModule; live: boolean; selected: boolean }) {
   const [missing, setMissing] = useState(false);
   const vid = useRef<HTMLVideoElement>(null);
   useEffect(() => { const v = vid.current; if (!v) return; v.muted = true; if (live) v.play?.()?.catch?.(() => { /* poster stays */ }); else v.pause(); }, [live, selected]); // iOS: muted inline autoplay
   if (missing) return <CardArt game={game} />;
-  if (!selected) return <img class="card-media" src={clip(game.id, 'webp')} alt="" draggable={false} onError={() => setMissing(true)} />;
-  return <video class="card-media" ref={vid} src={clip(game.id, 'mp4')} poster={clip(game.id, 'webp')} muted loop playsInline disablePictureInPicture onError={() => setMissing(true)} />;
+  if (!selected) return <img class="card-media" src={cardClip(game.id, 'webp')} alt="" draggable={false} onError={() => setMissing(true)} />;
+  return <video class="card-media" ref={vid} src={cardClip(game.id, 'mp4')} poster={cardClip(game.id, 'webp')} muted loop playsInline disablePictureInPicture onError={() => setMissing(true)} />;
 }
 
 function ActiveInfo({ game, profile, rides }: { game: GameModule; profile: Profile; rides?: GameRides }) {
@@ -106,7 +105,7 @@ function Carousel({ games, sel, focused, profile, rides, visible, onSel, onPlay 
           <div role="button" tabIndex={active?0:-1} aria-label={`${active?'Play':'Preview'} ${g.title}${isWip(g.id)?' (under construction)':''}`} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();e.stopPropagation();focusSelected.current=true;play('uiMove');onSel((sel+(e.key==='ArrowRight'?1:-1)+games.length)%games.length);return;}if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(active)onPlay(g);else onSel(i);}}} class={`card gc${active ? ' active' : ''}${active && focused ? ' focused' : ''}`} key={g.id}
             style={{ transform: `translateX(${s.x}px)`, width: `${s.w}px`, opacity: s.opacity, zIndex: s.z, '--accent': g.accent ?? '#00f0ff', ...(jumped(g.id, s.k) ? { transition: 'none' } : {}) } as Record<string, string | number>}
             onClick={() => { if (swiped.current) return; if (active) onPlay(g); else { play('uiMove'); onSel(i); } }}>
-            <div class="gc-media"><CardMedia game={g} color={profile.color} selected={active} live={active && visible} />{isWip(g.id) && <CautionTape />}{!active && missingRequirement(g) && <span class="gc-warn">⚠</span>}</div>
+            <div class="gc-media"><CardMedia game={g} selected={active} live={active && visible} />{isWip(g.id) && <CautionTape />}{!active && missingRequirement(g) && <span class="gc-warn">⚠</span>}</div>
             {active ? <ActiveInfo game={g} profile={profile} rides={rides[g.id]} /> : <div class="gc-title">{g.title}</div>}
           </div>
         );
@@ -162,7 +161,7 @@ export function ArcadeMenu({ games, profile, onPlay: launch, onNav, onEndRide, e
     <div class="screen chrome-ui menu">
       <div class="panel topbar">
         <div class="rider-chip"><RiderAvatar profile={profile} size="small" road={false} still={!animate} />
-          <div class="who"><b>{profile.name}</b><XpBar lv={levelView(profile.xp)} compact /></div></div>
+          <div class="who"><b>{profile.name}</b><XpBar lv={levelView(profile.xp)} /></div></div>
         <div class="arcade-actions" ref={toolbar} role="toolbar" aria-label="Arcade">
           <Btn small focused={idx === 0} onClick={bar[0]} class="place"><Dot on={st.trainer.connected} busy={st.trainer.busy} /><Dot on={st.controller.connected} busy={st.controller.busy} /><Dot on={st.hr.connected} busy={st.hr.busy} /><span class="tb-label">Devices</span></Btn>
           <Btn small focused={idx === 1} onClick={bar[1]} class="place" label={`Achievements ${ach.filter((a) => a.unlocked).length} of ${ach.length}`}><PixelIcon kind="trophy" /><span class="tb-label">Achievements</span> <span class="count">{ach.filter((a) => a.unlocked).length}/{ach.length}</span></Btn>

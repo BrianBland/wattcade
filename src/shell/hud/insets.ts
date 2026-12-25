@@ -22,14 +22,11 @@ export function readHudInsets(surface: HTMLElement | null, probe: HTMLElement | 
   const mark = document.querySelector('.ride-hud.is-mark');
   if (mark) return { ...insets, occlusions: shapes(surface, [...mark.querySelectorAll('[data-hud-occlusion]')]) }; // corners only: nothing across the bottom
   if (!bottom) return insets;
-  const hud = document.querySelector('.hud');
-  if (!hud) return insets; // first HUD frame has not mounted yet
+  const host = document.querySelector('.hud')?.closest('.ride-hud');
+  if (!host) return insets; // first HUD frame has not mounted yet
   const area = surface.getBoundingClientRect();
   if (!area.width || !area.height) return insets;
-  const host = hud.closest('.ride-hud');
-  const occupied = host ? [...host.querySelectorAll('[data-hud-occlusion]')]
-    : hud.classList.contains('hud-ribbon') ? [hud] : [...hud.children];
-  insets.occlusions = shapes(surface, occupied);
-  if (host) insets.bottom = Math.max(bottom, ...insets.occlusions.map(r => area.height - r.y));
+  insets.occlusions = shapes(surface, [...host.querySelectorAll('[data-hud-occlusion]')]);
+  insets.bottom = Math.max(bottom, ...insets.occlusions.map(r => area.height - r.y));
   return insets;
 }

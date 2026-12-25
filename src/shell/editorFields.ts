@@ -15,7 +15,7 @@ export type FieldDef =
 const S = <K extends keyof ProfileSettings>(k: K) => ({
   get: (p: Profile) => p.settings[k], set: (p: Profile, v: ProfileSettings[K]) => ({ ...p, settings: { ...p.settings, [k]: v } }),
 });
-const TIPS_OPTS: Opt<TipsLevel> = [{ value: 'on', label: 'On' }, { value: 'fewer', label: 'Fewer' }, { value: 'off', label: 'Off' }];
+export const TIPS_OPTS: Opt<TipsLevel> = [{ value: 'on', label: 'On' }, { value: 'fewer', label: 'Fewer' }, { value: 'off', label: 'Off' }];
 const ZONE_OPTS: Opt<ZoneSource> = [{ value: 'auto', label: 'Auto (HR if on)' }, { value: 'power', label: 'Power' }, { value: 'hr', label: 'Heart rate' }];
 
 /** Profile editor rows, in D-pad order. */

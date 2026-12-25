@@ -2,11 +2,8 @@ import './detail.css';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { GameModule, SessionRecord } from '../../contracts';
 import { UiPanel } from '../../ui';
+import { reducedMotion } from '../components/ui';
 import { detailCanvasSize, detailPanelHeight, type GameDetail, type GameDetailPanel } from '../gameDetail';
-
-const reducedMotion = (): boolean =>
-  (typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true') ||
-  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 /**
  * A game's detail panel on the post-ride Summary: heading + caption, then the game's lazily loaded Canvas art drawn

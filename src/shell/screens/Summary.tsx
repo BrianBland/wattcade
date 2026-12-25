@@ -19,7 +19,7 @@ import { GameDetailSection } from '../game/GameDetailView';
 import { levelView } from '../services';
 import { durationLabel, powerCurve } from '../../progression/powerProfile';
 import { getGame } from '../../games/registry';
-import { ZONE_COLORS } from '../hud/zoneMath';
+import { POWER_BOUNDS, ZONE_COLORS, zonePosition } from '../hud/zoneMath';
 import { play } from '../../audio/sfx';
 import { onMenuPress } from '../menuInput';
 import { useMenuNav } from '../useMenuNav';
@@ -35,11 +35,10 @@ function RideChart({ record, ftp }: { record: SessionRecord; ftp: number }) {
   const maxP = Math.max(1.6 * ftp, ...pw.map((p) => p ?? 0));
   const hs = hr.filter((h): h is number => h != null), lo = Math.min(...hs, 200) - 5, hi = Math.max(...hs, 60) + 5;
   const w = 100 / pw.length;
-  const zone = (p: number) => { const f = p / ftp; return f < 0.55 ? 0 : f < 0.75 ? 1 : f < 0.9 ? 2 : f < 1.05 ? 3 : 4; };
   const hrPts = hr.map((h, i) => (h == null ? null : `${(i + 0.5) * w},${40 - ((h - lo) / (hi - lo)) * 38}`)).filter(Boolean).join(' ');
   return (
     <svg class="ride-chart" viewBox="0 0 100 40" preserveAspectRatio="none">
-      {pw.map((p, i) => p == null ? null : <rect x={i * w} y={40 - (p / maxP) * 40} width={w * 0.85} height={(p / maxP) * 40} fill={ZONE_COLORS[zone(p)]} />)}
+      {pw.map((p, i) => p == null ? null : <rect x={i * w} y={40 - (p / maxP) * 40} width={w * 0.85} height={(p / maxP) * 40} fill={ZONE_COLORS[zonePosition(p / ftp, POWER_BOUNDS).zone - 1]} />)}
       {hrPts && <polyline points={hrPts} fill="none" stroke="#fff" stroke-width="1.6" vector-effect="non-scaling-stroke" />}
     </svg>
   );
@@ -86,17 +85,17 @@ export function Summary({ record, award, xpAfter, ftp, profile, onDone }: { reco
       </div>
       <div class="summary-grid">
         <UiPanel class="panel summary-ride">
-          <div class="stats">{stats.map(([l, v, f], i) => <Stat label={l} value={<CountUp to={v} format={f} delayMs={i * 80} />} delayMs={i * 80} />)}</div>
+          <div class="stats">{stats.map(([l, v, f], i) => <Stat label={l} value={<CountUp to={v} format={f} delayMs={i * 80} />} />)}</div>
           <h2 class="gap-top">Your ride</h2>
           <div class="reveal" style={{ animationDelay: '500ms' }}><RideChart record={record} ftp={ftp} /><ZoneBar zoneSeconds={s.zoneSeconds} /></div>
           {(award.powerBests?.length ?? 0) > 0 && <>
             <h2 class="gap-top">New power bests</h2>
-            <div class="stats compact power-bests">{award.powerBests!.map((b, i) => <Stat label={`${b.allTime ? 'Best ever' : 'Best lately'} · ${durationLabel(b.durationS)}`} value={b.prevW > 0 ? `${b.w} W (+${b.w - b.prevW})` : `${b.w} W`} delayMs={650 + i * 60} />)}</div>
+            <div class="stats compact power-bests">{award.powerBests!.map((b, i) => <Stat label={`${b.allTime ? 'Best ever' : 'Best lately'} · ${durationLabel(b.durationS)}`} value={b.prevW > 0 ? `${b.w} W (+${b.w - b.prevW})` : `${b.w} W`} />)}</div>
             {ftpHint && <div class="dim small">{ftpHint}</div>}
           </>}
           {gameRows.length > 0 && <>
             <h2 class="gap-top">{warm ? 'Route' : 'Game'}</h2>
-            <div class="stats compact">{gameRows.map((r, i) => <Stat label={r.label} value={r.value} delayMs={700 + i * 60} />)}</div>
+            <div class="stats compact">{gameRows.map((r, i) => <Stat label={r.label} value={r.value} />)}</div>
           </>}
         </UiPanel>
         <UiPanel class="panel rewards reveal" style={{ animationDelay: '1100ms' }}>

@@ -1,4 +1,4 @@
-export type HostPhase = 'intro' | 'menu' | 'play' | 'ending';
+type HostPhase = 'intro' | 'menu' | 'play' | 'ending';
 
 /**
  * Where a game opens. The controls card ('intro') comes first when the rider needs it, before any pre-game menu,

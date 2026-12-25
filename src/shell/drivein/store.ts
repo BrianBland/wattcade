@@ -2,7 +2,7 @@
 import type { Button } from '../../contracts';
 import { clearBad, DEFAULT_SAVED, flip, initialDial, markBad, parseSaved, storageKey, type Dial } from './channels';
 
-export interface DriveInState { profileId: string | null; on: boolean; sound: boolean; dial: Dial; /** bumps on every flip so the screen can play its effects */ flips: number }
+interface DriveInState { profileId: string | null; on: boolean; sound: boolean; dial: Dial; /** bumps on every flip so the screen can play its effects */ flips: number }
 
 let st: DriveInState = { profileId: null, on: false, sound: false, dial: initialDial(), flips: 0 };
 let visible = false;
@@ -21,7 +21,7 @@ export function subscribeDriveIn(cb: () => void): () => void { subs.add(cb); ret
 export function loadDriveIn(profileId: string | null): void {
   let saved = DEFAULT_SAVED;
   if (profileId) { try { saved = parseSaved(localStorage.getItem(storageKey(profileId))); } catch { /* ignore */ } }
-  st = { profileId, on: profileId ? saved.on : false, sound: saved.sound, dial: initialDial(saved.ch), flips: st.flips };
+  st = { profileId, on: saved.on, sound: saved.sound, dial: initialDial(saved.ch), flips: st.flips };
   emit();
 }
 export function toggleDriveIn(): boolean { set({ on: !st.on, dial: clearBad(st.dial) }); return st.on; }
@@ -33,7 +33,7 @@ export function skipBadChannel(): void { set({ dial: flip(markBad(st.dial, st.di
 
 /** The screen is showing (the lobby menu screen is up). Set by the App. */
 export function setDriveInVisible(v: boolean): void { if (v !== visible) { visible = v; emit(); } }
-export const driveInActive = (): boolean => st.on && visible;
+const driveInActive = (): boolean => st.on && visible;
 
 /** Controller: Y = next, Z = previous. Returns true if the press set had a channel key and it was used (so it neither wakes the menus nor navigates). */
 export function handleChannelPress(pressed: ReadonlySet<Button>): boolean {

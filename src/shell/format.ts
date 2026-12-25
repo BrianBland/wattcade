@@ -23,11 +23,6 @@ export function formatValue(v: number | string | boolean): string {
 export function packetsPerSecond(prev: { packets: number }, cur: { packets: number }, dtS: number): number {
   return dtS > 0 ? Math.max(0, (cur.packets - prev.packets) / dtS) : 0;
 }
-/** Level progress given cumulative XP thresholds. */
-export function levelProgress(xp: number, xpAtLevel: number, xpAtNext: number): number {
-  const span = xpAtNext - xpAtLevel;
-  return span <= 0 ? 0 : Math.min(1, Math.max(0, (xp - xpAtLevel) / span));
-}
 /** "distanceKm" -> "Distance km", "roomsCleared" -> "Rooms cleared". */
 export function prettyKey(k: string): string {
   const s = k.replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().trim();

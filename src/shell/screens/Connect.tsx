@@ -4,7 +4,7 @@ import { PixelIcon } from '../chrome/PixelIcon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { DeviceKind, DeviceUiStatus } from '../types';
 import { Btn, Dot } from '../components/Bits';
-import { Spinner } from '../components/ui';
+import { UiSpinner } from '../../ui';
 import { retryControllers, connectDevice, controllerSetup, controllerInfo, disconnectDevice, getDeviceStatus, getFake, downloadBluetoothLog, liveDevices, setFake, subscribeDevices, savedHrWatches, selectSavedHrWatch } from '../services';
 import { MediaServerConnection } from '../components/MediaServerConnection';
 import { shellCommit } from '../commitGuard';
@@ -104,7 +104,7 @@ export function Connect({ onDone }: { onDone: () => void }) {
                   <span id={`state-${it.kind}`} class="device-state">{deviceState(it.kind, s, partial)}</span>
                   {s.connected && it.kind !== 'controller' && <span class="device-live">{live(it.kind)}</span>}
                 </span>
-                <span class="device-status" aria-hidden="true">{s.busy && !s.queued ? <Spinner /> : <Dot on={s.connected} />}{action}</span>
+                <span class="device-status" aria-hidden="true">{s.busy && !s.queued ? <UiSpinner /> : <Dot on={s.connected} />}{action}</span>
               </button>
               {ride && s.connected && <ControllerSides sides={sides} busy={s.busy} />}
               {it.kind === 'hr' && !s.connected && !s.busy && s.detail && <div class="dim small">{s.detail}</div>}

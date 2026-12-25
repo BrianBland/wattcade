@@ -1,5 +1,5 @@
 export type NavKey = 'up' | 'down' | 'left' | 'right';
-export interface NavState { index: number }
+interface NavState { index: number }
 
 /** Row-major grid navigation (cols=1 is a plain list). Clamps at the edges; empty lists stay at 0. */
 export function navReduce(state: NavState, key: NavKey, count: number, cols = 1): NavState {

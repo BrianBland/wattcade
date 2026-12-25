@@ -22,11 +22,11 @@ import { HUD_LAYOUT_EVENT } from '../hud/insets';
 let container: HTMLDivElement;
 let resolveReady: () => void, rejectReady: (error: Error) => void;
 let renderer: GameRenderer;
-async function mount(id = 'towerdefense', diagnostics?: { debugStats: boolean; timings: MediaTimings }) {
+async function mount(id = 'towerdefense', diagnostics?: { debugStats: boolean; timings: MediaTimings }, over: Partial<Parameters<typeof GameHost>[0]> = {}) {
   const ready = new Promise<void>((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
   renderer = {mount:vi.fn(),setInsets:vi.fn(),render:vi.fn(),unmount:vi.fn(),ready:()=>ready};
   const game = {id,title:'Dynamo Defense',loadRenderer:async()=>renderer} as unknown as GameModule;
-  await act(async()=>{render(<GameHost game={game} profile={{level:1,...(diagnostics ? {settings:{debugStats:diagnostics.debugStats}} : {})} as Profile} media={diagnostics ? {timings:diagnostics.timings} as MediaRun : undefined} onQuit={mocks.quit} onAbandon={mocks.abandon} onRestart={()=>{}} onSave={()=>{}} />,container);});
+  await act(async()=>{render(<GameHost game={game} profile={{level:1,settings:{debugStats:diagnostics?.debugStats}} as Profile} media={diagnostics ? {timings:diagnostics.timings} as MediaRun : undefined} onQuit={mocks.quit} onAbandon={mocks.abandon} onRestart={()=>{}} onSave={()=>{}} {...over} />,container);});
 }
 beforeEach(()=>{
   vi.clearAllMocks(); mocks.session.ctx.bike.mockReturnValue({}); mocks.session.sim.inMenu.mockReturnValue(false); mocks.session.sim.menuActions.mockReturnValue([]);
@@ -76,11 +76,8 @@ describe('renderer loading gate',()=>{
   it('skips the controls card once the rider has seen these controls',async()=>{
     const seen = vi.fn();
     const { controlsSignature } = await import('../game/controlsSeen');
-    const ready = new Promise<void>((resolve)=>{resolveReady=resolve;});
-    renderer = {mount:vi.fn(),setInsets:vi.fn(),render:vi.fn(),unmount:vi.fn(),ready:()=>ready};
-    const game = {id:'starfighter',title:'Sprocket Squadron',loadRenderer:async()=>renderer} as unknown as GameModule;
     const profile = {level:1,settings:{controlsSeen:{starfighter:controlsSignature([],'touch')}}} as unknown as Profile;
-    await act(async()=>{render(<GameHost game={game} profile={profile} onQuit={mocks.quit} onAbandon={mocks.abandon} onRestart={()=>{}} onSave={()=>{}} onControlsSeen={seen} />,container);});
+    await mount('starfighter', undefined, { profile, onControlsSeen: seen });
     await act(async()=>resolveReady());
     expect(container.textContent).not.toContain('Start game');
     expect(container.querySelector('[data-count]')).toBeNull();
@@ -88,10 +85,7 @@ describe('renderer loading gate',()=>{
   });
   it('remembers the controls when the rider starts from the card',async()=>{
     const seen = vi.fn();
-    const ready = new Promise<void>((resolve)=>{resolveReady=resolve;});
-    renderer = {mount:vi.fn(),setInsets:vi.fn(),render:vi.fn(),unmount:vi.fn(),ready:()=>ready};
-    const game = {id:'starfighter',title:'Sprocket Squadron',loadRenderer:async()=>renderer} as unknown as GameModule;
-    await act(async()=>{render(<GameHost game={game} profile={{level:1} as Profile} onQuit={mocks.quit} onAbandon={mocks.abandon} onRestart={()=>{}} onSave={()=>{}} onControlsSeen={seen} />,container);});
+    await mount('starfighter', undefined, { onControlsSeen: seen });
     await act(async()=>resolveReady());
     await act(async()=>container.querySelector<HTMLButtonElement>('button')!.click());
     expect(seen).toHaveBeenCalledOnce(); expect(container.querySelector('[data-count]')).toBeNull(); expect(mocks.panic).toHaveBeenLastCalledWith(false);
@@ -99,8 +93,8 @@ describe('renderer loading gate',()=>{
   it('updates actual HUD shape when content or legend changes inside the same reserved band',async()=>{
     await mount();
     const surface = container.querySelector<HTMLElement>('.mount')!, probe = container.querySelector<HTMLElement>('.hud-probe')!;
-    const hud = document.createElement('div'); hud.className='hud';
-    const panel = document.createElement('div'); hud.append(panel); container.append(hud);
+    const hud = document.createElement('div'); hud.className='ride-hud';
+    const panel = document.createElement('div'); panel.className='hud'; panel.dataset.hudOcclusion=''; hud.append(panel); container.append(hud);
     Object.defineProperty(probe,'offsetHeight',{value:188});
     const rect = (y:number,h:number) => ({x:0,y,left:0,top:y,right:820,bottom:y+h,width:820,height:h,toJSON(){}});
     vi.spyOn(surface,'getBoundingClientRect').mockReturnValue(rect(0,1180));

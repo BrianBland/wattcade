@@ -18,20 +18,20 @@ import { holdX, spawnAheadM, type StageEntrance } from './entrance';
 import { keepScreenAwake } from '../wakeLock';
 
 /** Stop pedalling this long after a creditable ride and it is saved on its own (a fresh ride starts). */
-export const AUTO_SAVE_IDLE_S = 180;
+const AUTO_SAVE_IDLE_S = 180;
 const CHECKPOINT_S = 20;
 
 const deviceKey = () => { const s = getDeviceStatus(); return `${getFake()}|${s.trainer.connected}|${s.hr.connected}|${s.controller.connected}`; };
 
-/**
- * The Warm-up Ride behind every menu: runs the lobby session, draws the scenery full-bleed, and drives the
- * shared InputHub for the menus. Restarts the ride (keeping the road position) when the rider or devices change.
- */
 type LobbyRenderer = GameRenderer & {
   setScreen?(r: { x: number; y: number; w: number; h: number } | null): void;
   setEntrance?(e: LobbyEntrance | null): void; entered?(): boolean;
 };
 
+/**
+ * The Warm-up Ride behind every menu: runs the lobby session, draws the scenery full-bleed, and drives the
+ * shared InputHub for the menus. Restarts the ride (keeping the road position) when the rider or devices change.
+ */
 export function WarmupStage({ profile, profiles, hud, restartKey, driveInVisible, onSession, onRideEnded, entrance = null, onEntered }: {
   profile: Profile | null; profiles: readonly Profile[]; hud: boolean; restartKey: number;
   /** The lobby menu screen is up, so the Drive-In screen may show. */
@@ -121,7 +121,7 @@ export function WarmupStage({ profile, profiles, hud, restartKey, driveInVisible
       placed = { key: want.key, x, d, jumped: false, fired: false, r };
       show(x);
     };
-    const draws = new FrameGate(60);
+    const draws = new FrameGate();
     let drawDt = 0;
     const loop = (now: number) => {
       const dt = Math.min(0.25, (now - last) / 1000); last = now;

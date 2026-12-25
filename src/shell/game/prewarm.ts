@@ -8,7 +8,7 @@ import { hasConnectedController, input } from '../services';
 import { rememberedInsets } from './gameInsets';
 import { barOptional, loadPowerBar } from '../hud/barPref';
 
-export interface WarmGame {
+interface WarmGame {
   gameId: string; profileId: string;
   renderer: GameRenderer;
   /** The layer the renderer is mounted in (GameHost moves it into its own mount). */

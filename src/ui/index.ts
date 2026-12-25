@@ -1,2 +1,2 @@
-export { UI, clamp01 } from './tokens';
+export { UI } from './tokens';
 export * from './components';

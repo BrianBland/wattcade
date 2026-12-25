@@ -6,7 +6,7 @@ export interface Rect {
   w: number;
   h: number;
 }
-export interface WidgetState {
+interface WidgetState {
   focused?: boolean;
   selected?: boolean;
   pressed?: boolean;

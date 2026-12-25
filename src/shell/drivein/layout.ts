@@ -2,18 +2,17 @@
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
-export const MIN_W = 320, MIN_H = 180;
+export const MIN_H = 180;
 /** Marquee above and channel bar below the screen, CSS px. */
 export const MARQUEE_H = 34, BAR_H = 54;
 /** Fraction of the usable height (above the HUD) the screen's bottom edge stays above: the horizon and ridge. */
-export const HORIZON = 0.58;
+const HORIZON = 0.58;
 /** Lower limit used when an awake menu leaves too little room above the horizon. */
 const HORIZON_LOW = 0.7;
 
-export interface ScreenOpts {
+interface ScreenOpts {
   /** Awake menu panels (everything from the top of the page to this box's bottom is taken). Null when the menus are asleep. */
   menuBox?: Rect | null;
-  margin?: number; barH?: number; marqueeH?: number;
   /** YouTube requires at least 200px of player height. */
   minH?: number;
 }
@@ -24,12 +23,12 @@ export interface ScreenOpts {
  * menu leaves none (the video hides until the menus sleep). Asleep, it is always placed.
  */
 export function screenRect(W: number, H: number, insetBottom: number, o: ScreenOpts = {}): Rect | null {
-  const margin = o.margin ?? 60, bar = o.barH ?? BAR_H, mq = o.marqueeH ?? MARQUEE_H;
+  const margin = 60;
   const minH = o.minH ?? MIN_H;
   const usable = Math.max(0, H - insetBottom);
-  const top = Math.max(margin, o.menuBox ? o.menuBox.y + o.menuBox.h + 10 : 0) + mq;
+  const top = Math.max(margin, o.menuBox ? o.menuBox.y + o.menuBox.h + 10 : 0) + MARQUEE_H;
   const fit = (bottom: number) => {
-    const availH = Math.max(0, bottom - top - bar), availW = Math.max(0, W - 2 * margin);
+    const availH = Math.max(0, bottom - top - BAR_H), availW = Math.max(0, W - 2 * margin);
     const h = Math.min(availH, (availW * 9) / 16, 0.72 * W * 9 / 16);
     return { w: (h * 16) / 9, h };
   };
@@ -42,8 +41,8 @@ export function screenRect(W: number, H: number, insetBottom: number, o: ScreenO
 }
 
 /** Frame-rate independent ease of the displayed rect toward its target, so the screen glides when the menus wake/sleep. */
-export function easeRect(cur: Rect | null, target: Rect, dt: number, rate = 9): Rect {
+export function easeRect(cur: Rect | null, target: Rect, dt: number): Rect {
   if (!cur) return target;
-  const k = 1 - Math.exp(-rate * dt), l = (a: number, b: number) => (Math.abs(b - a) < 0.5 ? b : a + (b - a) * k);
+  const k = 1 - Math.exp(-9 * dt), l = (a: number, b: number) => (Math.abs(b - a) < 0.5 ? b : a + (b - a) * k);
   return { x: l(cur.x, target.x), y: l(cur.y, target.y), w: l(cur.w, target.w), h: l(cur.h, target.h) };
 }

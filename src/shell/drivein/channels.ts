@@ -34,18 +34,18 @@ export const CHANNELS: readonly Channel[] = LINEUP.map((channel, i) => ({ ...cha
 /** The dial: which channel is on, and which have been marked unavailable after errors (skipped when flipping). */
 export interface Dial { id: string; bad: readonly string[] }
 
-export const channelById = (id: string, list: readonly Channel[] = CHANNELS): Channel => {
+export const channelById = (id: string): Channel => {
   const currentId = id === 'ads' ? 'commercial' : id;
-  return list.find((c) => c.id === currentId) ?? list[0];
+  return CHANNELS.find((c) => c.id === currentId) ?? CHANNELS[0];
 };
 /** Restore the last channel; an unknown or missing id falls back to the first. */
-export const initialDial = (savedId?: string | null, list: readonly Channel[] = CHANNELS): Dial => ({ id: channelById(savedId ?? '', list).id, bad: [] });
+export const initialDial = (savedId?: string | null): Dial => ({ id: channelById(savedId ?? '').id, bad: [] });
 
 /** Next (+1) or previous (-1) available channel, wrapping. If every other channel is unavailable the dial stays put. */
-export function flip(dial: Dial, dir: 1 | -1, list: readonly Channel[] = CHANNELS): Dial {
-  const i = Math.max(0, list.findIndex((c) => c.id === dial.id)), n = list.length;
+export function flip(dial: Dial, dir: 1 | -1): Dial {
+  const i = Math.max(0, CHANNELS.findIndex((c) => c.id === dial.id)), n = CHANNELS.length;
   for (let k = 1; k <= n; k++) {
-    const c = list[(((i + dir * k) % n) + n) % n];
+    const c = CHANNELS[(((i + dir * k) % n) + n) % n];
     if (!dial.bad.includes(c.id)) return { ...dial, id: c.id };
   }
   return dial;
@@ -54,7 +54,7 @@ export const markBad = (dial: Dial, id: string): Dial => (dial.bad.includes(id) 
 export const clearBad = (dial: Dial): Dial => (dial.bad.length ? { ...dial, bad: [] } : dial);
 
 /** Per-rider persisted state (localStorage `wattcade.drivein.<profileId>`). */
-export interface DriveInSaved { on: boolean; ch: string; sound: boolean }
+interface DriveInSaved { on: boolean; ch: string; sound: boolean }
 export const DEFAULT_SAVED: DriveInSaved = { on: false, ch: CHANNELS[0].id, sound: false };
 export const storageKey = (profileId: string) => `wattcade.drivein.${profileId}`;
 export function parseSaved(raw: string | null | undefined): DriveInSaved {

@@ -10,34 +10,34 @@ export const OFFSCREEN_M = 4;
  * How far ahead of the rider (m) a new entrance stands. It spawns just past the right edge when the rider would reach it
  * within MAX_APPROACH_S at speed `v` (m/s); slower riders get it nearer, never closer than 60% of the visible road ahead.
  */
-export function spawnAheadM(v: number, aheadM: number, maxS = MAX_APPROACH_S): number {
+export function spawnAheadM(v: number, aheadM: number): number {
   const offscreen = aheadM + OFFSCREEN_M, minM = aheadM * 0.6;
-  return Math.max(minM, Math.min(offscreen, Math.max(0, v) * maxS));
+  return Math.max(minM, Math.min(offscreen, Math.max(0, v) * MAX_APPROACH_S));
 }
 
 /**
  * Seconds to ride to a newly spawned entrance at speed `v` (m/s), given the visible road ahead. Conservative: it assumes
- * the rider may speed up by `speedUp` on the way.
+ * the rider may speed up by 30% on the way.
  */
-export function approachS(v: number, aheadM: number, maxS = MAX_APPROACH_S, speedUp = 1.3): number {
-  return spawnAheadM(v, aheadM, maxS) / Math.max(0.5, v * speedUp);
+export function approachS(v: number, aheadM: number): number {
+  return spawnAheadM(v, aheadM) / Math.max(0.5, v * 1.3);
 }
 /** Load estimates are stretched by this much and padded by LOAD_PAD_S, so the rider reaches the entrance after the game is ready. */
-export const LOAD_MARGIN = 1.5;
-export const LOAD_PAD_S = 0.75;
+const LOAD_MARGIN = 1.5;
+const LOAD_PAD_S = 0.75;
 /**
  * Spawn the entrance now, before the game has loaded? Only with an estimate (`estimateS`: this device's past loads of
  * the game; null when it has never loaded here, and then the entrance waits for the load), and only once the rider
  * could not reach it before the padded estimate is up.
  */
-export function spawnNow(elapsedS: number, estimateS: number | null, approach: number, margin = LOAD_MARGIN, padS = LOAD_PAD_S): boolean {
-  return estimateS != null && elapsedS + approach >= estimateS * margin + padS;
+export function spawnNow(elapsedS: number, estimateS: number | null, approach: number): boolean {
+  return estimateS != null && elapsedS + approach >= estimateS * LOAD_MARGIN + LOAD_PAD_S;
 }
 /** If the rider still catches an entrance that is loading: it never comes nearer than this (m)... */
 export const HOLD_GAP_M = 4;
 /** ...and within HOLD_EASE_M it backs away at HOLD_DRIFT of the rider's speed, so they close on it slowly instead of pinning it in place. */
-export const HOLD_EASE_M = 14;
-export const HOLD_DRIFT = 0.8;
+const HOLD_EASE_M = 14;
+const HOLD_DRIFT = 0.8;
 /** Where a loading entrance at `x` stands after the rider moves from `d0` to `d` (m). */
 export function holdX(x: number, d0: number, d: number): number {
   const moved = Math.max(0, d - d0);
@@ -65,7 +65,7 @@ export interface StageEntrance {
 /**
  * What a game's entrance looks like. A portal's window plays the game's recorded card clip (`clip`: the .mp4 and its
  * .webp poster, the same ones the arcade card shows): the poster until the video has a frame. With neither (local dev, a
- * game not recorded yet) the window is the accent-coloured swirl. drawCard's vector art is never used here.
+ * game not recorded yet) the window is the accent-coloured swirl.
  */
 export function entranceFor(game: GameModule, kind: StageEntrance['kind'], key = Date.now(), clip?: { mp4: string; poster: string }): StageEntrance {
   const style = game.entry ?? 'portal';

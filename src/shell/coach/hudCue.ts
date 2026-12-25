@@ -18,13 +18,13 @@ export function coachTargets(t: ControlTarget): Button[] {
 const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl)a?\([0-9.,%\s]+\))$/i;
 
 /** Scoped rules for the HUD's `<style>`: which keys pulse, in which colour. Empty when nothing to pulse. */
-export function coachCss(show: CoachShow | null, scope = '.ride-hud'): string {
+export function coachCss(show: CoachShow | null): string {
   const s = show?.cue.show; if (!s) return '';
   const tint = s.tint && SAFE_COLOR.test(s.tint) ? s.tint : s.button ? controlGlyph(s.button).color : '#ffd24a';
   const rules: string[] = [];
   const keys = s.button ? coachTargets(s.button) : [];
-  if (keys.length) rules.push(`${keys.map((k) => `${scope} [data-control="${k}"]`).join(',')}{--coach-color:${tint};animation:coach-pulse 1.1s ease-in-out infinite;position:relative;z-index:1}`);
-  if (s.zone) rules.push(`${scope} .zw-bar{--coach-color:${tint};animation:coach-pulse 1.1s ease-in-out infinite}`);
+  if (keys.length) rules.push(`${keys.map((k) => `.ride-hud [data-control="${k}"]`).join(',')}{--coach-color:${tint};animation:coach-pulse 1.1s ease-in-out infinite;position:relative;z-index:1}`);
+  if (s.zone) rules.push(`.ride-hud .zw-bar{--coach-color:${tint};animation:coach-pulse 1.1s ease-in-out infinite}`);
   return rules.join('\n');
 }
 

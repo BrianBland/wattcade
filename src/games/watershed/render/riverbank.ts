@@ -1,7 +1,8 @@
 // Riverbank life (render-only, cosmetic): grass, flowers, reeds and cattails, pebbles and lily pads that grow where the
 // river's habitat is and wilt where it isn't, so the banks follow the river as you carve it. Plus hopping frogs and
 // fluttering butterflies. Placement is a fixed jittered grid of candidate spots (stable via hashing); each spot has a
-// kind and a growth value re-targeted from the water fields a few times a second.
+// kind and a growth value re-targeted from the water fields a few times a second. Only the spots where something grows
+// are drawn (most of the valley is bare).
 import * as THREE from 'three';
 import { play } from '../../../audio/sfx';
 import type { WatershedSnapshot } from '../sim/sim';
@@ -12,11 +13,12 @@ import {
 } from './models';
 
 const GRASS = 0, FLOWER = 1, REED = 2, PEBBLE = 3, LILY = 4;
+const LOTUS = 5;                     // not a kind: the mesh of the flowers that sit on some lily pads
 const SIZE = [1.9, 1.35, 1, 1, 1];   // per-kind display scale (cartoon-sized so they read from the chase cam)
 const FLOWER_COLORS = [0xff5fa2, 0xffd23f, 0xffffff, 0xb57bff, 0xff7a3d, 0x6ad1ff].map((c) => new THREE.Color(c));
 const BUTTERFLY_COLORS = [0xffb000, 0x4fc3ff, 0xff5fa2, 0xfff06a, 0xb57bff].map((c) => new THREE.Color(c));
 
-interface Spot { x: number; y: number; kind: number; slot: number; g: number; s: number; rot: number; h: number; lotus: boolean }
+interface Spot { x: number; y: number; kind: number; g: number; s: number; rot: number; h: number; lotus: boolean }
 interface Frog { at: number; from: THREE.Vector3; to: THREE.Vector3; hop: number; wait: number; yaw: number; slot: number }
 interface Fly { at: number; phase: number; speed: number }
 
@@ -29,47 +31,42 @@ export class Riverbank {
   readonly group = new THREE.Group();
   readonly wind = { value: 0 };
   private spots: Spot[] = [];
-  private meshes: THREE.InstancedMesh[] = [];
-  private lotus: THREE.InstancedMesh;
+  private meshes: THREE.InstancedMesh[];            // one per kind, then the lotus flowers
   private nearW: Float32Array; private tmp: Float32Array;
   private frogs: Frog[] = []; private frogMesh: THREE.InstancedMesh;
   private flies: Fly[] = []; private flyMesh: THREE.InstancedMesh;
   private homes: number[] = []; private flowersAlive: number[] = [];
-  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private p = new THREE.Vector3(); private sc = new THREE.Vector3();
+  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private p = new THREE.Vector3(); private sc = new THREE.Vector3(); private tint = new THREE.Color();
   private evalAcc = 1;
 
   constructor(s: WatershedSnapshot, private wx: (j: number) => number, private wz: (i: number) => number) {
     const { nx, ny, coastY } = s;
     this.nearW = new Float32Array(nx * ny); this.tmp = new Float32Array(nx * ny);
-    const counts = [0, 0, 0, 0, 0];
+    const counts = [0, 0, 0, 0, 0, 0];
     for (let j = 3; j < Math.min(ny - 2, coastY + 6); j++) for (let i = 2; i < nx - 2; i++) {
       const r = hash2(i, j, 401);
       const kind = r < 0.5 ? GRASS : r < 0.62 ? FLOWER : r < 0.76 ? REED : r < 0.88 ? PEBBLE : LILY;
+      const lotus = kind === LILY && hash2(i, j, 407) < 0.25;
+      counts[kind]++; if (lotus) counts[LOTUS]++;
       this.spots.push({
-        x: i + hash2(i, j, 402) - 0.5, y: j + hash2(i, j, 403) - 0.5, kind, slot: counts[kind]++, g: 0,
-        s: 0.75 + hash2(i, j, 404) * 0.6, rot: hash2(i, j, 405) * Math.PI * 2, h: hash2(i, j, 406), lotus: hash2(i, j, 407) < 0.25,
+        x: i + hash2(i, j, 402) - 0.5, y: j + hash2(i, j, 403) - 0.5, kind, g: 0,
+        s: 0.75 + hash2(i, j, 404) * 0.6, rot: hash2(i, j, 405) * Math.PI * 2, h: hash2(i, j, 406), lotus,
       });
     }
     const std = (o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, ...o });
-    const geos = [grassGeometry(), flowerGeometry(), reedGeometry(), pebbleGeometry2(), lilyPadGeometry()];
+    const geos = [grassGeometry(), flowerGeometry(), reedGeometry(), pebbleGeometry2(), lilyPadGeometry(), lotusGeometry()];
     const mats = [
       swayMaterial(std({ side: THREE.DoubleSide }), this.wind, 0.22, 0), swayMaterial(std(), this.wind, 0.14, 0),
       swayMaterial(std(), this.wind, 0.05, 0.2), rockMaterial(), std({ roughness: 0.5, side: THREE.DoubleSide }),
+      std({ roughness: 0.5 }),
     ];
     this.meshes = geos.map((g, k) => {
       const m = new THREE.InstancedMesh(g, mats[k], Math.max(1, counts[k]));
-      m.count = counts[k]; m.frustumCulled = false; m.receiveShadow = true;
-      for (let n = 0; n < counts[k]; n++) m.setMatrixAt(n, new THREE.Matrix4().makeScale(0, 0, 0));
+      m.frustumCulled = false; m.receiveShadow = k !== LOTUS;
+      if (k === GRASS || k === FLOWER) m.setColorAt(0, this.tint); // tinted from the start: colours are part of the shader
+      m.count = 0; this.seal(m);
       this.group.add(m); return m;
     });
-    for (const sp of this.spots) {
-      if (sp.kind === FLOWER) this.meshes[FLOWER].setColorAt(sp.slot, FLOWER_COLORS[Math.floor(sp.h * FLOWER_COLORS.length)]);
-      if (sp.kind === GRASS) this.meshes[GRASS].setColorAt(sp.slot, new THREE.Color().setScalar(0.85 + sp.h * 0.3));
-    }
-    this.lotus = new THREE.InstancedMesh(lotusGeometry(), std({ roughness: 0.5 }), Math.max(1, counts[LILY]));
-    this.lotus.count = counts[LILY]; this.lotus.frustumCulled = false;
-    for (let n = 0; n < counts[LILY]; n++) this.lotus.setMatrixAt(n, new THREE.Matrix4().makeScale(0, 0, 0));
-    this.group.add(this.lotus);
 
     this.frogMesh = new THREE.InstancedMesh(frogGeometry(), std({ roughness: 0.45 }), 8);
     this.frogMesh.castShadow = true; this.frogMesh.frustumCulled = false;
@@ -81,6 +78,26 @@ export class Riverbank {
       this.flyMesh.setColorAt(k, BUTTERFLY_COLORS[k % BUTTERFLY_COLORS.length]);
     }
     this.group.add(this.frogMesh, this.flyMesh);
+  }
+
+  /** Give the plant at `sp`, sized and placed by `this.m`, the next free slot of mesh `k`. */
+  private plant(k: number, sp: Spot) {
+    const m = this.meshes[k], slot = m.count++;
+    m.setMatrixAt(slot, this.m);
+    if (k === FLOWER) m.setColorAt(slot, FLOWER_COLORS[Math.floor(sp.h * FLOWER_COLORS.length)]);
+    if (k === GRASS) m.setColorAt(slot, this.tint.setScalar(0.85 + sp.h * 0.3));
+  }
+
+  /**
+   * Upload the slots in use. A mesh with nothing alive keeps one plant of size zero: with nothing to draw, three skips
+   * it, and its shader would be finished in the ride, when the first one grows, instead of while the game loads.
+   */
+  private seal(m: THREE.InstancedMesh) {
+    if (!m.count) m.setMatrixAt(m.count++, NOTHING);
+    for (const a of [m.instanceMatrix, m.instanceColor]) {
+      if (!a) continue;
+      a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true;
+    }
   }
 
   /** Dilate depth by ~2 cells (max filter), so "near water" is cheap to ask. */
@@ -116,29 +133,25 @@ export class Riverbank {
       this.evalAcc = 0;
       this.dilate(water.depth, nx, ny);
       this.homes = []; this.flowersAlive = [];
+      // the living take the first slots, always in the same order, so where two overlap the same one stays on top
+      for (const m of this.meshes) m.count = 0;
       this.spots.forEach((sp, idx) => {
         const k = Math.min(ny - 1, Math.max(0, Math.round(sp.y))) * nx + Math.min(nx - 1, Math.max(0, Math.round(sp.x)));
         const z = heightAt(sp.x, sp.y), d = sample(water.depth, nx, ny, sp.x, sp.y), nw = sample(this.nearW, nx, ny, sp.x, sp.y);
         const target = this.habitat(sp, z, d, nw, h0[k] - h[k], h[k] - h0[k], hard[k], sp.kind === REED || sp.kind === LILY ? water.speedAt(sp.x, sp.y) : 0);
-        const before = sp.g;
         sp.g += Math.max(-0.3, Math.min(0.18, target - sp.g));
         if (sp.g > 0.6 && (sp.kind === LILY || (sp.kind === GRASS && nw > 0.1 && d < 0.04))) this.homes.push(idx);
         if (sp.g > 0.6 && sp.kind === FLOWER) this.flowersAlive.push(idx);
-        if (Math.abs(sp.g - before) < 1e-4 && sp.g === 0) return;
+        if (sp.g <= 0) return;
         const surf = sp.kind === LILY ? z + d * 0.9 + 0.06 : sp.kind === PEBBLE ? z - 0.04 : z - 0.02;
         this.e.set(sp.kind === LILY ? 0 : (sp.h - 0.5) * 0.2, sp.rot, 0); this.q.setFromEuler(this.e);
         this.p.set(this.wx(sp.y), surf, this.wz(sp.x));
-        const k01 = Math.max(0, sp.g);
-        this.sc.setScalar(sp.s * k01 * SIZE[sp.kind] * (sp.kind === PEBBLE ? 1 + sp.h : 1));
+        this.sc.setScalar(sp.s * sp.g * SIZE[sp.kind] * (sp.kind === PEBBLE ? 1 + sp.h : 1));
         this.m.compose(this.p, this.q, this.sc);
-        this.meshes[sp.kind].setMatrixAt(sp.slot, this.m);
-        if (sp.kind === LILY) {
-          if (!sp.lotus) this.m.makeScale(0, 0, 0);
-          this.lotus.setMatrixAt(sp.slot, this.m);
-        }
+        this.plant(sp.kind, sp);
+        if (sp.lotus) this.plant(LOTUS, sp);
       });
-      for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
-      this.lotus.instanceMatrix.needsUpdate = true;
+      for (const m of this.meshes) this.seal(m);
     }
     this.updateFrogs(s, water, heightAt, dt, time);
     this.updateFlies(heightAt, time);
@@ -202,4 +215,4 @@ export class Riverbank {
     this.flyMesh.instanceMatrix.needsUpdate = true;
   }
 }
-const Y = new THREE.Vector3(0, 1, 0);
+const Y = new THREE.Vector3(0, 1, 0), NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);

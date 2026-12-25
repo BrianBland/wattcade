@@ -1,6 +1,6 @@
 // Watershed valley heightfield. Grid x = across the valley, y = downstream (y = 0 is the spring, high y is the sea).
 // Units: 1 cell = 1 unit horizontally, heights in the same units. Sea level is 0.
-import { valueNoise } from '../../../core/noise';
+import { cellNoise } from '../../../core/noise';
 import { clamp01, ease as smooth } from '../../../core/feel';
 
 export const NX = 96;
@@ -31,10 +31,15 @@ export function hash2(ix: number, iy: number, seed: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+function noise2(x: number, y: number, seed: number): number {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  return cellNoise(x - xi, y - yi, hash2(xi, yi, seed), hash2(xi + 1, yi, seed), hash2(xi, yi + 1, seed), hash2(xi + 1, yi + 1, seed));
+}
+
 /** Fractal value noise in about [-1, 1]. */
 export function fbm(x: number, y: number, seed: number, octaves = 4): number {
   let s = 0, amp = 0.5, f = 1, norm = 0;
-  for (let o = 0; o < octaves; o++) { s += amp * (valueNoise(hash2, x * f, y * f, seed + o * 101) * 2 - 1); norm += amp; amp *= 0.5; f *= 2; }
+  for (let o = 0; o < octaves; o++) { s += amp * (noise2(x * f, y * f, seed + o * 101) * 2 - 1); norm += amp; amp *= 0.5; f *= 2; }
   return s / norm;
 }
 

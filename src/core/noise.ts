@@ -6,10 +6,9 @@ export function hash3(a: number, b = 0, c = 0): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Smooth 2D value noise in [0, 1) over a lattice `hash`. */
-export function valueNoise(hash: (x: number, y: number, seed: number) => number, x: number, y: number, seed = 0): number {
-  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+/** Smooth 2D value noise inside one lattice cell: (xf, yf) into it, between its corners' hashes (y grows from a, b to
+ *  c, d). Callers hash the corners themselves: passing the hash in as a function made every game's noise 3x slower. */
+export function cellNoise(xf: number, yf: number, a: number, b: number, c: number, d: number): number {
   const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = hash(xi, yi, seed), b = hash(xi + 1, yi, seed), c = hash(xi, yi + 1, seed), d = hash(xi + 1, yi + 1, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }

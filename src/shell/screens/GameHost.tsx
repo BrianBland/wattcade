@@ -18,6 +18,7 @@ import { GameIntro, IntroHelp } from '../game/GameIntro';
 import { endingStep, MAX_RECAP_S } from '../game/ending';
 import { adoptWarm, disposeWarm, takeWarmGame } from '../game/prewarm';
 import { rememberInsets } from '../game/gameInsets';
+import { StillFrames } from '../game/stillFrames';
 import { activeChrome, barOptional, loadPowerBar, savePowerBar, topRightTaken } from '../hud/barPref';
 import { achievementToast, toast } from '../components/Toasts';
 import { Coach, type CoachShow } from '../coach/coach';
@@ -141,7 +142,8 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     let raf = 0, disposed = false, ro: ResizeObserver | null = null, renderer: GameRenderer | null = null, warmHost: HTMLElement | null = null;
     const readInsets = (): Insets => readHudInsets(mount.current, probe.current);
     const remember = (i: Insets) => { const el = mount.current; if (el) rememberInsets(game.id, el.clientWidth, el.clientHeight, hasConnectedController(), i, noBarRef.current); return i; };
-    const hudLayout = () => { if (!disposed) renderer?.setInsets?.(remember(readInsets())); };
+    const still = new StillFrames(), detachStill = still.attach(window); // skips pictures that would repeat the last one
+    const hudLayout = () => { still.wake(); if (!disposed) renderer?.setInsets?.(remember(readInsets())); };
     window.addEventListener(HUD_LAYOUT_EVENT, hudLayout);
     const detachKeys = input.attachKeyboard(window);
     const detachPad = input.attachGamepad();
@@ -210,7 +212,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         }
         renderer.setInsets?.(remember(readInsets()));
         const el = mount.current!;
-        ro = new ResizeObserver(() => { if (!disposed) { renderer?.resize?.(el.clientWidth, el.clientHeight); renderer?.setInsets?.(readInsets()); } });
+        ro = new ResizeObserver(() => { still.wake(); if (!disposed) { renderer?.resize?.(el.clientWidth, el.clientHeight); renderer?.setInsets?.(readInsets()); } });
         ro.observe(el);
         if (probe.current) ro.observe(probe.current);
         // A game loaded ahead of time was readied then; readying it again only catches up with a size change (say the
@@ -242,7 +244,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         let queuedSim: { mod: GameModule; sha: string | null } | null = null;
         const host = live.isEnabled() ? new LiveHost(game, profile.id, liveRun?.layers ?? null, {
           swapRenderer: (mod, dropNow) => swapRenderer(mod, dropNow).catch(async (e) => { if (!renderer && !disposed) await swapRenderer(game); throw e; }),
-          applyTuning: (d) => { session.tuning?.applyDefaults(game.id, d ?? builtInTuning); },
+          applyTuning: (d) => { still.wake(); session.tuning?.applyDefaults(game.id, d ?? builtInTuning); },
           queueSim: (q) => { if (q && typeof session.sim.checkpoint !== 'function') return false; queuedSim = q; return true; },
         }) : null;
         setLiveHost(host);
@@ -250,7 +252,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
           const q = queuedSim; if (!q || !host || !session.swapSim) return;
           const state = session.sim.checkpoint?.();
           if (state === null || state === undefined) return;
-          queuedSim = null;
+          queuedSim = null; still.wake();
           const store = new LiveStore(profile.id), before = store.lastStartedSim(game.id) ?? null, data = session.ctx.load?.();
           if (data !== undefined) store.backup(game.id, { time: Date.now(), beforeSim: before, afterSim: q.sha, data });
           try { session.swapSim(q.mod, state); store.setStartedSim(game.id, q.sha); } catch (e) { toast(`Logic didn't start: ${e instanceof Error ? e.message : e}`); return; }
@@ -317,14 +319,15 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
             T.ending += dt;
             if (endingStep(T.ending, T.hold, p.has('a')).leave) { disposed = true; leave(cb.current.onQuit); return; }
           }
-          renderer?.render(session.sim.snapshot(), session.ctx.bike(), input.state(), session.loop?.frameFraction);
+          const bike = session.ctx.bike(), ride = pausedRef.current ? 'paused' : phaseRef.current === 'play' ? 'riding' : null;
+          if (renderer && still.due(now, renderer, ride, bike, input.state())) renderer.render(session.sim.snapshot(), bike, input.state(), session.loop?.frameFraction);
           raf = requestAnimationFrame(loop);
         };
         raf = requestAnimationFrame(loop);
       } catch (e) { if (!disposed) { setLoading(false); setError(e instanceof Error ? e.message : String(e)); } }
     })();
     return () => {
-      disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
+      disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachStill(); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
       renderer?.unmount(); rendererRef.current = null; releaseWake(); setLiveHost(null);
       music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(); music.current = null; duckAmbient('music', false);
     };

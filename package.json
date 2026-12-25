@@ -20,7 +20,7 @@
     "snap:watershed": "tsx scripts/watershed-snap.ts",
     "capture:cards": "tsx scripts/capture-cards.ts",
     "media:resolver": "tsx scripts/media-resolver/main.ts",
-    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks && scripts/share-cache.sh || true"
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",

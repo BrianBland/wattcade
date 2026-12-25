@@ -1,12 +1,10 @@
 """Tier 2 and tier 3 drawings for every weapon style, rarity fittings, and the held/projectile helpers that use them."""
-import os, sys, math
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+import math
 from arsenal import *
 
 def gen_axe(HU=15.5, size=1.0, double=False, butt=(3.5, 18.5), N=25):
     grid = [['.'] * N for _ in range(N)]
-    ox, oy = butt; ux, uy = 1 / math.sqrt(2), -1 / math.sqrt(2); vx, vy = ux * -1 * -1, -uy
+    ox, oy = butt; ux, uy = 1 / math.sqrt(2), -1 / math.sqrt(2)
     vx, vy = 1 / math.sqrt(2), 1 / math.sqrt(2)
     def uv(x, y):
         dx, dy = x + .5 - ox, y + .5 - oy
@@ -240,11 +238,11 @@ def tier_def(style, tier):
 
 def drawr(rows, e, rarity):
     """draw with element and rarity fittings (g/G/Y use the rarity ramp)."""
-    rk = RARITY[rarity][1]; key = dict(K); im = draw(rows, key, e); px = im.load()
+    rk = RARITY[rarity][1]; im = draw(rows, K, e); px = im.load()
     for y, r in enumerate(rows):
         for x, ch in enumerate(r):
             if ch in 'gGY':
-                h = rk['gGY'.index(ch)]; px[x, y] = tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
+                px[x, y] = hx(rk['gGY'.index(ch)])
     return im
 
 def held_t(style, e, tier=0, rarity=2):
@@ -274,16 +272,8 @@ def muzzle_t(style, tier):
 def proj_t(style, e, tier=0, rarity=2):
     if style in THROWN:
         h0 = drawr(tier_def(style, tier)['rows'], e, rarity)
-        if style in ('star',): F = [h0, h0.transpose(Image.ROTATE_90)]
+        if style == 'star': F = [h0, h0.transpose(Image.ROTATE_90)]
         elif style == 'axe': F = [h0, h0.transpose(Image.ROTATE_270), h0.transpose(Image.ROTATE_180), h0.transpose(Image.ROTATE_90)]
         else: F = [h0]
         return [selout(pad(f)) for f in F]
     return proj(style, e)
-
-if __name__ == '__main__':
-    S = 4; cw = 34
-    out = Image.new('RGBA', (3 * cw * S, 10 * 34 * S), C(3))
-    for j, st in enumerate(WEAPONS):
-        for t in range(3):
-            im, _ = held_t(st, 'fire', t, [0, 2, 5][t]); out.alpha_composite(im.resize((im.width * S, im.height * S), Image.NEAREST), (t * cw * S + 4, j * 34 * S + 4))
-    out.save('/tmp/claude-0/px/r15/tiers.png')

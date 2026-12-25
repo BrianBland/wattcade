@@ -1,4 +1,4 @@
-"""Purgatour master palette (32 colours) and drawing helpers for the hand-built slice.
+"""Purgatour master palette (32 colours) and drawing helpers.
 
 Rules
 - Every pixel comes from PAL. No gradients, no noise fields: shading is flat tones plus deliberate clusters.
@@ -7,7 +7,7 @@ Rules
   props mid to light, characters brightest and outlined.
 - Environment art is not outlined; props get a dark selective outline on their lower/right sides only; characters get full outlines.
 """
-from PIL import Image, ImageDraw
+from PIL import Image
 
 HEX = [
     # 0-11 neutral ramp: cool violet shadows -> warm light stone
@@ -23,24 +23,26 @@ HEX = [
     # 30-31 moss
     '#2e4a26', '#5e8a3a',
 ]
-PAL = [tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (255,) for h in HEX]
+def hx(s): return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
+PAL = [hx(h) for h in HEX]
 CLEAR = (0, 0, 0, 0)
 
 def C(i): return PAL[i]
 
-def art(rows, key, img=None, at=(0, 0)):
-    """draw ASCII art. key maps chars to palette indices; '.' and ' ' are transparent."""
-    h = len(rows); w = max(len(r) for r in rows)
-    if img is None: img = Image.new('RGBA', (w, h))
-    px = img.load(); ox, oy = at
+def grid(rows, key, w=0, h=0, at=(0, 0), img=None):
+    """draw ASCII art. key maps chars to RGBA; '.' and ' ' are transparent."""
+    im = img or Image.new('RGBA', (w or max(map(len, rows)), h or len(rows))); px = im.load(); ox, oy = at
     for y, r in enumerate(rows):
         for x, ch in enumerate(r):
-            if ch in '. ': continue
-            X, Y = x + ox, y + oy
-            if 0 <= X < img.width and 0 <= Y < img.height: px[X, Y] = C(key[ch])
-    return img
+            X, Y = ox + x, oy + y
+            if ch not in '. ' and 0 <= X < im.width and 0 <= Y < im.height: px[X, Y] = key[ch]
+    return im
 
-def selout(img, col=0, sides='br'):
+def art(rows, key, img=None, at=(0, 0)):
+    """the same with palette indices, looked up now (zones swap the ramp)"""
+    return grid(rows, {ch: C(i) for ch, i in key.items()}, img=img, at=at)
+
+def selout(img):
     """selective outline: dark outline on the shadow sides only (bottom, right), plus a lighter-dark one elsewhere."""
     W, Hh = img.size; src = img.load(); o = img.copy(); po = o.load()
     for y in range(Hh):
@@ -49,8 +51,8 @@ def selout(img, col=0, sides='br'):
             for dx, dy, side in ((-1, 0, 'r'), (1, 0, 'l'), (0, -1, 'b'), (0, 1, 't')):
                 xx, yy = x + dx, y + dy
                 if 0 <= xx < W and 0 <= yy < Hh and src[xx, yy][3]:
-                    po[x, y] = C(col) if side in sides else C(min(col + 2, 3)); break
+                    po[x, y] = C(0) if side in 'br' else C(2); break
     return o
 
-def pad(img, l=1, t=1, r=1, b=1):
-    o = Image.new('RGBA', (img.width + l + r, img.height + t + b)); o.alpha_composite(img, (l, t)); return o
+def pad(img):
+    o = Image.new('RGBA', (img.width + 2, img.height + 2)); o.alpha_composite(img, (1, 1)); return o

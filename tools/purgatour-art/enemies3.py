@@ -1,6 +1,3 @@
-import os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 from kit2 import *
 
 TROLL = R('#262b38', '#434b5e', '#677288', '#95a0b4')
@@ -75,12 +72,3 @@ def directeur(fr=0, atk=False):
         cv.poly([(22, 20 + b), (28, 18 + b), (29, 23 + b), (23, 23 + b)], [C(9), C(10), C(11), C(11)], 1)  # megaphone at the hip
     cv.rod(11, 17 + b, 9, 23 + b, COAT, 3); cv.set(9, 24 + b, SKIN[1])
     return cv.done()
-
-if __name__ == '__main__':
-    from PIL import Image
-    ims = [wrench_troll(0), wrench_troll(1), wrench_troll(0, True), flash(wrench_troll(0))]
-    ims2 = [directeur(0), directeur(1), directeur(0, True), flash(directeur(0))]
-    o = Image.new('RGBA', (4 * 50 + 2, 50 + 36), C(3))
-    for i, im in enumerate(ims): o.alpha_composite(im, (2 + i * 50, 2))
-    for i, im in enumerate(ims2): o.alpha_composite(im, (2 + i * 50, 52))
-    o.resize((o.width * 5, o.height * 5), Image.NEAREST).save('/tmp/claude-0/px/r20/en3.png')

@@ -1,5 +1,6 @@
 // Zone atmosphere for the 32 px renderer: Crypt ground fog, falling grit, rising Deep embers, and refracting crystals.
 // All of it is pixel-stepped (dithered alpha, 1 px motes) so it matches the art; positions come from time and hashes only.
+import { shade } from '../../../core/color';
 export const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 export const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
@@ -121,15 +122,10 @@ function numberSprite(text: string, color: string, s: number): HTMLCanvasElement
     const x = Math.floor((px - 1) / s), y = Math.floor((py - 1) / s); if (px < 1 || py < 1 || x >= gw || y >= 5) return false;
     const ch = text[Math.floor(x / 4)], gl = ch && DIG[ch]; return !!gl && x % 4 < 3 && gl[y][x % 4] === '1'; };
   for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
-    if (on(px, py)) { g.fillStyle = py - 1 < s ? '#ffffff' : py - 1 >= 4 * s ? shadeHex(color, 0.7) : color; g.fillRect(px, py, 1, 1); }
+    if (on(px, py)) { g.fillStyle = py - 1 < s ? '#ffffff' : py - 1 >= 4 * s ? shade(color, 0.7) : color; g.fillRect(px, py, 1, 1); }
     else if (on(px - 1, py) || on(px + 1, py) || on(px, py - 1) || on(px, py + 1)) { g.fillStyle = '#100d1c'; g.fillRect(px, py, 1, 1); }
   }
   if (numCache.size > 400) numCache.clear(); numCache.set(key, c); return c;
-}
-function shadeHex(hex: string, k: number): string {
-  const m = /^#?([0-9a-f]{6})/i.exec(hex); if (!m) return hex; const n = parseInt(m[1], 16);
-  const f = (v: number) => Math.round(v * k).toString(16).padStart(2, '0');
-  return '#' + f(n >> 16) + f((n >> 8) & 255) + f(n & 255);
 }
 export const isNumberText = (t: string | undefined) => !!t && /^[+-]?\d{1,6}$/.test(t);
 /** Damage/coin numbers in world pixels: they hop up, hang, then fall back a little while fading; crits are double size and shake. */

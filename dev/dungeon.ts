@@ -1,3 +1,4 @@
+import { everyFrame } from './loop';
 import { fillText, strokeText, pixelFont } from '../src/games/dungeon/render/font';
 import { pixelPanel, pixelMeter } from '../src/games/dungeon/render/chrome';
 import { createGameSession, NullInput, testProfile } from '../src/core';
@@ -140,13 +141,4 @@ window.addEventListener('resize', () => {
   render();
 });
 select(view);
-if (!q.has('manual')) {
-  let last = performance.now();
-  const frame = (now: number) => {
-    const dt = Math.min(.1, (now - last) / 1000);
-    last = now;
-    advance(dt);
-    requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-}
+if (!q.has('manual')) everyFrame(advance);

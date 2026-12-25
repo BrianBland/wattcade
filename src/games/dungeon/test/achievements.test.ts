@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { SessionRecord } from '../../../contracts';
+import type { GameEvent, SessionRecord } from '../../../contracts';
+import { testRecord } from '../../../core/testProfile';
 import { achievements } from '../achievements';
 import { createGameSession, runHeadless, testProfile, NullInput, TuningRegistry } from '../../../core';
 import { module } from '../index';
 import type { DungeonSnapshot } from '../sim/types';
 
-const rec = (gameSummary: Record<string, number | string>, events: Array<{ type: string; data?: Record<string, number | string | boolean> }> = [], gameId = 'dungeon') =>
-  ({ id: 'r', profileId: 'p', gameId, startedAt: 0, durationS: 2400, samples: [], stats: {}, gameSummary, events: events.map((e) => ({ t: 0, data: {}, ...e })) }) as unknown as SessionRecord;
+const rec = (gameSummary: SessionRecord['gameSummary'], events: GameEvent[] = [], gameId = 'dungeon') =>
+  testRecord({ gameId, durationS: 2400, gameSummary, events: events.map((e) => ({ t: 0, data: {}, ...e })) });
 const byId = (id: string) => { const a = achievements.find((x) => x.id === id); if (!a) throw new Error(id); return a; };
 const feat = (id: string, r: SessionRecord) => !!byId(id).check?.({} as never, r, []);
 const count = (id: string, r: SessionRecord) => byId(id).count!.of(r, {} as never);

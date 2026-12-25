@@ -1,10 +1,8 @@
 """Drawing kit for the bigger characters: sphere-shaded ellipses, bevel-shaded polygons, lines, ASCII stamps, outline.
 Light from the top left. Every colour is a 4-step ramp (dark, mid, lit, highlight)."""
-import os, sys, math
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+import math
 from PIL import Image, ImageDraw
-from chars import outline, hx, OUT, flash
+from chars import outline, hx
 from pal import C
 
 def R(*h): return [hx(x) if isinstance(x, str) else x for x in h]
@@ -18,11 +16,11 @@ class Cv:
         x, y = int(round(x)), int(round(y))
         if 0 <= x < s.w and 0 <= y < s.h: s.px[x, y] = c
     def get(s, x, y): return s.px[x, y] if 0 <= x < s.w and 0 <= y < s.h else (0, 0, 0, 0)
-    def ell(s, cx, cy, rx, ry, ramp, spec=True, clip=None):
+    def ell(s, cx, cy, rx, ry, ramp, spec=True):
         for y in range(int(cy - ry - 1), int(cy + ry + 2)):
             for x in range(int(cx - rx - 1), int(cx + rx + 2)):
                 nx, ny = (x + .5 - cx) / rx, (y + .5 - cy) / ry; d = nx * nx + ny * ny
-                if d > 1 or (clip and not clip(x, y)): continue
+                if d > 1: continue
                 nz = math.sqrt(max(0, 1 - d)); l = -.55 * nx - .65 * ny + .52 * nz
                 k = 0 if l < .05 else 1 if l < .42 else 2 if l < .78 else (3 if spec else 2)
                 s.set(x, y, ramp[k])
@@ -53,8 +51,4 @@ class Cv:
                 o = k - (w - 1) / 2
                 c = ramp[2] if k == 0 else ramp[0] if k == w - 1 else ramp[1]
                 s.set(x0 + (x1 - x0) * t + px_ * o, y0 + (y1 - y0) * t + py_ * o, c)
-    def stamp(s, rows, key, at):
-        for y, r in enumerate(rows):
-            for x, ch in enumerate(r):
-                if ch not in '. ': s.set(at[0] + x, at[1] + y, key[ch])
     def done(s): return outline(s.im)

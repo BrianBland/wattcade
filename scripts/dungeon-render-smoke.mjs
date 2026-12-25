@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { chromium } from 'playwright-core';
+import { launch } from './browser.ts';
 const base = process.env.DUNGEON_BASE ?? 'http://127.0.0.1:5173',
   out = '/tmp/dungeon-smoke';
 await mkdir(out, {
   recursive: true
 });
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
-  args: ['--no-sandbox']
-});
+const browser = await launch();
 async function worldScale(page) {
   return page.evaluate(async () => {
     // Chromium can acknowledge/coalesce touch moves before delivering their pointer events to the page.

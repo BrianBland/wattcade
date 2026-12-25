@@ -2,7 +2,7 @@
 Stone colours come from the zone ramp (call zones.use first); glowing pieces are drawn again over the lighting."""
 import math, random
 from PIL import Image
-from pal import C
+from pal import C, hx
 import motifs, zones
 
 SQ = 0.72
@@ -74,7 +74,6 @@ def mosaic(R=28):
     return im
 
 LAVA = ['#5a1206', '#9a2a0a', '#d24a16', '#ff8a2a', '#ffc04a']
-def _hx(s): return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
 def fissure(seed=3, W=84, H=30):
     """Deep: a glowing crack in the rock, branching, hot at its core (emissive)."""
     im = _img(W, H); px = im.load(); rnd = random.Random(seed)
@@ -83,7 +82,7 @@ def fissure(seed=3, W=84, H=30):
             for k in range(-w, w + 1):
                 if 0 <= x < W and 0 <= y + k < H:
                     core = abs(k) < max(1, w - 1)
-                    px[x, y + k] = _hx(LAVA[4] if core and w > 1 and abs(k) == 0 else LAVA[3] if core else LAVA[1])
+                    px[x, y + k] = hx(LAVA[4] if core and w > 1 and abs(k) == 0 else LAVA[3] if core else LAVA[1])
             for k in (-w - 1, w + 1):
                 if 0 <= x < W and 0 <= y + k < H and px[x, y + k][3] == 0: px[x, y + k] = C(1)
             x += dx; y += rnd.choice((-1, 0, 0, 1)); y = max(3, min(H - 4, y))
@@ -94,7 +93,7 @@ def fissure(seed=3, W=84, H=30):
 def rune(R=20):
     """Deep: a chainring seal cut into the floor, glowing violet (emissive)."""
     W, H = R * 2 + 5, int(R * 2 * SQ) + 5; im = _img(W, H); px = im.load(); cx, cy = W // 2, H // 2
-    VI = [_hx('#3a1a6a'), _hx('#7a3ad0'), _hx('#c77dff'), _hx('#f0d8ff')]
+    VI = [hx('#3a1a6a'), hx('#7a3ad0'), hx('#c77dff'), hx('#f0d8ff')]
     for y in range(H):
         for x in range(W):
             dx, dy = x - cx, (y - cy) / SQ; d = math.hypot(dx, dy); a = math.atan2(dy, dx)

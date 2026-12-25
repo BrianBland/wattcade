@@ -14,14 +14,13 @@ function facingFor(angle: number): { f: Facing; flip: boolean } {
 }
 /** Where the weapon hand is, relative to the hero's foot point, per facing (from the hero sheet). */
 const HAND32: Record<Facing, { x: number; y: number }> = { d: { x: 5, y: -9 }, r: { x: 0, y: -9 }, u: { x: -5, y: -9 } };
-const OUTFITS = new Set(['vanguard', 'ranger', 'skirmisher', 'arcanist']);
 
 function blit(g: CanvasRenderingContext2D, c: HTMLCanvasElement, x: number, y: number, flip = false) {
   g.drawImage(flip ? mirrored(c) : c, Math.round(x), Math.round(y));
 }
 export function weaponArt(w: WeaponLook): { c: HTMLCanvasElement; gx: number; gy: number } | null {
   const key = `${w.base}.${Math.max(0, Math.min(2, w.variant ?? 0))}.${w.element ?? 'normal'}.${w.rarity ?? 0}`;
-  const c = cut('arsenal', key), gp = ATLAS.arsenal.grip[key];
+  const c = cut('arsenal', key), gp = ATLAS.arsenal.grip[`${w.base}.${Math.max(0, Math.min(2, w.variant ?? 0))}`];
   return c && gp ? { c, gx: gp[0], gy: gp[1] } : null;
 }
 /** The held weapon, gripped at its handle by the hand and rotated to the aim (kept upright when aiming left). */
@@ -37,7 +36,7 @@ export interface HeroLook { angle: number; moving: boolean; t: number; stance: s
   kit?: string | null; ovs?: readonly string[] }
 const UNDER = new Set(['discs.d', 'discs.r', 'musette.r']);
 export function drawHero32(g: CanvasRenderingContext2D, x: number, foot: number, h: HeroLook) {
-  const { f, flip } = facingFor(h.angle), outfit = OUTFITS.has(h.stance) ? h.stance : 'scout';
+  const { f, flip } = facingFor(h.angle), outfit = h.stance;
   const base = `hero.${outfit}.${f}`, kitName = h.kit ? `hero.${outfit}.${h.kit}.${f}` : '', name = kitName && anim(kitName) ? kitName : base;
   const fr = h.moving ? Math.floor(h.t * 9) % 4 : 0, c = charFrame(name, fr), m = anim(name);
   if (!c || !m) return;
@@ -97,8 +96,8 @@ export function drawShot32(g: CanvasRenderingContext2D, b: BulletView, TS: numbe
     const m = anim('ebullet'), c = charFrame('ebullet', Math.floor(b.age * 10)); if (!c || !m) return false;
     g.drawImage(c, Math.round(x - c.width / 2), Math.round(y - c.height / 2)); return true;
   }
-  const el = EL_BY_COLOR.get(b.color.toLowerCase()) ?? 'normal', key = `${b.style}.${Math.max(0, Math.min(2, b.variant ?? 0))}.${el}`;
-  const n = ATLAS.arsenal.proj[key]; if (!n) return false;
+  const el = EL_BY_COLOR.get(b.color.toLowerCase()) ?? 'normal', tk = `${b.style}.${Math.max(0, Math.min(2, b.variant ?? 0))}`, key = `${tk}.${el}`;
+  const n = ATLAS.arsenal.proj[tk]; if (!n) return false;
   const c = cut('arsenal', `p:${key}:${Math.floor(b.age * 14) % n}`); if (!c) return false;
   const r = rotated(c, b.angle, c.width >> 1, c.height >> 1);
   g.drawImage(r.c, Math.round(x - r.ox), Math.round(y - r.oy)); return true;
@@ -154,8 +153,7 @@ export function wicks(zone: ZoneId, name: string): Array<[number, number]> {
 /** Where the held weapon's barrel tip is in world px (hero foot point, aim angle), from the arsenal muzzle and grip data. */
 export function muzzleTip(x: number, foot: number, angle: number, w: WeaponLook): { x: number; y: number } {
   const { f, flip } = facingFor(angle), hand = HAND32[f], hx = x + (flip ? -hand.x : hand.x), hy = foot + hand.y;
-  const key = `${w.base}.${Math.max(0, Math.min(2, w.variant ?? 0))}.${w.element ?? 'normal'}.${w.rarity ?? 0}`;
-  const gp = ATLAS.arsenal.grip[key], mz = ATLAS.arsenal.muzzle[w.base]?.[Math.max(0, Math.min(2, w.variant ?? 0))];
+  const tier = Math.max(0, Math.min(2, w.variant ?? 0)), gp = ATLAS.arsenal.grip[`${w.base}.${tier}`], mz = ATLAS.arsenal.muzzle[w.base]?.[tier];
   if (!gp || !mz) return { x: hx + Math.cos(angle) * 14, y: hy + Math.sin(angle) * 14 };
   const dx = mz[0] - gp[0], dy = (Math.cos(angle) < 0 ? -1 : 1) * (mz[1] - gp[1]), c = Math.cos(angle), s = Math.sin(angle);
   return { x: hx + dx * c - dy * s, y: hy + dx * s + dy * c };

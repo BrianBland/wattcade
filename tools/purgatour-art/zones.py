@@ -1,14 +1,14 @@
-"""Purgatour zones in the round-14 style: Crypt, Catacombs, Deep. Same wall/floor system as the Keep,
+"""Purgatour zones: Crypt, Catacombs, Deep. Same wall/floor system as the Keep,
 their own stone ramp (the 12 neutrals are swapped per zone), floor construction, wall face, door, hazard and props."""
-import os, sys, math, random
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+import math, random
 import pal
+from pal import C, art, grid, hx, selout, pad
 from PIL import Image, ImageDraw
-import keep
+from keep import slab, h, FLAME
 import motifs
 
-def hexc(s): return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
+T = 32; FH = 48
+hexc = hx
 
 RAMPS = {
     'keep': None,
@@ -20,7 +20,7 @@ SAVED = list(pal.PAL)
 def use(zone):
     pal.PAL[:] = SAVED
     if RAMPS.get(zone):
-        for i, hx in enumerate(RAMPS[zone]): pal.PAL[i] = hexc(hx)
+        for i, c in enumerate(RAMPS[zone]): pal.PAL[i] = hx(c)
 
 def big(w, hg): return Image.new('RGBA', (w + 64, hg + 64))
 def crop_in(im, w, hg): return im.crop((32, 32, 32 + w, 32 + hg))
@@ -48,6 +48,8 @@ def floor_crypt(w, hg, seed=3):
     return crop_in(im, w, hg)
 
 PEB = [['h', 'd'], ['.h.', 'hfd', '.d.'], ['hd']]
+def floor_catacombs(w, hg, seed=4):
+    """packed earth with scattered pebbles."""
     im = Image.new('RGBA', (w, hg), C(3)); px = im.load(); rnd = random.Random(seed)
     for _ in range(w * hg // 220):   # earth texture: placed dark/light clusters, not noise
         x, y = rnd.randrange(w - 3), rnd.randrange(hg - 3); p = rnd.choice(PEB)
@@ -158,7 +160,7 @@ def wall_crypt(width, niches=()):
                     lx, ly = x - bx, y - y0
                     if ly == 11 or lx == 0: px[x, y] = C(3); continue
                     px[x, y] = C(hi if (ly == 0 or lx == 1) else lo if (ly == 10 or lx == 23) else f)
-    for i, (cx, what) in enumerate(niches):
+    for (cx, what) in niches:
         x0, y0 = cx - 7, 13
         for y in range(y0, y0 + 20):
             for x in range(x0, x0 + 14):
@@ -168,7 +170,7 @@ def wall_crypt(width, niches=()):
                 px[x, y] = C(9 if (not inside and lx < 7) else 5 if not inside else (0 if ly < 12 else 1))
         for x in range(x0 - 1, x0 + 15): px[x, y0 + 20] = C(8); px[x, y0 + 21] = C(5)   # sill
         if what == 'skull':
-            art(['.aaaa.', 'abbbba', 'b00b00'[:6], 'bb0bbb'[:6], '.bcbc.', '..bb..'], {'a': 11, 'b': 10, '0': 1, 'c': 8}, im, (cx - 3, y0 + 13))
+            art(['.aaaa.', 'abbbba', 'b00b00', 'bb0bbb', '.bcbc.', '..bb..'], {'a': 11, 'b': 10, '0': 1, 'c': 8}, im, (cx - 3, y0 + 13))
         elif what == 'helmet':
             motifs.helmet_small(im, cx - 3, y0 + 15)
         elif what == 'urn':
@@ -209,6 +211,7 @@ def wall_catacombs(width, wheels=()):
         for x in range(width): px[x, y] = C(2 if y < 41 else 3)
     return im
 
+def wall_deep(width):
     """raw cave rock: jagged strata, each band lit along its top edge, with cracks and crystal seams."""
     im = Image.new('RGBA', (width, FH)); px = im.load(); rnd = random.Random(41)
     bounds = []
@@ -375,11 +378,13 @@ def sarcophagus(bike=False):
 def urn(): return ramp_img(['..yYy..', '.zyyyz.', '..yyy..', '.yYyyz.', 'yYyyyzz', 'yYyyyzz', '.yyyzz.', '..zzz..', '.zzzzz.'], {'y': 23, 'Y': 25, 'z': 22})
 def brazier():
     """a stone bowl on a short plinth; its ghostfire is emissive and drawn by the page."""
-    return ramp_img(['aaaaaaaaaaa', 'b98888887765', '.b8777776654.'[:12], '..b766655...'[:12], '....8765....', '....8765....', '...987654...', '..98877654..'],
+    return ramp_img(['aaaaaaaaaaa', 'b98888887765', '.b8777776654', '..b766655...', '....8765....', '....8765....', '...987654...', '..98877654..'],
                     {'a': 2, 'b': 9, '9': 9, '8': 8, '7': 7, '6': 6, '5': 5, '4': 4})
 def candles():
     return ramp_img(['.w.......', '.w...w...', 'wwW..w..w', 'wwW.wwW.w', 'wwW.wwWwW', 'wwW.wwWwW', 'ddddddddd'], {'w': 11, 'W': 9, 'd': 5})
-    rows = ['wwwwwwwww', 'w.v..v.v.', 'wv.v.v.v.', 'w..vvv...', 'wvvv.v...', 'w.v..v...', 'wv..v....', 'w.v......', 'w........'][:8]
+def cobweb():
+    rows = ['wwwwwwwww', 'w.v..v.v.', 'wv.v.v.v.', 'w..vvv...', 'wvvv.v...', 'w.v..v...', 'wv..v....', 'w.v......']
+    return art(rows, {'w': 9, 'v': 8})
 def bones_decal():
     return art(['..b......', '.bBb..cc.', '..b.bbbBc', '....b..c.', 'cc.......', 'cBbbbc...'], {'b': 10, 'B': 11, 'c': 8})
 def skull_pile():
@@ -414,10 +419,10 @@ def stalagmite(seed=0):
             px[x, y] = C(c)
     return selout(pad(im))
 
-def crystal(seed=0):
-    """violet crystal cluster: emissive faces; returned as (sprite, list of glow pixels relative)."""
+def crystal():
+    """violet crystal cluster: emissive faces."""
     V = [hexc('#2a1048'), hexc('#5a2a9a'), hexc('#9a5ae0'), hexc('#d6a8ff'), hexc('#f6eaff')]
-    w, hg = 16, 20; im = Image.new('RGBA', (w, hg)); px = im.load(); rnd = random.Random(seed)
+    w, hg = 16, 20; im = Image.new('RGBA', (w, hg)); px = im.load()
     shards = [(8, 0, 3.2, 20), (4, 7, 2.6, 13), (12, 5, 2.6, 15), (1, 12, 2, 8), (14, 12, 2, 8)]
     for (cx, top, hw, ln) in shards:
         for y in range(top, top + ln):
@@ -436,11 +441,7 @@ def mushrooms():
     T_ = [hexc('#0e3a3a'), hexc('#1f8a7a'), hexc('#5ae0c8'), hexc('#c8fff0')]
     rows = ['.......aaa..', '..aa..abcca.', '.abca.bbbcc.', '.bbbb...s...', '...s....s...', '...s....s...', '..sss..sss..']
     key = {'a': T_[2], 'b': T_[1], 'c': T_[3], 's': C(9)}
-    im = Image.new('RGBA', (12, 7)); px = im.load()
-    for y, r in enumerate(rows):
-        for x, ch in enumerate(r):
-            if ch != '.': px[x, y] = key[ch]
-    return selout(pad(im))
+    return selout(pad(grid(rows, key)))
 
 def wheel_relic():
     """bike touch: a rusted wheel half sunk in the rock"""
@@ -471,7 +472,7 @@ def crystal_big(seed=0, s=1.0):
     """large violet cluster made of flat-faceted prisms: left face (lit), front face, right face (shade), bright tip edges.
     Each face is one flat colour so the page can refract a different slice of the scene through every facet."""
     V = [hexc(h) for h in CRY]
-    w, hg = round(30 * s), round(38 * s); im = Image.new('RGBA', (w, hg)); px = im.load(); rnd = random.Random(seed)
+    w, hg = round(30 * s), round(38 * s); im = Image.new('RGBA', (w, hg)); px = im.load()
     # (base x, base y, half width, height, lean) drawn back to front
     shards = [(9, 34, 3.5, 22, -.22), (21, 35, 3.5, 20, .25), (15, 37, 5.0, 34, .02), (5, 37, 2.5, 11, -.35), (25, 37, 2.6, 13, .4)]
     shards = [(round(bx * s), min(hg - 1, round(by * s)), hw * s, round(ht * s), ln) for (bx, by, hw, ht, ln) in shards]

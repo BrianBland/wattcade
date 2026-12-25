@@ -1,12 +1,9 @@
-"""Round 17: characters repainted to the room standard. Hand-authored ASCII, master palette plus a small character ramp,
+"""Characters. Hand-authored ASCII, master palette plus a small character ramp,
 light from the top left, full dark outline (characters are the only things fully outlined), one rim of light on the lit side."""
-import os, sys, math
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-from pal import C, HEX
+import math
+from pal import C, hx
 from PIL import Image
 
-def hx(s): return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
 OUT = hx('#0b0910')
 KEY = {
     # team kit blue
@@ -21,15 +18,6 @@ KEY = {
     # bib shorts / shoes
     'K': C(5), 'k': C(3), 'G': C(6), 'n': C(1), 'N': C(6), 'e': C(0), 'E': C(11),
 }
-
-def grid(rows, key=KEY, w=32, h=32, at=(0, 0), img=None):
-    im = img or Image.new('RGBA', (w, h)); px = im.load(); ox, oy = at
-    for y, r in enumerate(rows):
-        for x, ch in enumerate(r):
-            if ch in '. ': continue
-            X, Y = ox + x, oy + y
-            if 0 <= X < im.width and 0 <= Y < im.height: px[X, Y] = key[ch]
-    return im
 
 def outline(im, col=OUT):
     px = im.load(); o = im.copy(); po = o.load()
@@ -67,27 +55,7 @@ F_BODY = [  # arms are drawn separately so they can swing
 ]
 F_ARM_L = ["jJ", "jJ", "Ss", "Ss", "sd"]
 F_ARM_R = ["jq", "jq", "sd", "sd", "dd"]
-F_LEG = {   # four walk frames; each is (left leg rows, right leg rows, left lift, right lift)
-    'stand': ["kKK", "kKk", "SSs", "Ssd", "WWv", "NNn", "nnn"],
-}
-def leg(lift):
-    rows = ["GKK", "KKk", "SSs", "Ssd", "WWv", "NNn", "nnn"]
-    return rows[:7 - lift] if lift else rows
-
-def hero_front(fr=0):
-    im = Image.new('RGBA', (32, 32)); bob = 1 if fr in (1, 3) else 0
-    ll = 1 if fr == 1 else 0; rl = 1 if fr == 3 else 0
-    grid(leg(ll), at=(11, 22 + 0), img=im) if False else None
-    for i, r in enumerate(leg(0)):   # legs (front): lifted leg is shorter at the bottom (foot raised)
-        if not (ll and i == 6): grid([r], at=(12, 22 + i - (ll if i >= 5 else 0)), img=im)
-        if not (rl and i == 6): grid([r], at=(17, 22 + i - (rl if i >= 5 else 0)), img=im)
-    up = Image.new('RGBA', (32, 32))
-    grid(F_BODY, at=(8, 15), img=up)
-    sw = [0, 1, 0, -1][fr]
-    grid(F_ARM_L, at=(10, 16 + max(0, sw)), img=up); grid(F_ARM_R, at=(20, 16 + max(0, -sw)), img=up)
-    grid(F_HEAD, at=(8, 3), img=up)
-    im.alpha_composite(up, (0, -bob))
-    return outline(im)
+LEG = ["GKK", "KKk", "SSs", "Ssd", "WWv", "NNn", "nnn"]
 
 # ---------------------------------------------------------------- hero, side (facing right)
 R_HEAD = [
@@ -121,18 +89,6 @@ R_LEGS = [   # stride frames, rows 22-28; the far leg is a step darker
     ["......GKKk......", ".....KK.kKk.....", ".....SSs..sd....", "....Ss.....sd...", "....WW.....Wv...", "...NNNn....nNn..", "...nnnn....nnn.."],
     ["......GKKk......", "......KKkk......", "......SSsd......", "......SSdd......", "......WWvv......", "......NNNnn.....", "......nnnnn....."],
 ]
-def hero_side(fr=0):
-    im = Image.new('RGBA', (32, 32)); bob = 1 if fr in (1, 3) else 0
-    grid(R_LEGS[fr], at=(7, 22), img=im)
-    up = Image.new('RGBA', (32, 32))
-    back = [0, 0, 0, 0]
-    grid(R_BODY, at=(7, 15), img=up)
-    sw = [-2, 0, 2, 0][fr]
-    arm = Image.new('RGBA', (32, 32)); grid(R_ARM, at=(14 + sw, 16), img=arm)
-    grid(R_HEAD, at=(7, 3), img=up); up.alpha_composite(arm)
-    im.alpha_composite(up, (0, -bob))
-    return outline(im)
-
 # ---------------------------------------------------------------- hero, back (facing up)
 U_HEAD = [
     ".....cCCCCc.....",
@@ -158,32 +114,8 @@ U_BODY = [
     "....jqJqJqjq....",
     "....kKKKKKkk....",
 ]
-def hero_back(fr=0):
-    im = Image.new('RGBA', (32, 32)); bob = 1 if fr in (1, 3) else 0
-    ll = 1 if fr == 1 else 0; rl = 1 if fr == 3 else 0
-    for i, r in enumerate(leg(0)):
-        if not (ll and i == 6): grid([r], at=(12, 22 + i - (ll if i >= 5 else 0)), img=im)
-        if not (rl and i == 6): grid([r], at=(17, 22 + i - (rl if i >= 5 else 0)), img=im)
-    up = Image.new('RGBA', (32, 32))
-    grid(U_BODY, at=(8, 15), img=up)
-    sw = [0, 1, 0, -1][fr]
-    grid(F_ARM_L, at=(10, 16 + max(0, -sw)), img=up); grid(F_ARM_R, at=(20, 16 + max(0, sw)), img=up)
-    grid(U_HEAD, at=(8, 3), img=up)
-    im.alpha_composite(up, (0, -bob))
-    return outline(im)
-
 def nudge(im, dx):
     o = Image.new('RGBA', im.size); o.alpha_composite(im, (dx, 0)); return o
-def hero(f, fr=0):
-    im = {'d': hero_front, 'r': hero_side, 'u': hero_back}[f](fr)
-    return nudge(im, 1) if f == 'r' else im   # side view: centre the mass on the sprite
-
-if __name__ == '__main__':
-    o = Image.new('RGBA', (4 * 34 + 2, 3 * 34 + 2), C(3))
-    for r, f in enumerate('dru'):
-        for fr in range(4): o.alpha_composite(hero(f, fr), (2 + fr * 34, 2 + r * 34))
-    o.resize((o.width * 6, o.height * 6), Image.NEAREST).save('/tmp/claude-0/px/r17/hero.png')
-
 # ================================================================ enemies
 from PIL import ImageDraw
 def shade_n(nx, ny, ramp):
@@ -251,11 +183,9 @@ def saddle_sore(fr=0):
     return outline(im)
 
 GEL = [hx('#163e14'), hx('#2a7a24'), hx('#4cb43a'), hx('#8ee862'), hx('#e2ffc4')]
-SL_DIM = [(9, 6.5), (10, 5.5), (9, 6.5), (8, 7.5)]
-def gel_slime(fr=0, atk=False):
-    """green gel: stepped shading, a darker core, a wet highlight, two eyes and a mouth"""
-    rx, ry = SL_DIM[fr % 4]
-    if atk: rx, ry = 10.5, 6
+def gel_slime():
+    """green gel, mouth open: the spit wind-up (the hop cycle is gel_hop)"""
+    rx, ry = 10.5, 6
     im = Image.new('RGBA', (32, 32)); px = im.load(); cy = 28.5 - ry
     for y in range(32):
         for x in range(32):
@@ -270,10 +200,8 @@ def gel_slime(fr=0, atk=False):
     ey = round(cy - 1)
     for ex in (13, 18):
         px[ex, ey] = C(0); px[ex, ey + 1] = C(0); px[ex + 1, ey] = C(0); px[ex + 1, ey + 1] = C(0); px[ex, ey] = C(11)
-    if atk:
-        for x in range(14, 19): px[x, ey + 3] = C(0)
-        px[15, ey + 4] = C(0); px[16, ey + 4] = C(0); px[17, ey + 4] = C(0); px[16, ey + 3] = C(21)
-    else: px[15, ey + 3] = C(0); px[16, ey + 3] = C(0)
+    for x in range(14, 19): px[x, ey + 3] = C(0)
+    px[15, ey + 4] = C(0); px[16, ey + 4] = C(0); px[17, ey + 4] = C(0); px[16, ey + 3] = C(21)
     px[round(16 + rx * .45), round(cy + ry * .4)] = GEL[3]
     return outline(im)
 
@@ -306,13 +234,12 @@ def puff(fr, tint=None):
                 px[x, y] = c
     if fr in (1, 2):
         for (sx, sy) in ((5, 10), (27, 12), (8, 27), (25, 26), (16, 6)):
-            k = fr * 2; x = round(16 + (sx - 16) * (.6 + .3 * fr)); y = round(18 + (sy - 18) * (.6 + .3 * fr))
+            x = round(16 + (sx - 16) * (.6 + .3 * fr)); y = round(18 + (sy - 18) * (.6 + .3 * fr))
             if 0 <= x < 32 and 0 <= y < 32: px[x, y] = C(25)
     return im
 
-def hero_down(fr, hero_fn=None):
+def hero_down(fr, hf):
     """the DNF: knocked flat, then dizzy spokes circle the head (hero_fn draws a geared stance instead of the base kit)"""
-    hf = hero_fn or hero
     if fr == 0: return flash(hf('d', 0))
     body = hf('r', 1).rotate(90, expand=False)
     im = Image.new('RGBA', (32, 32)); im.alpha_composite(body, (0, 6))
@@ -322,19 +249,7 @@ def hero_down(fr, hero_fn=None):
         if 0 <= x < 32 and 0 <= y < 32: p[x, y] = C(25)
     return im
 
-if __name__ == '__main__':
-    S = 34; rows = [[hero(f, fr) for fr in range(4)] for f in 'dru']
-    rows.append([coneling(i) for i in range(4)])
-    rows.append([saddle_sore(i) for i in range(3)] + [flash(saddle_sore(0))])
-    rows.append([gel_slime(i) for i in range(4)] + [gel_slime(0, True)])
-    rows.append([puff(i) for i in range(5)])
-    rows.append([hero_down(i) for i in range(3)] + [flash(coneling(0))])
-    o = Image.new('RGBA', (5 * S + 2, len(rows) * S + 2), C(3))
-    for r, row in enumerate(rows):
-        for c, im in enumerate(row): o.alpha_composite(im, (2 + c * S, 2 + r * S))
-    o.resize((o.width * 5, o.height * 5), Image.NEAREST).save('/tmp/claude-0/px/r17/sheet.png')
-
-# ================================================================ Gel Slime v2: a real hop cycle with squash, stretch, wobble and goo
+# ================================================================ Gel Slime: a hop cycle with squash, stretch, wobble and goo
 # frame: (rx, ry, height above ground, lean, extra) ; lean skews the top toward the direction of travel (right)
 HOP = [
     (9.5, 6.5, 0, 0, ''),          # 0 rest
@@ -399,9 +314,3 @@ def goo_trail(fr):
             d = ((x + .5 - 14) / 13) ** 2 + ((y + .5 - 4) / 3.4) ** 2
             if d < 1 and (fr == 0 or (x + y * 3 + fr) % (fr + 1) == 0): px[x, y] = GOO[1] if d < .4 and y < 4 else GOO[0]
     return im
-
-if __name__ == '__main__':
-    o = Image.new('RGBA', (10 * 42 + 2, 36), C(3))
-    for i in range(10):
-        im, hgt = gel_hop(i); o.alpha_composite(im, (2 + i * 42, 2))
-    o.resize((o.width * 5, o.height * 5), Image.NEAREST).save('/tmp/claude-0/px/r17/hop.png')

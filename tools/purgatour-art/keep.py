@@ -1,8 +1,9 @@
-import os, sys, random, math
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+"""Grey Keep: hand-built tiles, walls and props."""
+import random, math
+from PIL import ImageDraw
 from pal import *
 
+T = 32; FH = 48          # wall faces are 48 px tall and rise 16 px into the row above
 def h(*a):
     v = 2166136261
     for n in a: v = ((v ^ (n & 0xffffffff)) * 16777619) & 0xffffffff
@@ -75,6 +76,7 @@ def decal_broken():
     rows = ['....hhff....', '..hf1111dd..', '.hf100000d1.', 'hf10000000d.', 'f100000000d1', '.d1000000d1.', '..dd1100d1..', '....dddd1...']
     return art(rows, {'h': 5, 'f': 4, 'd': 3, '1': 1, '0': 0})
 
+# ------------------------------------------------------------------ walls
 def wall_strip(width):
     """the whole top wall face as one strip so bricks run across tile seams."""
     im = Image.new('RGBA', (width, FH)); px = im.load(); rnd = random.Random(11)
@@ -147,14 +149,8 @@ def door(state):
 # ------------------------------------------------------------------ props (hand built, palette only)
 def bands(n, tones):
     """split n columns into tone bands for a lit-from-the-left cylinder."""
-    out = []; k = len(tones)
-    edges = [0.0, .12, .3, .42, .62, .82, 1.0][:k + 1] if k == 6 else [i / k for i in range(k + 1)]
-    for x in range(n):
-        t = (x + .5) / n
-        for i in range(k):
-            if edges[i] <= t < edges[i + 1]: out.append(tones[i]); break
-        else: out.append(tones[-1])
-    return out
+    edges = [0.0, .12, .3, .42, .62, .82, 1.0]
+    return [next(t for t, end in zip(tones, edges[1:]) if (x + .5) / n < end) for x in range(n)]
 
 def barrel():
     w, hg = 20, 26; im = Image.new('RGBA', (w, hg)); px = im.load()

@@ -1,12 +1,9 @@
-"""Gear for the round-17 hero, drawn for the new body: overlays per facing (front d, side r, back u), in the master palette.
+"""Gear for the hero in chars.py: overlays per facing (front d, side r, back u), in the master palette.
 Stance outfits: Vanguard (red tabard, steel pauldrons), Ranger (green hood and short cape), Skirmisher (yellow scarf, leather harness),
-Arcanist (violet hood and robe, gold sash). Slots: helm, armour (mail / plate), boots, buckler, held weapon."""
-import os, sys, math
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+Arcanist (violet hood and robe, gold sash). Slots: helm, armour (mail / plate), boots, buckler."""
 from PIL import Image
 import chars as CH
-from chars import grid, outline, hx, KEY, leg, F_BODY, F_HEAD, F_ARM_L, F_ARM_R, R_HEAD, R_BODY, R_ARM, R_LEGS, U_HEAD, U_BODY
+from chars import grid, outline, hx, KEY, LEG, F_BODY, F_HEAD, F_ARM_L, F_ARM_R, R_HEAD, R_BODY, R_ARM, R_LEGS, U_HEAD, U_BODY
 from pal import C
 
 G = dict(KEY)
@@ -47,7 +44,6 @@ HEAD = {
  },
 }
 HEAD['hood_p'] = {f: [r.translate(str.maketrans('Ffo O', 'PpiI ')).replace('O', 'I') for r in rows] for f, rows in HEAD['hood_g'].items()}
-# the hood's own inner shadow covers the hair: draw the face again inside it (front only)
 
 # ------------------------------------------------------------------ body overlays (drawn at (8, 15) for d/u, (7, 15) for r)
 BODY = {
@@ -105,14 +101,14 @@ def boots_key(kind):
     if kind == 'greaves': k.update({'W': C(9), 'v': C(7), 'N': C(8), 'n': C(5), 'S': C(9), 's': C(7), 'd': C(6)})
     return k
 
-def hero_geared(f, fr=0, stance=None, helm=False, armour=None, boots=None, buckler=False, weapon=None):
+def hero_geared(f, fr=0, stance=None, helm=False, armour=None, boots=None, buckler=False):
     im = Image.new('RGBA', (32, 32)); bob = 1 if fr in (1, 3) else 0
     lk = boots_key(boots)
     up = Image.new('RGBA', (32, 32))
     hood = {'ranger': 'hood_g', 'arcanist': 'hood_p'}.get(stance)
     if f in 'du':
         ll = 1 if fr == 1 else 0; rl = 1 if fr == 3 else 0
-        for i, r in enumerate(leg(0)):
+        for i, r in enumerate(LEG):
             if not (ll and i == 6): grid([r], key=lk, at=(12, 22 + i - (ll if i >= 5 else 0)), img=im)
             if not (rl and i == 6): grid([r], key=lk, at=(17, 22 + i - (rl if i >= 5 else 0)), img=im)
         if stance == 'ranger' and f == 'u': grid(BODY['cape_g']['u'], key=G, at=(8, 15), img=up)
@@ -128,7 +124,6 @@ def hero_geared(f, fr=0, stance=None, helm=False, armour=None, boots=None, buckl
         if hood: grid(head[6:], key=G, at=(8, 9), img=up); grid(HEAD[hood][f], key=G, at=(8, 3), img=up)
         elif helm: grid(head[5:], key=G, at=(8, 8), img=up); grid(HEAD['helm'][f], key=G, at=(8, 3), img=up)
         else: grid(head, key=G, at=(8, 3), img=up)
-        if hood and f == 'd': grid(F_HEAD[6:12], key=G, at=(8, 9), img=up); grid(HEAD[hood]['d'][6:12], key=G, at=(8, 9), img=up)
         if buckler: grid(BUCKLER[f], key=G, at=(20 if f == 'd' else 5, 17), img=up)
     else:
         grid(R_LEGS[fr], key=lk, at=(7, 22), img=im)
@@ -146,31 +141,14 @@ def hero_geared(f, fr=0, stance=None, helm=False, armour=None, boots=None, buckl
         sw = [-2, 0, 2, 0][fr]
         arm = Image.new('RGBA', (32, 32)); grid(R_ARM, key=G, at=(14 + sw, 16), img=arm)
         if armour: armor(arm, armour, (0, 15, 32, 18))
-        if weapon is not None:   # held weapon in the near hand, grip on the hand
-            w, (gx, gy) = weapon
-            arm.alpha_composite(w, (max(0, 15 + sw - gx), max(0, 20 - gy)))
         up.alpha_composite(arm)
     im.alpha_composite(up, (0, -bob))
     im = outline(im)
     return CH.nudge(im, 1) if f == 'r' else im
 
 STANCES = {
-    'Scout (no gear)': dict(),
-    'Vanguard': dict(stance='vanguard', helm=True, armour='plate', boots='greaves', buckler=True, wpn='axe'),
-    'Ranger': dict(stance='ranger', armour='mail', boots='boots', wpn='arrow'),
-    'Skirmisher': dict(stance='skirmisher', boots='boots', buckler=True, wpn='knife'),
-    'Arcanist': dict(stance='arcanist', wpn='bolt'),
+    'Vanguard': dict(stance='vanguard', helm=True, armour='plate', boots='greaves', buckler=True),
+    'Ranger': dict(stance='ranger', armour='mail', boots='boots'),
+    'Skirmisher': dict(stance='skirmisher', boots='boots', buckler=True),
+    'Arcanist': dict(stance='arcanist'),
 }
-
-if __name__ == '__main__':
-    import arsenal as AR
-    S = 34; rows = []
-    for name, g in STANCES.items():
-        g = dict(g); wn = g.pop('wpn', None)
-        wp = AR.held(wn, 'fire') if wn else None
-        rows.append([hero_geared(f, 0, **g, weapon=wp if f == 'r' else None) for f in 'dru'] + [hero_geared('r', 1, **g, weapon=wp), hero_geared('r', 2, **g, weapon=wp)])
-    o = Image.new('RGBA', (5 * S + 2, len(rows) * S + 2), C(3))
-    for r, row in enumerate(rows):
-        for c, im in enumerate(row): o.alpha_composite(im, (2 + c * S, 2 + r * S))
-    o.resize((o.width * 5, o.height * 5), Image.NEAREST).save('/tmp/claude-0/px/r17/gear.png')
-    o.save('/tmp/claude-0/px/r17/gear1x.png')

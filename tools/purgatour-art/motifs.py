@@ -3,9 +3,7 @@ import math, random
 from PIL import Image, ImageDraw
 from pal import C, art, selout, pad
 
-def hx(s): return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
-
-def wheel(R=11, tire=(1, 3), rim=(8, 6), spoke=7, hub=(9, 5), n=16, crop_bottom=None):
+def wheel(R, tire, rim, spoke, hub, n):
     """a spoked wheel, lit top-left; tire, rim, spokes and hub from palette indices"""
     S = R * 2 + 1; im = Image.new('RGBA', (S, S)); px = im.load(); c = R
     for y in range(S):
@@ -20,7 +18,6 @@ def wheel(R=11, tire=(1, 3), rim=(8, 6), spoke=7, hub=(9, 5), n=16, crop_bottom=
         for t in range(3, R - 2):
             x, y = round(c + math.cos(a) * t), round(c + math.sin(a) * t)
             if not px[x, y][3]: px[x, y] = C(spoke)
-    if crop_bottom: im = im.crop((0, 0, S, S - crop_bottom))
     return im
 
 def wall_wheel():
@@ -31,19 +28,16 @@ def wall_wheel():
     return selout(pad(im))
 
 FONT = {'A': ['.#.', '#.#', '###', '#.#', '#.#'], 'L': ['#..', '#..', '#..', '#..', '###'], 'E': ['###', '#..', '##.', '#..', '###'],
-        'Z': ['###', '..#', '.#.', '#..', '###'], 'K': ['#.#', '##.', '#..', '##.', '#.#'], 'M': ['#.#', '###', '###', '#.#', '#.#'],
-        '0': ['###', '#.#', '#.#', '#.#', '###'], 'O': ['###', '#.#', '#.#', '#.#', '###'], '!': ['#', '#', '#', '.', '#']}
-def chalk(text, col=9, scale=1, seed=1):
+        'Z': ['###', '..#', '.#.', '#..', '###']}
+def chalk(text, col, seed):
     """chalked rider graffiti: letters 3x5, slightly uneven, with chalk gaps"""
-    rnd = random.Random(seed); w = sum(len(FONT[ch][0]) + 1 for ch in text) * scale + 2; im = Image.new('RGBA', (w, 7 * scale + 2)); px = im.load(); x0 = 1
-    for i, ch in enumerate(text):
+    rnd = random.Random(seed); im = Image.new('RGBA', (sum(len(FONT[ch][0]) + 1 for ch in text) + 2, 9)); px = im.load(); x0 = 1
+    for ch in text:
         g = FONT[ch]; dy = rnd.choice((0, 0, 1))
         for y, row in enumerate(g):
             for x, v in enumerate(row):
-                if v == '#' and rnd.random() > .05:
-                    for sy in range(scale):
-                        for sx in range(scale): px[x0 + x * scale + sx, 1 + dy + y * scale + sy] = C(col)
-        x0 += (len(g[0]) + 1) * scale
+                if v == '#' and rnd.random() > .05: px[x0 + x, 1 + dy + y] = C(col)
+        x0 += len(g[0]) + 1
     return im
 
 def borne(top=21):
@@ -65,7 +59,7 @@ def bike_relief(im, ox, oy, lo=6, hi=10):
 def helmet_small(im, ox, oy):
     art(['.rrRr.', 'rRrrrr', 'r0r0rr', 'kkkkkk'], {'r': 20, 'R': 21, '0': 2, 'k': 4}, im, (ox, oy))
 
-def bone_wheel(px, cx, cy, R=13, SK=None):
+def bone_wheel(px, cx, cy, R, SK):
     """Catacombs: an ossuary rosette, a wheel of bones around a skull hub"""
     for y in range(cy - R - 1, cy + R + 2):
         for x in range(cx - R - 1, cx + R + 2):
@@ -79,11 +73,10 @@ def bone_wheel(px, cx, cy, R=13, SK=None):
         for t in range(5, R - 2):
             x, y = round(cx + math.cos(a) * t), round(cy + math.sin(a) * t)
             px[x, y] = C(9 if t not in (5, R - 3) else 11)
-    if SK:
-        key = {'b': 10, 'B': 11, 'c': 9, '0': 1, 't': 3}
-        for r, row in enumerate(SK):
-            for c, ch in enumerate(row):
-                if ch != '.': px[cx - 3 + c, cy - 3 + r] = C(key[ch])
+    key = {'b': 10, 'B': 11, 'c': 9, '0': 1, 't': 3}
+    for r, row in enumerate(SK):
+        for c, ch in enumerate(row):
+            if ch != '.': px[cx - 3 + c, cy - 3 + r] = C(key[ch])
 
 def chainring_sigil(R=7.5, teeth=16):
     """Deep: the rune door's seal is a chainring, glowing pixels returned as a list"""
@@ -100,7 +93,7 @@ def frame_relic():
     """Deep: a broken bike frame, rusted, half sunk in the rock"""
     im = Image.new('RGBA', (26, 14)); d = ImageDraw.Draw(im)
     for (a, b, c) in (((3, 12), (11, 4), 16), ((11, 4), (22, 5), 15), ((11, 4), (13, 13), 16), ((22, 5), (13, 13), 15), ((22, 5), (24, 2), 14)):
-        d.line((a, b), fill=C(c), width=2) if False else d.line((a[0], a[1], b[0], b[1]), fill=C(c), width=1)
+        d.line((a[0], a[1], b[0], b[1]), fill=C(c), width=1)
     d.line((21, 1, 25, 1), fill=C(7)); d.line((9, 2, 13, 2), fill=C(4))
     for x in range(26):
         for y in (12, 13): im.putpixel((x, y), (0, 0, 0, 0))

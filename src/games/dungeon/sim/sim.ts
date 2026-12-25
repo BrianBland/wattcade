@@ -27,7 +27,7 @@ import {
   type StatusKind, type StatusTimers, type TerrainLoad,
 } from './statusEffects';
 import { dmgPower, sprintDamageScale } from './personal';
-import { fastCadence } from '../../../core/feel';
+import { fastCadence, segDist } from '../../../core/feel';
 import type {
   BulletView, CampArchetypeCard, CampView, CurseKind, CurseView, DropView, DungeonSnapshot, EliteMod, EnemyView, FinishSeqView, Fx, Hazard,
   LootOfferView, ShrineView, SkillTreeView, Toast,
@@ -81,11 +81,6 @@ const HERO_WALL_R = 0.3;
 /** Angle difference wrapped to -PI..PI. */
 const wrapPi = (a: number) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-  const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
-  const k = l2 > 0 ? clamp(((px - ax) * vx + (py - ay) * vy) / l2, 0, 1) : 0;
-  return Math.hypot(px - ax - vx * k, py - ay - vy * k);
-}
 
 const HIT_STOP_MAX = 0.1;
 const DX4 = [1, -1, 0, 0], DY4 = [0, 0, 1, -1];
@@ -1509,10 +1504,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     fstat.exploreT += dt; fstat.speedSum += ratio * dt; if (ratio < 0.5) fstat.slowT += dt;
     if (blocked(P.x, P.y, HERO_WALL_R + 0.03)) fstat.wallT += dt;
     const a = navPrev, b = navPath[0];
-    if (a && b) {
-      const vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, ((P.x - a.x) * vx + (P.y - a.y) * vy) / L2));
-      if (Math.hypot(P.x - a.x - u * vx, P.y - a.y - u * vy) > 0.4) fstat.overshootT += dt;
-    }
+    if (a && b && segDist(P.x, P.y, a.x, a.y, b.x, b.y) > 0.4) fstat.overshootT += dt;
     if (!world.rooms.some((r) => inRoom(r, P.x, P.y, 0))) {
       fstat.corridorT += dt; fstat.corridorSpeedSum += ratio * dt;
     }

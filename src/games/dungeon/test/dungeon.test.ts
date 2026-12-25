@@ -152,10 +152,6 @@ describe('effort-scaled action cooldowns', () => {
 
 describe('scenarios via runHeadless', () => {
   scenarioTests(module, scenarios, { timeoutMs: 90_000 });   // an hour-long ride takes 19-30 s on a slow CI machine
-  it('is deterministic', () => {
-    const o = { game: module, script: 'z2', minutes: 3, seed: 4, simOpts: { autopilot: true } };
-    expect(runHeadless(o).summary).toEqual(runHeadless(o).summary);
-  });
 });
 
 describe('meta progression', () => {

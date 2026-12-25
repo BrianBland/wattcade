@@ -1,5 +1,6 @@
 // Dual-mode Level-Up Skill Picker & Full 3-Branch Diablo Skill Tree + Pause Build Inspector.
 // Pure layout math guarantees every panel, card, node, and button stays above H - insetBottom.
+import { wrapText } from '../../kit/text';
 import type { ArchetypeView, SkillNodeView, SkillTreeView } from '../sim/types';
 import type { Rect } from './layout';
 import { pixelPanel, pixelMeter, pixelSocket, pixelGem, mixHex } from './chrome';
@@ -119,15 +120,7 @@ export function fullTreeLayout(W: number, H: number, insetBottom: number, u: num
   return { header, modeBtn, closeBtn, columns, nodes, inspector, investBtn };
 }
 
-function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
-  const out: string[] = []; let line = '';
-  for (const w of text.split(' ')) {
-    const t = line ? line + ' ' + w : w;
-    if (line && textWidth(g, t) > maxW) { out.push(line); line = w; } else line = t;
-  }
-  if (line) out.push(line);
-  return out;
-}
+const wrap = (g: CanvasRenderingContext2D, text: string, maxW: number) => wrapText(text, maxW, (s) => textWidth(g, s));
 
 /** Crisp beveled diamond rank pips (filled = invested, gold outline = next rank, dark = remaining). */
 function drawRankPips(g: CanvasRenderingContext2D, rightX: number, cy: number, rank: number, maxRank: number, color: string, q: number, previewNext = false) {

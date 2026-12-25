@@ -1,10 +1,6 @@
+import { mixHex } from '../../../core/color';
 // Stepped game frames and meters live at display resolution so small text remains sharp.
-/** Mix two #rrggbb colours (alpha suffixes ignored). */
-export function mixHex(a: string, b: string, k: number): string {
-  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const x = p(a), y = p(b);
-  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, '0')).join('');
-}
+export { mixHex };
 /** A bevelled pixel frame: dark outline with clipped corners, a coloured rim lit top-left and shaded
  *  bottom-right, then the fill with a soft inner bevel. Everything stays inside (x, y, w, h). */
 export function pixelPanel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, border = '#80718f', fill = '#171320ee', unit = 2) {

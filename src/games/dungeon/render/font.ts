@@ -1,5 +1,6 @@
 import { mixHex } from './chrome';
 // Original bitmap alphabet shared by the dungeon UI and display lettering.
+import { ellipsize } from '../../kit/text';
 export const GLYPHS: Record<string, string> = {
   A: '01110/10001/10001/11111/10001/10001/10001',
   B: '11110/10001/10001/11110/10001/10001/11110',
@@ -137,19 +138,7 @@ export function pixelTextWidth(text: string, scale = 1): number {
 export const textWidth = (g: CanvasRenderingContext2D, text: string): number => pixelTextWidth(text, scaleOf(g));
 
 /** Ellipsize at a character boundary, never squash or fractionally scale the font. */
-export function fitPixelText(text: string, scale: number, maxWidth = Infinity): string {
-  if (pixelTextWidth(text, scale) <= maxWidth) return text;
-  if (pixelTextWidth('…', scale) > maxWidth) return '';
-  const chars: string[] = [];
-  let used = 0;
-  for (const char of text) {
-    const advance = (glyph(char).width + 1) * scale;
-    if (used + advance + pixelTextWidth('…', scale) > maxWidth) break;
-    chars.push(char);
-    used += advance;
-  }
-  return chars.join('').trimEnd() + '…';
-}
+export const fitPixelText = (text: string, scale: number, maxWidth = Infinity): string => ellipsize(text, maxWidth, (s) => pixelTextWidth(s, scale));
 
 export function textLayout(text: string, size: number, x: number, y: number,
   align: CanvasTextAlign = 'left', baseline: CanvasTextBaseline = 'alphabetic', maxWidth = Infinity) {

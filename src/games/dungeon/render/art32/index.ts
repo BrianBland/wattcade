@@ -1,5 +1,6 @@
 // Purgatour 32 px art: PNG atlases exported by tools/purgatour-art/export.py, cut into cached canvases on demand.
 // Nothing here generates art; it only crops frames, flips/rotates them with nearest-neighbour pixels, and makes hit flashes.
+import { CanvasCache, makeCanvas as canvas } from '../../../kit/canvas';
 import atlasJson from './atlas.json';
 import charsUrl from './chars.png';
 import arsenalUrl from './arsenal.png';
@@ -9,14 +10,12 @@ import catacombsUrl from './zone-catacombs.png';
 import deepUrl from './zone-deep.png';
 
 export type Rect = [number, number, number, number];
-interface ZoneMeta { rects: Record<string, Rect>; ramp: string[]; lightKind: string; flameKind: string; decor: string[]; hang: string[]; decals: string[]; faceVar: number }
-interface AnimMeta { n: number; w: number; h: number; ax: number; ay: number; heights?: number[] }
+interface ZoneMeta { rects: Record<string, Rect>; ramp: string[]; hang: string[]; decals: string[]; faceVar: number }
+interface AnimMeta { n: number; w: number; h: number; ax: number; ay: number }
 interface Atlas {
   zones: Record<string, ZoneMeta>;
   chars: { rects: Record<string, Rect>; anims: Record<string, AnimMeta> };
   arsenal: { rects: Record<string, Rect>; grip: Record<string, [number, number]>; proj: Record<string, number>; muzzle: Record<string, Array<[number, number]>> };
-  amb: Record<string, [number, number, number]>;
-  tile: number; faceH: number; rise: number;
 }
 export const ATLAS = atlasJson as unknown as Atlas;
 /** world.theme 0..3 */
@@ -43,26 +42,11 @@ export function loadArt(): Promise<void> {
 const artReady = () => loaded;
 
 const baseCache = new Map<string, HTMLCanvasElement>();
-const derivedCache = new Map<string, HTMLCanvasElement>();
-/** Cap derived canvases (rotations, hit flashes, mirrors) so long iPad/Bluefy rides never leak unbounded VRAM/RAM. */
-const MAX_DERIVED_CACHE = 512;
-function getDerived(key: string): HTMLCanvasElement | undefined {
-  const hit = derivedCache.get(key);
-  if (hit) { derivedCache.delete(key); derivedCache.set(key, hit); } // refresh LRU order
-  return hit;
-}
-function setDerived(key: string, c: HTMLCanvasElement): HTMLCanvasElement {
-  if (derivedCache.size >= MAX_DERIVED_CACHE) {
-    const oldest = derivedCache.keys().next().value;
-    if (oldest !== undefined) derivedCache.delete(oldest);
-  }
-  derivedCache.set(key, c);
-  return c;
-}
+/** Rotations, hit flashes and mirrors, capped so long iPad/Bluefy rides never leak unbounded VRAM/RAM. */
+const derivedCache = new CanvasCache(512);
 /** Drop derived canvases (called on renderer unmount). */
 export function clearDerivedArtCache(): void { derivedCache.clear(); }
 
-function canvas(w: number, h: number) { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; }
 /** A frame from a sheet as its own canvas (cached). */
 export function cut(sheet: string, name: string): HTMLCanvasElement | null {
   const key = sheet + '|' + name, hit = baseCache.get(key);
@@ -87,7 +71,7 @@ export const anim = (name: string): AnimMeta | undefined => ATLAS.chars.anims[na
 
 /** Hit flash: the body washes most of the way to warm white (shading still reads) and the outline turns dark red. */
 export function flashOf(src: HTMLCanvasElement): HTMLCanvasElement {
-  const key = 'flash|' + cacheId(src), hit = getDerived(key);
+  const key = 'flash|' + cacheId(src), hit = derivedCache.get(key);
   if (hit) return hit;
   const c = canvas(src.width, src.height), g = c.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(src, 0, 0);
@@ -97,7 +81,7 @@ export function flashOf(src: HTMLCanvasElement): HTMLCanvasElement {
     if (dark) { p[i] = 90; p[i + 1] = 20; p[i + 2] = 40; continue; }       // outline goes blood-dark, so the silhouette holds
     p[i] += (255 - p[i]) * 0.7; p[i + 1] += (244 - p[i + 1]) * 0.7; p[i + 2] += (236 - p[i + 2]) * 0.7;   // body washes 70% to warm white, shading kept
   }
-  g.putImageData(d, 0, 0); return setDerived(key, c);
+  g.putImageData(d, 0, 0); return derivedCache.set(key, c);
 }
 const ids = new WeakMap<HTMLCanvasElement, number>(); let nextId = 1;
 function cacheId(c: HTMLCanvasElement) { let i = ids.get(c); if (!i) { i = nextId++; ids.set(c, i); } return i; }
@@ -108,7 +92,7 @@ export function rotated(src: HTMLCanvasElement, angle: number, px: number, py: n
   const step = ((Math.round(angle / (2 * Math.PI) * ROT_STEPS) % ROT_STEPS) + ROT_STEPS) % ROT_STEPS;
   const key = `rot|${cacheId(src)}|${step}|${px}|${py}`;
   const R = Math.ceil(Math.hypot(Math.max(px, src.width - px), Math.max(py, src.height - py))) + 1, size = R * 2 + 1;
-  let c = getDerived(key);
+  let c = derivedCache.get(key);
   if (!c) {
     const a = step / ROT_STEPS * 2 * Math.PI, ca = Math.cos(a), sa = Math.sin(a);
     const sd = src.getContext('2d')!.getImageData(0, 0, src.width, src.height).data;
@@ -119,15 +103,15 @@ export function rotated(src: HTMLCanvasElement, angle: number, px: number, py: n
       const si = (sy * src.width + sx) * 4, di = (y * size + x) * 4;
       o[di] = sd[si]; o[di + 1] = sd[si + 1]; o[di + 2] = sd[si + 2]; o[di + 3] = sd[si + 3];
     }
-    g.putImageData(out, 0, 0); setDerived(key, c);
+    g.putImageData(out, 0, 0); derivedCache.set(key, c);
   }
   return { c, ox: R, oy: R };
 }
 /** Horizontal mirror (cached). */
 export function mirrored(src: HTMLCanvasElement): HTMLCanvasElement {
-  const key = 'mir|' + cacheId(src), hit = getDerived(key);
+  const key = 'mir|' + cacheId(src), hit = derivedCache.get(key);
   if (hit) return hit;
   const c = canvas(src.width, src.height), g = c.getContext('2d')!;
-  g.translate(src.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); return setDerived(key, c);
+  g.translate(src.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); return derivedCache.set(key, c);
 }
-export function hexRgb(h: string): [number, number, number] { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+export { hexRgb } from '../../../../core/color';

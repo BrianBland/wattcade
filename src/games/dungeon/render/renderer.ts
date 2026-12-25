@@ -754,7 +754,7 @@ export function createRenderer(): GameRenderer {
     const gg = g!, d = dnf!, W = canvas!.width, H = canvas!.height, h = d.hero;
     gg.imageSmoothingEnabled = false; gg.globalAlpha = 1; gg.drawImage(d.img, 0, 0);
     gg.fillStyle = '#1a0610'; gg.globalAlpha = Math.min(0.75, k * 0.9); gg.fillRect(0, 0, W, H); gg.globalAlpha = 1;
-    const dn = anim32('down.' + h.stance) ? 'down.' + h.stance : 'down', fr = charFrame(dn, Math.min(2, Math.floor(k * 5))), m = anim32(dn);
+    const dn = 'down.' + h.stance, fr = charFrame(dn, Math.min(2, Math.floor(k * 5))), m = anim32(dn);
     if (fr && m) { const sc = h.scale, flip = Math.cos(h.angle) < 0;
       gg.save(); gg.translate(Math.round(h.x), Math.round(h.y)); if (flip) gg.scale(-1, 1);
       gg.drawImage(fr, -m.ax * sc, -m.ay * sc, fr.width * sc, fr.height * sc); gg.restore(); }

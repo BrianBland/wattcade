@@ -5,9 +5,8 @@
 All art is hand-authored in the modules next to this file (master palette in pal.py, light from the top left,
 characters fully outlined). The game never generates art at runtime; it only cuts frames out of these sheets,
 recolours nothing except hit flashes, and lights the result."""
-import os, sys, json, math
+import os, json
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 from PIL import Image
 import pal, keep, zones, motifs, compose, inlays
 import perks as PK
@@ -88,33 +87,29 @@ def zone_sheet(z):
     else:
         fl, cmask = zones.floor_deep(TEX, TEX, crystal=True); face = zones.wall_deep(TEX)
         door_open, door_locked = zones.door_deep('open')[0], zones.door_deep('locked')[0]
-    every = lambda x, y: 0 <= x < TEX and 0 <= y < TEX
-    compose.compose(fl, ramp, every, lambda x, y: 99, seed=len(z) * 7, period=TEX)
+    compose.compose(fl, ramp, seed=len(z) * 7, period=TEX)
     idx = {c[:3]: i for i, c in enumerate(ramp)}
     dark = fl.copy(); dp = dark.load()
     for y in range(TEX):
         for x in range(TEX):
             i = idx.get(dp[x, y][:3])
             if i is not None: dp[x, y] = ramp[max(0, i - 1)]
-    top = Image.new('RGBA', (TEX, TEX), ramp[1]); compose.tops(top, ramp, lambda tx, ty: True, lambda tx, ty: False)
+    top = Image.new('RGBA', (TEX, TEX), ramp[1]); compose.tops(top, ramp)
     S = Sheet(TEX * 3)
     S.add('floor', fl); S.add('floorDark', dark); S.add('top', top); S.add('face', face)
     if z == 'deep': S.add('crystalMask', cmask)   # where the floor is crystal: the renderer refracts the scene through it
     S.add('doorOpen', door_open); S.add('doorLocked', door_locked); S.add('stairs', stairs_img()); S.add('chest', keep.chest())
     # the zone's light source on PILLAR tiles, its wall torch, decor scattered by the renderer, and wall hangings
-    light = {'keep': ('brazier', 'flame'), 'crypt': ('brazier', 'gflame'), 'catacombs': ('skullCandle', 'candle'), 'deep': ('crystal', 'crystal')}[z]
     if z == 'deep': S.add('light', zones.crystal_big(3, 1.5))
-    elif z == 'catacombs':
-        base = Image.new('RGBA', (16, 22)); base.alpha_composite(zones.skull_candle(), (4, 0)); base.alpha_composite(keep.pillar().crop((6, 48, 22, 62)).resize((16, 13)), (0, 9))
-        S.add('light', zones.skull_candle())
+    elif z == 'catacombs': S.add('light', zones.skull_candle())
     else: S.add('light', zones.brazier())
-    S.add('flame', keep.flames() if z == 'keep' else zones.flames_tinted(('#1a5a5a', '#3ac0b0', '#9af0e0', '#effffa')) if z == 'crypt' else keep.flames())
-    S.add('torch', keep.torch_bracket() if z != 'deep' else zones.crystal(1))
+    S.add('flame', zones.flames_tinted(('#1a5a5a', '#3ac0b0', '#9af0e0', '#effffa')) if z == 'crypt' else keep.flames())
+    S.add('torch', keep.torch_bracket() if z != 'deep' else zones.crystal())
     decor = {
         'keep': [('barrel', keep.barrel()), ('crate', keep.crate()), ('candelabra', keep.candelabra()), ('pillar', keep.pillar()), ('borne', motifs.borne(23))],
         'crypt': [('urn', zones.urn()), ('candles', zones.candles()), ('sarcophagus', zones.sarcophagus()), ('tomb', zones.sarcophagus(True)), ('coffin', zones.coffin())],
         'catacombs': [('skulls', zones.skull_pile()), ('sack', zones.sack()), ('skullCandle', zones.skull_candle()), ('borne', motifs.borne(21))],
-        'deep': [('stalagmite0', zones.stalagmite(0)), ('stalagmite1', zones.stalagmite(1)), ('stalagmite2', zones.stalagmite(2)), ('glowcaps', zones.mushrooms()), ('crystalS', zones.crystal(2)), ('crystalM', zones.crystal_big(4)), ('crystalL', zones.crystal_big(6, 1.6))],
+        'deep': [('stalagmite0', zones.stalagmite(0)), ('stalagmite1', zones.stalagmite(1)), ('stalagmite2', zones.stalagmite(2)), ('glowcaps', zones.mushrooms()), ('crystalS', zones.crystal()), ('crystalM', zones.crystal_big(4)), ('crystalL', zones.crystal_big(6, 1.6))],
     }[z]
     for n, im in decor: S.add('decor:' + n, im)
     hang = {'keep': [('banner', keep.banner()), ('wheel', motifs.wall_wheel())], 'crypt': [('cobweb', zones.cobweb())], 'catacombs': [], 'deep': []}[z]
@@ -137,7 +132,7 @@ def zone_sheet(z):
     if fv is not None: S.add('faceVar', fv); nfv = fv.width // 32
     rects = S.save(f'zone-{z}.png')
     zones.use('keep')
-    return dict(rects=rects, ramp=[hexs(c) for c in ramp], lightKind=light[0], flameKind=light[1], decor=[n for n, _ in decor], hang=[n for n, _ in hang], decals=[n for n, _ in decals], faceVar=nfv)
+    return dict(rects=rects, ramp=[hexs(c) for c in ramp], hang=[n for n, _ in hang], decals=[n for n, _ in decals], faceVar=nfv)
 
 def chars_sheet():
     S = Sheet(1024); meta = {}
@@ -146,16 +141,15 @@ def chars_sheet():
         w, h = frames[0].size
         meta[name] = dict(n=len(frames), w=w, h=h, ax=ax if ax is not None else w // 2, ay=ay if ay is not None else h - 3)
     for sname, g in GR.STANCES.items():
-        g = dict(g); g.pop('wpn', None); key = g.get('stance', 'scout')
+        key = g['stance']
         for f in 'dru': strip(f'hero.{key}.{f}', [GR.hero_geared(f, fr, **g) for fr in range(4)])
         strip(f'down.{key}', [CH.hero_down(i, lambda f, fr, g=g: GR.hero_geared(f, fr, **g)) for i in range(3)])
         for k in PK.KITS:   # race kits from the jersey perks
             for f in 'dru': strip(f'hero.{key}.{k}.{f}', [PK.kit(GR.hero_geared(f, fr, **g), k, 1 if fr in (1, 3) else 0) for fr in range(4)])
     strip('chaser', [CH.coneling(i) for i in range(4)]); strip('chaser.atk', [CH.coneling(2)])
     strip('bat', [CH.saddle_sore(i) for i in range(3)]); strip('bat.atk', [CH.saddle_sore(1)])
-    hop = [CH.gel_hop(i) for i in range(10)]
-    strip('spitter', [h[0] for h in hop], ax=20, ay=28); meta['spitter']['heights'] = [h[1] for h in hop]
-    strip('spitter.atk', [CH.gel_slime(0, True)])
+    strip('spitter', [CH.gel_hop(i)[0] for i in range(10)], ax=20, ay=28)
+    strip('spitter.atk', [CH.gel_slime()])
     strip('archer', [CH2.lost_rider(i) for i in range(2)]); strip('archer.atk', [CH2.lost_rider(1)])
     strip('bomber', [CH2.co2_gremlin(i) for i in range(2)]); strip('bomber.atk', [CH2.co2_gremlin(2)])
     strip('brute', [E3.wrench_troll(i) for i in range(2)], ay=45); strip('brute.atk', [E3.wrench_troll(0, True)], ay=45)
@@ -165,23 +159,21 @@ def chars_sheet():
         strip(f'boss{i}', [fn(0), fn(1)], ay=ay); strip(f'boss{i}.atk', [fn(0, True)], ay=ay)
     strip('boss2.free', [BO._B2.gear_masher(f, free=True) for f in (0, 1)], ay=61)   # chainring out on its chain
     strip('flailgear', [BO._B2.flail_gear()], ax=11, ay=11)
-    strip('puff', [CH.puff(i) for i in range(5)]); strip('down', [CH.hero_down(i) for i in range(3)])
+    strip('puff', [CH.puff(i) for i in range(5)])
     strip('goo', [CH.goo_trail(0)], ay=4)
     for k in ('fury', 'endurance', 'sprint', 'whirl'): strip(f'shrine.{k}', [SH.shrine(k, f) for f in range(4)], ay=38)
     for k in PK.OV:   # perk kit overlays on the hero frame (under = behind the body)
         for f in 'dru':
             fr4 = [PK.overlay(k, f, fr) for fr in range(4)]
             strip(f'ov.{k}.{f}', [u if PK.OV[k][f][0] == 'under' else o for u, o in fr4])
-    for k in PK.PERKS: strip(f'perk.{k}', [PK.relic(k, fr) for fr in range(4)], ay=25)
-    strip('drone', [PK.drone(fr) for fr in range(4)], ay=13)
     cols = dict(frenzy='#ff5a5a', hexed='#c05aff', swarm='#ffb02a', darkness='#6a6aff', mire='#7a9a3a', fragile='#ff6b8a', bulwark='#9aa3b5')
     for k, c in cols.items(): strip(f'sigil.{k}', [SH.sigil(k, c)], ay=6)
     # pickups and enemy shots
-    strip('coin', [LO.chainring(i) for i in range(4)]) if hasattr(LO, 'chainring') else None
+    strip('coin', [LO.chainring(i) for i in range(4)])
     strip('ebullet', [LO.bullet(3, i) for i in range(2)], ay=None)
     meta['ebullet']['ay'] = meta['ebullet']['h'] // 2
     # drops: the bidon heals; gear slots get their own icon (rarity shows as the ring under the drop)
-    for n, im in (('potion', LO.art_l(LO.BIDON)), ('key', LO.art_l(LO.KEY)), ('helm', LO.helmet()), ('armor', LO.art_l(LO.JERSEY)),
+    for n, im in (('potion', LO.art_l(LO.BIDON)), ('helm', LO.helmet()), ('armor', LO.art_l(LO.JERSEY)),
                   ('boots', LO.art_l(LO.SHOE)), ('ring', LO.ring())): strip(f'item.{n}', [im])
     rects = S.save('chars.png')
     return dict(rects=rects, anims=meta)
@@ -192,16 +184,14 @@ def arsenal_sheet():
         for t in range(3):
             for e in AR.ELEM:
                 for r in range(6):
-                    im, grip = TI.held_t(st, e, t, r); n = f'{st}.{t}.{e}.{r}'; S.add(n, im); held[n] = grip
+                    im, grip = TI.held_t(st, e, t, r); S.add(f'{st}.{t}.{e}.{r}', im); held[f'{st}.{t}'] = grip
                 fr = TI.proj_t(st, e, t, 2)
                 for i, f in enumerate(fr): S.add(f'p:{st}.{t}.{e}:{i}', f)
-                proj[f'{st}.{t}.{e}'] = len(fr)
+                proj[f'{st}.{t}'] = len(fr)
     rects = S.save('arsenal.png')
     return dict(rects=rects, grip=held, proj=proj, muzzle={st: [list(TI.muzzle_t(st, t)) for t in range(3)] for st in AR.WEAPONS})
 
 if __name__ == '__main__':
-    A = dict(zones={z: zone_sheet(z) for z in ZONES}, chars=chars_sheet(), arsenal=arsenal_sheet(),
-             amb=dict(keep=[.58, .55, .68], crypt=[.50, .54, .68], catacombs=[.56, .50, .48], deep=[.40, .37, .48]),
-             tile=32, faceH=48, rise=16)
+    A = dict(zones={z: zone_sheet(z) for z in ZONES}, chars=chars_sheet(), arsenal=arsenal_sheet())
     json.dump(A, open(os.path.join(OUT, 'atlas.json'), 'w'), separators=(',', ':'))
     for f in sorted(os.listdir(OUT)): print(f, os.path.getsize(os.path.join(OUT, f)))

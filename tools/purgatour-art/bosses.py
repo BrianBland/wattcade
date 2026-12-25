@@ -1,6 +1,3 @@
-import os, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 from kit2 import *
 
 def chainring(cv, cx, cy, r, ramp=GOLD, teeth=16, hole=.55):
@@ -27,11 +24,6 @@ def spoked_wheel(cv, cx, cy, r):
         a = k * math.pi / 6; cv.line(cx + math.cos(a) * 2, cy + math.sin(a) * 2, cx + math.cos(a) * (r - 3), cy + math.sin(a) * (r - 3), WOOD[1])
     cv.ell(cx, cy, 2.5, 2.5, STEEL)
 
+import bosses2 as _B2
 BOSSES = [('King Gel', _B2.king_gel), ('The Boneshaker', _B2.boneshaker), ('The Gear Masher', _B2.gear_masher), ('The Lycra Lich', _B2.lycra_lich), ('King of the Mountains', _B2.king_of_mountains),
                        ('The Headwind Wyrm', _B2.headwind_wyrm), ('The Grim Sweeper', _B2.grim_sweeper)]
-if __name__ == '__main__':
-    from PIL import Image
-    o = Image.new('RGBA', (4 * 100 + 4, 7 * 100 + 4), C(3))
-    for r, (n, fn) in enumerate(BOSSES):
-        for c, im in enumerate([fn(0), fn(1), fn(0, True), flash(fn(0))]): o.alpha_composite(im, (4 + c * 100, 4 + r * 100))
-    o.resize((o.width * 2, o.height * 2), Image.NEAREST).save('/tmp/claude-0/px/r20/bosses.png')

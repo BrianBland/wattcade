@@ -1,8 +1,5 @@
-"""Boss repaint (round 23): the weaker pun bosses redrawn at the round-17 character standard.
-Light from the top left, full dark outline, 4-step ramps, hand-placed clusters (no noise fields)."""
-import os, sys, math
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+"""The bosses, to the character rules in chars.py. Light from the top left, full dark outline, 4-step ramps, hand-placed clusters (no noise fields)."""
+import math
 from kit2 import *
 from enemies3 import COAT
 
@@ -230,7 +227,7 @@ def grim_sweeper(fr=0, atk=False):
     for y in range(96):
         for x in range(64):
             if not bm[x, y]: continue
-            s = (x * ux + y * uy); q = (x * px_ + y * py_)
+            q = (x * px_ + y * py_)
             k = 2 if int(q * 1.5) % 3 else 1
             if int(q * 1.5) % 5 == 0: k = 3
             if h2(x, y, 11) < .12: k = 0
@@ -352,28 +349,27 @@ def king_gel(fr=0, atk=False):
     return cv.done()
 
 # ------------------------------------------------------------------ shared: volume-shade any polygon as if it were a rounded lump
-def lump(cv, pts, ramp, cx, cy, rx, ry, rim=True, clip=None):
+def lump(cv, pts, ramp, cx, cy, rx, ry):
     """fill a polygon with sphere lighting taken from an ellipse (cx, cy, rx, ry); ramp has 4 or 5 steps"""
     m = cv.mask(pts); n = len(ramp)
     ins = lambda x, y: 0 <= x < cv.w and 0 <= y < cv.h and m[x, y]
     for y in range(cv.h):
         for x in range(cv.w):
-            if not m[x, y] or (clip and not clip(x, y)): continue
+            if not m[x, y]: continue
             nx, ny = (x + .5 - cx) / rx, (y + .5 - cy) / ry; d = min(1, nx * nx + ny * ny)
             l = -.55 * nx - .65 * ny + .52 * math.sqrt(1 - d)
             k = 0 if l < -.05 else 1 if l < .3 else 2 if l < .62 else 3
             if n == 5: k = 0 if l < -.2 else 1 if l < .12 else 2 if l < .42 else 3 if l < .7 else 4
-            if rim and (not ins(x - 1, y) or not ins(x, y - 1)) and l > -.2: k = min(n - 1, k + 1)
+            if (not ins(x - 1, y) or not ins(x, y - 1)) and l > -.2: k = min(n - 1, k + 1)
             cv.set(x, y, ramp[k])
-    return ins
 
-def rust(cv, x0, y0, x1, y1, seed, want=None, amount=.16):
+def rust(cv, x0, y0, x1, y1, seed, want, amount):
     """rust and grime clusters (2x2) over steel pixels in a box"""
     RUST = [hx('#3a1e14'), hx('#6a3420'), hx('#9a5a30')]
     for y in range(y0, y1):
         for x in range(x0, x1):
             c = cv.get(x, y)
-            if c[3] == 0 or (want and c not in want): continue
+            if c[3] == 0 or c not in want: continue
             r = h2(x // 2, y // 2, seed)
             if r < amount: cv.set(x, y, RUST[0 if c in (STEEL[0], STEEL[1]) else 1 if r < amount * .6 else 2])
 
@@ -449,7 +445,7 @@ def boneshaker(fr=0, atk=False):
         bone(22, 21 + b, 17, 31 + b, 3); bone(17, 31 + b, 15, 39 + b, 3)
         bone(40, 21 + b, 45, 30 + b, 3); bone(45, 30 + b, 46, 37 + b, 3)
     # rusted pauldrons with a rivet row and a lit rim
-    for (cx, sgn) in ((22, -1), (40, 1)):
+    for cx in (22, 40):
         pts = [(cx - 7, 23 + b), (cx - 5, 17 + b), (cx, 15 + b), (cx + 5, 17 + b), (cx + 7, 23 + b), (cx, 21 + b)]
         lump(cv, pts, IRON, cx - 1, 18 + b, 7, 5)
         cv.line(cx - 6, 22 + b, cx, 20 + b, IRON[1]); cv.line(cx, 20 + b, cx + 6, 22 + b, IRON[1])
@@ -581,12 +577,3 @@ def gear_masher(fr=0, atk=False, free=False):
         arm(49, 27 + b, 53, 40 + b)
         club(53, 41 + b, 56, 15 + b, 8.5)
     return cv.done()
-
-if __name__ == '__main__':
-    from PIL import Image
-    from chars import flash
-    fns = [boneshaker, gear_masher, king_gel, king_of_mountains]
-    o = Image.new('RGBA', (4 * 100 + 4, len(fns) * 100 + 4), C(3))
-    for r, fn in enumerate(fns):
-        for c, im in enumerate([fn(0), fn(1), fn(0, True), flash(fn(0))]): o.alpha_composite(im, (4 + c * 100, 4 + r * 100))
-    o.resize((o.width * 3, o.height * 3), Image.NEAREST).save('/tmp/claude-0/shots/bosses2.png')

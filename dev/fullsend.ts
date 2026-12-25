@@ -4,6 +4,7 @@ import { createGameSession, NullInput, testProfile } from '../src/core';
 import { module as game } from '../src/games/fullsend';
 import { ROCKETS } from '../src/games/fullsend/rockets';
 import { ACHIEVEMENTS } from '../src/progression';
+import { everyFrame } from './loop';
 import type { FullSendSnapshot } from '../src/games/fullsend/sim/sim';
 
 const q = new URLSearchParams(location.search), app = document.getElementById('app')!, hud = document.getElementById('hud')!;
@@ -31,12 +32,5 @@ const until = (pred: (s: FullSendSnapshot) => boolean, maxS = 1800) => {
 };
 (window as unknown as { __fs: unknown }).__fs = { step: (n: number) => { session.step(n); draw(); return snap(); }, until, snapshot: snap, draw };
 window.addEventListener('resize', () => { r.resize?.(app.clientWidth, app.clientHeight); draw(); });
-if (!q.has('manual')) {
-  let last = performance.now(), acc = 0;
-  const frame = (now: number) => {
-    acc += Math.min(0.1, (now - last) / 1000); last = now;
-    const n = Math.floor(acc * 30); acc -= n / 30; if (n) session.step(n);
-    draw(); requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-} else draw();
+if (!q.has('manual')) everyFrame((dt) => { session.frame(dt); draw(); });
+else draw();

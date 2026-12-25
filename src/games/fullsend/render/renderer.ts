@@ -1,3 +1,4 @@
+import { wrapText } from '../../kit/text';
 import type { BikeState, CoachCue, GameRenderer, InputState, Insets, Profile, UnitSystem } from '../../../contracts';
 import { fsTipOf, type FsTipId } from '../sim/coach';
 import { plateAlpha, tipPlate } from './tips';
@@ -1065,11 +1066,7 @@ function drawCanopy(g: G, t: number) {
 
 /** Left-aligned word wrap, vertically centred on y (at most 3 lines). */
 function wrap(m: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number) {
-  const words = text.split(' '), lines: string[] = [];
-  let cur = '';
-  for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (m.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
-  if (cur) lines.push(cur);
-  const ls = lines.slice(0, 3), y0 = y - ((ls.length - 1) * lineH) / 2;
+  const ls = wrapText(text, maxW, (t) => m.measureText(t).width).slice(0, 3), y0 = y - ((ls.length - 1) * lineH) / 2;
   ls.forEach((l, i) => m.fillText(l, x, y0 + i * lineH));
 }
 

@@ -3,6 +3,7 @@
 // nothing plays when sound is off.
 import { audioOut, claimAudioVoice, play, sfxGraph, type SfxName } from '../../../audio/sfx';
 import { setVoice, stopVoices } from '../../../audio/voices';
+import { burst } from '../../kit/burst';
 import type { FullSendSnapshot } from '../sim/sim';
 import { layerSwitchNow, soundBeds, soundCues, type Cue, type MusicLayer } from './soundCues';
 
@@ -35,7 +36,7 @@ export class FullSendSound {
   private prev: FullSendSnapshot | null = null;
   private bus: GainNode | null = null; private lp: BiquadFilterNode | null = null; private layer: MusicLayer | null = null; private step = 0; private nextAt = 0;
 
-  private ringRun = 0; private ringT = -99; private noise: AudioBuffer | null = null;
+  private ringRun = 0; private ringT = -99;
   private idle: ReturnType<typeof setTimeout> | null = null;
 
   update(s: FullSendSnapshot, running: boolean): void {
@@ -69,26 +70,14 @@ export class FullSendSound {
 
   private thud(vol: number) {
     const g = sfxGraph(); if (!g || !claimAudioVoice(0.22)) return;
-    const c = g.ctx, t = c.currentTime, o = c.createOscillator(), e = c.createGain();
     const pj = 1 + (Math.random() * 2 - 1) * 0.06, vj = 1 + (Math.random() * 2 - 1) * 0.08; // no two landings thump alike
-    o.type = 'sine'; o.frequency.setValueAtTime(110 * pj, t); o.frequency.exponentialRampToValueAtTime(40 * pj, t + 0.18);
-    e.gain.setValueAtTime(vol * vj, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-    o.connect(e); e.connect(g.out); o.start(t); o.stop(t + 0.22);
+    burst(g.ctx, g.out, 'sine', { at: g.ctx.currentTime, freq: 110 * pj, to: 40 * pj, glide: 0.18, dur: 0.2, vol: vol * vj });
   }
 
   /** A hiss that fizzles out under the flame burst: high-passed noise, falling cutoff, budgeted. */
   private sizzle() {
     const g = sfxGraph(); if (!g || !claimAudioVoice(0.6)) return;
-    const c = g.ctx, t = c.currentTime;
-    if (!this.noise || this.noise.sampleRate !== c.sampleRate) {
-      this.noise = c.createBuffer(1, Math.floor(c.sampleRate * 0.6), c.sampleRate);
-      const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    }
-    const src = c.createBufferSource(), f = c.createBiquadFilter(), e = c.createGain();
-    src.buffer = this.noise; f.type = 'highpass'; f.Q.value = 2;
-    f.frequency.setValueAtTime(5200, t); f.frequency.exponentialRampToValueAtTime(1800, t + 0.55);
-    e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.18, t + 0.02); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
-    src.connect(f); f.connect(e); e.connect(g.out); src.start(t); src.stop(t + 0.6);
+    burst(g.ctx, g.out, g.noise, { at: g.ctx.currentTime, freq: 5200, to: 1800, glide: 0.55, dur: 0.58, vol: 0.18, atk: 0.02, filter: 'highpass', q: 2 });
   }
 
   private music(layer: MusicLayer, running: boolean, lpHz: number) {
@@ -115,23 +104,16 @@ export class FullSendSound {
       this.step++; this.nextAt += spb;
     }
   }
-  private note(c: AudioContext, wave: OscillatorType, f: number, t: number, dur: number, vol: number) {
-    if (!this.bus) return;
-    const o = c.createOscillator(), e = c.createGain(); o.type = wave; o.frequency.value = f;
-    e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(vol, t + 0.01); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(e); e.connect(this.bus); o.start(t); o.stop(t + dur + 0.02);
+  private note(c: AudioContext, wave: OscillatorType, freq: number, at: number, dur: number, vol: number) {
+    if (this.bus) burst(c, this.bus, wave, { at, freq, dur, vol, atk: 0.01 });
   }
-  private kick(c: AudioContext, t: number) {
-    if (!this.bus) return;
-    const o = c.createOscillator(), e = c.createGain(); o.type = 'sine';
-    o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
-    e.gain.setValueAtTime(0.12, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-    o.connect(e); e.connect(this.bus); o.start(t); o.stop(t + 0.16);
+  private kick(c: AudioContext, at: number) {
+    if (this.bus) burst(c, this.bus, 'sine', { at, freq: 120, to: 45, glide: 0.12, dur: 0.14, vol: 0.12 });
   }
   private stopMusic() {
     for (const n of [this.bus, this.lp]) n?.disconnect();
     this.bus = null; this.lp = null; this.layer = null;
   }
 
-  dispose(): void { if (this.idle) clearTimeout(this.idle); stopVoices('fullsend.'); this.stopMusic(); this.noise = null; }
+  dispose(): void { if (this.idle) clearTimeout(this.idle); stopVoices('fullsend.'); this.stopMusic(); }
 }

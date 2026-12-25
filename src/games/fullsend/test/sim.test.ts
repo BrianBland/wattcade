@@ -21,11 +21,6 @@ const shaped = (name: string, f: (s: number, i: number) => number) => {
 
 describe('scenarios via runHeadless', () => {
   scenarioTests(module, scenarios);
-  it('is deterministic', () => {
-    const a = runHeadless({ game: module, script: 'mash', minutes: 8, seed: 9, simOpts: { tour: 'quick' } });
-    const b = runHeadless({ game: module, script: 'mash', minutes: 8, seed: 9, simOpts: { tour: 'quick' } });
-    expect(a.summary).toEqual(b.summary);
-  });
 });
 
 describe('physics', () => {

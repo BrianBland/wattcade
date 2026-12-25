@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { testProfile } from '../../../core';
 import type { InputState, SessionRecord } from '../../../contracts';
+import { testRecord } from '../../../core/testProfile';
 import { achievements } from '../achievements';
 import { freshRockets, ROCKETS, selectedRocket, unlockedRockets } from '../rockets';
 import { mountFor, ROAD_MOUNT } from '../render/rockets';
@@ -77,8 +78,7 @@ describe('the setup sign rocket row', () => {
 });
 
 describe('the bike rewards', () => {
-  const rec = (summary: Record<string, number | string>, events: SessionRecord['events'] = []) =>
-    ({ gameId: 'fullsend', durationS: 1200, gameSummary: summary, events } as unknown as SessionRecord);
+  const rec = (gameSummary: Record<string, number | string>, events: SessionRecord['events'] = []) => testRecord({ gameId: 'fullsend', durationS: 1200, gameSummary, events });
   it('Moonwalker counts moon trips and Gold Standard counts golden tours; each gives a new bike', () => {
     const walker = achievements.find((a) => a.id === 'fs_moonwalker')!, gold = achievements.find((a) => a.id === 'fs_gold_standard')!;
     expect(walker.count!.of(rec({ moonVisits: 2 }), {} as never)).toBe(2);

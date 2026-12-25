@@ -73,15 +73,25 @@ export function pixelDisc(g: CanvasRenderingContext2D, x: number, y: number, r: 
     g.fillRect(x - w, y + yy, w * 2 + 1, 1);
   }
 }
+/** One-pixel ring, clockwise from the top up to `progress`. Looks only near the rim: big boss warnings draw several every frame. */
 export function pixelRing(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, dashed = false, squash = 1, progress = 1) {
   x = Math.round(x);
   y = Math.round(y);
   r = Math.max(1, Math.round(r));
   g.fillStyle = color;
-  for (let yy = -Math.ceil(r * squash); yy <= r * squash; yy++) for (let xx = -r; xx <= r; xx++) {
-    const d = Math.hypot(xx, yy / squash),
-      a = (Math.atan2(yy / squash, xx) + Math.PI * 2.5) % (Math.PI * 2);
-    if (d >= r - 0.8 && d < r + 0.2 && a <= progress * Math.PI * 2 && (!dashed || Math.floor(a / (Math.PI / 8)) % 2 === 0)) g.fillRect(x + xx, y + yy, 1, 1);
+  const inner = r - 0.8, outer = r + 0.2, end = progress * Math.PI * 2;
+  for (let yy = -Math.ceil(r * squash); yy <= r * squash; yy++) {
+    // columns the rim can cross in this row, on each side, with one to spare: the test on `d` decides
+    const v = yy / squash,
+      far = Math.min(r, Math.floor(Math.sqrt(Math.max(0, outer * outer - v * v))) + 1),
+      near = Math.max(0, Math.ceil(Math.sqrt(Math.max(0, inner * inner - v * v))) - 1);
+    for (let xx = -far; xx <= far; xx++) {
+      if (xx > -near && xx < near) xx = near; // skip the empty middle
+      const d = Math.hypot(xx, v);
+      if (d < inner || d >= outer) continue;
+      const a = (Math.atan2(v, xx) + Math.PI * 2.5) % (Math.PI * 2);
+      if (a <= end && (!dashed || Math.floor(a / (Math.PI / 8)) % 2 === 0)) g.fillRect(x + xx, y + yy, 1, 1);
+    }
   }
 }
 export function pixelTarget(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {

@@ -3,9 +3,10 @@ import { orderedPipeline } from './ordered';
 import type { MediaCoverage, MediaTimeline } from '../../contracts';
 import { freezeHorizon, freezeMerge, songCoverage, unionSpans } from './freeze';
 import { ANALYSIS_VERSION, CURVE_HZ, type QueueMode, type SongAnalysis } from '../types';
-import { buildTimeline } from '../mix/timeline';
+import { buildTimeline, TimelineMemo } from '../mix/timeline';
 import { foldTempo } from '../analysis/tempo';
-import { structureFromBeats, type BeatFeature } from '../analysis/structure';
+import { firstFrom } from '../analysis/util';
+import { keptHarmony, structureFromBeats, type BeatFeature } from '../analysis/structure';
 import { planMix, progTime, songTime, type MixItem, type PlanEntry } from '../mix/plan';
 
 export const CHUNK_S = 30, CONTEXT_S = 2;
@@ -56,13 +57,16 @@ function foldSongEstimates(target: SongAnalysis, a: SongAnalysis, coreS: number)
   }
 }
 
+/** The ordered `old` with what lies in [start, end) replaced by the part of `fresh` that does. */
+function replaceSpan<T>(old: readonly T[], fresh: readonly T[], start: number, end: number, at: (x: T) => number): T[] {
+  const from = start - 1e-6, to = end - 1e-6;
+  return old.slice(0, firstFrom(old, from, at)).concat(fresh.filter((x) => at(x) >= from && at(x) < to).sort((x, y) => at(x) - at(y)), old.slice(firstFrom(old, to, at)));
+}
+
 /** Commit only this window's events, with overlap used for context but never duplicated. */
 export function mergeWindow(target: SongAnalysis, a: SongAnalysis, bufferStart: number, start: number, end: number, feats?: readonly BeatFeature[]): void {
-  const inside = (t: number) => t >= start - 1e-6 && t < end - 1e-6;
-  for (const key of ['beats', 'downbeats', 'phrases'] as const) {
-    target[key] = [...target[key].filter((t) => !inside(t)), ...a[key].map((t) => t + bufferStart).filter(inside)].sort((x, y) => x - y);
-  }
-  target.onsets = [...target.onsets.filter((o) => !inside(o.t)), ...a.onsets.map((o) => ({ ...o, t: o.t + bufferStart })).filter((o) => inside(o.t))].sort((x, y) => x.t - y.t);
+  for (const key of ['beats', 'downbeats', 'phrases'] as const) target[key] = replaceSpan(target[key], a[key].map((t) => t + bufferStart), start, end, (t) => t);
+  target.onsets = replaceSpan(target.onsets, a.onsets.map((o) => ({ ...o, t: o.t + bufferStart })), start, end, (o) => o.t);
   const before = target.sections.filter((s) => s.t0 < start).map((s) => ({ ...s, t1: Math.min(s.t1, start) }));
   const after = target.sections.filter((s) => s.t1 > end).map((s) => ({ ...s, t0: Math.max(s.t0, end) }));
   const sections = a.sections.map((s) => ({ ...s, t0: Math.max(start, s.t0 + bufferStart), t1: Math.min(end, s.t1 + bufferStart),
@@ -78,12 +82,12 @@ export function mergeWindow(target: SongAnalysis, a: SongAnalysis, bufferStart: 
   // Remains metadata-confidence: estimated song-wide structure and transitions are not a full-file analysis.
 }
 
-interface SongStructure { beats: BeatFeature[]; spans: Array<[number, number]> }
+interface SongStructure { beats: BeatFeature[]; spans: Array<[number, number]>; harmony: ReturnType<typeof keptHarmony> }
 const songStructure = new WeakMap<SongAnalysis, SongStructure>();
 /** Remove a duplicate or fill one missing beat where two windows meet (period from the song tempo). */
 export function stitchSeam(beats: BeatFeature[], seam: number, period: number): BeatFeature[] {
   if (!(period > 0)) return beats;
-  const i = beats.findIndex((b) => b.t >= seam - 1e-6);
+  const i = firstFrom(beats, seam - 1e-6, (b) => b.t);
   if (i <= 0 || i >= beats.length) return beats;
   const gap = beats[i].t - beats[i - 1].t;
   if (gap < 0.5 * period) return [...beats.slice(0, i), ...beats.slice(i + 1)];
@@ -96,16 +100,15 @@ export function stitchSeam(beats: BeatFeature[], seam: number, period: number): 
  */
 function mergeStructure(target: SongAnalysis, feats: readonly BeatFeature[], bufferStart: number, start: number, end: number): void {
   let st = songStructure.get(target);
-  if (!st) { st = { beats: [], spans: [] }; songStructure.set(target, st); }
-  const inside = (t: number) => t >= start - 1e-6 && t < end - 1e-6;
-  st.beats = [...st.beats.filter((b) => !inside(b.t)), ...feats.map((b) => ({ ...b, t: Math.round((b.t + bufferStart) * 1000) / 1000 })).filter((b) => inside(b.t))].sort((x, y) => x.t - y.t);
+  if (!st) { st = { beats: [], spans: [], harmony: keptHarmony() }; songStructure.set(target, st); }
+  st.beats = replaceSpan(st.beats, feats.map((b) => ({ ...b, t: Math.round((b.t + bufferStart) * 1000) / 1000 })), start, end, (b) => b.t);
   st.spans.push([start, end]);
   const period = target.bpm > 0 ? 60 / target.bpm : 0;
   st.beats = stitchSeam(stitchSeam(st.beats, start, period), end, period);
   target.beats = st.beats.map((b) => b.t);
   const covered = unionSpans(st.spans).find(([a]) => a === 0)?.[1] ?? 0;
   if (covered <= 0) return;
-  const s = structureFromBeats(st.beats.filter((b) => b.t < covered), target.intensity, CURVE_HZ, covered);
+  const s = structureFromBeats(st.beats.slice(0, firstFrom(st.beats, covered, (b) => b.t)), target.intensity, CURVE_HZ, covered, st.harmony);
   const after = target.sections.filter((x) => x.t1 > covered).map((x) => ({ ...x, t0: Math.max(x.t0, covered) }));
   const later = (xs: number[]) => xs.filter((t) => t >= covered);
   target.downbeats = [...s.downbeats, ...later(target.downbeats)];
@@ -128,10 +131,11 @@ export class RollingQueue implements RangeSource {
   private alive = true;
   private announced = new Map<string, number>();
   private analysed = new Map<number, Array<[number, number]>>();
+  private memo = new TimelineMemo();
   constructor(readonly items: MixItem[], mode: QueueMode, readonly bufferS: number, private load: WindowLoader, private concurrency: 1 | 2 = 1, private timings?: MediaTimings) {
     this.wantedBufferS = bufferS;
     this.plan = planMix(items, mode === 'continuous' ? mode : 'crossfade');
-    this.timeline = { ...buildTimeline(this.plan, items), revision: 0, updateFromS: 0 };
+    this.timeline = { ...buildTimeline(this.plan, items, this.memo), revision: 0, updateFromS: 0 };
   }
   private key(index: number, start: number) { return `${index}:${start}`; }
   /**
@@ -224,7 +228,7 @@ export class RollingQueue implements RangeSource {
   private revise(changedFromS: number) {
     const prev = this.timeline, revision = (prev.revision ?? 0) + 1;
     const h = freezeHorizon(prev.frozenUntilS ?? 0, this.wantedP, this.announced.values(), prev.coverage ?? []);
-    const next = freezeMerge(prev, { ...buildTimeline(this.plan, this.items), coverage: this.coverage() }, h);
+    const next = freezeMerge(prev, { ...buildTimeline(this.plan, this.items, this.memo), coverage: this.coverage() }, h);
     const from = Math.max(changedFromS, next.frozenUntilS ?? 0);
     const updateFromS = Math.min(prev.updateFromS ?? Infinity, from);
     Object.assign(prev, next, { revision, updateFromS });

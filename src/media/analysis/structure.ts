@@ -1,7 +1,7 @@
 import type { MediaSection, SectionKind } from '../../contracts';
 import { MEL_BANDS, type Frames } from './features';
 import { bandFlux } from './rhythm';
-import { mean, nearestIndex, normalise, percentile, resampleSeries, smooth, std, round3 } from './util';
+import { KeptMap, mean, nearestIndex, normalise, percentile, resampleSeries, smooth, std, round3 } from './util';
 
 const frameOf = (f: Frames, t: number) => Math.max(0, Math.min(f.count - 1, Math.round((t * f.sr - f.n / 2) / f.hop)));
 
@@ -128,6 +128,37 @@ export function findSections(f: Frames, downbeats: number[], intensity: number[]
   return sectionsFromBarFeatures(feats, downbeats, intensity, hz, durationS);
 }
 
+/** Bars on each side of a boundary that novelty looks at. */
+const SIDE = 4;
+/**
+ * Foote novelty at each bar line: a checkerboard 2·SIDE bars wide slid along the diagonal of the bar-to-bar similarity. It only reaches
+ * bars less than 2·SIDE apart, so only those are compared (the whole table, bars × bars, froze a long streamed ride for a second).
+ */
+export function footeNovelty(feats: number[][]): number[] {
+  const bars = feats.length, near = 2 * SIDE;
+  const power = feats.map((v) => { let s = 0; for (const x of v) s += x * x; return s; });
+  const S = new Float64Array(bars * near); // S[i · near + j] = cosine of bars i and i + j; the cosine is the same both ways
+  for (let i = 0; i < bars; i++) for (let j = 0; j < near && i + j < bars; j++) {
+    const a = feats[i], b = feats[i + j]; let s = 0;
+    for (let d = 0; d < a.length; d++) s += a[d] * b[d];
+    S[i * near + j] = s / (Math.sqrt(power[i] * power[i + j]) || 1);
+  }
+  const kernel: number[] = [];
+  for (let u = -SIDE; u < SIDE; u++) for (let v = -SIDE; v < SIDE; v++)
+    kernel.push(((u < 0) === (v < 0) ? 1 : -1) * Math.exp(-0.5 * (((u + 0.5) / SIDE) ** 2 + ((v + 0.5) / SIDE) ** 2) * 2));
+  const foote = new Array(bars + 1).fill(0);
+  for (let i = 1; i < bars; i++) {
+    let s = 0, k = 0;
+    for (let u = -SIDE; u < SIDE; u++) for (let v = -SIDE; v < SIDE; v++, k++) {
+      const a = i + u, b = i + v;
+      if (a < 0 || b < 0 || a >= bars || b >= bars) continue;
+      s += kernel[k] * S[Math.min(a, b) * near + Math.abs(a - b)];
+    }
+    foote[i] = Math.max(0, s);
+  }
+  return foote;
+}
+
 /**
  * The boundary search behind findSections, from per-bar features (12 timbre + 12 chroma·2) only. Rolling analysis
  * calls it with bar features accumulated across windows (no audio kept). `feats` is z-normalised in place.
@@ -143,23 +174,10 @@ function sectionsFromBarFeatures(feats: number[][], downbeats: number[], intensi
     const col = feats.map((v) => v[d]), m = mean(col), s = std(col) || 1;
     for (const v of feats) v[d] = (v[d] - m) / s;
   }
-  const S = feats.map((a) => feats.map((b) => cosine(a, b)));
-  const K = 4;
-  const foote = new Array(bars + 1).fill(0);
-  for (let i = 1; i < bars; i++) {
-    let s = 0;
-    for (let u = -K; u < K; u++) for (let v = -K; v < K; v++) {
-      const a = i + u, b = i + v;
-      if (a < 0 || b < 0 || a >= bars || b >= bars) continue;
-      const sign = (u < 0) === (v < 0) ? 1 : -1;
-      const w = Math.exp(-0.5 * (((u + 0.5) / K) ** 2 + ((v + 0.5) / K) ** 2) * 2);
-      s += sign * w * S[a][b];
-    }
-    foote[i] = Math.max(0, s);
-  }
+  const foote = footeNovelty(feats);
   const en = new Array(bars + 1).fill(0);
   for (let i = 1; i < bars; i++) {
-    const prev = mean(energy.slice(Math.max(0, i - K), i)), next = mean(energy.slice(i, Math.min(bars, i + K)));
+    const prev = mean(energy.slice(Math.max(0, i - SIDE), i)), next = mean(energy.slice(i, Math.min(bars, i + SIDE)));
     en[i] = Math.abs(next - prev);
   }
   const nz = (xs: number[]) => { const hi = percentile(xs, 0.98) || 1; return xs.map((x) => Math.min(1, x / hi)); };
@@ -263,14 +281,26 @@ export function beatFeatures(f: Frames, beats: number[]): BeatFeature[] {
   });
 }
 
-/** Downbeats, sections and phrases from accumulated beat features (whole song so far), same scoring as the full-file path. */
-export function structureFromBeats(bf: readonly BeatFeature[], windowIntensity: number[], hz: number, durationS: number): { downbeats: number[]; sections: MediaSection[]; phrases: number[] } {
+/** How much the harmony changes at each beat, kept while the beats around it stay (see structureFromBeats). */
+export const keptHarmony = () => new KeptMap<BeatFeature, number>(2);
+
+/**
+ * Downbeats, sections and phrases from accumulated beat features (whole song so far), same scoring as the full-file path.
+ * Pass the same `harmony` every time a song grows, and only the new beats' is worked out.
+ */
+export function structureFromBeats(bf: readonly BeatFeature[], windowIntensity: number[], hz: number, durationS: number, harmony = keptHarmony()): { downbeats: number[]; sections: MediaSection[]; phrases: number[] } {
   const beats = bf.map((b) => b.t);
   // Song-global energy from retained per-beat loudness/activity (each window's own curve is normalised per window).
   const intensity = bf.length >= 8 ? beatIntensity(bf, hz, durationS) : windowIntensity;
   if (beats.length < 8) { const downbeats = beats.filter((_, i) => i % 4 === 0), sections = label([{ t0: 0, t1: durationS }], intensity, hz); return { downbeats, sections, phrases: findPhrases(downbeats, sections) }; }
-  const sumChroma = (i0: number, i1: number) => { const c = new Array(12).fill(0); for (let i = Math.max(0, i0); i < Math.min(bf.length, i1); i++) for (let k = 0; k < 12; k++) c[k] += bf[i].chroma[k]; const n = Math.hypot(...c) || 1; return c.map((v) => v / n); };
-  const harm = bf.map((_, i) => (i < 2 || i + 2 >= bf.length ? 0 : 1 - cosine(sumChroma(i - 2, i), sumChroma(i, i + 2))));
+  /** Unit-length chroma of beats [i0, i1), into `out` from `at`. */
+  const sumChroma = (i0: number, i1: number, out: number[] = new Array(12).fill(0), at = 0) => {
+    for (let i = i0; i < Math.min(bf.length, i1); i++) { const c = bf[i].chroma; for (let k = 0; k < 12; k++) out[at + k] += c[k]; }
+    const n = Math.hypot(...(at ? out.slice(at, at + 12) : out)) || 1;
+    for (let k = at; k < at + 12; k++) out[k] /= n;
+    return out;
+  };
+  const harm = harmony.map(bf, (_, i) => (i < 2 || i + 2 >= bf.length ? 0 : 1 - cosine(sumChroma(i - 2, i), sumChroma(i, i + 2))));
   const zl = zscore(bf.map((b) => b.low)), zh = zscore(harm);
   // Bar phase per beat run: a silence gap or a tempo change restarts the count (one global phase broke multi-song streams).
   const idx: number[] = [];
@@ -284,9 +314,11 @@ export function structureFromBeats(bf: readonly BeatFeature[], windowIntensity: 
   const downbeats = idx.map((i) => beats[i]);
   const feats: number[][] = [];
   for (let k = 0; k + 1 < idx.length; k++) {
-    const timbre = new Array(12).fill(0); const n = idx[k + 1] - idx[k];
-    for (let i = idx[k]; i < idx[k + 1]; i++) for (let d = 0; d < 12; d++) timbre[d] += bf[i].timbre[d] / n;
-    feats.push([...timbre, ...sumChroma(idx[k], idx[k + 1]).map((v) => v * 2)]);
+    const v: number[] = new Array(24).fill(0), n = idx[k + 1] - idx[k];
+    for (let i = idx[k]; i < idx[k + 1]; i++) { const x = bf[i].timbre; for (let d = 0; d < 12; d++) v[d] += x[d] / n; }
+    sumChroma(idx[k], idx[k + 1], v, 12);
+    for (let d = 12; d < 24; d++) v[d] *= 2;
+    feats.push(v);
   }
   const sections = sectionsFromBarFeatures(feats, downbeats, intensity, hz, durationS);
   return { downbeats, sections, phrases: findPhrases(downbeats, sections) };
@@ -297,7 +329,7 @@ export function beatRuns(beats: readonly number[]): Array<[number, number]> {
   const runs: Array<[number, number]> = []; let r0 = 0;
   const ibi = (i: number) => beats[i + 1] - beats[i];
   for (let i = 1; i < beats.length - 1; i++) {
-    const prev = beats.slice(Math.max(r0, i - 8), i + 1), p = prev.length > 1 ? (prev[prev.length - 1] - prev[0]) / (prev.length - 1) : ibi(i - 1);
+    const from = Math.max(r0, i - 8), p = i > from ? (beats[i] - beats[from]) / (i - from) : ibi(i - 1); // period over the last 8 beats of this run
     const gap = ibi(i) > 2.5 * p;
     let change = false;
     if (!gap && i - r0 >= 8 && i + 4 < beats.length) { change = true; for (let k = i; k < i + 4; k++) if (Math.abs(ibi(k) / p - 1) <= 0.08) { change = false; break; } }
@@ -316,12 +348,12 @@ export function beatIntensity(bf: readonly BeatFeature[], hz: number, durationS:
   const sm = (xs: number[], w: number) => smooth(xs, Math.max(1, Math.round(w)));
   const loud = sm(bf.map((b) => b.loud), 0.5 / period), act = sm(bf.map((b) => b.act), 2 / period);
   const nl = normalise(loud, 0.02, 0.99), na = normalise(act, 0.02, 0.99);
-  const mix = normalise(Array.from(nl, (v, i) => 0.75 * v + 0.25 * na[i]), 0.01, 0.995);
+  const mix = Array.from(normalise(Array.from(nl, (v, i) => 0.75 * v + 0.25 * na[i]), 0.01, 0.995), (v) => Math.round(v * 1000) / 1000);
   const N = Math.ceil(durationS * hz), out = new Array(N).fill(0);
   for (let i = 0, k = 0; i < N; i++) {
     const t = i / hz;
     while (k + 1 < n && bf[k + 1].t <= t) k++;
     out[i] = t - bf[k].t > 2 * period ? 0 : mix[k]; // gaps with no beats (silence) stay quiet
   }
-  return out.map((v) => Math.round(v * 1000) / 1000);
+  return out;
 }

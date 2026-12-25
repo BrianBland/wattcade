@@ -1,13 +1,21 @@
 /** Small numeric helpers shared by the analysis stages (pure). */
 
-export function percentile(xs: ArrayLike<number>, p: number): number {
-  const a = Array.from(xs).filter(Number.isFinite).sort((x, y) => x - y);
+/** The finite values of `xs`, ascending. A typed array sorts plain numbers without calling back into JS. */
+function ascending(xs: ArrayLike<number>): Float64Array {
+  const a = new Float64Array(xs).sort(); // -Infinity first; Infinity, then NaN last
+  let lo = 0, hi = a.length;
+  while (lo < hi && a[lo] === -Infinity) lo++;
+  while (hi > lo && !(a[hi - 1] < Infinity)) hi--;
+  return a.subarray(lo, hi);
+}
+function quantile(a: Float64Array, p: number): number {
   if (!a.length) return 0;
   const i = Math.min(a.length - 1, Math.max(0, (a.length - 1) * p));
   const lo = Math.floor(i), hi = Math.ceil(i);
   return a[lo] + (a[hi] - a[lo]) * (i - lo);
 }
 
+export const percentile = (xs: ArrayLike<number>, p: number) => quantile(ascending(xs), p);
 export const median = (xs: ArrayLike<number>) => percentile(xs, 0.5);
 
 export function mean(xs: ArrayLike<number>): number {
@@ -32,7 +40,7 @@ export function smooth(xs: ArrayLike<number>, w: number): Float32Array {
 
 /** Map to 0..1 between the p-low and p-high percentiles, clamped. */
 export function normalise(xs: ArrayLike<number>, pLo = 0.05, pHi = 0.98): Float32Array {
-  const lo = percentile(xs, pLo), hi = percentile(xs, pHi), d = hi - lo || 1;
+  const sorted = ascending(xs), lo = quantile(sorted, pLo), hi = quantile(sorted, pHi), d = hi - lo || 1;
   const out = new Float32Array(xs.length);
   for (let i = 0; i < xs.length; i++) out[i] = Math.min(1, Math.max(0, (xs[i] - lo) / d));
   return out;
@@ -50,6 +58,33 @@ export function resampleSeries(xs: ArrayLike<number>, rateIn: number, rateOut: n
 }
 
 export const round3 = (x: number) => Math.round(x * 1000) / 1000;
+
+/**
+ * `list.map(f)` for a list that is mapped again each time a little of it changes: results are kept for the items that are still
+ * there (the same number or object) before and after the change. `f` may look at up to `reach` neighbours on each side.
+ */
+export class KeptMap<T, U> {
+  private from: readonly T[] = [];
+  private to: U[] = [];
+  constructor(private reach = 0) {}
+  map(list: readonly T[], f: (x: T, i: number) => U): U[] {
+    const { from, to: old } = this, n = list.length, m = from.length; let a = 0, z = 0;
+    while (a < n && a < m && list[a] === from[a]) a++;
+    if (a === n && a === m) return old;
+    while (z < n - a && z < m - a && list[n - 1 - z] === from[m - 1 - z]) z++;
+    const to = new Array<U>(n);
+    for (let i = 0; i < n; i++) to[i] = i < a - this.reach ? old[i] : i >= n - z + this.reach ? old[i - n + m] : f(list[i], i);
+    this.from = list.slice(); this.to = to;
+    return to;
+  }
+}
+
+/** Index of the first of the ordered `xs` whose time `at` is `t` or later (their number when all are earlier). */
+export function firstFrom<T>(xs: readonly T[], t: number, at: (x: T) => number): number {
+  let lo = 0, hi = xs.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (at(xs[m]) < t) lo = m + 1; else hi = m; }
+  return lo;
+}
 
 /** Index of the nearest value in a sorted array. */
 export function nearestIndex(sorted: ArrayLike<number>, x: number): number {

@@ -38,8 +38,8 @@ const BAND_NEAR_S = 0.04;
  * No onset nearby (or no band data): mid. Pure and rng-free, so the rest of the track is unchanged.
  */
 export function assignBands(blocks: Block[], onsets: ReadonlyArray<{ t: number; band?: number }>): void {
-  const ons = [...onsets].sort((a, b) => a.t - b.t), recent: number[] = [];
-  const use = (b: number) => { let n = 0; for (const x of recent) if (x === b) n++; return n; };
+  const ons = onsets.every((o, i) => !i || onsets[i - 1].t <= o.t) ? onsets : [...onsets].sort((a, b) => a.t - b.t);
+  const recent: number[] = [], used = [0, 0, 0];
   let j = 0;
   for (const blk of blocks) {
     while (j < ons.length && ons[j].t < blk.t - BAND_NEAR_S) j++;
@@ -47,10 +47,10 @@ export function assignBands(blocks: Block[], onsets: ReadonlyArray<{ t: number; 
     for (let i = j; i < ons.length && ons[i].t <= blk.t + BAND_NEAR_S; i++) {
       const b = ons[i].band;
       if (b !== 0 && b !== 1 && b !== 2) continue;
-      if (best < 0 || use(b) < use(best) || (use(b) === use(best) && b < best)) best = b;
+      if (best < 0 || used[b] < used[best] || (used[b] === used[best] && b < best)) best = b;
     }
     blk.band = (best < 0 ? 1 : best) as 0 | 1 | 2;
-    recent.push(blk.band); if (recent.length > 8) recent.shift();
+    recent.push(blk.band); used[blk.band]++; if (recent.length > 8) used[recent.shift()!]--;
   }
 }
 interface Zone {
@@ -134,12 +134,13 @@ export function sampleAt(arr: ArrayLike<number>, hz: number, p: number): number 
   const x = clamp(p * hz, 0, arr.length - 1), i = Math.floor(x), f = x - i;
   return i + 1 < arr.length ? arr[i] * (1 - f) + arr[i + 1] * f : arr[i];
 }
-export function zoneIndexAt(track: Pick<Track, 'zones'>, p: number): number {
-  const z = track.zones;
-  let lo = 0, hi = z.length - 1;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (z[m].t0 <= p) lo = m; else hi = m - 1; }
+/** Index of the last of the ordered `xs` that has begun at `p` (0 when none has). */
+function lastBegun(xs: ReadonlyArray<{ t0: number }>, p: number): number {
+  let lo = 0, hi = xs.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (xs[m].t0 <= p) lo = m; else hi = m - 1; }
   return lo;
 }
+export const zoneIndexAt = (track: Pick<Track, 'zones'>, p: number) => lastBegun(track.zones, p);
 
 export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
   const d = DIFF[o.difficulty], hz = tl.hz || 10, n = Math.max(2, Math.ceil(tl.durationS * hz) + 1);
@@ -151,7 +152,7 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
     const song = songOf(s.t0), base = hexHue(tl.songs[song]?.palette?.[0]);
     return { n: i + 1, kind: s.kind, t0: s.t0, t1: s.t1, song, hue: (base + i * 47) % 360 };
   });
-  const zoneAt = (p: number) => zoneIndexAt({ zones }, p);
+  const zoneAt = (p: number) => lastBegun(zones, p);
 
   const speed = new Float32Array(n), dist = new Float64Array(n), height = new Float32Array(n), curve = new Float32Array(n);
   const roll = new Float32Array(n), tunnel = new Uint8Array(n);
@@ -182,11 +183,19 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
   // tunnels: breaks always, some verses; never longer than 45 s
   const tunnels: Array<{ t0: number; t1: number }> = [];
   for (const z of zones) if ((z.kind === 'break' || (z.kind === 'verse' && rng() < 0.45)) && z.t1 - z.t0 >= 6) tunnels.push({ t0: z.t0, t1: Math.min(z.t1, z.t0 + 45) });
-  let ema = 0, g = 0, h = 0, head = 0, x = 0, slope = 0, slope1 = 0;
+  for (const tu of tunnels) for (let i = Math.max(0, Math.floor(tu.t0 * hz) - 1); i < n && i / hz < tu.t1; i++) if (i / hz >= tu.t0) tunnel[i] = 1;
+  // The banks each sample may be in (a sample more on both sides, for rounding): the loop below visits every sample of the ride.
+  const banksAt: Array<typeof banks | undefined> = new Array(n);
+  for (const b of banks) for (let i = Math.max(0, Math.floor(b.t0 * hz) - 1); i < n && i <= (b.t0 + b.dur) * hz + 1; i++) (banksAt[i] ??= []).push(b);
+  let rolled = 0, rolledAng = 0; // launches already over, and their whole turns added up
+  let ema = 0, g = 0, h = 0, head = 0, x = 0, slope = 0, slope1 = 0, k = 0;
   const intensity = (p: number) => sampleAt(tl.intensity, hz, p);
+  const kE = 1 - Math.exp(-1 / hz / 2), kS = 1 - Math.exp(-1 / hz / 0.18);
   for (let i = 0; i < n; i++) {
-    const p = i / hz, k = zoneAt(p), z = zones[k], prog = clamp((p - z.t0) / Math.max(1, z.t1 - z.t0), 0, 1);
-    ema += (intensity(p) - ema) * (i ? 1 - Math.exp(-1 / hz / 2) : 1);
+    const p = i / hz;
+    while (k + 1 < zones.length && zones[k + 1].t0 <= p) k++;
+    const z = zones[k], prog = clamp((p - z.t0) / Math.max(1, z.t1 - z.t0), 0, 1);
+    ema += (intensity(p) - ema) * (i ? kE : 1);
     const v = vBase * (1 + 0.02 * Math.min(z.n - 1, 15)) * (0.85 + 0.3 * ema) * (z.kind === 'drop' ? 1.15 : 1);
     speed[i] = v;
     if (i) x += ((speed[i - 1] + v) / 2) / hz;
@@ -201,23 +210,25 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
       case 'intro': want = 1 + 0.8 * Math.sin(x / 90 + phase); break;
       default: want = 1.5 + 1.5 * Math.sin(x / 95 + phase);
     }
-    g += (Math.max(0, want) - g) * (i ? 1 - Math.exp(-1 / hz / 2) : 1);
+    g += (Math.max(0, want) - g) * (i ? kE : 1);
     // the visual track: climbs with the grade, dives in drops (downhill rush), rolls elsewhere
     let vis = z.kind === 'drop' ? -6 - 4 * ema : z.kind === 'build' ? g : g - 1.2;
     let r = 0, yaw = 0;
-    for (const b of banks) {
+    const near = banksAt[i];
+    if (near) for (const b of near) {
       const e = env(p, b); if (!e) continue;
       r += b.ang * e; yaw += (b.yaw ?? Math.sign(b.ang) * 0.4) * e;
       if (b.yaw) vis = Math.max(vis, 5 * e); // a helix climbs steeply enough to clear the coil below
     }
-    for (const c of rolls) r += c.ang * ease(p, c);
+    while (rolled < rolls.length && ease(p, rolls[rolled]) === 1) rolledAng += rolls[rolled++].ang;
+    // on the level the finished ones are their kept sum; in a bank they are added one by one, or the last digit would differ
+    if (r === 0) r = rolledAng; else for (let j = 0; j < rolled; j++) r += rolls[j].ang;
+    for (let j = rolled; j < rolls.length && rolls[j].t0 < p; j++) r += rolls[j].ang * ease(p, rolls[j]);
     roll[i] = r;
-    // ease the visual slope (~0.35 s) so a drop's crest and floor curve instead of creasing 15–25° in one sample
-    const ks = 1 - Math.exp(-1 / hz / 0.18); // two poles: the turn starts gently too
-    slope1 = i ? slope1 + (vis - slope1) * ks : vis; slope = i ? slope + (slope1 - slope) * ks : vis;
+    // ease the visual slope (~0.35 s, two poles: the turn starts gently too) so a drop's crest and floor curve instead of creasing 15–25° in one sample
+    slope1 = i ? slope1 + (vis - slope1) * kS : vis; slope = i ? slope + (slope1 - slope) * kS : vis;
     if (i) h += (slope / 100) * (((speed[i - 1] + v) / 2) / hz);
     height[i] = h;
-    tunnel[i] = tunnels.some((tu) => p >= tu.t0 && p < tu.t1) ? 1 : 0;
     head += (0.0009 * Math.sin(x / 260 + curvePhase) + 0.0006 * Math.sin(x / 97 + 2 * curvePhase) * (0.5 + ema)) * (v / hz) + yaw / hz;
     curve[i] = head;
   }
@@ -225,8 +236,9 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
   // blocks from hits
   const blocks: Block[] = [];
   const launches = stunts.filter((s) => s.kind === 'launch');
-  const onsets = tl.onsets.filter((s) => s.s >= d.thr && s.t > 2 && s.t < tl.durationS - 1
-    && !launches.some((l) => s.t > l.t0 - LAUNCH.clearBefore && s.t < l.t1 + LAUNCH.clearAfter)); // launches are block-free: just punch it
+  const clears = (l: typeof launches[number] | undefined, t: number) => !!l && t > l.t0 - LAUNCH.clearBefore && t < l.t1 + LAUNCH.clearAfter;
+  const launching = (t: number) => { const j = lastBegun(launches, t); return clears(launches[j], t) || clears(launches[j + 1], t); }; // the one before or the one after: they are equally long
+  const onsets = tl.onsets.filter((s) => s.s >= d.thr && s.t > 2 && s.t < tl.durationS - 1 && !launching(s.t)); // launches are block-free: just punch it
   const lanes = o.lanes ?? 3, half = (lanes - 1) / 2;
   let lastT = -1, lane = 0;
   for (const s of onsets) {

@@ -1,22 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { fakeAudioContext } from '../../audio/fakeAudio';
 import { MixEngine } from '../player/engine';
 import { RollingQueue, estimatedAnalysis, type RangeSource } from '../online/rolling';
-
-/** Web Audio nodes are inert here; exercise the actual engine clock and buffering state. */
-function audioContext() {
-  const param = () => ({ value: 0, cancelScheduledValues() {}, setValueAtTime() {}, setTargetAtTime() {}, linearRampToValueAtTime() {} });
-  const node = () => ({ gain: param(), frequency: param(), Q: param(), delayTime: param(),
-    connect() { return this; }, disconnect() {} });
-  return { currentTime: 0, state: 'running', baseLatency: 0, destination: node(),
-    createGain: node, createBiquadFilter: node, createDelay: node, close: async () => {} };
-}
 
 let engine: MixEngine;
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { engine?.dispose(); vi.useRealTimers(); });
 
 function setup(durationS = 600) {
-  const ctx = audioContext();
+  const ctx = fakeAudioContext();
   const queue = new RollingQueue([{ id: 'stream', title: '', artist: '', analysis: estimatedAnalysis(durationS) }], 'continuous', 180,
     async () => { throw new Error('unused'); });
   let through = 180;
@@ -66,7 +58,7 @@ it('recovers from a failed startup once the remaining short queue is analyzed', 
 });
 
 it('starts after four windows in two pairs and fills the configured six-window buffer while playing', async () => {
-  const ctx = audioContext(), starts: number[] = [];
+  const ctx = fakeAudioContext(), starts: number[] = [];
   const q = new RollingQueue([{ id: 'stream', title: '', artist: '', analysis: estimatedAnalysis(3000) }], 'continuous', 180,
     async (_, start, duration) => {
       starts.push(start); await new Promise(r => setTimeout(r, 30000));

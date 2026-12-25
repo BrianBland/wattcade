@@ -2,16 +2,7 @@
  * A 5-colour palette from cover art (pure k-means on RGBA pixels), sorted most vivid first.
  * Games seed their look from it (e.g. Cadenza's zone colours).
  */
-const hex = (r: number, g: number, b: number) => '#' + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-  if (!d) return [0, 0, l];
-  const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
-  const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, s, l];
-}
+import { hslHex, rgbHex, rgbToHsl } from '../../core/color';
 
 export function paletteFromPixels(rgba: ArrayLike<number>, k = 5, iterations = 12): string[] {
   const px: Array<[number, number, number]> = [];
@@ -32,16 +23,12 @@ export function paletteFromPixels(rgba: ArrayLike<number>, k = 5, iterations = 1
   }
   const vivid = (c: [number, number, number]) => { const [, s, l] = rgbToHsl(...c); return s * (1 - Math.abs(l - 0.5) * 1.6); };
   return cents.map((c, i) => ({ c, n: counts[i] })).filter((x) => x.n > 0)
-    .sort((a, b) => vivid(b.c) * Math.sqrt(b.n) - vivid(a.c) * Math.sqrt(a.n)).map((x) => hex(...x.c));
+    .sort((a, b) => vivid(b.c) * Math.sqrt(b.n) - vivid(a.c) * Math.sqrt(a.n)).map((x) => rgbHex(...x.c));
 }
 
 /** Fallback palette from the key (Camelot number → hue) and energy, for songs without art. */
 export function paletteFromKey(camelot: string, energy = 0.6): string[] {
   const n = Number(camelot.slice(0, -1)) || 1, minor = camelot.endsWith('A');
   const h = ((n - 1) * 30 + (minor ? 200 : 20)) % 360;
-  const hsl = (hh: number, s: number, l: number) => {
-    const a = s * Math.min(l, 1 - l), f = (m: number) => { const k = (m + hh / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-    return hex(f(0) * 255, f(8) * 255, f(4) * 255);
-  };
-  return [hsl(h, 0.85, 0.55), hsl((h + 40) % 360, 0.8, 0.6), hsl((h + 180) % 360, 0.75, 0.55), hsl((h + 300) % 360, 0.6 + 0.3 * energy, 0.5), hsl(h, 0.4, 0.12)];
+  return [hslHex(h, 0.85, 0.55), hslHex((h + 40) % 360, 0.8, 0.6), hslHex((h + 180) % 360, 0.75, 0.55), hslHex((h + 300) % 360, 0.6 + 0.3 * energy, 0.5), hslHex(h, 0.4, 0.12)];
 }

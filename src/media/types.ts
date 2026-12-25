@@ -26,8 +26,8 @@ export interface SongAnalysis {
 }
 
 export interface SongRef {
-  id: string;            // stable id: 'local:<sha256>', 'synth:<style>:<seed>', 'jamendo:<id>'
-  source: string;        // 'local' | 'synth' | 'jamendo' | 'youtube'
+  id: string;            // stable id: 'local:<sha256>', 'synth:<style>:<seed>'
+  source: string;        // 'local' | 'sample' | 'synth' | 'youtube' | 'soundcloud'
   title: string; artist: string; album?: string; track?: number;
   durationS: Seconds;
   palette?: string[];

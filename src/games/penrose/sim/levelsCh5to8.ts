@@ -29,7 +29,7 @@ function tideHarbour() {
   const armW = new SimRoad(L3([-1.6, -1.2, 0.006], [2.6, -1.2, 0.006], UP_SKETCH), { id: 'armW', ...raft });
   const R0 = new SimRoad(loopPts(1.2, -1.2, 4, 1.5, 0, 0.8), { id: 'R0', closed: true, ...raft });
   armW.joins.push({ k: 1, to: R0, s: sAt(R0, [2.6, -1.2, 0]) + 0.02, dir: 1 });
-  U.forks.push({ s: sAt(U, [-1.6, -1.2, HI]), dir: 1, to: armW, toK: 0, when: () => tide.z() === HI });
+  U.forks.push({ s: sAt(U, [-1.6, -1.2, HI]), dir: 1, to: armW, toK: 0, when: () => tide.z() === HI, text: 'High tide — boarding the raft' });
   const quay: VisualProp[] = [
     { kind: 'box', x0: -7.1, y0: -1.7, z0: z - 1.9, x1: -2, y1: -0.7, z1: z, pal: 'stone' },
     { kind: 'box', x0: -7.1, y0: 0.9, z0: z - 1.9, x1: -0.5, y1: 1.9, z1: z, pal: 'stone' },
@@ -57,7 +57,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
     build(): BuiltSimLevel {
       const { HI, tide, raft, U, armW, R0, quay } = tideHarbour();
       const armE = new SimRoad(L3([3.2, -1.2, 0.006], [5.6, -1.2, 0.006], UP_SKETCH), { id: 'armE', ...raft });
-      R0.forks.push({ s: sAt(R0, [3.2, -1.2, 0]), dir: 1, to: armE, toK: 0, when: () => tide.z() === 0 });
+      R0.forks.push({ s: sAt(R0, [3.2, -1.2, 0]), dir: 1, to: armE, toK: 0, when: () => tide.z() === 0, text: 'Low tide — raft meets the quay' });
       const low = new SimRoad(L3([5.6, -1.2, 0], [10.5, -1.2, 0], UP_SKETCH), { id: 'low', goal: true });
       const visuals: VisualProp[] = [
         ...quay,
@@ -94,7 +94,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
     build(): BuiltSimLevel {
       const { HI, tide, raft, U, armW, R0, quay } = tideHarbour();
       const armE = new SimRoad(L3([3.2, -1.2, 0.006], [5.6, -1.2, 0.006], UP_SKETCH), { id: 'armE', ...raft });
-      R0.forks.push({ s: sAt(R0, [3.2, -1.2, 0]), dir: 1, to: armE, toK: 0, when: () => tide.z() === 0 });
+      R0.forks.push({ s: sAt(R0, [3.2, -1.2, 0]), dir: 1, to: armE, toK: 0, when: () => tide.z() === 0, text: 'Low tide — raft aligned' });
       const LH = behindSketch([5.6, -1.2, 0], 90, -4.5);
       const low = new SimRoad(L3(LH, [LH[0] + 4.4, LH[1], LH[2]], UP_SKETCH), { id: 'low', goal: true });
       const cam = createCameraCrank({ id: 'cam', key: 'y', at: [-4, 4, 0], detents: [0, 90] });
@@ -142,7 +142,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const S = new SimRoad(loopPts(-6, -1, 1.5, 6.6, 0, 0.6), { id: 'S', closed: true });
       const brMat = (): Mat4 => matFromPosRotX(V(1.5, 8.2, 0), bridgeRotX);
       const bridge = new SimRoad(L3([0, -2.2, 0], [0, 0, 0], UP_SKETCH), { id: 'bridge', transform: brMat, groupId: 'g_mw_bridge'});
-      S.forks.push({ s: sAt(S, [1.5, 6, 0]), dir: 1, to: bridge, toK: 0, when: () => bridgeRotX === 0 });
+      S.forks.push({ s: sAt(S, [1.5, 6, 0]), dir: 1, to: bridge, toK: 0, when: () => bridgeRotX === 0, text: 'Drawbridge lowered — ride into the wind' });
       const home = new SimRoad(L3([1.5, 8.2, 0], [1.5, 11.8, 0], UP_SKETCH), { id: 'home', goal: true, landDir: 1 });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -6.5, y0: -1.5, x1: 2, y1: 7.1, z: -0.5, w: 1, pal: 'stone' },
@@ -178,7 +178,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const { HI, tide, raft, U, armW, R0, quay } = tideHarbour();
       const mr = ftur([2, 1.5, 0.006], [-1, 0, 0], UP_SKETCH).fwd(1.4).curl(0.8, 90).fwd(4);
       const mast = new SimRoad(mr.pts, { id: 'mast', ...raft, edgeText: 'Wait for low tide so the mast aligns' });
-      R0.forks.push({ s: sAt(R0, [2, 1.5, 0]), dir: 1, to: mast, toK: 0, when: () => tide.z() === 0 });
+      R0.forks.push({ s: sAt(R0, [2, 1.5, 0]), dir: 1, to: mast, toK: 0, when: () => tide.z() === 0, text: 'Low tide — climbing the mast' });
       const E = mr.st.p, S0 = behindSketch(E, 0, 4.5);
       const lh = ftur(S0, [0, 0, 1], [1, 0, 0]).fwd(2.6).curl(0.5, -90).fwd(1.8);
       const roofZ = lh.st.p[2];
@@ -225,7 +225,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const vnRoad = new SimRoad(L3([0, 0, 0], [0, 2.4, 0], [1, 0, 0]), {
         id: 'vane', transform: vaneMat, groupId: 'g_vane', edgeText: 'The vane pointed into mid-air',
       });
-      WL.forks.push({ s: sAt(WL, [0, 4.3, 1]), dir: 1, to: vnRoad, toK: 0, when: () => wind.at(270) });
+      WL.forks.push({ s: sAt(WL, [0, 4.3, 1]), dir: 1, to: vnRoad, toK: 0, when: () => wind.at(270), text: 'Vane aligned — climbing the corner' });
       const n1 = ftur([0, 6.7, 1], [0, 1, 0], [1, 0, 0]).curl(0.3, -90).fwd(0.6).turn(0.6, 90).fwd(3.2).curl(0.4, -90).fwd(1.6);
       const home = new SimRoad(n1.pts, { id: 'home', goal: true});
       const roof = n1.st.p[2] - 0.5;
@@ -256,7 +256,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
     build(): BuiltSimLevel {
       const G = new SimRoad(loopPts(3, -1, 7, 2, 0, 0.6), { id: 'G', closed: true });
       const br = createDrawbridge({ id: 'br', key: 'a', hinge: [3.6, 2, 0], len: 2.4, raised: true, at: [8.6, -2.2, 0] });
-      G.forks.push({ s: sAt(G, [3.6, 2, 0]), dir: 1, to: br.road, toK: 0, when: () => br.down() });
+      G.forks.push({ s: sAt(G, [3.6, 2, 0]), dir: 1, to: br.road, toK: 0, when: () => br.down(), text: 'Bridge lowered — climbing wall' });
       const R = 0.8, top1 = 3.4;
       const s1 = ftur([1.2, 2, 0], [-1, 0, 0], UP_SKETCH).fwd(0.6).curl(R, 90).fwd(top1 - R);
       const S1 = new SimRoad(s1.pts, { id: 'S1', edgeText: 'Turn the camera so the walls meet' });
@@ -307,7 +307,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       t.fwd(-0.3 - t.st.p[1]).curl(0.32, -90).fwd(0.5).turn(0.6, -90).fwd(t.st.p[2] - 0.5 - 0.4 + 0.1).curl(0.4, 90).fwd(2.6);
       const W = new SimRoad(t.pts, { id: 'W', goal: true, th: 0.12});
       const sm = createSeam({ id: 'seam', key: 'b', at: [1.6, -5.9, 0] });
-      A.forks.push({ s: sAt(A, [0.42, ys, 0]), dir: 1, to: W, toK: 0, when: () => sm.on });
+      A.forks.push({ s: sAt(A, [0.42, ys, 0]), dir: 1, to: W, toK: 0, when: () => sm.on, text: 'Seam lit — climbing the wall' });
       const visuals: VisualProp[] = [
         { kind: 'box', x0: -3, y0: -3, z0: -0.5, x1: -0.3, y1: 0, z1: 3.6, pal: 'stone' },
         { kind: 'box', x0: -3, y0: -3, z0: -0.5, x1: 0, y1: -0.3, z1: 3.6, pal: 'stone' },
@@ -343,7 +343,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const T2 = new SimRoad(loopPts(0.42, -5, 5, -0.6, 0, 0.8), { id: 'T2', closed: true, stationIndex: 1 });
       X2.joins.push({ k: 1, to: T2, s: sAt(T2, [5, -2.8, 0]), dir: 1 });
       const br = createClutchBridge({ id: 'br', key: 'z', from: X1, to: X2, btn: [11.9, -2.7] });
-      A.forks.push({ s: sAt(A, [9.4, -2.8, 0]), dir: 1, to: X1, toK: 0, when: () => br.locked() });
+      A.forks.push({ s: sAt(A, [9.4, -2.8, 0]), dir: 1, to: X1, toK: 0, when: () => br.locked(), text: 'Low bridge locked' });
       const t = ftur([0.42, ys, 0.006], [-1, 0, 0], UP_SKETCH).curl(0.4, 90).fwd(H - 0.4 - 0.006 - 0.38).curl(0.4, -90);
       t.fwd(t.st.p[0] + 3);
       const W = new SimRoad(t.pts, { id: 'W', th: 0.12});
@@ -351,7 +351,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const E = new SimRoad(L3([-6.4, ys, zr], [-9.6, ys, zr], UP_SKETCH), { id: 'E', goal: true });
       const br2 = createClutchBridge({ id: 'br2', key: 'y', from: W, to: E, btn: [3.9, -1.6] });
       const sm = createSeam({ id: 'seam', key: 'b', at: [2.7, -3.4, 0] });
-      T2.forks.push({ s: sAt(T2, [0.42, ys, 0]), dir: 1, to: W, toK: 0, when: () => sm.on });
+      T2.forks.push({ s: sAt(T2, [0.42, ys, 0]), dir: 1, to: W, toK: 0, when: () => sm.on, text: 'Climbing the tower wall' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: 8.8, y0: -5.0, x1: 15.0, y1: -0.4, z: -0.5, w: 1, pal: 'turf' },
         { kind: 'loopSlab', x0: -0.2, y0: -5.6, x1: 6.4, y1: 0, z: -0.5, w: 1, pal: 'turf' },
@@ -403,7 +403,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const G = new SimRoad(loopPts(0, 0, 4, 3, 0, 0.6), { id: 'G', closed: true });
       const bt = ftur([3.4, 0, 0], [1, 0, 0], UP_SKETCH).fwd(8.5).curl(0.6, -180).fwd(3.6);
       const beam = new SimRoad(bt.pts, { id: 'beam', transform: lift.m.transform, groupId: lift.groupId, edgeText: 'Raise the beam and turn the camera' });
-      G.forks.push({ s: sAt(G, [3.4, 0, 0]), dir: 1, to: beam, toK: 0, when: () => lift.z() === 0 });
+      G.forks.push({ s: sAt(G, [3.4, 0, 0]), dir: 1, to: beam, toK: 0, when: () => lift.z() === 0, text: 'Rolling onto the beam' });
       const E: Vec3 = [bt.st.p[0], bt.st.p[1], bt.st.p[2] + step];
       const H0 = behindSketch(E, 90, -4.5);
       const u2 = ftur(H0, [-1, 0, 0], [0, 0, -1]).fwd(0.8).turn(1, -90);
@@ -479,7 +479,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const Hn: Vec3 = [a, a - rc + 2.4, top];
       const hatch = createDrawbridge({ id: 'hatch', key: 'y', hinge: Hn, len: 2.4, w: 1.15, raised: true, axis: 'x', at: [a + 2.4, Hn[1] - 1.2, top - 0.2] });
       const exit = new SimRoad(L3(Hn, [a, Hn[1] + 4.2, top], UP_SKETCH), { id: 'exit', goal: true, w: 1.15, th: 0.3 });
-      ring.forks.push({ s: sl, dir: 1, to: hatch.road, toK: 0, when: () => hatch.down() });
+      ring.forks.push({ s: sl, dir: 1, to: hatch.road, toK: 0, when: () => hatch.down(), text: 'On top — crossing the drawbridge' });
       const visuals: VisualProp[] = [
         { kind: 'cyl', x: 0, y: 0, r: 1.1, z0: -3.4, z1: Z + 0.4, pal: 'stone', seg: 28 },
         { kind: 'cyl', x: a, y: Hn[1] + 3.7, r: 0.55, z0: -3.4, z1: top - 0.31, pal: 'stone', seg: 18 },
@@ -512,7 +512,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const vnRoad = new SimRoad(L3([0, 0, 0], [2.4, 0, 0], [0, 0, -1]), {
         id: 'vane', transform: vaneMat, groupId: 'g_vane', edgeText: 'Turn the camera so the vane meets the canopy',
       });
-      UL.forks.push({ s: sAt(UL, [3.3, 0, zc]), dir: 1, to: vnRoad, toK: 0, when: () => wind.at(180) });
+      UL.forks.push({ s: sAt(UL, [3.3, 0, zc]), dir: 1, to: vnRoad, toK: 0, when: () => wind.at(180), text: 'Vane aligned — riding out' });
       const E: Vec3 = [5.7, 0, zc - 0.02], H0 = behindSketch(E, 90, -4);
       const u2 = ftur(H0, [1, 0, 0], [0, 0, -1]).fwd(2.6);
       const p2 = [...u2.st.p] as Vec3;
@@ -551,7 +551,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const fr = createCompanion({ id: 'fr', key: 'a', follow: A, a: [0.6, -0.3, 1.4], b: [7.6, -0.3, 1.4] });
       const getViewD = () => makeIsoBasis([0, 0, 0], 0).D;
       const hole = addLiveGap(X1, 1, X2, 0, () => [fr.occluder], getViewD, 'Behind your friend — hole vanished');
-      A.forks.push({ s: sAt(A, [-1, -1.7, 0]), dir: 1, to: X1, toK: 0, when: () => hole.hidden() });
+      A.forks.push({ s: sAt(A, [-1, -1.7, 0]), dir: 1, to: X1, toK: 0, when: () => hole.hidden(), text: 'Road ahead looks whole' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -7.6, y0: -4, x1: -0.4, y1: 0.6, z: -0.5, w: 1, pal: 'turf' },
         { kind: 'box', x0: -0.4, y0: -2.3, z0: -0.5, x1: 3.1, y1: -1.1, z1: -0.02, pal: 'stone' },
@@ -591,8 +591,8 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const home = new SimRoad(turtle(hx - 2.4, 1.6, 180, 0).fwd(0.4).arc(1, -90).fwd(3.2).pts, { id: 'home', goal: true });
       const getViewD = () => makeIsoBasis([0, 0, 0], 0).D;
       const hole = addLiveGap(R1, 1, R2, 0, () => [br.occluder], getViewD, 'Behind the raised bridge — hole vanished');
-      G.forks.push({ s: sAt(G, [rx, 3.2, zl]), dir: 1, to: R1, toK: 0, when: () => hole.hidden() });
-      K.forks.push({ s: sAt(K, [hx, 1.6, 0]), dir: 1, to: br.road, toK: 0, when: () => br.down() });
+      G.forks.push({ s: sAt(G, [rx, 3.2, zl]), dir: 1, to: R1, toK: 0, when: () => hole.hidden(), text: 'Road ahead looks whole' });
+      K.forks.push({ s: sAt(K, [hx, 1.6, 0]), dir: 1, to: br.road, toK: 0, when: () => br.down(), text: 'Bridge lowered — heading home' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: 1.9, y0: -3.5, x1: 6.9, y1: 2.1, z: -0.5, w: 0.9, pal: 'deck' },
         { kind: 'loopSlab', x0: rx - 0.5, y0: 2.1, x1: rx + 3.1, y1: 5.9, z: zl - 0.5, w: 0.9, pal: 'stone' },
@@ -779,8 +779,8 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const towerOcc: OccluderBox = { min: V(-3, -3, -0.5), max: V(0, 0, H) };
       const h1 = addLiveGap(W, 1, Rb, 0, () => [towerOcc], getViewD, 'Behind the tower — first hole vanished');
       const h2 = addLiveGap(E1, 1, E2, 0, () => [towerOcc], getViewD, 'Behind the tower — home hole vanished');
-      A.forks.push({ s: sAt(A, [0.42, ys, 0]), dir: 1, to: W, toK: 0, when: () => sm.on && h1.hidden() });
-      C.forks.push({ s: sAt(C, [xe - 1, yC, 0]), dir: 1, to: E1, toK: 0, when: () => h2.hidden() });
+      A.forks.push({ s: sAt(A, [0.42, ys, 0]), dir: 1, to: W, toK: 0, when: () => sm.on && h1.hidden(), text: 'Seam lit — climbing over the tower' });
+      C.forks.push({ s: sAt(C, [xe - 1, yC, 0]), dir: 1, to: E1, toK: 0, when: () => h2.hidden(), text: 'Tower hides the home hole' });
       const visuals: VisualProp[] = [
         { kind: 'box', x0: -3, y0: -3, z0: -0.5, x1: 0, y1: 0, z1: H, pal: 'stone' },
         { kind: 'loopSlab', x0: -0.2, y0: -3.2, x1: 5.6, y1: 2.6, z: -0.5, w: 1, pal: 'turf' },
@@ -831,7 +831,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const W = new SimRoad(wt.pts, { id: 'W', isReflection: true });
       const G = new SimRoad(L3([7.0, -0.2, 0.006], [7.0, 3.4, 0.006], UP_SKETCH), { id: 'G', goal: true });
       const pool = createPool({ id: 'pool', calm: 74 });
-      S2.forks.push({ s: sAt(S2, [8.0, -2.6, 0]), dir: 1, to: W, toK: 0, when: () => pool.still() });
+      S2.forks.push({ s: sAt(S2, [8.0, -2.6, 0]), dir: 1, to: W, toK: 0, when: () => pool.still(), text: 'Still pool formed the road home' });
       const sky = ftur([8.8, -2.6, 0.006], [-1, 0, 0], UP_SKETCH).fwd(0.8).turn(1, -90).fwd(1.4).pts.map((q) => q.p);
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -7.6, y0: -0.6, x1: 1.6, y1: 3.2, z: -0.5, w: 1, pal: 'turf' },
@@ -889,7 +889,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
 
       const white = ['#F4F1EA'];
       const pair = (id: string, road: SimRoad, y: number, to: SimRoad, far: [number, number], z: number) => {
-        createDoors({ id, road, at: [-1.8, y], atZ: zA, to, fixed: true, want: 0, banners: white });
+        createDoors({ id, road, at: [-1.8, y], atZ: zA, to, fixed: true, want: 0, banners: white, text: 'Through the doorway' });
         visuals.push({ kind: 'doorPair', machineId: id, near: [-1.8, y, zA], nearAng: 0, far: [far[0], far[1], z], farAng: 0, banners: white, want: 0, fixed: true });
       };
       pair('dp0', lanes[0], 4.6, bluff, [-5, 3.2], zL);

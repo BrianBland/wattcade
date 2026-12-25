@@ -83,7 +83,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       roads.push(line);
       for (const x of [-5.5, -2.5, 0.5]) visuals.push({ kind: 'cyl', x, y: 0, r: 0.14, z0: -2.4, z1: -0.25, pal: 'deck', seg: 10 });
       kit.siding('w', -7, 0, 180);
-      const pts = createPeelSwitch({ id: 'pts', line, s: 7.5, dir: -1, side: -1, key: 'y', name: 'North points' });
+      const pts = createPeelSwitch({ id: 'pts', line, s: 7.5, dir: -1, side: -1, key: 'y', name: 'North points', text: 'Peeled off north' });
       roads.push(pts.leaf);
       const st = turtle(pts.end[0], pts.end[1], pts.end[3], 0).arc(1.5, -45).fwd(2.4);
       const spur = new SimRoad(st.pts, { id: 'spur' }); roads.push(spur);
@@ -249,8 +249,8 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const D = new SimRoad(loopPts(0.4, -1, 3.6, 1.6, 0, 0.8), { id: 'D', closed: true, transform: lift.m.transform, groupId: lift.groupId});
       armW.joins.push({ k: 1, to: D, s: sAt(D, [1.2, -1, 0]), dir: 1 });
       const armE = new SimRoad(L3([2.8, -1, 0.006], [5, -1, 0.006], UP_SKETCH), { id: 'armE', transform: lift.m.transform, groupId: lift.groupId});
-      G.forks.push({ marked: true, s: sAt(G, [-1.5, -1, 0]), dir: 1, to: armW, toK: 0, when: () => lift.z() === 0 });
-      D.forks.push({ marked: true, s: sAt(D, [2.8, -1, 0]), dir: 1, to: armE, toK: 0, when: () => lift.z() === 2 * step });
+      G.forks.push({ marked: true, s: sAt(G, [-1.5, -1, 0]), dir: 1, to: armW, toK: 0, when: () => lift.z() === 0, text: 'Deck on the ground — boarding' });
+      D.forks.push({ marked: true, s: sAt(D, [2.8, -1, 0]), dir: 1, to: armE, toK: 0, when: () => lift.z() === 2 * step, text: 'Second floor — rolling home' });
       const f2 = new SimRoad(L3([5, -1, 2 * step], [10, -1, 2 * step], UP_SKETCH), { id: 'f2', goal: true });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -6.1, y0: -1.5, x1: -0.4, y1: 2.1, z: -0.5, w: 0.9, pal: 'turf' },
@@ -302,7 +302,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const getViewD = () => makeIsoBasis([0, 0, 0], 0).D;
       const h1 = addLiveGap(R1, 1, R2, 0, () => [lift.occluder!], getViewD, 'Behind the deck — first hole vanished');
       const h2 = addLiveGap(R2, 1, R3, 0, () => [lift.occluder!], getViewD, 'Behind the deck — second hole vanished');
-      G.forks.push({ marked: true, s: sAt(G, [8.2, 3, 0]), dir: 1, to: R1, toK: 0, when: () => h1.hidden() });
+      G.forks.push({ marked: true, s: sAt(G, [8.2, 3, 0]), dir: 1, to: R1, toK: 0, when: () => h1.hidden(), text: 'Road ahead looks whole' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: 7, y0: -0.5, x1: 13, y1: 3.5, z: -0.5, w: 0.9, pal: 'turf' },
         { kind: 'box', x0: -10.5, y0: 2.3, z0: -2.4, x1: -8.6, y1: 3.7, z1: -0.5, pal: 'stone' },
@@ -369,8 +369,8 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const D = new SimRoad(loopPts(3.4, -1, 6.6, 1.6, 0, 0.8), { id: 'D', closed: true, transform: lift.m.transform, groupId: lift.groupId});
       armW.joins.push({ k: 1, to: D, s: sAt(D, [6.2, 1.6, 0]) + 0.02, dir: 1 });
       const armN = new SimRoad(L3([6.6, 0.6, 0.006], [6.6, 3, 0.006], UP_SKETCH), { id: 'armN', transform: lift.m.transform, groupId: lift.groupId});
-      G.forks.push({ s: sAt(G, [12.1 + gx, 1.6, 0]), dir: 1, to: armW, toK: 0, when: () => lift.z() === 0 });
-      D.forks.push({ s: sAt(D, [6.6, 0.6, 0]), dir: 1, to: armN, toK: 0, when: () => lift.z() === 2 * step });
+      G.forks.push({ s: sAt(G, [12.1 + gx, 1.6, 0]), dir: 1, to: armW, toK: 0, when: () => lift.z() === 0, text: 'Deck lowered — boarding' });
+      D.forks.push({ s: sAt(D, [6.6, 0.6, 0]), dir: 1, to: armN, toK: 0, when: () => lift.z() === 2 * step, text: 'Second floor — high road' });
       const hz = 2 * step, E: Vec3 = [6.6, 5, hz];
       const U = new SimRoad(L3([6.6, 3, hz], E, UP_SKETCH), { id: 'U'});
       const X0 = behindSketch(E, -90, 9);
@@ -381,7 +381,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const H0 = behindSketch(exitP, 0, -4);
       const home = new SimRoad(L3(H0, [H0[0] - 4, H0[1], H0[2]], UP_SKETCH), { id: 'home', goal: true });
       const cam = createCameraCrank({ id: 'cam', key: 'y', at: [10, -4, 0], detents: [-90, 0] });
-      Q.forks.push({ s: sAt(Q, exitP), dir: 1, to: home, toK: 0, when: () => cam.at(0) });
+      Q.forks.push({ s: sAt(Q, exitP), dir: 1, to: home, toK: 0, when: () => cam.at(0), text: 'Joined by perspective' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: 12 + gx, y0: -1.5, x1: 18 + gx, y1: 2.1, z: -0.5, w: 0.9, pal: 'turf' },
         { kind: 'loopSlab', x0: X0[0] - 3.9, y0: 3.7, x1: X0[0] + 0.5, y1: 8.1, z: X0[2] - 0.5, w: 0.9, pal: 'turf' },
@@ -472,7 +472,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const X1 = new SimRoad(L3([-1, -1.7, 0.006], [1.6, -1.7, 0.006], UP_SKETCH), { id: 'X1'});
       const X2 = new SimRoad(L3([4.1, -1.7, 0.006], [8, -1.7, 0.006], UP_SKETCH), { id: 'X2', goal: true });
       const br = createClutchBridge({ id: 'br', key: 'z', from: X1, to: X2 });
-      A.forks.push({ s: sAt(A, [-1, -1.7, 0]), dir: 1, to: X1, toK: 0, when: () => br.locked() });
+      A.forks.push({ s: sAt(A, [-1, -1.7, 0]), dir: 1, to: X1, toK: 0, when: () => br.locked(), text: 'Bridge locked — rolling across' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -7.6, y0: -4, x1: -0.4, y1: 0.6, z: -0.5, w: 1, pal: 'turf' },
         { kind: 'box', x0: -0.4, y0: -2.3, z0: -0.5, x1: 1.6, y1: -1.1, z1: -0.02, pal: 'stone' },
@@ -512,15 +512,15 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const t = turtle(X2 + 5.9, 2, 90, 2);
       t.gr(-2 / (5.9 + (3 * Math.PI) / 2)).fwd(1).arc(1, 90).fwd(2.9).arc(1, 90).fwd(2).arc(1, -90);
       const ramp = new SimRoad(t.pts, { id: 'ramp' });
-      U.forks.push({ s: sAt(U, [X2 + 5.9, 2, 2]), dir: -1, to: ramp, toK: 0, when: () => ss.tip() > 0.95 });
+      U.forks.push({ s: sAt(U, [X2 + 5.9, 2, 2]), dir: -1, to: ramp, toK: 0, when: () => ss.tip() > 0.95, text: 'Beam tipped — ramp open' });
       const c1 = new SimRoad(turtle(0, 0, 180, 2).fwd(0.6).arc(1, 90).fwd(3.5).pts, { id: 'c1' });
       const C = new SimRoad(loopPts(-4.6, -8.5, 1.4, -4.5, 2, 0.8), { id: 'C', closed: true, stationIndex: 2 });
       c1.joins.push({ k: 1, to: C, s: sAt(C, [-1.6, -4.5, 2]), dir: 1 });
       const c2 = new SimRoad(L3([-1.5, -8.5, 2], [-1.5, -10.5, 2], UP_SKETCH), { id: 'c2', edgeText: 'From here the road stops in mid-air' });
       const home = new SimRoad(L3([0.5, -12.5, 0], [0.5, -16, 0], UP_SKETCH), { id: 'home', goal: true });
       const cam = createCameraCrank({ id: 'cam', key: 'a', at: [-9, -1.2, 0], detents: [0, -90] });
-      A.forks.push({ s: sAt(A, [-6, 0, 0]), dir: 1, to: a1, toK: 0, when: () => ss.tip() < 0.05 });
-      C.forks.push({ s: sAt(C, [-1.5, -8.5, 2]), dir: 1, to: c2, toK: 0, when: () => cam.at(-90) });
+      A.forks.push({ s: sAt(A, [-6, 0, 0]), dir: 1, to: a1, toK: 0, when: () => ss.tip() < 0.05, text: 'Climbing the beam' });
+      C.forks.push({ s: sAt(C, [-1.5, -8.5, 2]), dir: 1, to: c2, toK: 0, when: () => cam.at(-90), text: 'Aligned with the lane below' });
       const visuals: VisualProp[] = [
         { kind: 'seesawVisual', machineId: ss.m.id, pivot: [0, 0, 0] },
         { kind: 'cameraDial', machineId: cam.m.id, pos: [-9, -1.2, 0] },
@@ -600,7 +600,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       visuals.push({ kind: 'cliff', x: 0, y: -12.6, z: zL, zBase: zb - 3.2 });
       const white = ['#F4F1EA'];
       const pair = (id: string, road: SimRoad, at: [number, number], ang: number, to: SimRoad, far: [number, number], atZ: number, z: number) => {
-        createDoors({ id, road, at, atZ, to, fixed: true, want: 0, banners: white });
+        createDoors({ id, road, at, atZ, to, fixed: true, want: 0, banners: white, text: 'Through the doorway' });
         visuals.push({ kind: 'doorPair', machineId: id, near: [at[0], at[1], atZ], nearAng: ang, far: [far[0], far[1], z], farAng: ang, banners: white, want: 0, fixed: true });
       };
       pair('dp1', A.S2, A.d2, 0, inB, [28, -8], zA, zB);
@@ -640,7 +640,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const wt = ftur([3.0, 0, 0.006], [-1, 0, 0], UP_SKETCH).turn(1, -90).fwd(1.4);
       const W = new SimRoad(wt.pts, { id: 'W', isReflection: true });
       const G = new SimRoad(L3([2.0, 2.4, 0.006], [2.0, 5.4, 0.006], UP_SKETCH), { id: 'G', goal: true });
-      A.forks.push({ s: sAt(A, [3.0, 0, 0]), dir: 1, to: W, toK: 0, when: () => pool.still() });
+      A.forks.push({ s: sAt(A, [3.0, 0, 0]), dir: 1, to: W, toK: 0, when: () => pool.still(), text: 'Still water formed a road' });
       const sky = ftur([3.8, 0, 0.006], [-1, 0, 0], UP_SKETCH).fwd(0.8).turn(1, -90).fwd(2.2);
       const skyPts = sky.pts.map((q) => q.p);
       const visuals: VisualProp[] = [
@@ -673,7 +673,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const A = new SimRoad(loopPts(-7, -3.4, -1, 0, 0, 0.8), { id: 'A', closed: true});
       const X = new SimRoad(L3([-1, -1.7, 0.006], [9, -1.7, 0.006], UP_SKETCH), { id: 'X', goal: true});
       const pool = createPool({ id: 'pool', calm: 78 });
-      A.forks.push({ s: sAt(A, [-1, -1.7, 0]), dir: 1, to: X, toK: 0, when: () => pool.ruffled() });
+      A.forks.push({ s: sAt(A, [-1, -1.7, 0]), dir: 1, to: X, toK: 0, when: () => pool.ruffled(), text: 'Ruffled water broke the gate' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -7.6, y0: -4, x1: -0.4, y1: 0.6, z: -0.5, w: 1, pal: 'turf' },
         { kind: 'box', x0: -0.4, y0: -2.3, z0: -0.5, x1: 1.2, y1: -1.1, z1: -0.02, pal: 'stone' },
@@ -706,7 +706,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const doors = createDoors({ id: 'doors', road: A, at: [-4, 0], to: X2, want: 1, key: 'a', btn: [0, 1.3] });
       const E = new SimRoad(ftur([5.0, -2.0, 0.006], [-1, 0, 0], UP_SKETCH).turn(1, -90).fwd(5).pts, { id: 'E', goal: true});
       const pool = createPool({ id: 'pool', calm: 78 });
-      S2.forks.push({ s: sAt(S2, [5.0, -2.0, 0]), dir: 1, to: E, toK: 0, when: () => pool.ruffled() });
+      S2.forks.push({ s: sAt(S2, [5.0, -2.0, 0]), dir: 1, to: E, toK: 0, when: () => pool.ruffled(), text: 'Gate shattered — rolling home' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -7.6, y0: -4, x1: -0.4, y1: 0.6, z: -0.5, w: 1, pal: 'turf' },
         { kind: 'box', x0: 2.0, y0: -5.5, z0: -0.5, x1: 2.8, y1: -1.4, z1: -0.02, pal: 'stone' },
@@ -754,8 +754,8 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const we = wt.pts[wt.pts.length - 1].p;
       const G = new SimRoad(L3([we[0], we[1], 0.006], [we[0], -7.6, 0.006], UP_SKETCH), { id: 'G', goal: true });
       const pool = createPool({ id: 'pool', calm: 78 });
-      A.forks.push({ s: sAt(A, [-1, yr, 0]), dir: 1, to: X, toK: 0, when: () => pool.ruffled() });
-      C.forks.push({ s: sAt(C, [6.5, yr, 0]), dir: 1, to: W, toK: 0, when: () => pool.still() });
+      A.forks.push({ s: sAt(A, [-1, yr, 0]), dir: 1, to: X, toK: 0, when: () => pool.ruffled(), text: 'Gate broken — crossing pool' });
+      C.forks.push({ s: sAt(C, [6.5, yr, 0]), dir: 1, to: W, toK: 0, when: () => pool.still(), text: 'Still water formed the road home' });
       const sky = ftur([5.7, yr, 0.006], [1, 0, 0], UP_SKETCH).fwd(0.8).turn(1, -90).fwd(0.9).pts.map((q) => q.p);
       const visuals: VisualProp[] = [
         { kind: 'pool', machineId: pool.m.id, pool: [0.2, -3.6, 9.3, 1.8], wz, skyRoadPts: sky, skyRoadH: h, gate: { pos: [1.6, -1.7, 0], axis: 'x', h0: 3.2, h1: 4.2 } },

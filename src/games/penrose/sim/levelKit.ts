@@ -93,6 +93,7 @@ export function createStudyKit(roads: SimRoad[], visuals: VisualProp[]): StudyKi
         to: gt,
         toK: 0,
         when: () => keys.every((k) => k.got),
+        text: 'All keys collected — gate open',
       });
       const gq = gt.at(2);
       gates.push({ id: `gate_${id}`, pos: gq.p, dir: gq.d, open: false, angle: 0 });

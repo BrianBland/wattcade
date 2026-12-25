@@ -105,7 +105,7 @@ function buildCubeLevel(): BuiltSimLevel {
     edgeText: 'The arm pointed up into the air',
   });
   roads.push(disc.road); machines.push(disc.m);
-  L0.forks.push({ s: sAt(L0, F[0].at(0.6, 1.9, 0.02)), dir: 1, to: disc.road, toK: 0, when: () => disc.at(0) });
+  L0.forks.push({ s: sAt(L0, F[0].at(0.6, 1.9, 0.02)), dir: 1, to: disc.road, toK: 0, when: () => disc.at(0), text: 'Arm level — heading round the corner' });
   const c0 = cornerPts(F, 0, 1.8, 1.9, -1.2);
   const E0 = addRoad('cube_E0', c0.pts);
 
@@ -119,7 +119,7 @@ function buildCubeLevel(): BuiltSimLevel {
   const aw = createAwning({ id: 'cube_aw', F: F[1], parentMat: cubeMat, u0: 0.5, u1: 2.4, z: 4.95, depth: 1.0, key: 'a', at: [-1.0, 4.6] });
   machines.push(aw.m);
   const hole1 = addLiveGap(X1, 1, E1, 0, () => [aw.occluder], getViewD, 'Behind the awning — hole vanished');
-  L1.forks.push({ s: sAt(L1, F[1].at(0.4, 2.4, 0.02)), dir: 1, to: X1, toK: 0, when: () => hole1.hidden() });
+  L1.forks.push({ s: sAt(L1, F[1].at(0.4, 2.4, 0.02)), dir: 1, to: X1, toK: 0, when: () => hole1.hidden(), text: 'Road ahead looks whole' });
 
   // Wall 2: cadence wall lift
   const L2 = addRoad('cube_L2', wallLoopPts(F[2], -1.8, -0.2, 4.5, 5.6, 0.4, 0.02), { closed: true });
@@ -127,11 +127,11 @@ function buildCubeLevel(): BuiltSimLevel {
   const lift = createWallLift({ id: 'cube_lift', F: F[2], parentMat: cubeMat, u: [0.5, 1.9], h: 1.0, lo: 3.38, hi: 4.5 });
   roads.push(lift.loop); machines.push(lift.m);
   const C2 = addRoad('cube_C2', L3(F[2].at(-0.9, 4.5, 0.02), F[2].at(1.2, 4.5, 0.02), F[2].n), { edgeText: 'The lift deck was not aligned' });
-  L2.forks.push({ s: sAt(L2, F[2].at(-0.9, 4.5, 0.02)), dir: 1, to: C2, toK: 0, when: () => lift.z() === 4.5 && !lift.moving() });
-  C2.forks.push({ s: C2.L - 0.06, dir: 1, to: lift.loop, toK: 0, when: () => lift.z() === 4.5 });
+  L2.forks.push({ s: sAt(L2, F[2].at(-0.9, 4.5, 0.02)), dir: 1, to: C2, toK: 0, when: () => lift.z() === 4.5 && !lift.moving(), text: 'Deck aligned with loop' });
+  C2.forks.push({ s: C2.L - 0.06, dir: 1, to: lift.loop, toK: 0, when: () => lift.z() === 4.5, text: 'Onto the lift deck' });
   const c2 = cornerPts(F, 2, 1.6, 3.38, -1.65);
   const E2 = addRoad('cube_E2', c2.pts);
-  lift.loop.forks.push({ s: sAt(lift.loop, F[2].at(1.6, 0, 0.02)), dir: 1, to: E2, toK: 0, when: () => lift.z() === 3.38 });
+  lift.loop.forks.push({ s: sAt(lift.loop, F[2].at(1.6, 0, 0.02)), dir: 1, to: E2, toK: 0, when: () => lift.z() === 3.38, text: 'Deck lowered to exit' });
 
   // Wall 3: hard-push beam up to second storey
   const L3w = addRoad('cube_L3', wallLoopPts(F[3], -2.2, 0.4, 1.58, 3.38, 0.5, 0.02, true), { closed: true });
@@ -142,7 +142,7 @@ function buildCubeLevel(): BuiltSimLevel {
     hardPush: true, edgeText: 'The beam leaned away',
   });
   roads.push(beam.road); machines.push(beam.m);
-  L3w.forks.push({ s: sAt(L3w, F[3].at(-1.2, 3.38, 0.02)), dir: 1, to: beam.road, toK: 0, when: () => beam.at(75) });
+  L3w.forks.push({ s: sAt(L3w, F[3].at(-1.2, 3.38, 0.02)), dir: 1, to: beam.road, toK: 0, when: () => beam.at(75), text: 'Climbing to the second storey' });
 
   const a75 = 75 * DEG;
   const tip3 = F[3].at(-1.2 + 4.8 * Math.cos(a75), 3.38 + 4.8 * Math.sin(a75), 0.02);
@@ -161,7 +161,7 @@ function buildCubeLevel(): BuiltSimLevel {
     edgeText: 'The bridge dropped beneath the wheel',
   });
   roads.push(sail.road); machines.push(sail.m);
-  A0.forks.push({ s: sAt(A0, F[0].at(-0.9, pz, 0.02)), dir: 1, to: sail.road, toK: 0, when: () => sail.at(90) });
+  A0.forks.push({ s: sAt(A0, F[0].at(-0.9, pz, 0.02)), dir: 1, to: sail.road, toK: 0, when: () => sail.at(90), text: 'Riding up the sail bridge' });
 
   // Sail plate OBB attached to sail arm
   const bxS = v3Norm(V(F[0].u[0], F[0].u[1], F[0].u[2]));
@@ -190,7 +190,7 @@ function buildCubeLevel(): BuiltSimLevel {
   const Xb = addRoad('cube_Xb', xb.pts, { groupId: 'cube_upper' });
   const zB = xb.st.p[2];
   const hole4 = addLiveGap(Xa, 1, Xb, 0, () => [sailOcc], getViewD, 'Under the sail — hole vanished');
-  Q0.forks.push({ s: sAt(Q0, F[0].at(1.9, xz, 0.02)), dir: 1, to: Xa, toK: 0, when: () => hole4.hidden() });
+  Q0.forks.push({ s: sAt(Q0, F[0].at(1.9, xz, 0.02)), dir: 1, to: Xa, toK: 0, when: () => hole4.hidden(), text: 'Way down looks whole' });
 
   // Wall 5 (upstairs wall 1): tall arm meeting roof road
   const F1l = addRoad('cube_F1', wallLoopPts(F[1], -2.2, -0.7, zB, zB + 3.2, 0.45, 0.02), { closed: true, groupId: 'cube_upper' });
@@ -202,7 +202,7 @@ function buildCubeLevel(): BuiltSimLevel {
     edgeText: 'The arm led nowhere from here',
   });
   roads.push(arm.road); machines.push(arm.m);
-  F1l.forks.push({ s: sAt(F1l, F[1].at(-0.7, apz, 0.02)), dir: 1, to: arm.road, toK: 0, when: () => arm.at(90) });
+  F1l.forks.push({ s: sAt(F1l, F[1].at(-0.7, apz, 0.02)), dir: 1, to: arm.road, toK: 0, when: () => arm.at(90), text: 'Climbing the tall arm to the roof' });
 
   // Roof road
   const KF = 5, sk = (KF * Math.PI) / 2, zt = apz + alen + 0.08;

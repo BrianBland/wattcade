@@ -37,6 +37,8 @@ interface RoadFork {
   toS?: number | (() => number);
   slide?: number;
   when: () => boolean;
+  /** What just happened, in the rider's words. Written for every fork; no renderer shows it yet. */
+  text?: string;
 }
 
 interface RoadGap {

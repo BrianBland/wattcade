@@ -444,8 +444,8 @@ function buildComposedLevel(
       }
     };
 
-    const fork = (to: SimRoad, when: () => boolean) => {
-      curSt.r.forks.push({ s: sAt(curSt.r, [E[0], E[1], z]), dir: 1, to, toK: 0, when });
+    const fork = (to: SimRoad, when: () => boolean, text: string) => {
+      curSt.r.forks.push({ s: sAt(curSt.r, [E[0], E[1], z]), dir: 1, to, toK: 0, when, text });
     };
 
     if (b.kind === 'gate' || b.kind === 'mirror') {
@@ -468,7 +468,7 @@ function buildComposedLevel(
           gate: { pos: W(ug, 0, z), axis: d[0] ? 'x' : 'y', h0, h1 },
         });
         finishFrom(X);
-        fork(X, () => pool.ruffled());
+        fork(X, () => pool.ruffled(), 'The ruffled pool broke the gate');
       } else {
         const Wt = new SimRoad(L3(W(0), W(G), UP_SKETCH), { id: `mirror_${i}`, isReflection: true });
         roads.push(Wt); st.roads.push(Wt);
@@ -476,7 +476,7 @@ function buildComposedLevel(
         anchors.push([p0[0] - 5, p0[1] - 5, 1.1], [p1[0] - 5, p1[1] - 5, 1.1]);
         visuals.push({ kind: 'pool', machineId: pool.m.id, pool: poolBox, wz, skyRoadPts: [p0, p1], skyRoadH: 5 });
         finishFrom(Wt);
-        fork(Wt, () => pool.still());
+        fork(Wt, () => pool.still(), 'The still pool formed a road');
       }
     } else if (b.kind === 'clutch') {
       const G = BEATS.clutch.gap;
@@ -490,7 +490,7 @@ function buildComposedLevel(
       visuals.push({ kind: 'cyl', x: bp[0], y: bp[1], r: 0.55, z0: z - 2.4, z1: z - 0.02, pal: 'stone', seg: 24 });
       visuals.push({ kind: 'clutchVisual', machineId: br.m.id, from: X1.end(1).p, to: X2.end(0).p, maxLen: br.max });
       finishFrom(X2);
-      fork(X1, () => br.locked());
+      fork(X1, () => br.locked(), 'Bridge locked — rolling across');
     } else if (b.kind === 'seesaw') {
       const a = Math.asin(1 / 2.5), X2 = 5 * Math.cos(a);
       const base = Math.atan2(-d[1], -d[0]) / DEG;
@@ -505,7 +505,7 @@ function buildComposedLevel(
       st.ss = ss;
       visuals.push({ kind: 'seesawVisual', machineId: ss.m.id, pivot: W(3 + X2) });
       finishFrom(B1, z + 2);
-      fork(A1, () => ss.tip() > 0.95);
+      fork(A1, () => ss.tip() > 0.95, 'See-saw tipped — climbing up');
     } else if (b.kind === 'camjoin') {
       const [vx, vy] = camDir(plan.yaw), La = 3.5;
       const A1 = new SimRoad(L3(W(0), W(La), UP_SKETCH), { id: `cjA_${i}`, edgeText: 'From here the road stops in mid-air' });
@@ -514,7 +514,7 @@ function buildComposedLevel(
       roads.push(A1, lane); st.roads.push(A1, lane);
       st.yaw = plan.yaw;
       finishFrom(lane, z - 2);
-      fork(A1, () => !!cam?.at(plan.yaw));
+      fork(A1, () => !!cam?.at(plan.yaw), 'View aligned with the lane below');
     } else if (b.kind === 'curtain') {
       const G = BEATS.curtain.gap;
       const X1 = new SimRoad(L3(W(0), W(2.4), UP_SKETCH), { id: `cuA_${i}` });
@@ -530,7 +530,7 @@ function buildComposedLevel(
       hiddenGapChecks.push(gap);
       st.yaw = plan.yaw;
       finishFrom(X2);
-      fork(X1, () => gap.hidden());
+      fork(X1, () => gap.hidden(), 'Tower hides the hole ahead');
     } else if (b.kind === 'doors') {
       const far = W(3);
       const X = new SimRoad(L3(far, W(BEATS.doors.gap), UP_SKETCH), { id: `dr_${i}` });

@@ -232,9 +232,10 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
           warmHost?.remove(); warmHost = null;
           next.mount(mount.current!, { ...mountCtx, insets: readInsets() });
           next.setInsets?.(readInsets());
-          await next.ready?.();
+          try { await next.ready?.(); } catch (e) { next.unmount(); throw e; } // its art didn't load: leave the mount clear for the built-in one
           if (next.prepare) { try { await next.prepare(session.sim.snapshot()); } catch { /* best effort */ } }
           if (disposed) { next.unmount(); return; }
+          next.resize?.(el.clientWidth, el.clientHeight); next.setInsets?.(readInsets()); // the size may have changed while it loaded
           renderer = next; rendererRef.current = next;
         };
         // a logic change waiting for the sim's next checkpoint (GameSim.checkpoint); the loop hands over

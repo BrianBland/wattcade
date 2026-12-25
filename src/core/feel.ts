@@ -122,6 +122,14 @@ export function createSpring(stiffness = 215, damping = 13.5, min = 0.45, max = 
   };
 }
 
+export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+export const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+/** 3u^2 - 2u^3 with u clamped to 0..1. */
+export const ease = (u: number): number => { const k = clamp01(u); return k * k * (3 - 2 * k); };
+export const smoothstep = (a: number, b: number, x: number): number => ease((x - a) / (b - a));
+export const fract = (v: number): number => v - Math.floor(v);
+
 /**
  * Frame-rate-independent exponential damping from `current` toward `target`.
  * Equivalent to `lerp(current, target, 1 - exp(-rate * dt))`, avoiding frame-rate-dependent `dt * k` smoothing.
@@ -130,6 +138,13 @@ export function damp(current: number, target: number, rate: number, dt: Seconds)
   if (!Number.isFinite(current) || !Number.isFinite(target)) return Number.isFinite(target) ? target : 0;
   if (!(rate > 0) || !(dt > 0)) return current;
   return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
+/** Distance from (px, py) to the segment (ax, ay)-(bx, by). */
+export function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
+  const k = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2)) : 0;
+  return Math.hypot(px - ax - vx * k, py - ay - vy * k);
 }
 
 /**

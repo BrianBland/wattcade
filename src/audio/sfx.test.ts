@@ -1,75 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeAudioContext } from './fakeAudio';
 import { _resetAudioForTest, claimAudioVoice, installAudioUnlock, play, unlockAudio } from './sfx';
-
-interface MockOsc {
-  type: string;
-  frequency: { value: number; setValueAtTime: ReturnType<typeof vi.fn>; exponentialRampToValueAtTime: ReturnType<typeof vi.fn> };
-  connect: ReturnType<typeof vi.fn>;
-  start: ReturnType<typeof vi.fn>;
-  stop: ReturnType<typeof vi.fn>;
-}
-
-function makeFakeAudioContext() {
-  const oscs: MockOsc[] = [];
-  let compressorCreated = false;
-  const ctx = {
-    state: 'running',
-    currentTime: 1.0,
-    sampleRate: 44100,
-    destination: {},
-    createGain: () => ({
-      gain: { value: 1, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn() },
-      connect: vi.fn(),
-      disconnect: vi.fn(),
-    }),
-    createDynamicsCompressor: () => {
-      compressorCreated = true;
-      return {
-        threshold: { value: 0 },
-        knee: { value: 0 },
-        ratio: { value: 0 },
-        attack: { value: 0 },
-        release: { value: 0 },
-        connect: vi.fn(),
-      };
-    },
-    createBuffer: (_ch: number, len: number) => ({ getChannelData: () => new Float32Array(len) }),
-    createBufferSource: () => ({ buffer: null, loop: false, connect: vi.fn(), start: vi.fn(), stop: vi.fn() }),
-    createBiquadFilter: () => ({
-      type: 'bandpass',
-      frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn() },
-      Q: { value: 1 },
-      connect: vi.fn(),
-    }),
-    createOscillator: () => {
-      const o: MockOsc = {
-        type: 'sine',
-        frequency: { value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
-        connect: vi.fn(),
-        start: vi.fn(),
-        stop: vi.fn(),
-      };
-      oscs.push(o);
-      return o;
-    },
-    resume: vi.fn(() => Promise.resolve()),
-  };
-  return { ctx, oscs, didCreateCompressor: () => compressorCreated };
-}
 
 afterEach(() => { vi.unstubAllGlobals(); _resetAudioForTest(); });
 
 describe('shared audio/sfx voice limiter, soft compressor, and organic jitter', () => {
-  let fake: ReturnType<typeof makeFakeAudioContext>;
+  let ctx: ReturnType<typeof fakeAudioContext>;
 
   beforeEach(() => {
-    fake = makeFakeAudioContext();
-    vi.stubGlobal('AudioContext', function () { return fake.ctx; });
+    ctx = fakeAudioContext(); ctx.currentTime = 1;
+    vi.stubGlobal('AudioContext', function () { return ctx; });
   });
 
   it('wires a DynamicsCompressorNode master soft limiter on audio context creation', () => {
     play('uiSelect');
-    expect(fake.didCreateCompressor()).toBe(true);
+    expect(ctx.createDynamicsCompressor).toHaveBeenCalled();
   });
 
   it('caps normal concurrent voices while allowing priority cues to bypass the normal ceiling', () => {
@@ -82,16 +27,16 @@ describe('shared audio/sfx voice limiter, soft compressor, and organic jitter', 
     expect(claimAudioVoice(0.5, true)).toBe(true);
 
     // Once time advances past release, normal voices reopen cleanly
-    fake.ctx.currentTime += 0.6;
+    ctx.currentTime += 0.6;
     expect(claimAudioVoice(0.2, false)).toBe(true);
   });
 
   it('applies subtle randomized pitch jitter on combat hits while keeping musical chimes strictly in tune', () => {
     const hitFreqs = new Set<number>();
     for (let i = 0; i < 8; i++) {
-      fake.ctx.currentTime += 0.2;
+      ctx.currentTime += 0.2;
       play('hit');
-      const lastOsc = fake.oscs[fake.oscs.length - 1]!;
+      const lastOsc = ctx.createOscillator.mock.results.at(-1)!.value;
       const freq = lastOsc.frequency.setValueAtTime.mock.calls[0]![0] as number;
       hitFreqs.add(Math.round(freq * 100));
       expect(freq).toBeGreaterThanOrEqual(220 * 0.95);
@@ -100,49 +45,47 @@ describe('shared audio/sfx voice limiter, soft compressor, and organic jitter', 
     expect(hitFreqs.size).toBeGreaterThan(2);
 
     // Musical UI cue stays exact (0 default jitter)
-    fake.oscs.length = 0;
-    fake.ctx.currentTime += 0.2;
+    ctx.createOscillator.mockClear();
+    ctx.currentTime += 0.2;
     play('uiMove');
-    const uiFreq = fake.oscs[0]!.frequency.setValueAtTime.mock.calls[0]![0] as number;
+    const uiFreq = ctx.createOscillator.mock.results[0]!.value.frequency.setValueAtTime.mock.calls[0]![0] as number;
     expect(uiFreq).toBe(1046);
   });
 });
 
 describe('audio unlock (iOS / Bluefy relaunch)', () => {
-  let made: Array<ReturnType<typeof makeFakeAudioContext>>;
-  const sources: Array<{ start: ReturnType<typeof vi.fn> }> = [];
+  let made: Array<ReturnType<typeof fakeAudioContext>>;
+  const kicks = () => made[0]!.createBufferSource.mock.calls.length;
 
   beforeEach(() => {
-    made = []; sources.length = 0;
+    made = [];
     vi.stubGlobal('AudioContext', function () {
-      const f = makeFakeAudioContext();
-      f.ctx.state = 'suspended';
-      const mk = f.ctx.createBufferSource;
-      f.ctx.createBufferSource = () => { const s = mk(); sources.push(s); return s; };
-      made.push(f); return f.ctx;
+      const f = fakeAudioContext();
+      f.state = 'suspended';
+      made.push(f); return f;
     });
   });
 
   it('resumes and starts a silent source inside the gesture, even when the context already says running', () => {
     unlockAudio();
-    expect(made[0]!.ctx.resume).toHaveBeenCalledTimes(1);
-    const kicked = sources.length;
+    expect(made[0]!.resume).toHaveBeenCalledTimes(1);
+    const kicked = kicks();
     expect(kicked).toBeGreaterThan(0);
-    made[0]!.ctx.state = 'running';
+    made[0]!.state = 'running';
     unlockAudio();
-    expect(made[0]!.ctx.resume).toHaveBeenCalledTimes(1); // no resume needed
-    expect(sources.length).toBe(kicked + 1);              // but the output still gets kicked
+    expect(made[0]!.resume).toHaveBeenCalledTimes(1); // no resume needed
+    expect(kicks()).toBe(kicked + 1);              // but the output still gets kicked
   });
 
   it('rebuilds the graph when the browser closed the context', () => {
     unlockAudio();
-    made[0]!.ctx.state = 'closed';
+    made[0]!.state = 'closed';
     unlockAudio();
     expect(made.length).toBe(2);
-    made[1]!.ctx.state = 'running';
-    const before = made[1]!.oscs.length;
+    made[1]!.state = 'running';
+    const before = made[1]!.createOscillator.mock.calls.length;
     play('uiSelect');
-    expect(made[1]!.oscs.length).toBeGreaterThan(before);
+    expect(made[1]!.createOscillator.mock.calls.length).toBeGreaterThan(before);
   });
 
   it('unlocks on touchend/click (iOS gestures) and resumes when the page is shown again', () => {
@@ -155,9 +98,9 @@ describe('audio unlock (iOS / Bluefy relaunch)', () => {
     expect(media).toHaveBeenCalledTimes(1);
     t.dispatchEvent(new Event('click'));
     expect(media).toHaveBeenCalledTimes(2);
-    const resumes = made[0]!.ctx.resume.mock.calls.length;
+    const resumes = made[0]!.resume.mock.calls.length;
     t.document.dispatchEvent(new Event('visibilitychange'));
-    expect(made[0]!.ctx.resume.mock.calls.length).toBe(resumes + 1);
+    expect(made[0]!.resume.mock.calls.length).toBe(resumes + 1);
     detach();
     t.dispatchEvent(new Event('click'));
     expect(media).toHaveBeenCalledTimes(2);

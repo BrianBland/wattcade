@@ -394,7 +394,7 @@ export interface MediaTimeline {
 }
 /** Effects a music game's renderer may put on the playing music (present in mount ctx only when music is playing). Reset on exit. */
 export interface MusicFx {
-  /** 0..1: muffle, sputter and crunch the music (a failing signal). */ degrade: number;
+  /** 0..1: muffle the music with a gentle lowpass. */ degrade: number;
   /** Low / mid / high band levels 0..1 (1 = full; 0 = that band drops out). Absent = all full. */
   bands?: readonly [number, number, number];
 }

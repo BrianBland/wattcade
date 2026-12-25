@@ -4,7 +4,7 @@ CONTRACT-REQUEST: none.
 makeRng, SimClock, TuningRegistry, BikeStateStore, ResistanceMixer, DataHub, GameLoop, FakeBike, FakeTrainer,
 SCRIPTS, InputSource, TimelineInput/NullInput (scripted input for headless),
 createGameSession, runHeadless, testProfile (FTP 200 / maxHr 185 / 75 kg).
-- `createGameSession` per CLAUDE.md. Extras: optional `tuningRegistry` opt; calls optional input `bindTuning(registry, gameId)` after sim creation; session also exposes `dataHub`, `clock`, `loop`, `commands` (all mixer commands sent).
+- `createGameSession` per AGENTS.md. Extras: optional `tuningRegistry` opt; calls optional input `bindTuning(registry, gameId)` after sim creation; session also exposes `dataHub`, `clock`, `loop`, `commands` (all mixer commands sent).
   Fake bike is on when `fake` is truthy, or when `fake` is undefined and no `dataHub` was passed. `fake:false` = real devices only.
   `pause()` = loop pause + mixer.panic(true) (sends sim/0 immediately); `resume()` reverses.
 - Step order: clock.advance -> input.beginTick -> fakeBike.tick -> bikeStore.tick -> mixer.tick -> sim.update -> recorder.tick.
@@ -38,6 +38,7 @@ No DataHub unit tests with real device mocks beyond fake; ControllerDevice adapt
 - `cooldown.ts` (pure, sim-safe): effort-scaled cooldowns — `refillRate(powerZone)` (Z1 = 1x up to Z5 = 3.2x), `startCooldown`/`tickCooldown`/`completeCooldown` (e.g. on a sprint)/`readyFrac`.
 - `pressGuard.ts` (pure, sim-safe): `PressGuard` commit debounce (`pass(now, holdS?)`, `arm`, `reset`; default `COMMIT_GUARD_S` 0.15 s). A menu commit (buy/confirm/open/start/back) re-arms it; another inside the hold is a double tap or button bounce and is dropped. Sims pass sim seconds; never guard D-pad moves. The shell's shared instance is `shell/commitGuard.ts`.
 - Native shifts send ratios independent of gradient; capability/connection revision restores gearing on reconnect. Panic selects native gear 1; ERG remains watts-only.
-- `feel.ts` (pure, sim-safe): motion-comfort helpers (`isReducedMotion(profile)`, `motionScale(profile)`) plus deterministic game-feel primitives (`createHitstop`, `createTrauma`, `volumePreservingXZ`, `createSpring`).
+- `feel.ts` (pure, sim-safe): motion-comfort helpers (`isReducedMotion(profile)`, `motionScale(profile)`) plus deterministic game-feel primitives (`createHitstop`, `createTrauma`, `volumePreservingXZ`, `createSpring`) and small maths (`clamp`, `lerp`, `ease`, `smoothstep`, `segDist`…).
+- `noise.ts` (pure): lattice hash and smooth value noise; terrain depends on every bit. `color.ts` (pure): hex/RGB/HSL maths for canvas art.
 - `resistanceCal.ts` (pure, sim-safe): reusable log-space FTMS resistance calibrator (`DEFAULT_CALIB`, `priorK`, `canObserve`, `observeK`, `levelForTarget`) for games targeting cadence + power without ERG.
 - Sprint threshold (`BikeStateStore.sprintThreshold`, published as `BikeState.sprintFtp`): `core.sprintProfileShare` 0.62 × best 15 s from the power profile, clamped to `core.sprintProfileMinFtp`/`MaxFtp` 1.1–1.6, when it holds a hard 5 s–1 min; else flat `core.sprintFtp` 1.2. `core.sprintFromProfile` off = flat. A typical curve lands ≈ 1.18.

@@ -18,7 +18,7 @@ with a few runs per case those move sooner than the pass rates do.
 
 Other options: `--case a,b` (id prefixes), `--split tune|held-out`, `--model sonnet`, `--effort high`, `--system <file>` (text added to the
 CLI's system prompt, for trying out what an agent host adds). Running a label again adds runs.
-Results go to `out/evals/` (ignored). Runs use the subscription the CLI is signed in to. At most 8 agents run at a time, however many
+Results go to `out/evals/` (ignored). Every run keeps its checkout, about 280 MB, so that changed checks can be re-applied: delete old labels. Runs use the subscription the CLI is signed in to. At most 8 agents run at a time, however many
 batches are started, each at low priority on four cores: a run takes 2 to 5 minutes on a quiet machine and far longer on a busy one.
 
 ## Improving the guidance

@@ -29,7 +29,23 @@ varying float vDepth; varying vec2 vFlow; varying float vFoam; varying vec3 vWPo
 #include <fog_pars_fragment>
 ${NOISE_GLSL}
 ${CLOUD_SHADOW_GLSL}
-vec2 ripple(vec2 p) { float e = 0.07, a = wsFbm(p); return vec2(wsFbm(p + vec2(e, 0.0)) - a, wsFbm(p + vec2(0.0, e)) - a) / e; }
+// wsNoise at p, q and r at once: close together they nearly always share p's cell, so its corners are worked out once
+float wsInCell(vec4 c, vec2 p) { vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f); return mix(mix(c.x, c.y, u.x), mix(c.z, c.w, u.x), u.y); }
+vec3 wsNoise3(vec2 p, vec2 q, vec2 r) {
+  vec2 i = floor(p);
+  vec4 c = vec4(wsHash(i), wsHash(i + vec2(1.0, 0.0)), wsHash(i + vec2(0.0, 1.0)), wsHash(i + vec2(1.0, 1.0)));
+  vec3 n = vec3(wsInCell(c, p), 0.0, 0.0);
+  if (floor(q) == i) n.y = wsInCell(c, q); else n.y = wsNoise(q);
+  if (floor(r) == i) n.z = wsInCell(c, r); else n.z = wsNoise(r);
+  return n;
+}
+// the slope of wsFbm at p, from two points a small step away
+vec2 ripple(vec2 p) {
+  float e = 0.07, a = 0.5; vec2 q = p + vec2(e, 0.0), r = p + vec2(0.0, e), o = vec2(17.1, 9.3); vec3 s = vec3(0.0);
+  for (int k = 0; k < 4; k++) { s += a * wsNoise3(p, q, r); p = p * 2.03 + o; q = q * 2.03 + o; r = r * 2.03 + o; a *= 0.5; }
+  s /= 0.9375;
+  return (s.yz - s.x) / e;
+}
 void main() {
   if (vDepth < 0.008) discard;
   float sp = length(vFlow);
@@ -57,10 +73,9 @@ void main() {
   // foam: streaks stretched along the flow in fast water, and a broken lace along the banks
   vec2 fdir = sp > 0.01 ? vFlow / sp : vec2(1.0, 0.0);
   vec2 fp = vec2(dot(vWPos.xz, fdir) * 0.7, dot(vWPos.xz, vec2(-fdir.y, fdir.x)) * 1.3);
-  float n = wsFbm(fp - vec2(sp * 0.25 * p0, 0.0));
-  float n2 = wsFbm(vWPos.xz * 2.3 + vec2(uTime * 0.2, 0.0));
-  float foam = clamp(vFoam, 0.0, 1.0) * smoothstep(0.5, 0.7, n) * 0.9;
-  foam = max(foam, (1.0 - smoothstep(0.02, 0.08, vDepth)) * smoothstep(0.56, 0.78, n2) * 0.4);
+  float foam = clamp(vFoam, 0.0, 1.0), lace = 1.0 - smoothstep(0.02, 0.08, vDepth);
+  if (foam > 0.0) foam = foam * smoothstep(0.5, 0.7, wsFbm(fp - vec2(sp * 0.25 * p0, 0.0))) * 0.9;
+  if (lace > 0.0) foam = max(foam, lace * smoothstep(0.56, 0.78, wsFbm(vWPos.xz * 2.3 + vec2(uTime * 0.2, 0.0))) * 0.4);
   col = mix(col, vec3(0.95, 0.98, 1.0) * (1.0 - 0.2 * shade), foam);
   float alpha = mix(0.5, 0.94, smoothstep(0.0, 0.7, d)) * smoothstep(0.008, 0.06, vDepth);
   alpha = clamp(max(alpha, foam * 0.92) + fres * 0.2, 0.0, 1.0);

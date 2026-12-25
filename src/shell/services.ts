@@ -504,6 +504,10 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
   if (seeds) metas.forEach((m, i) => { const w = m?.sourceUrl ? seeds.get(m.id) : undefined; if (w) measureMediaSync(timings, 'commit', () => rolling.seed(i, w)); });
   return { ids, mode, items, plan: rolling.plan, timeline: rolling.timeline, rolling, timings };
 }
+/** Start pressed on an online mix: its opening downloads while the game loads. GameHost takes over the same downloads. */
+export function readyMusic(m: MediaRun): void { const e = mediaEngine(); e.load(m.plan, m.rolling); e.preload(); }
+/** The rider left: stop the downloads and let the audio go. */
+export function dropMusic(): void { engine?.stop(); }
 /** Call from user gestures (iOS only lets audio start from one). Cheap after the first time. */
 export function unlockMedia(): void { try { mediaEngine().unlock(); } catch { /* no Web Audio */ } }
 export async function finishSession(profile: Profile): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {

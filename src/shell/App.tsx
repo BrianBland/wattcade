@@ -32,7 +32,7 @@ import { handleChannelPress, loadDriveIn, setDriveInVisible } from './drivein/st
 import { formatDuration } from './format';
 import { installAudioUnlock, play as sfx } from '../audio/sfx';
 import {
-  abandonSession, bindDebugInput, createProfile, creditRide, deleteProfile, finishSession, listProfiles, lobbyActiveSeconds, lobbyIsReal,
+  readyMusic, dropMusic, abandonSession, bindDebugInput, createProfile, creditRide, deleteProfile, finishSession, listProfiles, lobbyActiveSeconds, lobbyIsReal,
   captureLobbyFrame, lastProfileId, saveSettings, rememberProfile, restoreSavedSetup, saveGameData, saveProfile, stopLobby, takePendingRide, unlockMedia, WARMUP_CREDIT_S, lobbySession,
 } from './services';
 import type { MediaRun, Screen, SessionLike } from './types';
@@ -116,6 +116,9 @@ export function App() {
   }, [screen.name]);
 
   const screenRef = useRef(screen); screenRef.current = screen;
+  // An online mix downloads from Start on, through the portal and into its game; every other way out stops it.
+  const mix = (screen.name === 'entering' || screen.name === 'game') && screen.media?.rolling ? screen.media : null;
+  useEffect(() => { if (!mix) return; readyMusic(mix); return dropMusic; }, [mix]);
   const go = (s: Screen) => { screenRef.current = s; setScreen(s); };
   /** A profile change from a screen (Locker equips, reward picks): already saved; refresh state + the picker list. */
   const updateProfile = (p: Profile) => { setProfile(p); void refresh(); };

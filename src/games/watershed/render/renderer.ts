@@ -25,7 +25,7 @@ import { JobsLayer } from './jobsLayer';
 import { EventsLayer } from './eventsLayer';
 import { WaterView } from './waterView';
 import { CurrentLayer } from './currentLayer';
-import { disposeTree } from '../../kit/dispose';
+import { disposeTree, releaseRenderer } from '../../kit/dispose';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
@@ -686,8 +686,7 @@ export class WatershedRenderer implements GameRenderer {
     this.hud?.unmount();
     disposeTree(this.scene);
     if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose();
-    this.renderer?.dispose();
-    this.renderer?.domElement.remove();
+    releaseRenderer(this.renderer);
     this.renderer = undefined;
     this.vignette?.remove();
   }

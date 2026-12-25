@@ -163,7 +163,6 @@ export function startsWithRideOn(d: Uint8Array): boolean {
   return d.length >= RIDE_ON.length && RIDE_ON.every((b, i) => d[i] === b);
 }
 
-/** Pick characteristics by exact UUID, falling back to first notify / first write. */
 interface CharInfo { uuid: string; properties: { notify?: boolean; write?: boolean; writeWithoutResponse?: boolean } }
 // 0xFC82 and the 128-bit form; Bluefy can reject numeric UUIDs before showing its picker.
 export const ZWIFT_SERVICES = ['0000fc82-0000-1000-8000-00805f9b34fb', '00000001-19ca-4651-86e5-fa29dcdd09d1'];
@@ -172,6 +171,7 @@ export const RIDE_UUIDS = {
   syncRx: '00000003-19ca-4651-86e5-fa29dcdd09d1',
   syncTx: '00000004-19ca-4651-86e5-fa29dcdd09d1',
 };
+/** Pick characteristics by exact UUID, falling back to first notify / first write. */
 export function pickCharacteristics(chars: CharInfo[]): { async?: string; syncRx?: string; syncTx?: string; fallback: string[] } {
   const has = (u: string) => chars.some((c) => c.uuid.toLowerCase() === u);
   const fallback: string[] = [];

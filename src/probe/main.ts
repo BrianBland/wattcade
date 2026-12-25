@@ -1,5 +1,5 @@
 // Standalone BLE probe: lists services/characteristics, reads/subscribes everything, hex log, Copy/Download.
-// Intentionally imports no game code (only the pure Ride codec for live parsed output).
+// Imports no game code, only the Bluetooth code: the Ride codec, its request filters and the timeout helper.
 import { toHex, propsList, fmtLine, isPrintable, errorText } from './format';
 import { parseRideMessage, PolarityDetector, RIDE_ON } from '../devices/zwiftRide/codec';
 import { withTimeout } from '../devices/ftms/steps';

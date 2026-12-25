@@ -20,4 +20,3 @@ export function encodeGear(gear: number): Uint8Array {
   } while (value);
   return Uint8Array.of(0x04, 0x2a, encoded.length + 1, 0x10, ...encoded);
 }
-

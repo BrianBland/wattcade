@@ -2,40 +2,18 @@
 import { RIDE_UUIDS } from '../devices/zwiftRide/codec';
 import { afterEach, expect, it, vi } from 'vitest';
 import { encodeGear, encodeShiftHello } from '../devices/zwiftTrainer/codec';
+import { fakeKickr } from '../devices/fakeKickr';
 
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); vi.resetModules(); });
 const click = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent === label)!.click();
 async function fixture() {
   document.body.innerHTML = '<div id="shift-probe"></div>';
-  const control = new EventTarget() as BluetoothRemoteGATTCharacteristic;
-  const response = new EventTarget();
-  const data = new EventTarget();
-  const bike = new EventTarget();
-  for (const c of [control, response, data, bike]) Object.assign(c, { startNotifications: vi.fn().mockResolvedValue(c) });
-  const write = vi.fn().mockResolvedValue(undefined);
-  const writer = { uuid: RIDE_UUIDS.syncRx, properties: { write: true }, writeValueWithResponse: write };
-  const ftmsWrite = vi.fn().mockImplementation(async (bytes: Uint8Array) => {
-    Object.assign(control, { value: new DataView(Uint8Array.of(0x80, bytes[0], 1).buffer) });
-    control.dispatchEvent(new Event('characteristicvaluechanged'));
-  });
-  Object.assign(control, { uuid: 'ftms-control', properties: { write: true }, writeValueWithResponse: ftmsWrite });
-  const nativeService = { uuid: 'native', getCharacteristic: async (uuid: string) => ({
-    [RIDE_UUIDS.syncRx]: writer, [RIDE_UUIDS.syncTx]: response, [RIDE_UUIDS.async]: data,
-  })[uuid] };
-  const ftms = { getCharacteristic: async (uuid: number) => uuid === 0x2ad9 ? control : bike };
-  const server = { getPrimaryService: async (uuid: number) => {
-    if (uuid === 0x180a) throw new Error('No device info');
-    return uuid === 0x1826 ? ftms : nativeService;
-  } };
-  const device = new EventTarget();
-  const gatt = { connected: false, connect: vi.fn().mockImplementation(async () => { gatt.connected = true; return server; }),
-    disconnect: vi.fn().mockImplementation(() => { gatt.connected = false; device.dispatchEvent(new Event('gattserverdisconnected')); }) };
-  Object.assign(device, { name: 'KICKR CORE', id: 'core', gatt });
-  vi.stubGlobal('navigator', { userAgent: 'test', bluetooth: { requestDevice: vi.fn().mockResolvedValue(device) } });
+  const kickr = fakeKickr();
+  vi.stubGlobal('navigator', { userAgent: 'test', bluetooth: { requestDevice: vi.fn().mockResolvedValue(kickr.device) } });
   await import('./shift');
   click('Connect KICKR');
   await vi.waitFor(() => expect(document.body.textContent).toContain('Connected. Enable'));
-  return { write, ftmsWrite, gatt, response };
+  return { ...kickr, write: kickr.nativeWrite };
 }
 it('connects without trainer writes, then sends an explicit handshake and selected ratio', async () => {
   const { write, ftmsWrite } = await fixture();
@@ -90,4 +68,3 @@ it('identifies a bare Bluefy picker rejection before any GATT attempt', async ()
   await vi.waitFor(() => expect(document.body.textContent).toContain('Bluetooth picker failed before GATT connection: non-Error rejection: 2 (number)'));
   expect([...document.querySelectorAll('button')].find(b => b.textContent === 'Connect KICKR')!.disabled).toBe(false);
 });
-

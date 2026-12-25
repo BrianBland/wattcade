@@ -168,4 +168,3 @@ root.append(logExport(() => logs.join('\n'), 'wattcade-native-shifting.txt'));
 root.append(telemetry, output);
 log('BROWSER', `${navigator.userAgent} secure=${window.isSecureContext}`);
 status.textContent = 'Disconnected'; refresh();
-

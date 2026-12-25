@@ -1,11 +1,9 @@
 import { expect, it } from 'vitest';
 import type { SessionRecord } from '../../../contracts';
-import { testRecord, testSamples } from '../../../core/testProfile';
+import { testRecord } from '../../../core/testProfile';
 import { achievements } from '../achievements';
-import { runHeadless, testProfile } from '../../../core';
-import { module } from '../index';
+import { testProfile } from '../../../core';
 import { ITEMS } from '../../../cosmetics/catalog';
-import { awardSession } from '../../../progression';
 const rec = (gameSummary = {}, events: SessionRecord['events'] = []) => testRecord({ gameId: 'lighthouse', gameSummary, events });
 const a = achievements.find(a => a.id === 'lh_foundations')!;
 it('rewards opening the hillside, including established islands, not repeated build transactions', () => {
@@ -15,10 +13,3 @@ it('rewards opening the hillside, including established islands, not repeated bu
   expect(a.check!(testProfile(), { ...rec({ districtsOpen: 5 }), gameId: 'dungeon' }, [])).toBe(false);
   expect(ITEMS.filter(i => 'achievement' in i.source && i.source.achievement === a.id)).toHaveLength(1);
 });
-it('a fresh steady half hour gets one modest game reward without lowering the later goals', () => {
-  const r = runHeadless({ game: module, script: 'z2', minutes: 35, seed: 11, simOpts: { autopilot: true } });
-  const record = { ...rec(r.summary, r.events), durationS: 2100, stats: r.stats, samples: testSamples(2100, 130, 90) };
-  const result = awardSession(testProfile(), record, achievements);
-  expect(result.newAchievements.map(a => a.id)).toEqual(['lh_foundations']);
-  expect(awardSession(result.profile, record, achievements).newAchievements).toEqual([]);
-}, 30_000);

@@ -233,7 +233,8 @@ export function findPhrases(downbeats: number[], sections: MediaSection[]): numb
 /** Coarse mel spectrogram (bytes, base64) for the picker's preview strip. */
 export function previewSpectrogram(f: Frames, durationS: number, hz = 4, bands = 24): { hz: number; bands: number; data: string } {
   const cols = Math.max(1, Math.ceil(durationS * hz));
-  const lo = percentile(f.mel, 0.05), hi = percentile(f.mel, 0.995), d = hi - lo || 1;
+  const mel = f.mel.slice().sort(); // once for both, and without calling back into JS
+  const lo = percentile(mel, 0.05), hi = percentile(mel, 0.995), d = hi - lo || 1;
   const bytes = new Uint8Array(cols * bands);
   for (let c = 0; c < cols; c++) {
     const a = frameOf(f, c / hz), b = Math.max(a + 1, frameOf(f, (c + 1) / hz));

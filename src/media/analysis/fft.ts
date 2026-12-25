@@ -1,3 +1,6 @@
+/** 16 units in the last of 52 bits to either side: far more than a square root and Math.hypot can disagree by. */
+const BELOW = 1 - 2 ** -48, ABOVE = 1 + 2 ** -48;
+
 /** In-place iterative radix-2 complex FFT with cached twiddles. `n` must be a power of two. */
 export class FFT {
   readonly n: number;
@@ -50,7 +53,11 @@ export class FFT {
     const { re, im, n } = this;
     for (let i = 0; i < n; i++) { re[i] = frame[i]; im[i] = 0; }
     this.transform(re, im);
-    for (let i = 0; i <= n / 2; i++) out[i] = Math.hypot(re[i], im[i]);
+    for (let i = 0; i <= n / 2; i++) {
+      // Much quicker than Math.hypot. Where the difference could tip the rounding to 32 bits, ask Math.hypot: same value, always.
+      const m = Math.sqrt(re[i] * re[i] + im[i] * im[i]), r = Math.fround(m * BELOW);
+      out[i] = r === Math.fround(m * ABOVE) ? r : Math.hypot(re[i], im[i]);
+    }
     return out;
   }
 }

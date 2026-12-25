@@ -25,13 +25,15 @@ export function onsetEnvelope(f: Frames): Float32Array {
   return env;
 }
 
-function movingMedian(x: Float32Array, half: number): Float32Array {
-  const out = new Float32Array(x.length), buf: number[] = [];
-  for (let i = 0; i < x.length; i++) {
-    buf.length = 0;
-    for (let j = Math.max(0, i - half); j <= Math.min(x.length - 1, i + half); j++) buf.push(x[j]);
-    buf.sort((a, b) => a - b);
-    out[i] = buf[buf.length >> 1];
+/** Median of the `half` values on each side of every value (the upper one of an even count). The window stays sorted as it slides. */
+export function movingMedian(x: Float32Array, half: number): Float32Array {
+  const n = x.length, out = new Float32Array(n), win = new Float32Array(2 * half + 1); let size = 0;
+  /** First place in the window whose value is `v` or more. */
+  const place = (v: number) => { let lo = 0, hi = size; while (lo < hi) { const m = (lo + hi) >> 1; if (win[m] < v) lo = m + 1; else hi = m; } return lo; };
+  for (let i = -half; i < n; i++) {
+    if (i > half) { const k = place(x[i - half - 1]); win.copyWithin(k, k + 1, size--); }
+    if (i + half < n) { const v = x[i + half], k = place(v); win.copyWithin(k + 1, k, size++); win[k] = v; }
+    if (i >= 0) out[i] = win[size >> 1];
   }
   return out;
 }

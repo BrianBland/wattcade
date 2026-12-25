@@ -2,6 +2,7 @@ import { measureMedia, measureMediaSync, type MediaTimings } from '../media/onli
 /** The only shell file that imports runtime singletons from core / input / progression / devices (src/shell/AGENTS.md). */
 import type { SongAnalysis, SongMeta } from '../media';
 import { unitsFor, measurementText } from '../units';
+import { keepAwake, wakeOnPress } from '../audio/sfx';
 import type { Button, GameModule, InputState, MediaTimeline, Profile, Seconds, SessionRecord, TrainerCommand, ResistanceEffect } from '../contracts';
 import { ANALYSIS_SR, analyzeInWorker, analyzeWindowInWorker, decodeMono, estimatedAnalysis, IdbStorage, loadAudioRange, MediaLibrary, mediaServerConfig, MixEngine, paletteFromImageBlob, renderSynthWav, RollingQueue } from '../media';
 import { createGameSession, DataHub, SCRIPTS, type GameSession } from '../core';
@@ -426,7 +427,10 @@ export function mediaLibrary(): MediaLibrary {
 }
 /** One shared music player (one AudioContext for the app). */
 export function mediaEngine(): MixEngine {
-  if (!engine) engine = new MixEngine({ resolveUrl: (id) => mediaLibrary().audioUrl(id), latencyS: () => Number(localStorage.getItem('wattcade.media.latencyMs') ?? 0) / 1000 });
+  if (!engine) {
+    engine = new MixEngine({ resolveUrl: (id) => mediaLibrary().audioUrl(id), latencyS: () => Number(localStorage.getItem('wattcade.media.latencyMs') ?? 0) / 1000 });
+    keepAwake(engine.ctx, () => !!active?.media, true); // a music ride stands still while its sound is interrupted
+  }
   return engine;
 }
 /** Mono PCM at ANALYSIS_SR from a decoded buffer (linear resample). */
@@ -506,6 +510,7 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
 }
 /** Call from user gestures (iOS only lets audio start from one). Cheap after the first time. */
 export function unlockMedia(): void { try { mediaEngine().unlock(); } catch { /* no Web Audio */ } }
+input.onPress(wakeOnPress);
 export async function finishSession(profile: Profile): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {
   const session = active!;
   try { adoptLobbyBiome(session.sim.snapshot()); } catch { /* best effort */ }

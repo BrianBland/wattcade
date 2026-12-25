@@ -10,19 +10,13 @@
 // too, so they don't stall the ride when they first appear), and spreads those draws over frames within a time
 // budget. Each draw compiles exactly what a real frame will need, and the first real frame finds everything ready.
 import type * as THREE from 'three';
-import { nextFrame as defaultNextFrame } from './sliced';
+import { nextFrame as defaultNextFrame, type SliceOpts } from './sliced';
 
-export interface WarmSceneOpts {
-  /** Milliseconds of warming per frame before yielding to the page (default 8; at least one draw per frame). */
-  budgetMs?: number;
+/** `budgetMs` defaults to 8 here (at least one draw per frame). */
+interface WarmSceneOpts extends SliceOpts {
   /** At most this many draws per frame (default 2): each is a whole frame of GPU work (post-processing and all), which
    *  the page's own frame has to share the GPU with, and the CPU budget can't see. */
   maxPerFrame?: number;
-  /** Stop early (the renderer was unmounted). */
-  cancelled?: () => boolean;
-  /** Wait for the next frame (default: requestAnimationFrame, or 50 ms when the page is hidden). */
-  nextFrame?: () => Promise<void>;
-  now?: () => number;
 }
 
 type Drawable = THREE.Object3D & {
@@ -65,7 +59,7 @@ export function warmGroups(root: THREE.Object3D): THREE.Object3D[][] {
 }
 
 /**
- * Draw `roots` with `draw` (the game's own render call: composer, extra passes and all) once with nothing on, then
+ * Draw `root` with `draw` (the game's own render call: composer, extra passes and all) once with nothing on, then
  * once per program group with only that group's first object showing, a draw or two per frame.
  *
  * Objects are switched off through `material.visible` (which three's shadow pass honours too), so the scene graph is
@@ -74,24 +68,21 @@ export function warmGroups(root: THREE.Object3D): THREE.Object3D[][] {
  * before its first update has empty bounds). Everything is put back after each draw. Resolves when done (or
  * cancelled); returns how many draws it made.
  */
-export async function warmScene(roots: THREE.Object3D | THREE.Object3D[], draw: () => void, opts: WarmSceneOpts = {}): Promise<number> {
+export async function warmScene(root: THREE.Object3D, draw: () => void, opts: WarmSceneOpts = {}): Promise<number> {
   const budget = opts.budgetMs ?? 8, maxPerFrame = Math.max(1, opts.maxPerFrame ?? 2);
   const now = opts.now ?? (() => performance.now());
   const nextFrame = opts.nextFrame ?? defaultNextFrame;
   const cancelled = opts.cancelled ?? (() => false);
-  const list = Array.isArray(roots) ? roots : [roots];
   const reps: THREE.Object3D[] = [];
   const mats = new Map<THREE.Material, boolean>(); // every material in play -> its own visible flag
   const lights: THREE.Object3D[] = [];
   const litNow = new Set<THREE.Object3D>();
-  for (const r of list) {
-    for (const g of warmGroups(r)) {
-      reps.push(g[0]!);
-      for (const o of g) for (const m of materialsOf(o)) if (!mats.has(m)) mats.set(m, m.visible);
-    }
-    r.traverse((o) => { if (isLight(o)) lights.push(o); });
-    r.traverseVisible((o) => { if (isLight(o)) litNow.add(o); });
+  for (const g of warmGroups(root)) {
+    reps.push(g[0]!);
+    for (const o of g) for (const m of materialsOf(o)) if (!mats.has(m)) mats.set(m, m.visible);
   }
+  root.traverse((o) => { if (isLight(o)) lights.push(o); });
+  root.traverseVisible((o) => { if (isLight(o)) litNow.add(o); });
   // pass 0 draws nothing but the background and post-processing; then one group per pass
   const passes: Array<THREE.Object3D | null> = [null, ...reps];
   await nextFrame(); // whatever the caller just built had this frame already

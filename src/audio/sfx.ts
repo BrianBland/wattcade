@@ -2,23 +2,10 @@
 // Renderers import this (browser-only). Safe to import in Node: nothing runs until play().
 import { loadFlag, saveFlag } from '../debug/flag';
 
-export type SfxName =
-  | 'shoot' | 'shootHeavy' | 'zap' | 'flame' | 'hit' | 'crit' | 'kill' | 'explode' | 'hurt'
-  | 'coin' | 'pickup' | 'equip' | 'unique' | 'levelup' | 'potion' | 'door' | 'bossStart' | 'bossDie'
-  | 'stairs' | 'shrine' | 'reward' | 'select' | 'buy' | 'deny' | 'curse'
-  | 'build' | 'horn' | 'foghorn' | 'bell' | 'thunder' | 'wreck' | 'splash' | 'chime' | 'surge' | 'lampOut' | 'gull'
-  | 'upgrade' | 'unlock' | 'rescue' | 'roar' | 'screech' | 'whoosh' | 'plop' | 'croak'
-  | 'rail' | 'railReady' | 'swap' | 'lens' | 'emp' | 'siren' | 'alarm' | 'overdrive'
-  | 'uiMove' | 'uiSelect' | 'uiBack' | 'uiTick' | 'uiWake' | 'countTick'
-  | 'count' | 'go' | 'gameOver' | 'milestone'
-  | 'birdTrill' | 'birdWhistle' | 'birdChirp' | 'monkeyHoot' | 'songbird' | 'cow' | 'waveWash' | 'windGust' | 'hawk'
-  | 'bubblePop' | 'whale' | 'rumble' | 'lavaBubble' | 'windHowl' | 'ufoWarble' | 'cricket' | 'chStatic' | 'waterfall'
-  | 'festival' | 'cheer' | 'giggle' | 'baa' | 'puffin' | 'shoreBreak' | 'thunderRoll'
-  | 'teslaCrack' | 'mortarThump' | 'prismBeam' | 'railShot' | 'chitinCrunch' | 'chitinCrunchBig' | 'rivetBuild' | 'boltOn' | 'hiveHorn' | 'waveClearTd' | 'clank' | 'ignite' | 'payoffSting';
 
 /** `atk`: fade-in seconds (swells); `vib`: frequency modulation (FM chirps, warbles) as LFO Hz and depth in Hz; noise `f1` sweeps its filter. */
 interface Tone { type: OscillatorType | 'noise'; f0: number; f1?: number; dur: number; vol: number; delay?: number; q?: number; atk?: number; vib?: { hz: number; depth: number } }
-const R: Record<SfxName, Tone[]> = {
+const R = {
   shoot: [{ type: 'square', f0: 880, f1: 440, dur: 0.06, vol: 0.12 }],
   shootHeavy: [{ type: 'sawtooth', f0: 300, f1: 90, dur: 0.12, vol: 0.16 }, { type: 'noise', f0: 1200, dur: 0.08, vol: 0.12 }],
   zap: [{ type: 'sawtooth', f0: 1800, f1: 300, dur: 0.09, vol: 0.1 }],
@@ -143,7 +130,8 @@ const R: Record<SfxName, Tone[]> = {
   payoffSting: [{ type: 'sine', f0: 55, f1: 30, dur: 0.6, vol: 0.32 }, { type: 'noise', f0: 300, f1: 2400, dur: 0.35, vol: 0.12, q: 0.6 }, ...[523, 784, 1047, 1568].map((f, i) => ({ type: 'triangle' as const, f0: f, dur: 0.45 - i * 0.05, vol: 0.09, delay: 0.06 + i * 0.05 })), { type: 'sawtooth', f0: 262, f1: 523, dur: 0.3, vol: 0.05, delay: 0.05 }],
   ignite: [{ type: 'noise', f0: 600, f1: 2200, dur: 0.18, vol: 0.14, q: 0.7, atk: 0.04 }, { type: 'noise', f0: 300, f1: 120, dur: 0.45, vol: 0.1, q: 0.6, delay: 0.1 }, { type: 'sine', f0: 90, f1: 50, dur: 0.3, vol: 0.12 }],
   curse: [{ type: 'sawtooth', f0: 220, f1: 110, dur: 0.9, vol: 0.18 }, { type: 'sawtooth', f0: 233, f1: 116, dur: 0.9, vol: 0.18 }, { type: 'noise', f0: 300, dur: 0.6, vol: 0.12 }],
-};
+} satisfies Record<string, Tone[]>;
+export type SfxName = keyof typeof R;
 
 const KEY = 'wattcade.sound';
 const MAX_NORMAL_VOICES = 20;
@@ -165,24 +153,19 @@ const voiceReleaseTimes: number[] = [];
 
 function ctx(): AudioContext | null {
   if (ac) return ac;
-  const AC = (globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
-    ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const AC = (globalThis as { AudioContext?: typeof AudioContext }).AudioContext;
   if (!AC) return null;
   ac = new AC();
   master = ac.createGain(); master.gain.value = 0.6;
   // Soft master limiter so dense swarms / multi-tower salvos never clip or distort!
-  if (typeof ac.createDynamicsCompressor === 'function') {
-    const limiter = ac.createDynamicsCompressor();
-    limiter.threshold.value = -6;
-    limiter.knee.value = 12;
-    limiter.ratio.value = 8;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.12;
-    master.connect(limiter);
-    limiter.connect(ac.destination);
-  } else {
-    master.connect(ac.destination);
-  }
+  const limiter = ac.createDynamicsCompressor();
+  limiter.threshold.value = -6;
+  limiter.knee.value = 12;
+  limiter.ratio.value = 8;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.12;
+  master.connect(limiter);
+  limiter.connect(ac.destination);
   noise = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -298,7 +281,7 @@ export function play(
   const c = ctx(); if (!c || !master || c.state !== 'running') return;
   const now = c.currentTime;
   if (opts.minGapS && now - (lastPlayed.get(name) ?? -1) < opts.minGapS) return;
-  const tones = R[name];
+  const tones: Tone[] = R[name];
   const priority = opts.priority ?? PRIORITY_SFX.has(name);
   const maxDur = tones.reduce((acc, tn) => Math.max(acc, (tn.delay ?? 0) + tn.dur), 0.05);
   if (!claimAudioVoice(maxDur, priority)) return;

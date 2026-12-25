@@ -57,21 +57,14 @@ function makeFakeAudioContext() {
   return { ctx, oscs, didCreateCompressor: () => compressorCreated };
 }
 
+afterEach(() => { vi.unstubAllGlobals(); _resetAudioForTest(); });
+
 describe('shared audio/sfx voice limiter, soft compressor, and organic jitter', () => {
-  const origAC = (globalThis as { AudioContext?: unknown }).AudioContext;
   let fake: ReturnType<typeof makeFakeAudioContext>;
 
   beforeEach(() => {
-    _resetAudioForTest();
     fake = makeFakeAudioContext();
-    (globalThis as { AudioContext?: unknown }).AudioContext = function () {
-      return fake.ctx;
-    };
-  });
-
-  afterEach(() => {
-    _resetAudioForTest();
-    (globalThis as { AudioContext?: unknown }).AudioContext = origAC;
+    vi.stubGlobal('AudioContext', function () { return fake.ctx; });
   });
 
   it('wires a DynamicsCompressorNode master soft limiter on audio context creation', () => {
@@ -116,21 +109,19 @@ describe('shared audio/sfx voice limiter, soft compressor, and organic jitter', 
 });
 
 describe('audio unlock (iOS / Bluefy relaunch)', () => {
-  const origAC = (globalThis as { AudioContext?: unknown }).AudioContext;
   let made: Array<ReturnType<typeof makeFakeAudioContext>>;
   const sources: Array<{ start: ReturnType<typeof vi.fn> }> = [];
 
   beforeEach(() => {
-    _resetAudioForTest(); made = []; sources.length = 0;
-    (globalThis as { AudioContext?: unknown }).AudioContext = function () {
+    made = []; sources.length = 0;
+    vi.stubGlobal('AudioContext', function () {
       const f = makeFakeAudioContext();
       f.ctx.state = 'suspended';
       const mk = f.ctx.createBufferSource;
       f.ctx.createBufferSource = () => { const s = mk(); sources.push(s); return s; };
       made.push(f); return f.ctx;
-    };
+    });
   });
-  afterEach(() => { _resetAudioForTest(); (globalThis as { AudioContext?: unknown }).AudioContext = origAC; });
 
   it('resumes and starts a silent source inside the gesture, even when the context already says running', () => {
     unlockAudio();

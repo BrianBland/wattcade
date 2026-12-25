@@ -98,7 +98,7 @@ iPad WebKit/WebGL2, a sweating rider 2–3 m away who is pedaling for 20–60 mi
 ### Performance
 - **Frame budget:** judge by p99 / 1% lows and hitches, not average fps; sustain it for 45 minutes (thermal throttling).
 - **Fill-rate first:** iPad at DPR 2 is usually fill-rate bound — overdraw from transparent particles and full-screen
-  passes costs more than triangles; keep the DPR cap from `configureThreeRenderer`.
+  passes costs more than triangles; keep the renderer's `setPixelRatio` cap (2 at most).
 - **Draw calls & state changes:** instancing/merging, shared materials; avoid shader permutations (every new
   material/define combo compiles a program = hitch) and pre-compile in `prepare()`.
 - **LOD, impostors, distance culling** for far scenery; time-slice/amortize procedural generation across frames.

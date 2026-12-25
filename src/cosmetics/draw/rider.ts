@@ -19,10 +19,6 @@ interface RiderOpts {
   trailer?: boolean;
 }
 
-/**
- * Side-on rider on their bike, around the ground point (0,0), facing +x, ~24 px tall.
- * `crank` in revolutions (legs), `wheelM` metres travelled (wheels).
- */
 // A fixed sprite grid keeps the world, large menu portraits and cab rider in the
 // same art style. Two samples per rider unit preserve small hat details; the
 // world's existing low-res buffer selects its native samples without smoothing.
@@ -47,6 +43,10 @@ function drawCutout(g: G, paint: (ctx: G) => void) {
   g.save(); g.imageSmoothingEnabled = false; g.drawImage(s.canvas, p.x, p.y, p.w, p.h); g.restore();
 }
 
+/**
+ * Side-on rider on their bike, around the ground point (0,0), facing +x, ~24 px tall.
+ * `crank` in revolutions (legs), `wheelM` metres travelled (wheels).
+ */
 export function drawRider(g: G, look: RiderLook, crank: number, wheelM: number, o: RiderOpts = {}) {
   // The pure drawing smoke tests also run in Node without a DOM.
   if (typeof document === 'undefined') { paintRider(g, look, crank, wheelM, o); return; }

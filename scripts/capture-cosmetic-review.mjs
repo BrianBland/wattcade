@@ -1,14 +1,8 @@
-const reviewUrl = process.env.REVIEW_URL ?? 'http://127.0.0.1:5199';
-import { chromium } from 'playwright-core';
-import { mkdirSync,writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-const out=process.argv.find((arg,i)=>i>1&&!arg.startsWith('--'))??'/tmp/wattcade-rewards';mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
-try{
-  const page=await browser.newPage({viewport:{width:1536,height:1024},deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+import { writeFileSync } from 'node:fs';
+import { film, review } from './browser.ts';
+await review('/tmp/wattcade-rewards',{viewport:{width:1536,height:1024}},async({page,base,out})=>{
   for(const mode of ['c1','c2','lightcycle']){
-    await page.goto(`${reviewUrl}/dev/cosmetic-review.html?mode=${mode}`);await page.waitForFunction(()=>window.__reviewReady);await page.screenshot({path:`${out}/${mode}-actual.png`});
+    await page.goto(`${base}/dev/cosmetic-review.html?mode=${mode}`);await page.waitForFunction(()=>window.__reviewReady);await page.screenshot({path:`${out}/${mode}-actual.png`});
   }
   // The bike's own art must not emit pixels behind its chassis. The trail must
   // render on an ordinary road bike, then disappear at a stop.
@@ -22,17 +16,15 @@ try{
   });
   writeFileSync(`${out}/light-cycle-check.json`,JSON.stringify(check,null,2));
   if(!process.argv.includes('--stills')){
-  const encoder=spawn('ffmpeg',['-y','-loglevel','error','-framerate','30','-f','image2pipe','-vcodec','png','-i','-','-an','-c:v','libx264','-preset','fast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',`${out}/light-cycle-motion.mp4`],{stdio:['pipe','ignore','inherit']});const complete=once(encoder,'exit');
-  for(let i=0;i<195;i++){await page.evaluate(t=>window.__cosmeticFrame(t),i/30);const frame=await page.screenshot();if(!encoder.stdin.write(frame))await once(encoder.stdin,'drain');}
-  encoder.stdin.end();const[code]=await complete;if(code!==0)throw new Error('ffmpeg failed');
+  await film(`${out}/light-cycle-motion.mp4`,195,async i=>{await page.evaluate(t=>window.__cosmeticFrame(t),i/30);return page.screenshot();});
   }
   for(const [width,height,label]of [[1200,800,'desktop'],[390,844,'phone']]){
     await page.setViewportSize({width,height});
     for(const mode of ['unlock','pick','locker']){
-      await page.goto(`${reviewUrl}/dev/cosmetic-review.html?mode=${mode}&hour=21`);await page.waitForFunction(()=>window.__reviewReady);await page.waitForTimeout(500);
+      await page.goto(`${base}/dev/cosmetic-review.html?mode=${mode}&hour=21`);await page.waitForFunction(()=>window.__reviewReady);await page.waitForTimeout(500);
       const overflow=await page.evaluate(()=>({screen:document.querySelector('.screen').scrollWidth,viewport:innerWidth}));if(overflow.screen>width+1)throw new Error(`${mode} overflow at ${width}: ${JSON.stringify(overflow)}`);
       await page.screenshot({path:`${out}/${mode}-${label}.png`});
     }
   }
-  if(errors.length)throw new Error(errors.join('\n'));console.log(JSON.stringify(check));console.log('C1/C2, C3 desktop/phone, Locker and independent-trail motion captured.');
-}finally{await browser.close();}
+  console.log(JSON.stringify(check));console.log('C1/C2, C3 desktop/phone, Locker and independent-trail motion captured.');
+});

@@ -33,4 +33,4 @@ With localhost Vite on 5199: `node scripts/check-wardrobe.mjs` checks visible wo
 all bikes at four crank phases, retired-item exclusion, tutu equip, phone overflow and local ships.
 `node scripts/check-censor.mjs` checks scene sampling, camera transforms, clips, alpha and all bike poses.
 `node scripts/check-rider-style.mjs /tmp/wattcade-player` checks existing rider art and caller state.
-Captures: `docs/visual-polish/wardrobe/implemented/`; proposal and source map in the parent directory.
+Captures: `/tmp/wattcade-wardrobe` (the reviewed set is linked from `docs/visual-polish/wardrobe/implemented/README.md`); proposal and source map in the parent directory.

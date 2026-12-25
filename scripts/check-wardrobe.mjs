@@ -1,17 +1,11 @@
-import { chromium } from 'playwright-core';
-import { mkdirSync, writeFileSync } from 'node:fs';
-const out=process.argv[2]??'docs/visual-polish/wardrobe/implemented';
-const url=process.env.REVIEW_URL??'http://127.0.0.1:5199';
-mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--enable-unsafe-swiftshader']});
-try{
- const page=await browser.newPage({viewport:{width:1536,height:1100},deviceScaleFactor:1});
- const errors=[];page.on('pageerror',e=>errors.push(e.message));
+import { writeFileSync } from 'node:fs';
+import { review } from './browser.ts';
+await review('/tmp/wattcade-wardrobe',{viewport:{width:1536,height:1100},args:['--enable-unsafe-swiftshader']},async({page,base,out})=>{
  for(const slot of (process.argv.includes('--ui-only')?[]:['featured','bottoms','jersey','hands','feet','eyewear','back'])){
-  await page.goto(`${url}/dev/wardrobe-catalog.html?slot=${slot}`);await page.waitForFunction(()=>window.__catalogReady);
+  await page.goto(`${base}/dev/wardrobe-catalog.html?slot=${slot}`);await page.waitForFunction(()=>window.__catalogReady);
   await page.locator('#board').screenshot({path:`${out}/${slot}.png`});
  }
- if(process.argv.includes('--ui-only')){await page.goto(`${url}/dev/wardrobe-catalog.html`);await page.waitForFunction(()=>window.__catalogReady);}
+ if(process.argv.includes('--ui-only')){await page.goto(`${base}/dev/wardrobe-catalog.html`);await page.waitForFunction(()=>window.__catalogReady);}
  const checks=await page.evaluate(async()=>{
   const {ITEMS,itemKey,item}=await import('/src/cosmetics/catalog.ts');
   const {riderLook,withItem,isUnlocked}=await import('/src/cosmetics/unlocks.ts');
@@ -42,7 +36,7 @@ try{
  writeFileSync(`${out}/render-checks.json`,JSON.stringify(checks,null,2)+'\n');
  // Exercise the actual Locker, not a mock of its controls.
  for(const [width,height,label]of [[1200,850,'desktop'],[390,844,'phone']]){
-  await page.setViewportSize({width,height});await page.goto(`${url}/dev/cosmetic-review.html?mode=wardrobe-locker`);await page.waitForFunction(()=>window.__reviewReady);
+  await page.setViewportSize({width,height});await page.goto(`${base}/dev/cosmetic-review.html?mode=wardrobe-locker`);await page.waitForFunction(()=>window.__reviewReady);
   await page.getByRole('button',{name:'Rider',exact:true}).click();await page.getByRole('button',{name:'Bottoms',exact:true}).click();
   if(!await page.getByRole('button',{name:'Tutu, unlocked',exact:true}).count()){
     await page.screenshot({path:`${out}/locker-debug.png`});
@@ -56,15 +50,14 @@ try{
   if(await page.getByRole('button',{name:/^Beanie,/}).count())throw new Error('Retired headwear still appears');
  }
  await page.setViewportSize({width:1200,height:850});
- await page.goto(`${url}/dev/cadenza.html?menu=1&ships=1&speed=0&inset=140&manual=1`);
+ await page.goto(`${base}/dev/cadenza.html?menu=1&ships=1&speed=0&inset=140&manual=1`);
  await page.waitForFunction(()=>window.__cadenzaReady);
  await page.locator('.ws-row[data-i="4"]').click();await page.waitForFunction(()=>document.querySelector('.ws-row[data-i="4"]')?.textContent.includes('Lancer'));
  await page.screenshot({path:`${out}/cadenza-ships.png`});
  const bounds=await page.locator('.ws-menu').boundingBox();if(bounds.y+bounds.height>710.5)throw new Error('Ship menu overlaps HUD');
- await page.goto(`${url}/dev/cadenza.html?menu=1&speed=0&inset=140&manual=1`);await page.waitForFunction(()=>window.__cadenzaReady);
+ await page.goto(`${base}/dev/cadenza.html?menu=1&speed=0&inset=140&manual=1`);await page.waitForFunction(()=>window.__cadenzaReady);
  await page.locator('.ws-row[data-i="4"]').click();await page.waitForTimeout(100);
  if(!(await page.locator('.ws-row[data-i="4"]').textContent()).includes('Triad'))throw new Error('Locked ship selected');
  await page.screenshot({path:`${out}/cadenza-locked.png`});
- if(errors.length)throw new Error(errors.join('\n'));
  console.log(JSON.stringify({activeItems:checks.activeItems,removedItems:checks.removedItems,wearableDesigns:checks.wearableDesigns,poses:checks.poses,locker:'desktop/phone/tutu/current-only',ships:'unlocked/locked/insets'}));
-}finally{await browser.close();}
+});

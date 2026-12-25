@@ -1,15 +1,7 @@
-const reviewUrl = process.env.REVIEW_URL ?? 'http://127.0.0.1:5199';
 // Real Canvas validation and review stills. Requires local Vite on port 5199.
-import { chromium } from 'playwright-core';
-import { mkdirSync } from 'node:fs';
-const out = process.argv[2] ?? '/tmp/wattcade-player';
-mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
-const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, deviceScaleFactor: 1 });
-const errors = [];
-page.on('pageerror', e => errors.push(e.message));
-try {
-  await page.goto(`${reviewUrl}/dev/capture.html?game=warmup&manual=1&hour=14`);
+import { review } from './browser.ts';
+await review('/tmp/wattcade-player', { viewport: { width: 1200, height: 1000 } }, async ({ page, base, out }) => {
+  await page.goto(`${base}/dev/capture.html?game=warmup&manual=1&hour=14`);
   await page.waitForFunction(() => window.__advance);
   const summary = await page.evaluate(async () => {
     const { drawRider } = await import('/src/cosmetics/draw/rider.ts');
@@ -84,7 +76,6 @@ try {
     p.textAlign = 'left'; p.font = '16px sans-serif'; p.fillStyle = '#afc1d1'; p.fillText(`${frames} real Canvas frames checked: catalogue, pedal cycle, gear, trailer and caller state`, 36, 965);
     return { frames, bikes: itemsIn('bike').length };
   });
-  if (errors.length) throw new Error(errors.join('\n'));
   await page.screenshot({ path: `${out}/rider-style-proof.png` });
   console.log(JSON.stringify(summary));
-} finally { await browser.close(); }
+});

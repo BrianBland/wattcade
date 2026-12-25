@@ -13,6 +13,7 @@ import { CRAFT_KINDS } from '../games/cadenza/render/craft';
 import { drawRider } from './draw/rider';
 import { SLOTS } from './types';
 import { ACHIEVEMENT_GAME } from '../progression/achievements';
+import { stubContext } from '../ui/stubContext';
 
 const rider = (over: Partial<Profile> = {}): Profile => ({ ...defaultProfile('T'), color: '#ff2e93', ...over });
 
@@ -137,15 +138,6 @@ describe('unlocks', () => {
     expect(nextReward(rider({ level: 14 }))).toMatchObject({ level: 15, pick: true });
   });
 });
-
-/** A canvas context that accepts everything (drawing code must not throw for any item). */
-function stubContext(): CanvasRenderingContext2D {
-  const grad = { addColorStop() {} };
-  return new Proxy({} as Record<string, unknown>, {
-    get: (t, k) => (k in t ? t[k as string] : k === 'createLinearGradient' || k === 'createRadialGradient' ? () => grad : () => {}),
-    set: (t, k, v) => { t[k as string] = v; return true; },
-  }) as unknown as CanvasRenderingContext2D;
-}
 
 describe('drawing', () => {
   it('every item draws without throwing, in every biome gear', () => {

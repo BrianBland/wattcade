@@ -40,13 +40,7 @@ export function joint(a: P, b: P, l1: number, l2: number, bend: 1 | -1 = 1): P {
   return [a[0] + l1 * Math.cos(t), a[1] + l1 * Math.sin(t)];
 }
 
-/** Shade a hex colour: f < 1 darker, f > 1 lighter. */
-export function shade(hex: string, f: number): string {
-  const m = /^#?([0-9a-f]{6})/i.exec(hex);
-  if (!m) return hex;
-  const n = parseInt(m[1], 16), ch = (s: number) => Math.max(0, Math.min(255, Math.round(f <= 1 ? ((n >> s) & 255) * f : ((n >> s) & 255) + (255 - ((n >> s) & 255)) * (f - 1))));
-  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`;
-}
+export { shade } from '../../core/color';
 
 export type Surface = { canvas: HTMLCanvasElement; g: G };
 /** The offscreen canvas kept for target `g` in `cache`; null without a 2d context. */

@@ -1,3 +1,4 @@
+import { mixHex } from '../../core/color';
 import type { PaintLook } from '../types';
 import { circle, line, oval, poly, quad, rect, ring, shade, TAU, type G, type P } from './prims';
 
@@ -405,9 +406,4 @@ export function paintAt(p: PaintLook, t: number, u = 0.5): string {
   if (p.kind === 'rainbow') return `hsl(${Math.round((t * 70 + u * 160) % 360)} 90% 60%)`;
   if (p.kind === 'fade' && p.frame2) return mixHex(p.frame, p.frame2, u);
   return p.frame;
-}
-function mixHex(a: string, b: string, k: number): string {
-  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
-  const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - k) + ((pb >> s) & 255) * k);
-  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`;
 }

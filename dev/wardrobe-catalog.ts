@@ -1,4 +1,4 @@
-import { ITEMS, itemKey } from '../src/cosmetics/catalog';
+import { ITEMS } from '../src/cosmetics/catalog';
 import { riderLook, withItem } from '../src/cosmetics/unlocks';
 import { drawRider } from '../src/cosmetics/draw/rider';
 import { drawCosmeticItem, itemBox } from '../src/cosmetics/draw/items';
@@ -41,5 +41,5 @@ function draw(t:number){
 document.querySelector('#shuffle')!.addEventListener('click',()=>{seed++;draw(time);});
 document.querySelector('#motion')!.addEventListener('click',e=>{playing=!playing;(e.currentTarget as HTMLElement).textContent=playing?'Pause pedaling':'Play pedaling';});
 let previous=0;function frame(now:number){if(playing&&now-previous>1000/24){time+=.045;draw(time);previous=now;}requestAnimationFrame(frame);}draw(time);requestAnimationFrame(frame);
-declare global{interface Window{__catalogReady?:boolean;__catalogFrame?:(t:number)=>void;__catalogKeys?:string[]}}
-window.__catalogFrame=t=>{time=t;draw(t);};window.__catalogKeys=ITEMS.map(itemKey);window.__catalogReady=true;
+declare global{interface Window{__catalogReady?:boolean;}}
+window.__catalogReady=true;

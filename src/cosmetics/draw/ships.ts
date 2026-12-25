@@ -1,19 +1,12 @@
+import { rgba as alpha } from '../../core/color';
 import type { G } from './prims';
 
 /**
- * Cadenza ships (the `ship` slot), drawn from behind the way the chase camera sees them: dark hull, neon outline,
+ * Cadenza ships, drawn from behind the way the chase camera sees them: dark hull, neon outline,
  * glowing nozzles and their exhaust beams. Ship space: x −1..1, y −0.6..1 (y down, the nozzles near y 0). The 3D
  * hulls are `src/games/cadenza/render/craft.ts`; ids match.
  */
 const HULL = '#0b1426';
-
-/** '#rrggbb' (or '#rgb') at alpha `a`. */
-function alpha(c: string, a: number): string {
-  let h = c.replace('#', '');
-  if (h.length === 3) h = h.split('').map((x) => x + x).join('');
-  const n = parseInt(h.slice(0, 6), 16);
-  return Number.isFinite(n) ? `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})` : c;
-}
 
 /** A filled, outlined hull part; `path` adds its outline to the current path. */
 function shape(g: G, color: string, path: () => void) {

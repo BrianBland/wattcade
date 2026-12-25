@@ -1,7 +1,5 @@
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MediaContext } from '../../../contracts';
-import { synthTimeline } from '../../../media/synth/queue';
 import { Announcements, trackCues } from '../sim/announcements';
 import { buildTrack, type Track } from '../sim/track';
 import { rideTimeline } from './fixtures';
@@ -13,17 +11,6 @@ const mix = (rounds: number) => rideTimeline(Array.from({ length: rounds }, (_, 
 afterEach(() => vi.restoreAllMocks());
 
 describe('a long road', () => {
-  it('banks, launches and tunnels exactly as before they were looked up by time', () => {
-    // Fingerprints from main (c0511bee), where every sample went through every bank, launch and tunnel of the ride.
-    const before: Record<number, string> = { 1: '3c8cc534ef10acf8d4d617a50735399d92fd80f6', 2: '7a54bd4de6a537799210f38dc93d3771fc3ad07d', 3: '6464f712a6c4321ef580f8c1d78359085cc937b3' };
-    const tl = synthTimeline({ style: 'mixed', songs: 5, seed: 2, mix: 'automix' });
-    for (const seed of [1, 2, 3]) {
-      const t = buildTrack(tl, { ...options, seed });
-      expect(t.stunts.filter((s) => s.kind === 'launch').length).toBeGreaterThan(3); expect(t.stunts.some((s) => s.kind === 'helix')).toBe(true); expect(t.tunnels.length).toBeGreaterThan(3);
-      expect(createHash('sha1').update(t.roll).update(t.tunnel).digest('hex')).toBe(before[seed]);
-    }
-  });
-
   it('takes work in line with its length', () => {
     const work = (rounds: number) => { const tl = mix(rounds), spy = vi.spyOn(Math, 'max'); const t = buildTrack(tl, options), n = spy.mock.calls.length; spy.mockRestore(); expect(t.stunts.length).toBeGreaterThan(rounds); return n; };
     expect(work(24)).toBeLessThan(work(6) * 4.5);

@@ -1,23 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeAudioContext } from '../../../audio/fakeAudio';
 import { _resetAudioForTest, claimAudioVoice, duckAmbient, setSoundEnabled } from '../../../audio/sfx';
 import { Announcer, chooseCall } from '../render/announcer';
 import { calls } from '../render/calls';
 import { ROSTER } from '../sim/roster';
 
 function booth() {
-  const source = () => ({
-    start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), onended: () => {},
-  });
-  const ctx = {
-    state: 'running',
-    currentTime: 0,
-    sampleRate: 48000,
-    createBuffer: () => ({ getChannelData: () => new Float32Array(0) }),
-    createGain: () => ({ gain: { value: 0, setTargetAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() }),
-    createDynamicsCompressor: () => ({ threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect: vi.fn() }),
-    createBufferSource: vi.fn(source),
-    decodeAudioData: vi.fn(async () => ({})),
-  };
+  const ctx = fakeAudioContext();
   vi.stubGlobal('AudioContext', function () { return ctx; });
   vi.stubGlobal('fetch', vi.fn(async () => new Response(new ArrayBuffer(1))));
   return { ctx, voice: new Announcer() };

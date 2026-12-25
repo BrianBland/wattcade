@@ -6,6 +6,7 @@
 // Body plan (person-local, metres at scale 1): feet at y 0, facing +Z, shoulders at y 1.24, head centre at 1.52.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sinHash as hash } from '../../kit/sinHash';
 import type { MatFactory } from './models';
 
 type HairStyle = 'short' | 'long' | 'bun' | 'pony' | 'bald';
@@ -75,10 +76,6 @@ const HEAD_Y = 1.52;
 const ARM_LEN = 0.5;
 const SEAT_Y = 0.66;
 
-function hash(i: number, k: number): number {
-  const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
 const pick = <T,>(arr: readonly T[], i: number, k: number): T => arr[Math.floor(hash(i, k) * arr.length) % arr.length]!;
 
 /** A deterministic, varied look for person `i` (same index -> same person every build). */

@@ -2,6 +2,7 @@
 // Painting crisp stylized surface artwork onto sculpted 3D meshes elevates every weapon, enemy,
 // and locale from bare primitives into handcrafted Katamari / arcade toybox art.
 import * as THREE from 'three';
+import { canvasTexture } from '../../kit/canvasTexture';
 
 export type TexId =
   | 'chineseFan'
@@ -46,19 +47,11 @@ export interface TexBank {
   disposeAll(): void;
 }
 
-function makeCanvas(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d');
-  if (!g) return null;
-  draw(g, w, h);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+const makeCanvas = (w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) => {
+  const tex = canvasTexture(w, h, draw, true);
+  if (tex) tex.anisotropy = 4;
   return tex;
-}
+};
 
 /** Watermelon rind: green with wobbly dark stripes, in the square at (x0, 0). */
 function rindStripes(g: CanvasRenderingContext2D, x0: number, size: number): void {

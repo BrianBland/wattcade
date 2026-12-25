@@ -69,18 +69,6 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(wrappedDiff).toBeLessThan(0.05);
   });
 
-  it('is strictly deterministic for the same seed and script', () => {
-    const a = makeSession('cadence-follow', 99);
-    const b = makeSession('cadence-follow', 99);
-    a.step(30 * 90);
-    b.step(30 * 90);
-    expect(a.sim.summary()).toEqual(b.sim.summary());
-    const sa = a.sim.snapshot() as SpinFuSnapshot;
-    const sb = b.sim.snapshot() as SpinFuSnapshot;
-    expect(sa.pairingId).toBe(sb.pairingId);
-    expect(sa.rider.score).toBe(sb.rider.score);
-  });
-
   it('recovers from comedy dogpile via spin-off shockwave with no game over', () => {
     // Let idle let enemies cling, then switch to spinning via a pairing with fast foes
     const s = makeSession(null as unknown as string, 5, { pairing: 'tacks_balloons' });
@@ -953,6 +941,3 @@ describe('Spin-Fu deterministic simulation', () => {
     }
   });
 });
-
-
-

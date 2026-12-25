@@ -1,7 +1,7 @@
 // Spin-Fu deterministic simulation: 360° Orbit Defense waves and the linear-stage modes (GameplayMode, types.ts).
 // Pure TypeScript: no DOM, no Three.js, no Preact, no Math.random/Date.now.
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
-import { fastCadence, motionScale } from '../../../core/feel';
+import { fastCadence, motionScale, segDist } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, observeK, priorK } from '../../../core/resistanceCal';
 import { levelForWave } from './resistance';
@@ -176,15 +176,6 @@ function wrapAngle(a: number): number {
   let r = a % TWO_PI;
   if (r < 0) r += TWO_PI;
   return r;
-}
-
-/** Distance from point (px, pz) to the segment (ax, az)-(bx, bz). */
-function segmentPointDist(ax: number, az: number, bx: number, bz: number, px: number, pz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const len2 = dx * dx + dz * dz;
-  const u = len2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
-  return Math.hypot(ax + dx * u - px, az + dz * u - pz);
 }
 
 function inSweptArc(a0: number, sweep: number, target: number, pad: number): boolean {
@@ -901,20 +892,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         return showpieces[Math.floor(ctx.rng() * showpieces.length) % showpieces.length]!.idx;
       }
     }
-    let totalW = 0;
-    const weights: number[] = [];
-    for (let i = 0; i < WINCH_CATCH_CATALOG.length; i++) {
-      const c = WINCH_CATCH_CATALOG[i]!;
-      const w = i === lastWinchVariant ? c.weight * 0.05 : c.weight;
-      weights.push(w);
-      totalW += w;
-    }
-    let r = ctx.rng() * totalW;
-    for (let i = 0; i < weights.length; i++) {
-      r -= weights[i]!;
-      if (r <= 0) return i;
-    }
-    return 0;
+    const weights = WINCH_CATCH_CATALOG.map((c, i) => (i === lastWinchVariant ? c.weight * 0.05 : c.weight));
+    let r = ctx.rng() * weights.reduce((sum, w) => sum + w, 0);
+    return Math.max(0, weights.findIndex((w) => (r -= w) <= 0));
   }
 
   function spawnWinchCatch(isBigOne = false): void {
@@ -2308,7 +2288,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       // The rival's glove sweeps across the front of its arena and swats whatever it passes.
       if (gloveLive && e.hitCooldown <= 0 && e.x >= FACTORY_RIVAL_X - FACTORY_GLOVE_R - 0.9) {
         const reach = e.r + 0.75;
-        if (segmentPointDist(gx0, gz0, gx1, gz1, e.x, e.z) <= reach) {
+        if (segDist(e.x, e.z, gx0, gz0, gx1, gz1) <= reach) {
           e.hitCooldown = 0.5;
           e.hp -= isLaneWar ? 3 : 1;
           e.hitFlash = 1;

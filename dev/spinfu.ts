@@ -1,6 +1,7 @@
 // Standalone dev harness for Spin-Fu without the shell:
 //   /dev/spinfu.html?script=cadence-follow&inset=80&pairing=gloves_butts
 //   &save=<json> plays with that Spin-Fu save (the backstage Studio Wall); &backstage=0 skips the backstage lobby.
+import { everyFrame } from './loop';
 import { unlockAudio } from '../src/audio/sfx';
 import { createGameSession, testProfile } from '../src/core';
 import { InputHub } from '../src/input';
@@ -26,15 +27,15 @@ const app = document.getElementById('app')!;
 const bar = document.getElementById('hudfake')!;
 bar.style.height = `${inset}px`;
 
-const simOpts = { ...backstage, ...(pairing ? { pairing } : {}), ...(winchCatch ? { winchCatch } : {}) };
-let session = createGameSession({
+const start = () => createGameSession({
   game: spinfu,
   profile,
   input: hub,
   fake: { script },
   seed: 1,
-  simOpts,
+  simOpts: { ...backstage, ...(pairing ? { pairing } : {}), ...(winchCatch ? { winchCatch } : {}) },
 });
+let session = start();
 
 const r = await spinfu.loadRenderer();
 r.mount(app, { profile, insets: { top: 0, right: 0, bottom: inset, left: 0 } });
@@ -55,14 +56,7 @@ for (const p of ROSTER) {
 }
 sel.addEventListener('change', () => {
   pairing = sel.value || undefined;
-  session = createGameSession({
-    game: spinfu,
-    profile,
-    input: hub,
-    fake: { script },
-    seed: 1,
-    simOpts: { ...backstage, ...(pairing ? { pairing } : {}) },
-  });
+  session = start();
 });
 
 const status = document.createElement('span');
@@ -88,13 +82,4 @@ const advance = (dt: number) => {
 
 if (manual) {
   advance(1 / 30);
-} else {
-  let last = performance.now();
-  const loop = (now: number) => {
-    const dt = Math.min(0.1, (now - last) / 1000);
-    last = now;
-    advance(dt);
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-}
+} else everyFrame(advance);

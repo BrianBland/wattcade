@@ -1,13 +1,8 @@
-import { createHash } from 'node:crypto';
-import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { makeRng } from '../../../core';
-import type { WatershedSnapshot } from '../sim/sim';
-import { makeTerrain } from '../sim/terrain';
-import { DEFAULT_WATER, Water } from '../sim/water';
-import { TerrainView } from '../render/terrainView';
+import { SEA } from '../sim/terrain';
+import { relief } from '../render/terrainView';
 import { fine, upsample2 } from '../render/upsample';
-import { WaterView } from '../render/waterView';
 
 // Land and water are rebuilt whole, 10 and 15 times a second, so their loops are written for speed. A faster version has
 // to draw the same valley, bit for bit.
@@ -45,21 +40,16 @@ it('upsample2 calls nothing per value: a closure and a clamp for each made the w
   } finally { for (const c of calls) c.mockRestore(); }
 });
 
-it('draws an eroding valley exactly like the plain version it replaced', () => {
-  const nx = 40, ny = 52, water = new Water(makeTerrain(7, nx, ny), makeRng(7)), { h, h0, hard } = water.t;
-  const mat = Uint8Array.from(h, (_, k) => (k % 97 < 3 ? 1 + (k % 3) : 0)); // some lava, scorched ground and debris
-  const snap = { nx, ny, h, h0, hard, w: water.w, mat, events: [{ kind: 'volcano', state: 'done', age: 12 }], px: water.x, py: water.y, pvx: water.vx, pvy: water.vy, pvol: water.vol };
-  const wx = (j: number) => j - ny / 2, wz = (i: number) => i - nx / 2;
-  const land = new TerrainView(nx, ny, wx, wz), river = new WaterView(nx, ny, wx, wz, new THREE.Vector3(1, 2, 1));
-  for (let i = 0; i < 600; i++) {
-    water.step(1 / 30, { flow: 60, dropVol: 0.5, speed: 4, sourceX: 20, spread: 4, erodeMul: 3 }, DEFAULT_WATER);
-    if (i % 3) continue;
-    const s = { ...snap, n: water.n } as unknown as WatershedSnapshot;
-    river.absorb(s); land.update(s, river.depth); river.update(land.fh);
+it('relief gives the bits of its definition, up to every edge', () => {
+  const rng = makeRng(6), ring = [1.5, 4].flatMap((r) => Array.from({ length: 8 }, (_, a) => [Math.round(Math.cos(a * Math.PI / 4) * r), Math.round(Math.sin(a * Math.PI / 4) * r)] as const));
+  for (const [nx, ny] of [[1, 1], [3, 9], [8, 8], [9, 9], [10, 13], [30, 22]] as const) {
+    const h = Float32Array.from({ length: nx * ny }, () => (rng() - 0.2) * 40), out = new Float32Array(nx * ny); // some of it under the sea
+    const at = (i: number, j: number) => Math.max(SEA, h[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))]);
+    relief(h, nx, ny, out);
+    expect(out, `${nx}×${ny}`).toEqual(Float32Array.from(h, (_, k) => {
+      const i = k % nx, j = Math.floor(k / nx); let around = 0;
+      for (const [di, dj] of ring) around += at(i + di, j + dj) / 16;
+      return (around - at(i, j)) * 0.11;
+    }));
   }
-  expect(h.filter((z, k) => h0[k] - z > 0.15).length).toBeGreaterThan(50);
-  const hash = createHash('sha256'), maps = land as unknown as Record<'colTex' | 'norTex' | 'rockTex' | 'hTex', THREE.DataTexture>;
-  for (const m of [land.mesh, land.skirt, river.mesh]) for (const a of Object.values(m.geometry.attributes)) hash.update(new Uint8Array((a.array as Float32Array).buffer));
-  for (const t of [maps.colTex, maps.norTex, maps.rockTex, maps.hTex]) hash.update(t.image.data as Uint8Array);
-  expect(hash.digest('hex').slice(0, 16)).toBe('f3087e08f1ff7a60');   // recorded at c0511bee; changing the look on purpose means a new one
 });

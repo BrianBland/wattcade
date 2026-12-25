@@ -6,11 +6,17 @@
 //   - props: scatter segments within `propRange`.
 // Positions ahead on the route (speed × lookahead seconds, plus fixed distances) are queued at lower priority, and
 // tiles nobody has wanted for `keepS` seconds are evicted (so tiles behind the rider go once they fall out of range).
-import { lodOf, type WorldDef } from './def';
+import { lodOf, type Region, type WorldDef } from './def';
 import type { TileJob } from './tileBuild';
 
 export interface Vec3 { x: number; y: number; z: number }
 export interface Leaf { key: string; job: TileJob; d: number }
+type Tile = Omit<Leaf, 'd'>;
+// Made once, when first met: nothing in them depends on the camera.
+/** A square of land, how far it lies from the route, and its quarters once it has split. */
+interface Square extends Tile { job: Extract<TileJob, { kind: 'tile' }>; routeD: number; quarters?: Square[] }
+/** A stretch of the route: its box (m) and its tile seen from near and from far. */
+interface Stretch { box: Region; near: Tile; far: Tile }
 interface Entry<D> { key: string; job: TileJob; data?: D; building: boolean; seen: number }
 
 // prefetch this far ahead (seconds of travel, and fixed metres), forget tiles unwanted for KEEP_S, cap the cache, prop segments (m)
@@ -22,14 +28,45 @@ export class TileStreamer<D> {
   /** The display set for the latest update. */ wanted: Leaf[] = [];
   stats = { evicted: 0 };
   private queue = new Map<string, number>();
-  private split = new Set<string>();
-  private routeD = new Map<string, number>();
-  private segBox = new Map<string, { x0: number; x1: number; z0: number; z1: number }>();
+  private split = new Set<Square>();
+  private readonly roots: Square[];
+  private readonly road: Stretch[] = [];
+  private readonly props: Stretch[] = [];
   private time = 0;
   private readonly lod;
 
   constructor(readonly world: WorldDef) {
     this.lod = lodOf(world);
+    const b = world.bounds, c = world.corridor, corners: Array<[number, number]> = [];
+    let R = this.lod.minTile; while (R < 2048) R *= 2;
+    // roots aligned to multiples of R, so every tile's origin is a multiple of its voxel size (keeps shader noise on-grid)
+    for (let x = Math.floor(b.x0 / R) * R; x < b.x1; x += R) for (let z = Math.floor(b.z0 / R) * R; z < b.z1; z += R) corners.push([x, z]);
+    this.roots = this.squares(corners, R);
+    if (c) {
+      const len = c.seg ?? 32, tile = (i: number, voxel: number): Tile => ({ key: `road:${i}:${voxel}`, job: { kind: 'road', s0: i * len, len, voxel } });
+      this.road = this.stretches(len, c.half, (i) => ({ near: tile(i, c.voxel ?? 0.125), far: tile(i, c.farVoxel ?? 0.5) }));
+    }
+    if (world.scatter?.length) this.props = this.stretches(PROP_SEG, 60, (i) => {
+      const tile: Tile = { key: `props:${i}`, job: { kind: 'props', s0: i * PROP_SEG, len: PROP_SEG } };
+      return { near: tile, far: tile };
+    });
+  }
+
+  /** The squares of side S with these corners, less those outside the world. */
+  private squares(corners: Array<[number, number]>, S: number): Square[] {
+    const { bounds: b, route } = this.world;
+    return corners.filter(([x0, z0]) => !(x0 >= b.x1 || z0 >= b.z1 || x0 + S <= b.x0 || z0 + S <= b.z0))
+      .map(([x0, z0]) => ({ key: `${x0},${z0},${S}`, job: { kind: 'tile', x0, z0, S }, routeD: route.distToRect(x0, z0, S) }));
+  }
+
+  /** The route cut into pieces `seg` long, with boxes `pad` wider than the line. */
+  private stretches(seg: number, pad: number, tiles: (i: number) => Omit<Stretch, 'box'>): Stretch[] {
+    const { route } = this.world, out: Stretch[] = [];
+    for (let i = 0; i * seg < route.length; i++) {
+      const r = route.bbox(i * seg, (i + 1) * seg);
+      out.push({ box: { x0: r.x0 - pad, x1: r.x1 + pad, z0: r.z0 - pad, z1: r.z1 + pad }, ...tiles(i) });
+    }
+    return out;
   }
 
   /** Pick the display set for a camera, queue what's missing, prefetch ahead on the route, evict stale tiles. */
@@ -95,58 +132,29 @@ export class TileStreamer<D> {
       const old = [...this.tiles.values()].filter((e) => !shown.has(e.key) && !e.building).sort((a, b) => a.seen - b.seen);
       for (const e of old.slice(0, this.tiles.size - MAX_TILES)) { this.tiles.delete(e.key); this.queue.delete(e.key); this.stats.evicted++; }
     }
-    if (this.routeD.size > 50_000) this.routeD.clear();
-  }
-
-  private routeDist(x0: number, z0: number, S: number): number {
-    const k = `${x0},${z0},${S}`;
-    let d = this.routeD.get(k);
-    if (d === undefined) { d = this.world.route.distToRect(x0, z0, S); this.routeD.set(k, d); }
-    return d;
-  }
-
-  private box(i: number, seg: number, pad: number) {
-    const k = `${seg}:${pad}:${i}`;
-    let b = this.segBox.get(k);
-    if (!b) { const r = this.world.route.bbox(i * seg, (i + 1) * seg); b = { x0: r.x0 - pad, x1: r.x1 + pad, z0: r.z0 - pad, z1: r.z1 + pad }; this.segBox.set(k, b); }
-    return b;
   }
 
   /** Leaves for a camera position (display = true updates the hysteresis state). */
   select(cam: Vec3, display: boolean): Leaf[] {
-    const w = this.world, L = this.lod, b = w.bounds, out: Leaf[] = [];
-    const nextSplit = new Set<string>();
-    let R = L.minTile; while (R < 2048) R *= 2;
-    const visit = (x0: number, z0: number, S: number) => {
-      if (x0 >= b.x1 || z0 >= b.z1 || x0 + S <= b.x0 || z0 + S <= b.z0) return;
+    const L = this.lod, c = this.world.corridor, out: Leaf[] = [], nextSplit = new Set<Square>();
+    const add = (t: Tile, d: number) => out.push({ key: t.key, job: t.job, d });
+    const visit = (q: Square) => {
+      const { x0, z0, S } = q.job;
       const dx = Math.max(x0 - cam.x, 0, cam.x - (x0 + S)), dz = Math.max(z0 - cam.z, 0, cam.z - (z0 + S));
       const dc = Math.hypot(dx, dz, Math.max(0, Math.abs(cam.y) - 30) * 0.5);
-      const d = Math.max(Math.min(this.routeDist(x0, z0, S), dc), dc / L.routeAlpha);
-      const key = `${x0},${z0},${S}`;
-      const thr = L.splitK * S * (display && this.split.has(key) ? L.hysteresis : 1);
-      if (S > L.minTile && d < thr) { nextSplit.add(key); const h = S / 2; visit(x0, z0, h); visit(x0 + h, z0, h); visit(x0, z0 + h, h); visit(x0 + h, z0 + h, h); }
-      else out.push({ key, job: { kind: 'tile', x0, z0, S }, d });
+      const d = Math.max(Math.min(q.routeD, dc), dc / L.routeAlpha);
+      const thr = L.splitK * S * (display && this.split.has(q) ? L.hysteresis : 1);
+      if (S > L.minTile && d < thr) {
+        if (display) nextSplit.add(q);
+        const h = S / 2;
+        q.quarters ??= this.squares([[x0, z0], [x0 + h, z0], [x0, z0 + h], [x0 + h, z0 + h]], h);
+        q.quarters.forEach(visit);
+      } else add(q, d);
     };
-    // roots aligned to multiples of R, so every tile's origin is a multiple of its voxel size (keeps shader noise on-grid)
-    for (let x = Math.floor(b.x0 / R) * R; x < b.x1; x += R) for (let z = Math.floor(b.z0 / R) * R; z < b.z1; z += R) visit(x, z, R);
-    const boxD = (bb: { x0: number; x1: number; z0: number; z1: number }) => Math.hypot(Math.max(0, bb.x0 - cam.x, cam.x - bb.x1), Math.max(0, bb.z0 - cam.z, cam.z - bb.z1));
-    const c = w.corridor, len = w.route.length;
-    if (c) {
-      const seg = c.seg ?? 32, range = c.range ?? 1500, v0 = c.voxel ?? 0.125, v1 = c.farVoxel ?? 0.5;
-      for (let i = 0; i * seg < len; i++) {
-        const d = boxD(this.box(i, seg, c.half));
-        if (d >= range) continue;
-        const v = d < (c.near ?? 200) ? v0 : v1;
-        out.push({ key: `road:${i}:${v}`, job: { kind: 'road', s0: i * seg, len: seg, voxel: v }, d });
-      }
-    }
-    if (w.scatter?.length) {
-      const seg = PROP_SEG;
-      for (let i = 0; i * seg < len; i++) {
-        const d = boxD(this.box(i, seg, 60));
-        if (d < PROP_RANGE) out.push({ key: `props:${i}`, job: { kind: 'props', s0: i * seg, len: seg }, d });
-      }
-    }
+    this.roots.forEach(visit);
+    const boxD = (b: Region) => Math.hypot(Math.max(0, b.x0 - cam.x, cam.x - b.x1), Math.max(0, b.z0 - cam.z, cam.z - b.z1));
+    for (const s of this.road) { const d = boxD(s.box); if (d < (c?.range ?? 1500)) add(d < (c?.near ?? 200) ? s.near : s.far, d); }
+    for (const s of this.props) { const d = boxD(s.box); if (d < PROP_RANGE) add(s.near, d); }
     if (display) this.split = nextSplit;
     return out;
   }

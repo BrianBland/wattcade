@@ -16,7 +16,7 @@ type Kind = (typeof KINDS)[number];
 type Tower = InstanceType<typeof TeslaTower | typeof Flamethrower | typeof PrismLens | typeof Mortar>;
 interface Entry { t: Tower }
 useLevel(Object.values(BAKED_LEVELS)[0]);
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), none = { add() {}, delete() {}, adopt: () => [] }, world = { scene, camera, glows: none, lights: none };
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), none = { add() {}, delete() {}, adopt: () => [] }, world = { scene, camera, glows: none, lights: none, shapes: new Map() };
 const { makeTower, dropTower } = World3D.prototype as unknown as { makeTower(kind: string, pad: number): Entry; dropTower(e: Entry): void };
 const up: Entry[] = [];
 const make = (kind: Kind, pad = 0) => { const e = makeTower.call(world, kind, pad); up.push(e); return e; };

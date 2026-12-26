@@ -8,7 +8,8 @@ const paint = new Proxy({}, { get: (_t, k) => k === 'createImageData' ? (w: numb
 vi.stubGlobal('document', { createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => paint }) });
 const { World3D } = await import('../render3d/world');
 const { SHADOW_ONLY, hookShadowOnly } = await import('../render3d/shadow');
-const { useLevel } = await import('../render3d/env');
+const env = await import('../render3d/env'), { useLevel } = env;
+const { matPrint, PRINT_SKIP } = await import('../render3d/util');
 const { TeslaTower } = await import('../render3d/tesla');
 const { Flamethrower, Mortar, PrismLens } = await import('../render3d/towers');
 
@@ -17,7 +18,7 @@ type Kind = (typeof KINDS)[number];
 type Tower = InstanceType<typeof TeslaTower | typeof Flamethrower | typeof PrismLens | typeof Mortar>;
 interface Entry { t: Tower }
 useLevel(Object.values(BAKED_LEVELS)[0]);
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), none = { add() {}, delete() {}, adopt: () => [] }, world = { scene, camera, glows: none, lights: none };
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), none = { add() {}, delete() {}, adopt: () => [] }, world = { scene, camera, glows: none, lights: none, shapes: new Map() };
 const { makeTower, dropTower } = World3D.prototype as unknown as { makeTower(kind: string, pad: number): Entry; dropTower(e: Entry): void };
 const up: Entry[] = [];
 const make = (kind: Kind, pad = 0) => { const e = makeTower.call(world, kind, pad); up.push(e); return e; };
@@ -89,6 +90,29 @@ describe('joined towers', () => {
     drop(b); expect(both.every((x) => freed.has(x))).toBe(true); expect(SHADOW_ONLY.size).toBe(0);
     // and the next one is whole again
     const c = make('mortar', 1); c.t.setLevel(5); expect(drawn(c.t).main.length).toBeGreaterThan(10); expect(drawn(c.t).shadow.length).toBeGreaterThan(0);
+  });
+  it('two worlds share no buffers: one goes, the other stays whole', () => {
+    // (Restart and a live update build the new world while the old one still stands)
+    const other = { ...world, scene: new THREE.Scene(), shapes: new Map() }, a = make('lens'), b = makeTower.call(other, 'lens', 0); a.t.setLevel(5); b.t.setLevel(5);
+    const of = (e: Entry) => new Set(drawn(e.t).main.map((m) => m.geometry)), mine = of(a), theirs = of(b), freed = new Set<unknown>();
+    expect(mine.size).toBeGreaterThan(10); expect(theirs.size).toBe(mine.size); expect([...mine].filter((g) => theirs.has(g))).toEqual([]);
+    for (const g of [...mine, ...theirs]) g.addEventListener('dispose', () => freed.add(g));
+    dropTower.call(other, b); expect([...theirs].every((g) => freed.has(g))).toBe(true); expect([...mine].some((g) => freed.has(g))).toBe(false); expect(other.shapes.size).toBe(0);
+  });
+  it.each(KINDS)('every %s is built alike, wherever it stands: they can draw from the same buffers', (kind) => {
+    const print = () => {
+      const e = { tesla: TeslaTower, flamer: Flamethrower, lens: PrismLens, mortar: Mortar }[kind], at = env.PADS[seen.length % env.PADS.length].clone(), t = new e(scene, at), out: string[] = []; if (t instanceof PrismLens) { t.staticReflections(); t.solidGlass(); }
+      t.root.position.set(0, 0, 0); t.root.traverse((o) => {
+        const m = o as THREE.InstancedMesh, g = m.geometry; let h = 0; o.updateMatrix();
+        for (const a of g ? [...Object.values(g.attributes), ...(g.index ? [g.index] : []), ...(m.isInstancedMesh ? [m.instanceMatrix] : [])] : []) for (const x of (a as THREE.BufferAttribute).array) h = (h * 31 + Math.round(x * 1e4)) | 0;
+        const mats = g ? [m.material].flat().map((x) => matPrint(x as THREE.Material, new Set([...PRINT_SKIP, 'envMap'])) ?? 'own') : [];
+        out.push([o.type, o.visible, o.castShadow, o.matrix.elements.map((x) => x.toFixed(5)).join(), h, ...mats].join('|'));
+      });
+      scene.remove(t.root); seen.push(out); return out;
+    };
+    const seen: string[][] = [], first = print(); expect(first.length).toBeGreaterThan(200);
+    for (const l of Object.values(BAKED_LEVELS).slice(1, 4)) { useLevel(l); expect(print()).toEqual(first); }
+    useLevel(Object.values(BAKED_LEVELS)[0]);
   });
   it('towers still cast after the graphics context was lost and came back', () => {
     make('mortar'); const stand = [...SHADOW_ONLY].filter((o) => o.userData.on), cast: number[] = [];

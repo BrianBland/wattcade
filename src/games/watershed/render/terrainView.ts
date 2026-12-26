@@ -154,6 +154,10 @@ export class TerrainView {
   readonly hTex: THREE.DataTexture;
   /** Coarse heights at the last update, and how freshly each cell has been cut (0..1, decays over a few seconds). */
   private hPrev: Float32Array | null = null; readonly fresh: Float32Array;
+  /** The other maps the last update drew from, the age of the lava in it, and whether a fresh cut still showed. */
+  private drawnFrom: Float32Array[]; private lavaAge = 0; private cutsShow = false;
+  /** How often the land has been redrawn, so the water knows when the ground under it moved. */
+  draws = 0;
   /** Fixed macro noise per cell (lush / dry patches) and the fine water depth (normal-map alpha). */
   private macro: Float32Array; private fwet: Float32Array; private occ: Float32Array;
   /** Blend toward the outer land's colouring near the edge (1 at the edge → 0 `RIM` cells in), and its macro noise. */
@@ -167,6 +171,7 @@ export class TerrainView {
     const FX = this.FX = fine(nx), FY = this.FY = fine(ny);
     this.fh = new Float32Array(FX * FY); this.fcol = new Float32Array(FX * FY * 4);
     this.ccol = new Float32Array(nx * ny * 4); this.tmp1 = new Float32Array(FX * ny); this.tmp3 = new Float32Array(FX * ny * 4);
+    this.drawnFrom = Array.from({ length: 4 }, () => new Float32Array(nx * ny));
     this.fresh = new Float32Array(nx * ny); this.occ = new Float32Array(nx * ny); this.fwet = new Float32Array(FX * FY);
     this.macro = new Float32Array(nx * ny);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) this.macro[j * nx + i] = fbm(i * 0.09, j * 0.09, 4242, 3);
@@ -221,17 +226,25 @@ export class TerrainView {
   /** Height of the drawn surface at sim-grid coords (x across, y downstream). */
   heightAt(x: number, y: number): number { return sample(this.fh, this.FX, this.FY, x * 2, y * 2); }
 
+  /** Redraw the land, unless it would come out as it is (the warm-up: no water yet and nothing moving). */
   update(s: WatershedSnapshot, wet: Float32Array): void {
     const { nx, ny, h, h0, hard } = s, cc = this.ccol, c = this.tmpCol;
     // fresh cuts: wherever the ground dropped since the last update (rivers biting into banks, slumps), decaying
     const fr = this.fresh;
+    let still = !!this.hPrev && !this.cutsShow;
     if (!this.hPrev) this.hPrev = h.slice();
+    this.cutsShow = false;
     for (let k = 0; k < nx * ny; k++) {
       const cut = this.hPrev[k] - h[k];
       fr[k] = Math.max(fr[k] * 0.965, Math.min(1, cut > 0.002 ? cut * 30 : 0));
+      if (cut !== 0) still = false;
       this.hPrev[k] = h[k];
+      if (fr[k] * 255 >= 1) this.cutsShow = true;   // below that it is 0 in the colour map
     }
     const lavaAge = s.events?.find((e) => e.kind === 'volcano' && e.state !== 'pending' && e.state !== 'warning')?.age ?? 0;
+    const from = [h0, hard, wet, s.mat];
+    if (still && this.same(from, lavaAge)) return;
+    from.forEach((a, n) => this.drawnFrom[n].set(a)); this.lavaAge = lavaAge; this.draws++;
     const at = (i: number, j: number) => h[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
     relief(h, nx, ny, this.occ);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -306,6 +319,19 @@ export class TerrainView {
     });
     sp.needsUpdate = true;
   }
+
+  /**
+   * Whether everything else an update draws from is as the last one saw it, cell by cell. Compared rather than told, so
+   * whatever moves land or water (rain, slumps, quakes, dams, another level or ride) can't be forgotten here.
+   */
+  protected same(from: Array<ArrayLike<number>>, lavaAge: number): boolean {
+    return lavaAge === this.lavaAge && from.every((a, n) => equal(a, this.drawnFrom[n]));
+  }
+}
+
+function equal(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  for (let k = 0; k < b.length; k++) if (a[k] !== b[k]) return false;
+  return true;
 }
 
 /**

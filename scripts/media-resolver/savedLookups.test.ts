@@ -97,7 +97,7 @@ it('trusts an address for well under its own expiry, or half an hour if it names
   expect(good('https://a.example/x')).toBe(0.5);
   const r = rig(); await r.piece(); r.now += 4.4 * HOUR; await r.piece(); expect(r.lookups).toHaveLength(1);
   r.now += 0.2 * HOUR; await r.piece(); expect(r.lookups).toHaveLength(2);
-  for (let i = 0; i < 200; i++) await r.piece(0, 32, page(`song${String(i).padStart(7, '0')}`));
+  for (let i = 0; i < 200; i++) await r.piece(0, 1, page(`song${String(i).padStart(7, '0')}`));
   await r.piece(); expect(r.lookups).toHaveLength(203);
 });
 

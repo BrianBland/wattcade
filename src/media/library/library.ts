@@ -22,6 +22,8 @@ interface LibraryOpts {
   /** Cover-art palette (browser: decode the image). */
   artPalette?: (blob: Blob) => Promise<string[]>;
   now?: () => number;
+  /** While true no other song is begun; the one being analysed is finished. Call `goOn()` when it ends. */
+  hold?: () => boolean;
   /** Downloads sample tracks (default: global fetch). */
   fetch?: (url: string) => Promise<ArrayBuffer>;
 }
@@ -203,11 +205,13 @@ export class MediaLibrary {
     if (!this.queue.includes(id)) this.queue.push(id);
     void this.pump();
   }
+  /** The hold is over: carry on with the songs that waited. */
+  goOn(): void { void this.pump(); }
   /** Wait until the background queue is empty (tests). */
   async idle(): Promise<void> { while (this.busy || this.queue.length) await new Promise((r) => setTimeout(r, 5)); }
 
   private async pump() {
-    if (this.busy) return;
+    if (this.busy || this.o.hold?.()) return;
     this.busy = true;
     try {
       while (this.queue.length) {
@@ -234,6 +238,7 @@ export class MediaLibrary {
         }
         this.progress.delete(id);
         this.changed();
+        if (this.o.hold?.()) break;
       }
     } finally { this.busy = false; }
   }

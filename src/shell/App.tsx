@@ -24,6 +24,7 @@ import { EntryChip } from './screens/EntryChip';
 import { cancelPrewarm, prewarmGame } from './game/prewarm';
 import { Delayed } from './components/Delayed';
 import { MediaPicker } from './media/MediaPicker';
+import { holdSongs } from './media/rideFirst';
 import { Toasts, toast } from './components/Toasts';
 import { live } from '../live/client';
 import { FullscreenButton } from './components/FullscreenButton';
@@ -235,6 +236,7 @@ export function App() {
     case 'unlocks': body = profile && <UnlockReveal profile={profile} items={screen.award.newItems} onProfile={updateProfile} onDone={()=>screen.award.picks>0?go({name:'pick'}):home()}/>; break;
   }
   const inGame = screen.name === 'game';
+  useEffect(() => (inGame ? holdSongs() : undefined), [inGame]); // tied to the screen: however a ride ends, the songs go on
   const rider = screen.name === 'profiles' || screen.name === 'editor' ? null : profile;
   useEffect(() => loadDriveIn(rider?.id ?? null), [rider?.id]);
   useEffect(() => setDriveInVisible(screen.name === 'menu'), [screen.name]);

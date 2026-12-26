@@ -21,6 +21,13 @@ export const POST_DEFAULTS: PostParams = {
 
 const FS_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
+/** What the scene is drawn into (shaders depend on it, not on its size). */
+export function sceneTarget(w: number, h: number, filter: THREE.MagnificationTextureFilter = THREE.LinearFilter): THREE.WebGLRenderTarget {
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: filter, magFilter: filter, samples: 0 });
+  rt.depthTexture = new THREE.DepthTexture(w, h, THREE.FloatType);
+  return rt;
+}
+
 export class PostFX {
   p: PostParams = { ...POST_DEFAULTS };
   private rt!: THREE.WebGLRenderTarget;
@@ -127,9 +134,7 @@ export class PostFX {
     const px = Math.max(1, this.p.pixel), w = Math.round(this.w / px), h = Math.round(this.h / px);
     if (this.size.w === w && this.size.h === h) return;
     this.rt?.dispose(); this.bA?.dispose(); this.bB?.dispose();
-    const filt = px > 1 ? THREE.NearestFilter : THREE.LinearFilter;
-    this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: filt, magFilter: filt, samples: 0 });
-    this.rt.depthTexture = new THREE.DepthTexture(w, h, THREE.FloatType);
+    this.rt = sceneTarget(w, h, px > 1 ? THREE.NearestFilter : THREE.LinearFilter);
     const bw = Math.max(1, Math.round(this.w / 6)), bh = Math.max(1, Math.round(this.h / 6));
     this.bA = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.HalfFloatType });
     this.bB = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.HalfFloatType });

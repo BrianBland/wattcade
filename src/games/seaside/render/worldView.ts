@@ -2,7 +2,7 @@
 // route, the rider's bars, look blending + dream dial, post, the chunky-pixel setting / automatic perf fallback, and
 // HUD insets. The game renderer drives it with frame({ t, routeS, speed, look, dream }) every animation frame.
 import * as THREE from 'three';
-import { disposeTree } from '../../kit/dispose';
+import { disposeTree, releaseRenderer } from '../../kit/dispose';
 import type { Insets } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
 import { addGridWork, aimSun, makeStage, type Stage } from '../stills/stage';
@@ -268,6 +268,6 @@ export class WorldView {
   dispose(): void {
     this.terrain?.dispose(); // unset when the build never finished
     this.post.dispose();
-    this.stage.renderer.dispose();
+    releaseRenderer(this.stage.renderer);
   }
 }

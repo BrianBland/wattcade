@@ -14,7 +14,7 @@ import { toast } from '../components/Toasts';
 import { duckAmbient, play as sfx } from '../../audio/sfx';
 import type { MediaRun } from '../types';
 import { loadQueue as loadPersistedQueue, queueIds, queueStorageKey, serializeQueue } from '../../media/queue';
-import { canPreview, MODES, moveItem, nextMode, pickerNav, previewIntent, previewStart, queueRows, SECTION_COLORS, UNDO_MS, type PendingRemoval, type PickerFocus, type PreviewTrigger } from './pickerModel';
+import { canPreview, MODES, moveItem, nextMode, pickerNav, previewIntent, previewStart, queueRows, REFRESH_MS, SECTION_COLORS, spaced, UNDO_MS, type PendingRemoval, type PickerFocus, type PreviewTrigger } from './pickerModel';
 import { formatDuration } from '../format';
 import { useSearchKeyboard } from './useSearchKeyboard';
 
@@ -68,6 +68,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   const [timeline, setTimeline] = useState<MediaTimeline | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [, bump] = useState(0);
+  const paced = useRef<ReturnType<typeof spaced> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
@@ -78,10 +79,12 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
       void lib.localSongs().then((s) => { if (alive) { setLocal(s); setLoaded(true); bump((x) => x + 1); } });
       void lib.sampleSongs().then((s) => { if (alive) setSamples(s); });
     };
-    refresh();
-    const off = lib.subscribe(refresh);
-    return () => { alive = false; off(); };
+    // every step of every song ends up here, and each time the whole library is read and all of its rows are drawn
+    const p = paced.current = spaced(refresh, REFRESH_MS), off = lib.subscribe(p.call);
+    p.call();
+    return () => { alive = false; off(); p.stop(); };
   }, []);
+  useEffect(() => paced.current?.done(), [local]); // a new list is on the screen
   useEffect(() => { if (loaded && !local.length && tab === 0 && !query) setTab(1); }, [loaded]); // no songs yet: show the samples
   const demos = useMemo(() => lib.demoSongs(), []);
   const all = useMemo(() => new Map([...demos, ...samples, ...online, ...local].map((m) => [m.id, m])), [demos, samples, online, local]);
@@ -291,7 +294,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
             {tab === 3 && onlineError && <UiMessage title="Music search" tone="error">{onlineError}</UiMessage>}
             {!list.length && !(tab === 3 && (searching || onlineError)) && <UiMessage class="mp-empty" tone="empty" title={query?'No matching tracks':'No tracks here yet'}>{tab === 0 ? (query ? 'No matches.' : 'No songs yet. Choose "+ Add music" to pick files from your iPad (MP3, M4A, FLAC, WAV).') : tab === 3 ? 'Search YouTube or SoundCloud, then tap Add to queue a song.' : 'Choose another source or add music to your library.'}</UiMessage>}
             {list.map((m, i) => m.id === hidden ? null : (
-              <SongRow m={m} focused={zoneIs('list') && focus.list === i} progress={lib.progress.get(m.id)} partial={partialOf(m)} previewing={previewing === m.id}
+              <SongRow key={m.id} m={m} focused={zoneIs('list') && focus.list === i} progress={lib.progress.get(m.id)} partial={partialOf(m)} previewing={previewing === m.id}
                 inQueue={queue.filter((x) => x === m.id).length}
                 onClick={() => { unlockMedia(); setFocus({ ...focus, zone: 'list', list: i }); }} onAdd={() => { unlockMedia(); add(m); }}
                 onPreviewEnter={(t) => previewEnter(m, t)} onPreviewLeave={() => previewLeave(m)}
@@ -346,7 +349,8 @@ function StatusChip({ m, progress, partial }: { m: SongMeta; progress?: { p: num
   if (m.status === 'error') return <span class="mp-chip bad" title={m.error}>⚠ tap Add to retry</span>;
   if (m.status === 'remote') return <span class="mp-chip">{m.genre ? `${m.genre} · ` : ''}↓ {Math.round((m.size ?? 0) / 1e6)} MB</span>;
   if (progress?.stage === 'downloading') return <span class="mp-chip"><UiSpinner /> downloading</span>;
-  return <span class="mp-chip"><UiSpinner /> {progress ? `${Math.round(progress.p * 100)}%` : m.status === 'pending' ? 'queued' : '…'}</span>;
+  if (!progress && m.status === 'pending') return <span class="mp-chip">queued</span>; // no spinner: hundreds of them turning slow the page down
+  return <span class="mp-chip"><UiSpinner /> {progress ? `${Math.round(progress.p * 100)}%` : '…'}</span>;
 }
 
 function SongRow({ m, focused, progress, partial, previewing, inQueue, onClick, onAdd, onPreviewEnter, onPreviewLeave, onDelete }: {

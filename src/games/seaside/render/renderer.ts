@@ -71,6 +71,7 @@ export class SeasideRenderer implements GameRenderer {
   /** The place last drawn, whether the menu has been up since, and whether the next set starts on a world built from nothing. */
   private drawn = { scene: '', progress: 0 }; private menuUp = false; private anew = false;
   private sound = new SeasideSound();
+  private calledOff = false;
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }): void {
     this.send = ctx.send; this.profile = ctx.profile;
@@ -496,6 +497,9 @@ export class SeasideRenderer implements GameRenderer {
     });
   }
 
+  /** The rider called the load off in the lobby: `prepare` ends at its next step, and `unmount` comes right after. */
+  stopLoading(): void { this.calledOff = true; }
+
   /** Build the first snapshot's world (a frame with drawing switched off), then warm its shaders a few per frame. */
   async prepare(snapshot: unknown): Promise<void> {
     const s = snapshot as SeasideSnapshot | null;
@@ -503,7 +507,7 @@ export class SeasideRenderer implements GameRenderer {
     // build the world this snapshot shows (and the Morning set on it) a piece per frame: its first frame would do it all at once
     const world = this.worldFor(s);
     if (world) {
-      const cancelled = () => !this.canvas?.isConnected;
+      const cancelled = () => this.calledOff || !this.canvas?.isConnected;
       const set = this.onMorning(s) ? this.ensureWorld(true) : null;
       const view = set?.view ?? this.ensureView(world, true);
       if (!(await sliced(view.work, { cancelled })) || (set && !(await sliced(set.work, { cancelled })))) return;
@@ -511,7 +515,7 @@ export class SeasideRenderer implements GameRenderer {
       withoutDrawing(view.stage.renderer, () => this.render(s, null as never, null as never));
     }
     const view = this.view;
-    if (view && this.worldCanvas?.style.display !== 'none') await view.warm(() => this.view !== view);
+    if (view && this.worldCanvas?.style.display !== 'none') await view.warm(() => this.calledOff || this.view !== view);
   }
 
   unmount(): void {

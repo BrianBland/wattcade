@@ -38,7 +38,8 @@ carries its own copies of shared code; only `audio/sfx` and `audio/voices` forwa
 **Cross-origin art**: `requestCorsFrom(base)` makes images and media from version origins load with CORS, else a
 version's renderer taints its canvases and getImageData throws ("The operation is insecure" in Safari).
 **Deploys vs open pages**: deploy.yml keeps 10 days of earlier hashed `dist/assets` (`scripts/deploy/keepAssets.ts`), and
-`keepRenderersLoadable` (main.tsx) falls back to the running build's own copy at `c-<sha8>` when a renderer chunk 404s.
+`keepRenderersLoadable` (main.tsx) falls back to the running build's own copy at `c-<sha8>` when a renderer chunk 404s or the line was down (a browser never
+asks again for a module it failed to get). Without a connection `loadWhenOnline` (GameHost) waits and tries again.
 
 **Known limits**: public-dir assets referenced with literal `/path` (Scrapjet's `/scrapjet/`) still load from prod;
 `BASE_URL` ones load from the version. Only Dynamo has a checkpoint so far. After each publish CI runs

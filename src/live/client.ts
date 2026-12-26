@@ -1,6 +1,6 @@
 // Browser side of live updates: poll the feed, fetch version manifests, import a version's game module, and
 // resolve which code a game starts with. Off unless the rider turns on Settings → Live updates.
-import type { GameModule, Profile } from '../contracts';
+import type { GameModule, GameRenderer, Profile } from '../contracts';
 import { findVersion, type Layers } from './feed';
 import { LiveStore } from './store';
 import type { LiveFeed, LiveManifest, LiveVersion, TuneDefault } from './types';
@@ -121,18 +121,40 @@ export function buildVersionBase(sha: string | null = BUILD_SHA, feedUrl: string
   } catch { return null; }
 }
 
-/** True for the errors a browser gives when a module script (or its chunk) can't be fetched. */
+/** True for the errors a browser gives when a module script, its chunk or its stylesheet can't be fetched. */
 export function isChunkLoadError(e: unknown): boolean {
   const m = e instanceof Error ? `${e.name} ${e.message}` : String(e);
-  return /dynamically imported module|module script|Importing a module|error loading dynamically|Load failed|Failed to fetch/i.test(m);
+  return /dynamically imported module|module script|Importing a module|error loading dynamically|Load failed|Failed to fetch|Unable to preload CSS/i.test(m);
 }
+
+/** There is no connection right now: worth waiting for. */
+export class NoConnection extends Error {}
+/** Load a game's renderer. Without a connection, wait for it (`onWait`) and try again, until `gone()`. */
+export async function loadWhenOnline(game: GameModule, gone: () => boolean, onWait: () => void): Promise<GameRenderer> {
+  for (let ms = 1000; ; ms = Math.min(5000, ms * 2)) {
+    try { return await game.loadRenderer(); } catch (e) {
+      if (!(e instanceof NoConnection) || gone()) throw e;
+      onWait();
+      await new Promise((r) => setTimeout(r, ms));
+      if (gone()) throw e;
+    }
+  }
+}
+
+/** Does the app's own site answer? (A version that is gone fails like a dead line does: its host answers without CORS headers.) */
+const online = () => fetch('/', { method: 'HEAD', cache: 'no-store' }).then(() => true, () => false);
 
 const buildCopies = new Map<string, Promise<GameModule>>();
 /** This build's own copy of a game, from its version URL (which no later deploy replaces). */
 function buildCopy(gameId: string, base: string): Promise<GameModule> {
   let p = buildCopies.get(gameId);
   if (!p) {
-    p = fetch(`${base}live/manifest.json`).then((r) => { if (!r.ok) throw new Error(`manifest ${r.status}`); return r.json() as Promise<LiveManifest>; })
+    const manifest = () => fetch(`${base}live/manifest.json`);
+    p = manifest().catch(async () => {
+      if (!await online()) throw new NoConnection();
+      return manifest().catch(() => { throw new Error('manifest out of reach'); });
+    })
+      .then((r) => { if (!r.ok) throw new Error(`manifest ${r.status}`); return r.json() as Promise<LiveManifest>; })
       .then((v) => live.module(v, gameId));
     p.catch(() => buildCopies.delete(gameId));
     buildCopies.set(gameId, p);
@@ -141,18 +163,23 @@ function buildCopy(gameId: string, base: string): Promise<GameModule> {
 }
 
 /**
- * A deploy replaces the site's hashed chunks, so an app opened before it can't import a game's renderer any more. When
- * that happens, load the same build's copy from its version URL instead; if that fails too, say a reload is needed.
+ * A deploy replaces the site's hashed chunks, so an app opened before it can't import a game's renderer any more. And a
+ * browser never asks again for a module it failed to get once, nor does Vite for a stylesheet. So after one failure, load
+ * the same build's copy from its version URL instead; if that fails too, say a reload is needed, or (NoConnection) that
+ * it can be tried again.
  */
 export function keepRenderersLoadable(games: GameModule[], base: string | null = buildVersionBase()) {
   if (!base) return;
   for (const g of games) {
     const own = g.loadRenderer.bind(g);
-    g.loadRenderer = () => own().catch(async (e: unknown) => {
+    let broken: unknown;
+    g.loadRenderer = () => (broken ? Promise.reject(broken) : own()).catch(async (e: unknown) => {
       if (!isChunkLoadError(e)) throw e;
+      broken = e;
       try { return await (await buildCopy(g.id, base)).loadRenderer(); } catch (e2) {
+        if (e2 instanceof NoConnection) throw new NoConnection(`${g.title} couldn't load: no connection.`);
         console.warn(`[live] ${g.id}: built-in renderer and this build's published copy both failed`, e, e2);
-        throw new Error(`${g.title} couldn't load: the app was updated since this page opened. Reload to play it.`);
+        throw new Error(`${g.title} couldn't load: ${isChunkLoadError(e2) ? 'the connection dropped' : 'the app was updated since this page opened'}. Reload to play it.`);
       }
     });
   }

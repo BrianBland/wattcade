@@ -24,7 +24,7 @@ const MOODS: Record<string, [number, number, number, number, number]> = {
  */
 export class SquadronPost {
   private composer: EffectComposer; private bloom: UnrealBloomPass;
-  private slow = 0; private last = 0; enabled = true; private fade = 1; private gradePass: ShaderPass; private mood = [1, 1, 1, 1, 1];
+  private slow = 0; private last = 0; private rested = false; enabled = true; private fade = 1; private gradePass: ShaderPass; private mood = [1, 1, 1, 1, 1];
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
@@ -42,10 +42,13 @@ export class SquadronPost {
     const u = this.gradePass.uniforms as typeof GRADE.uniforms;
     u.uTint.value.set(this.mood[0], this.mood[1], this.mood[2]); u.uSat.value = this.mood[3] + (intensity - 0.5) * 0.08; u.uExp.value = this.mood[4];
   }
-  /** `pulse` lifts bloom a touch on the bar line (scaled to 0 when reducedMotion is active). */
-  render(pulse: number, now: number) {
-    if (this.last) { const ms = now - this.last; this.slow = ms > 24 ? this.slow + 1 : Math.max(0, this.slow - 2); if (this.slow > 90) this.enabled = false; }
-    this.last = now;
+  /** `pulse` lifts bloom a touch on the bar line (scaled to 0 when reducedMotion is active). `stood`: no sim step since the last picture. */
+  render(pulse: number, now: number, stood: boolean) {
+    // A ride takes a step every 33 ms, so only a paused one stands still for longer than 60: the shell then draws 10
+    // pictures a second on purpose (`still`). Neither such a gap nor the one after it says anything about the device.
+    const ms = now - this.last, resting = stood && ms > 60;
+    if (this.last && !resting && !this.rested) { this.slow = ms > 24 ? this.slow + 1 : Math.max(0, this.slow - 2); if (this.slow > 90) this.enabled = false; }
+    this.last = now; this.rested = resting;
     if (!this.enabled) this.fade = Math.max(0, this.fade - 1 / 30);
     this.bloom.enabled = this.fade > 0; this.bloom.strength = (0.34 + pulse * 0.08) * this.fade; this.composer.render();
   }

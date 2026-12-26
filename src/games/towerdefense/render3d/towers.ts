@@ -19,6 +19,14 @@ import { GOLD, HAZARD, Levels, armour, bottles, masterwork } from './levels';
 const hdr = (r: number, g: number, b: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
 const add = (r: number, g: number, b: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
 const tube = (pts: THREE.Vector3[], r: number, m: THREE.Material, parent: THREE.Object3D, seg = 24) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, 10), m, parent);
+/** `metal` for one part of a tower: painted for the first tower built in the scene, then shared by that part of every later
+ *  one (painting takes ~13 ms, a visible hitch when a rider builds mid-ride). Many towers wear one: never change it. */
+const skins = new WeakMap<THREE.Scene, Map<string, THREE.MeshStandardMaterial>>();
+function skin(scene: THREE.Scene, part: string, ...look: Parameters<typeof metal>): THREE.MeshStandardMaterial {
+  let worn = skins.get(scene); if (!worn) skins.set(scene, (worn = new Map()));
+  let m = worn.get(part); if (!m) worn.set(part, (m = metal(...look)));
+  return m;
+}
 /** yaw a head group so its +Z points at a world target */
 function aimYaw(head: THREE.Object3D, target: THREE.Vector3, k: number) {
   head.parent!.updateWorldMatrix(true, false);
@@ -128,9 +136,9 @@ export class Flamethrower {
         tube([V(s * (X + 0.035), 0.07, -0.025), V(s * (X + 0.065), 0.055, 0.04), V(s * 0.14, 0.05, 0.09), V(s * 0.075, 0.08, 0.06), V(s * 0.06, 0.1, 0.02)], 0.016, PIPE_COPPER, parent, 32);
         for (const p of [V(s * (X + 0.033), 0.07, -0.022), V(s * 0.065, 0.098, 0.028)]) mesh(new THREE.SphereGeometry(0.021, 14, 10), trim, parent, p.x, p.y, p.z);
         tube([V(s * (X - 0.035), H, -0.07), V(s * (X - 0.055), H + 0.04, -0.04), V(s * 0.04, Math.min(0.23, H + 0.03), -0.02)], 0.008, PIPE_COPPER, parent, 16);
-        if (v === 5) { // a steel bottle beside the throat, strapped in brass, with a valve
+        if (v === 5) { // a steel bottle beside the throat, strapped in brass, with a valve (a skin per side: with one, merge.ts would join the pair)
           const b = new THREE.Group(); b.position.set(s * 0.09, 0.04, 0.035); parent.add(b);
-          mesh(lathe([[0, 0], [0.026, 0], [0.027, 0.01], [0.027, 0.12], [0.02, 0.14], [0.008, 0.148], [0, 0.149]], 20), metal(0xa4a6a8, 72, 0.25, 0.95, 0.15), b);
+          mesh(lathe([[0, 0], [0.026, 0], [0.027, 0.01], [0.027, 0.12], [0.02, 0.14], [0.008, 0.148], [0, 0.149]], 20), skin(scene, `bottle${s}`, 0xa4a6a8, 72, 0.25, 0.95, 0.15), b);
           for (const y of [0.03, 0.1]) mesh(new THREE.CylinderGeometry(0.029, 0.029, 0.01, 20, 1, true), GOLD, b, 0, y, 0);
           mesh(new THREE.TorusGeometry(0.013, 0.003, 6, 16), new THREE.MeshStandardMaterial({ color: 0xa01c14, roughness: 0.5 }), b, 0, 0.16, 0).rotation.x = Math.PI / 2;
         }
@@ -176,7 +184,7 @@ export class Flamethrower {
     this.pilotTip = mesh(new THREE.ConeGeometry(1, 1, 12).translate(0, 0.5, 0).rotateX(Math.PI / 2), add(0.7, 0.22, 0.06, 0.45), this.pilot); this.pilotTip.castShadow = false;
     this.pilot.add(this.pilotLight);
     // L2-4: two steel fuel bottles strapped to the back of the turret, hosed into the tanks (they turn with the nozzle)
-    const B2 = this.lv.at(h, 2, 4), rubber = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.8 }), BOT = metal(0x8d8f90, 71, 0.3, 0.9, 0.2);
+    const B2 = this.lv.at(h, 2, 4), rubber = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.8 }), BOT = skin(scene, 'fuel', 0x8d8f90, 71, 0.3, 0.9, 0.2);
     for (const s of [-1, 1]) {
       const g = new THREE.Group(); g.position.set(s * 0.245, -0.02, -0.04); B2.add(g);
       mesh(new RoundedBoxGeometry(0.05, 0.02, 0.05, 2, 0.006), M.steel, B2, s * 0.215, 0.02, -0.04); // bracket off the deck
@@ -206,7 +214,7 @@ export class Flamethrower {
     this.palate = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 1.6, 3), side: THREE.DoubleSide });
     this.eyes = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.2, 4) });
     const tooth = lathe([[0, 0], [0.006, 0], [0.004, 0.01], [0, 0.022]], 8), spike = (len: number, r: number) => lathe([[0, 0], [r, 0], [r * 0.7, len * 0.35], [r * 0.3, len * 0.8], [0, len]], 8);
-    const DARK_SCALE = metal(0x3a3632, 73, 0.32, 0.9, 0.3);
+    const DARK_SCALE = skin(scene, 'dragon', 0x3a3632, 73, 0.32, 0.9, 0.3);
     // the head rides up on a raised, armoured neck so it reads over the tanks
     const dragon = new THREE.Group(); dragon.position.set(0, by + Flamethrower.HEAD_UP, z0 + 0.01); dragon.scale.setScalar(Flamethrower.HEAD_S); L5h.add(dragon);
     for (const [jaw, lower] of [[this.jawU, false], [this.jawL, true]] as const) {
@@ -399,7 +407,7 @@ export class PrismLens {
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r); scene.add(this.beam.group);
     plinth(r, hdr(1.4, 0.25, 2.4));
-    const violetSteel = metal(0x3b2836, 48, 0.32, 0.85, 0.2);
+    const violetSteel = skin(scene, 'prism', 0x3b2836, 48, 0.32, 0.85, 0.2);
     mesh(chamferPoly(8, 0.3, 0.07, 0.012), violetSteel, r, 0, 0.13, 0);
     ring(r, new THREE.CylinderGeometry(0.012, 0.012, 0.012, 6), M.brass, 0.265, 0.205, 16);
     // the socket: a tall octagonal housing with violet-lit slots in its faces and brass bolts at its corners, as in the art
@@ -685,7 +693,7 @@ export class Mortar {
       return b;
     };
     const shell = lathe([[0, -0.07], [0.018, -0.065], [0.024, -0.04], [0.026, 0.0], [0.024, 0.03], [0.016, 0.055], [0.006, 0.07], [0, 0.072]], 18);
-    const shellM = metal(0x3b3f33, 50, 0.5, 0.6), yel = new THREE.MeshStandardMaterial({ color: 0xe8c22a, roughness: 0.45, metalness: 0.3 });
+    const shellM = skin(scene, 'shell', 0x3b3f33, 50, 0.5, 0.6), yel = new THREE.MeshStandardMaterial({ color: 0xe8c22a, roughness: 0.45, metalness: 0.3 });
     const shellBand = new THREE.CylinderGeometry(0.0262, 0.0262, 0.014, 18);
     const round = () => { const g = new THREE.Group(); mesh(shell, shellM, g); mesh(shellBand, yel, g, 0, 0.012, 0); return g; };
     this.single = barrel(false); this.lv.at(this.pivot, 1, 4).add(this.single);

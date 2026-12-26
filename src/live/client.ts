@@ -9,11 +9,25 @@ const FEED_URL: string = import.meta.env?.VITE_LIVE_FEED || 'https://live-wattca
 /** The commit the running app was built from (deploys set it); null in dev. */
 export const BUILD_SHA: string | null = import.meta.env?.VITE_BUILD_SHA || null;
 const POLL_MS = 20_000;
+/**
+ * How long a start waits for the feed and for a version's code before it goes on without: a server that takes a request
+ * and never answers must not hold up a ride. A slow line (750 kbit/s, 300 ms) needs 1.4 s and 3.1 s.
+ */
+const FEED_MS = 4000, CODE_MS = 7500;
+/** When a request was made. A later start waits only for the rest of its time, and uses an answer that came after all. */
+const asked = new WeakMap<Promise<unknown>, number>();
+function inTime<T>(p: Promise<T>, ms: number): Promise<T> {
+  const now = performance.now(), since = asked.get(p) ?? now, late = () => { asked.set(p, -Infinity); return new Error('no answer'); };
+  asked.set(p, since);
+  if (since + ms <= now) return Promise.race([p, Promise.reject(late())]);
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(late()), since + ms - now); })]).finally(() => clearTimeout(timer));
+}
 
 type Listener = () => void;
 
 async function fetchFeed(cache: RequestCache): Promise<string> {
-  const r = await fetch(FEED_URL, { cache });
+  const r = await fetch(FEED_URL, { cache, signal: AbortSignal.timeout?.(POLL_MS) }); // an answer that never comes must not end the polling
   if (!r.ok) throw new Error(`feed ${r.status}`);
   const text = await r.text();
   if (!text) throw new Error('feed empty');
@@ -66,13 +80,13 @@ class LiveClient {
       finally { this.inflight = null; }
       return this.feed;
     })();
+    asked.set(this.inflight, performance.now());
     return this.inflight;
   }
 
-  /** The feed, fetching it first if there isn't one yet (gives up after `ms`). */
-  async ready(ms = 4000): Promise<LiveFeed | null> {
-    if (this.feed) return this.feed;
-    return Promise.race([this.poll(), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+  /** The feed, fetching it first if there isn't one yet (gives up `ms` after it was asked for). */
+  async ready(ms = FEED_MS): Promise<LiveFeed | null> {
+    return this.feed ?? inTime(this.poll(), ms).catch(() => null);
   }
 
   manifest(v: LiveVersion): Promise<LiveManifest> {
@@ -173,11 +187,15 @@ export async function resolveLiveRun(game: GameModule, profile: Profile): Promis
   const feed = await live.ready();
   const notes: string[] = [];
   const layers: Layers = { sim: null, render: null, tuning: null };
+  // each layer can come from another version: all are asked for at once, so that the waits below run side by side
+  const code = (v: LiveVersion) => inTime(live.module(v, game.id), CODE_MS), tuned = (v: LiveVersion) => inTime(live.manifest(v), CODE_MS);
+  const [sv, rv, tv] = [pins.sim, pins.render, pins.tuning].map((sha) => findVersion(feed, sha));
+  for (const p of [sv && code(sv), rv && code(rv), tv && tuned(tv)]) p?.catch(() => { /* handled below */ });
   const load = async (sha: string | null, what: string): Promise<GameModule | null> => {
     if (!sha) return null;
     const v = findVersion(feed, sha);
-    if (!v) { notes.push(`${what} ${sha.slice(0, 7)} isn't in the feed any more: using the built-in one`); return null; }
-    try { return await live.module(v, game.id); } catch (e) { notes.push(`${what} ${v.short} didn't load (${e instanceof Error ? e.message : e}): using the built-in one`); return null; }
+    if (!v) { notes.push(`${what} ${sha.slice(0, 7)} ${feed ? "isn't in the feed any more" : "didn't load (no list of versions)"}: using the built-in one`); return null; }
+    try { return await code(v); } catch (e) { notes.push(`${what} ${v.short} didn't load (${e instanceof Error ? e.message : e}): using the built-in one`); return null; }
   };
   const simMod = await load(pins.sim, 'Logic');
   if (simMod) layers.sim = pins.sim;
@@ -189,8 +207,7 @@ export async function resolveLiveRun(game: GameModule, profile: Profile): Promis
     renderMod = simMod; layers.render = layers.sim;
   }
   let tuning: Record<string, TuneDefault> | null = null;
-  const tv = findVersion(feed, pins.tuning);
-  if (tv) { try { tuning = await live.tuning(tv, game.id); layers.tuning = tv.sha; } catch { notes.push(`Tuning ${tv.short} didn't load: using built-in values`); } }
+  if (tv) { try { await tuned(tv); tuning = await live.tuning(tv, game.id); layers.tuning = tv.sha; } catch { notes.push(`Tuning ${tv.short} didn't load: using built-in values`); } }
   const sim = simMod ? { ...game, createSim: simMod.createSim.bind(simMod) } : game;
   const render = renderMod ?? game;
   return { layers, sim, render, tuning, notes };

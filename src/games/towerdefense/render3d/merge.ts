@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Levels } from './levels';
+import { settle } from './settled';
 import { SHADOW_ONLY, depthOnly, depthPlain } from './shadow';
 import { PRINT_SKIP, matPrint } from './util';
 
@@ -171,7 +172,7 @@ export function mergeLevels(kind: string, root: THREE.Object3D, lv: Levels, exer
     if (d.side) { m.visible = false; SHADOW_ONLY.add(m); }
     lv.join(m, d.at);
   }
-  lv.set(lv.level); freezeStill(root, moved);
+  lv.set(lv.level); settle(root, moved, (o) => !!lv.range(o));
 }
 /** a model made by mergeLevels is taken down: its joined parts leave it (others may still draw from their buffers),
  *  and the last one of the kind frees the buffers */

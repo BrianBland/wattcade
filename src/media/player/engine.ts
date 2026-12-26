@@ -13,7 +13,7 @@ import { bandLevels, buildBandSplit, type BandSplit } from './bandSplit';
  * Here every deck is an AudioBufferSourceNode scheduled sample-accurately: start time, offset, tempo ramps
  * (playbackRate automation; pitch follows tempo like a turntable), gain/EQ automation and the echo-out are
  * all set up front from the plan. The program clock is simply the context clock, so nothing drifts and
- * there is nothing to correct. Only the current and next songs are kept decoded (~85 MB each).
+ * there is nothing to correct. Only the current and next songs are kept decoded (~85 MB each), and over a Restart the first one.
  *
  * Deck: source → low shelf → peaking mid → high shelf → gain → master; echo send from the EQ into a feedback delay.
  * Master → game FX (band split, gentle lowpass) → out. FX are bypassed (flat) unless a game sets them.
@@ -27,6 +27,8 @@ interface EngineOpts {
 type EngineState = 'idle' | 'starting' | 'playing' | 'paused' | 'buffering' | 'ended';
 
 const PRELOAD_S = 40, LOOKAHEAD_S = 1.5, TICK_MS = 100;
+/** A song kept for a Restart that never comes is let go after this. */
+const KEEP_MS = 5000;
 
 class Deck {
   readonly low: BiquadFilterNode; readonly mid: BiquadFilterNode; readonly high: BiquadFilterNode;
@@ -99,6 +101,8 @@ export class MixEngine {
   private anchorP = 0; private anchorCtx = 0;
   private buffers = new Map<number, AudioBuffer>();
   private loading = new Map<number, Promise<void>>();
+  /** The first song, decoded, on its way from a stopped ride to the same ride started again. */
+  private kept: { id: string; buf: AudioBuffer; timer: ReturnType<typeof setTimeout> } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private epoch = 0; // bumps on pause/seek/stop so a pending start is abandoned
   private resumeLeadS = STREAM_RESUME_LEAD_S; // ready music a paused stream needs to play on
@@ -122,7 +126,7 @@ export class MixEngine {
     s.buffer = b; s.connect(this.ctx.destination); s.start();
   }
 
-  load(plan: MixPlan, ranges?: RangeSource): void { this.stop(); if (this.ranges !== ranges) this.ranges?.dispose(); this.ranges = ranges; this.plan = plan; this.state = 'idle'; }
+  load(plan: MixPlan, ranges?: RangeSource): void { this.stop(plan === this.plan); if (this.ranges !== ranges) this.ranges?.dispose(); this.ranges = ranges; this.plan = plan; this.state = 'idle'; }
   /** Decode the first song now (e.g. during a countdown) so start() is instant. */
   preload(): void { if (this.ranges) { void this.ranges.prepare(0, STREAM_RESUME_LEAD_S).catch((e) => { this.lastError = String(e.message ?? e); }); return; } const e = this.plan?.entries[0]; if (e) void this.ensureBuffer(e).catch((err) => { this.lastError = String(err?.message ?? err); }); }
   /** Real contiguous audio + analysis, relative to the start/resume threshold (not an ETA). */
@@ -184,9 +188,11 @@ export class MixEngine {
     this.scheduled.clear(); this.epoch++; this.anchorP = Math.max(0, p);
     if (was === 'playing' || was === 'starting' || was === 'buffering') { this.state = 'starting'; void this.begin(); }
   }
-  stop(): void {
+  /** `again`: the same mix is about to be loaded once more (Restart), so its first song stays decoded for it. */
+  stop(again = false): void {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
     for (const d of this.decks) d.stop();
+    this.keepFirst(again);
     this.ranges?.cancel(); this.epoch++; this.gen++; this.buffers.clear(); this.loading.clear();
     this.scheduled.clear(); this.state = 'idle'; this.anchorP = 0;
   }
@@ -224,7 +230,15 @@ export class MixEngine {
     if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
   }
 
+  private keepFirst(again: boolean): void {
+    const e = again && !this.ranges ? this.plan?.entries[0] : undefined;
+    const buf = e && (this.buffers.get(e.index) ?? (this.kept?.id === e.id ? this.kept.buf : undefined));
+    clearTimeout(this.kept?.timer);
+    this.kept = e && buf ? { id: e.id, buf, timer: setTimeout(() => { this.kept = null; }, KEEP_MS) } : null;
+  }
+
   private ensureBuffer(e: PlanEntry): Promise<void> {
+    if (this.kept?.id === e.id) { this.buffers.set(e.index, this.kept.buf); clearTimeout(this.kept.timer); this.kept = null; }
     if (this.buffers.has(e.index)) return Promise.resolve();
     let p = this.loading.get(e.index);
     if (!p) {

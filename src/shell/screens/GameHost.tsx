@@ -41,8 +41,10 @@ const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
  * (trainer held neutral) -> GO: resistance ramps in at once, no countdown -> play (pause menu, mid-ride toasts) ->
  * optional recap -> onQuit (the rider rides out onto the overworld, then the summary).
  */
-export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach, onTips }: {
+export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, restarts, onSave, onControlsSeen, onCoach, onTips }: {
   game: GameModule; profile: Profile; media?: MediaRun; onQuit: () => void; onAbandon: () => void; onRestart: () => void; onSave: (d: unknown) => void;
+  /** Asked as this ride is taken down: does the same one start again next (Restart)? What it needs again may then stay for it. */
+  restarts?: () => boolean;
   /** The rider started from the full controls card: remember this signature so it isn't shown again. */
   onControlsSeen?: (signature: string) => void;
   /** The Coach showed a cue or saw it learned: persist this record under `profile.settings.coach[key]`. */
@@ -329,7 +331,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     return () => {
       disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachStill(); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
       renderer?.unmount(); rendererRef.current = null; releaseWake(); setLiveHost(null);
-      music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(); music.current = null; duckAmbient('music', false);
+      music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(restarts?.()); music.current = null; duckAmbient('music', false);
     };
   }, [game]);
 

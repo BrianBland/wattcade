@@ -7,7 +7,8 @@ import type { SalmonView, WatershedSnapshot } from '../sim/sim';
 import { salmonGeometry, swimMaterial } from './models';
 import { wrapPi } from './freeCam';
 import { softDot } from '../../kit/canvasTexture';
-import { bearModel, eagleModel, poseBear, poseEagle } from './wildlife';
+import { bearWork, eagleModel, poseBear, poseEagle } from './wildlife';
+import { finish, type Work } from '../../kit/sliced';
 
 const MAX_FISH = 24;
 
@@ -58,6 +59,11 @@ export class SalmonLayer {
   private ring: THREE.Mesh;
   private shown: Array<{ x: number; y: number; z: number; s: number }> = [];
   private preds = new Map<number, PredObj>();
+  /** One bear and one eagle, built while the game loads and never shown: each that comes is a copy with their shapes and
+   *  materials (a bear takes a frame or two to build), so nothing of those may change for one of them alone. */
+  private models = {} as Record<'bear' | 'eagle', THREE.Group>;
+  /** Builds the models (see kit/sliced), for whoever runs it. */
+  readonly work = this.build();
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private p = new THREE.Vector3(); private sc = new THREE.Vector3();
   private hop = 0;
   private swim = { value: 0 };
@@ -75,6 +81,14 @@ export class SalmonLayer {
     this.ring.rotation.x = -Math.PI / 2;
     this.group.add(this.fish, this.ring, this.splash.mesh);
     this.group.visible = false;
+  }
+
+  private *build(): Work {
+    for (const kind of ['bear', 'eagle'] as const) {
+      const g = this.models[kind] = kind === 'bear' ? yield* bearWork() : eagleModel();
+      g.traverse((x) => { x.castShadow = true; });
+      g.visible = false; this.group.add(g); yield;   // in the scene, so the loading screen warms them and leaving frees them
+    }
   }
 
   /** dt = real seconds since last frame; time = sim seconds (for wiggle). */
@@ -201,8 +215,8 @@ export class SalmonLayer {
   }
 
   private makePred(kind: 'bear' | 'eagle'): PredObj {
-    const g = kind === 'bear' ? bearModel() : eagleModel();
-    g.traverse((x) => { (x as THREE.Mesh).castShadow = true; });
+    finish(this.work);
+    const g = this.models[kind].clone(); g.visible = true;
     let shadow: THREE.Mesh | null = null;
     if (kind === 'eagle') {
       shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0a1a24, map: this.shadowTex, transparent: true, opacity: 0, depthWrite: false }));
@@ -213,7 +227,6 @@ export class SalmonLayer {
   }
   private dropPred(o: PredObj) {
     this.group.remove(o.g);
-    o.g.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); });
     if (o.shadow) { this.group.remove(o.shadow); o.shadow.geometry.dispose(); }
   }
 

@@ -27,7 +27,7 @@ import { BiomeAtmosphere } from './atmosphere';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly, SHADOW_ONLY } from './shadow';
 import { fitShadow, glowComposer, syncGpu } from './post';
-import { mergeLevels, mergeStatic, mergeStaticKind, releaseLevels } from './merge';
+import { mergeLevels, mergeStatic, mergeStaticKind, releaseLevels, type Shapes } from './merge';
 import { Crowd, type Member } from './crowd';
 import { START, Track, speciesOf } from './track';
 import { Outpost, type Head } from './outpost';
@@ -101,6 +101,8 @@ export class World3D {
   private corpses: Member[] = [];
   private towers = new Map<number, TowerEntry>();
   private spareTowers = new Map<string, TowerEntry>();
+  /** what the towers standing here are drawn from: one set of buffers for each kind */
+  private shapes: Shapes = new Map();
   private outpost: Outpost | null = null;
   private lob: Lobber; private trace = new RailTrace(); private scorches: Scorches;
   private bolts: Array<{ b: Bolt; until: number; pts: THREE.Vector3[]; reT: number }> = [];
@@ -510,7 +512,7 @@ export class World3D {
           if (i % 8 === 0) check();
         }
       }
-    });
+    }, this.shapes);
     t.root.traverse((o) => { if ((o as THREE.PointLight).isPointLight) o.visible = false; }); // a field of tower lights would cost every lit pixel
     t.root.matrixAutoUpdate = true;
     t.setLevel(1);

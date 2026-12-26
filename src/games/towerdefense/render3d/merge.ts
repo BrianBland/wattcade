@@ -107,7 +107,7 @@ export function mergeStaticAll(roots: THREE.Object3D[], exercise: (check: () => 
 }
 
 /** what an exercise showed for one kind of model, by traversal index: replayed for the next model of the same kind */
-interface Plan { n: number; moved: number[]; live: Array<[number, number]>; baked?: Baked }
+interface Plan { n: number; moved: number[]; live: Array<[number, number]> }
 const PLANS = new Map<string, Plan | null>();
 const nodesOf = (roots: THREE.Object3D[]) => { const a: THREE.Object3D[] = []; for (const r of roots) r.traverse((o) => { a.push(o); }); return a; };
 const matsAt = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return !m ? [] : Array.isArray(m) ? m : [m]; };
@@ -148,6 +148,8 @@ function learn(kind: string, roots: THREE.Object3D[], exercise: (check: () => vo
  *  each level (null: nothing to draw). `side`: a shadow stand-in (shadow.ts), drawing with no material of its own */
 interface Joined { on: number; look: number; at: Array<THREE.BufferGeometry | null>; recv: boolean; order: number; side?: [THREE.Side, THREE.Side | null] }
 interface Baked { draws: Joined[]; hide: number[]; uncast: number[]; users: number }
+/** the baked shapes of each kind of model standing in one world (one renderer draws them: worlds share none) */
+export type Shapes = Map<string, Baked>;
 interface Part { i: number; m: THREE.Mesh; on: THREE.Object3D; rel: THREE.Matrix4; min: number; max: number; see: boolean; cast: boolean; start: number; count: number }
 
 /**
@@ -155,14 +157,14 @@ interface Part { i: number; m: THREE.Mesh; on: THREE.Object3D; rel: THREE.Matrix
  * is no anchor of its own: the still parts of every level are baked together, one draw per anchor and material, and a
  * level change picks another stretch of the same buffers (nothing is built or uploaded in an upgrade). A depth pass
  * needs only the shape, so what an anchor carries casts as one draw whatever its materials. Every model of the kind
- * draws from the same buffers: `releaseLevels` when one is taken down.
+ * in a world draws from the same buffers (`shapes`): `releaseLevels` when one is taken down.
  */
-export function mergeLevels(kind: string, root: THREE.Object3D, lv: Levels, exercise: (check: () => void) => void): void {
+export function mergeLevels(kind: string, root: THREE.Object3D, lv: Levels, exercise: (check: () => void) => void, shapes: Shapes): void {
   const { moved, live, plan } = learn(kind, [root], exercise, lv), list = nodesOf([root]);
   for (const o of moved) o.userData.moves = true;
-  const baked = plan?.baked ?? bakeLevels(list, moved, live, lv);
-  if (plan) plan.baked = baked;
-  baked.users++; const mine: THREE.Mesh[] = []; root.userData.joined = { baked, mine };
+  const baked = (plan && shapes.get(kind)) ?? bakeLevels(list, moved, live, lv);
+  if (plan) shapes.set(kind, baked);
+  baked.users++; const mine: THREE.Mesh[] = []; root.userData.joined = { baked, mine, shapes };
   for (const i of baked.hide) { list[i].visible = false; list[i].userData.merged = true; }
   for (const i of baked.uncast) list[i].castShadow = false;
   for (const d of baked.draws) {
@@ -176,11 +178,11 @@ export function mergeLevels(kind: string, root: THREE.Object3D, lv: Levels, exer
 /** a model made by mergeLevels is taken down: its joined parts leave it (others may still draw from their buffers),
  *  and the last one of the kind frees the buffers */
 export function releaseLevels(root: THREE.Object3D) {
-  const { baked, mine } = (root.userData.joined ?? {}) as { baked?: Baked; mine?: THREE.Mesh[] }; if (!baked || !mine) return;
+  const { baked, mine, shapes } = (root.userData.joined ?? {}) as { baked?: Baked; mine?: THREE.Mesh[]; shapes?: Shapes }; if (!baked || !mine || !shapes) return;
   delete root.userData.joined; for (const m of mine) { m.removeFromParent(); SHADOW_ONLY.delete(m); }
   if (--baked.users > 0) return;
   for (const d of baked.draws) for (const g of d.at) g?.dispose();
-  for (const p of PLANS.values()) if (p?.baked === baked) delete p.baked;
+  for (const [kind, b] of shapes) if (b === baked) shapes.delete(kind);
 }
 function bakeLevels(list: THREE.Object3D[], moved: Set<THREE.Object3D>, live: Set<THREE.Material>, lv: Levels): Baked {
   const root = list[0], index = new Map(list.map((o, i) => [o, i] as const)), prints = new Map<THREE.Material, string>(), anchors = new Map<THREE.Object3D, Part[]>();

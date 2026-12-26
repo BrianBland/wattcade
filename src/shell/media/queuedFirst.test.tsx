@@ -125,4 +125,20 @@ describe('the music picker', () => {
     open(two); await b.next();
     expect(b.order).toEqual(['song5', 'song3']);
   });
+
+  it('lists the first songs, ready to queue and start, while the rest of the import is still being added', async () => {
+    const b = bench(); lib = b.lib; open(defaultProfile('T'));
+    await vi.waitFor(() => expect(host.querySelector('.mp-row')).not.toBeNull()); // the samples: there are no songs yet
+    const input = host.querySelector<HTMLInputElement>('input[type=file]')!, picked = files(3);
+    let read!: () => void; const slow = picked[2].arrayBuffer.bind(picked[2]);
+    picked[2].arrayBuffer = () => new Promise((ok) => { read = () => ok(slow()); });
+    Object.defineProperty(input, 'files', { value: picked });
+    act(() => void input.dispatchEvent(new Event('change', { bubbles: true })));
+    expect(host.textContent).not.toContain('No songs yet');
+    await tap('Add song1 to the queue');
+    await b.next();
+    await vi.waitFor(() => expect(host.querySelector('.mp-queue')?.textContent).toContain('Start ride'));
+    expect(host.textContent).not.toContain('song3');
+    read(); await button('Add song3 to the queue');
+  });
 });

@@ -71,11 +71,16 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   const fileInput = useRef<HTMLInputElement>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
+  const adding = useRef(false); // files were picked: show My music as soon as the first of them is in it
   // library contents (and live analysis progress)
   useEffect(() => {
     let alive = true;
     const refresh = () => {
-      void lib.localSongs().then((s) => { if (alive) { setLocal(s); setLoaded(true); bump((x) => x + 1); } });
+      void lib.localSongs().then((s) => {
+        if (!alive) return;
+        setLocal(s); setLoaded(true); bump((x) => x + 1);
+        if (adding.current && s.length) { adding.current = false; setTab(0); }
+      });
       void lib.sampleSongs().then((s) => { if (alive) setSamples(s); });
     };
     refresh();
@@ -204,8 +209,10 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   const pickFiles = () => fileInput.current?.click();
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    const added = await lib.importFiles(files);
-    setTab(0); toast(`Added ${added.length} song${added.length === 1 ? '' : 's'} · analyzing…`, 'good');
+    adding.current = true;
+    let added: SongMeta[];
+    try { added = await lib.importFiles(files); if (adding.current) setTab(0); } finally { adding.current = false; }
+    toast(`Added ${added.length} song${added.length === 1 ? '' : 's'} · analyzing…`, 'good');
   };
   const start = async () => {
     if (!ready) { toast(queued.length ? 'Waiting for analysis to finish…' : 'Add a song to the queue first'); sfx('deny'); return; }

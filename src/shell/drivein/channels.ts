@@ -51,6 +51,13 @@ export function flip(dial: Dial, dir: 1 | -1): Dial {
   return dial;
 }
 export const markBad = (dial: Dial, id: string): Dial => (dial.bad.includes(id) ? dial : { ...dial, bad: [...dial.bad, id] });
+/** Every channel has failed: it is the connection, not the channels. */
+export const allBad = (dial: Dial): boolean => CHANNELS.every((c) => dial.bad.includes(c.id));
+/** With all of them failed: the next one to try alone, past those that are `known` to be dead. */
+export const tryAlone = (dial: Dial, known: readonly string[], dir: 1 | -1 = 1): Dial => {
+  const { id } = flip({ id: dial.id, bad: known }, dir);
+  return { id, bad: CHANNELS.filter((c) => c.id !== id).map((c) => c.id) };
+};
 export const clearBad = (dial: Dial): Dial => (dial.bad.length ? { ...dial, bad: [] } : dial);
 
 /** Per-rider persisted state (localStorage `wattcade.drivein.<profileId>`). */

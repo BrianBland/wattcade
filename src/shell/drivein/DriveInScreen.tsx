@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { duckAmbient, play } from '../../audio/sfx';
 import { channelById, freshPlaylistUrl } from './channels';
 import { easeRect, screenRect, type Rect } from './layout';
-import { FRESH, onPlayEvent, retryDelayMs, START_TIMEOUT_MS, type PlayEvent, type PlayState } from './playback';
+import { FRESH, MAX_FAILS, MAX_FAILS_PLAYED, onPlayEvent, retryDelayMs, START_TIMEOUT_MS, type PlayEvent, type PlayState } from './playback';
 import { fillStatic } from './staticFx';
-import { flipChannel, getDriveIn, setDriveInSound, skipBadChannel, subscribeDriveIn } from './store';
+import { channelPlays, flipChannel, getDriveIn, setDriveInSound, skipBadChannel, subscribeDriveIn, waiting } from './store';
 import { mountYouTube } from './youtube';
 import { toast } from '../components/Toasts';
 
@@ -85,11 +85,11 @@ export function DriveInScreen({ api, visible }: { api: { current: DriveInApi | n
   useEffect(() => {
     const v = video.current;
     if (!active || isYouTube || !supported || !v) { setStatus('loading'); return; }
-    let pst: PlayState = FRESH, timer = 0, retry = 0, stall = 0, gone = false;
+    let pst: PlayState = FRESH, timer = 0, retry = 0, gone = false, hasPlayed = false;
     const feed = (ev: PlayEvent) => {
-      const r = onPlayEvent(pst, ev); pst = r.st;
+      const r = onPlayEvent(pst, ev, hasPlayed ? MAX_FAILS_PLAYED : MAX_FAILS); pst = r.st;
       if (r.action === 'retry') { setStatus('searching'); clearTimeout(retry); retry = window.setTimeout(start, retryDelayMs(pst.fails)); }
-      else if (r.action === 'skip') { setStatus('searching'); skipBadChannel(); }
+      else if (r.action === 'skip') { clearTimeout(timer); setStatus('searching'); skipBadChannel(); }
     };
     const tryPlay = () => { v.muted = !live.current.sound || v.muted; void v.play().catch(() => { if (!v.muted) { v.muted = true; void v.play().catch(() => {}); } }); };
     function start() {
@@ -98,20 +98,22 @@ export function DriveInScreen({ api, visible }: { api: { current: DriveInApi | n
       v!.src = freshPlaylistUrl(ch.url); v!.load(); feed('loaded'); tryPlay();
       timer = window.setTimeout(() => feed('timeout'), START_TIMEOUT_MS);
     }
-    const onPlaying = () => { clearTimeout(timer); clearTimeout(stall); setStatus('playing'); feed('playing'); };
-    const onStalled = () => { clearTimeout(stall); const t0 = v.currentTime; stall = window.setTimeout(() => { if (v.currentTime === t0 && !gone) feed('stalled'); }, 8000); };
+    const onPlaying = () => { hasPlayed = true; clearTimeout(timer); setStatus('playing'); feed('playing'); channelPlays(); };
+    // A picture that stands still for 8 s has run dry. Browsers say so (`stalled`) too early, once, or not at all: look at it.
+    let at = -1, still = 0;
+    const watch = window.setInterval(() => { still = pst.played && !v.paused && v.currentTime === at ? still + 1 : 0; at = v.currentTime; if (still >= 8) { still = 0; feed('stalled'); } }, 1000);
     const onError = () => feed('error'), onEnded = () => feed('ended');
     const duck = () => { setMuted(v.muted); duckAmbient('drivein', !v.paused && !v.muted); };
-    v.addEventListener('playing', onPlaying); v.addEventListener('stalled', onStalled); v.addEventListener('error', onError); v.addEventListener('ended', onEnded);
+    v.addEventListener('playing', onPlaying); v.addEventListener('error', onError); v.addEventListener('ended', onEnded);
     for (const e of ['volumechange', 'pause', 'play', 'playing']) v.addEventListener(e, duck);
     start();
     return () => {
-      gone = true; clearTimeout(timer); clearTimeout(retry); clearTimeout(stall);
-      v.removeEventListener('playing', onPlaying); v.removeEventListener('stalled', onStalled); v.removeEventListener('error', onError); v.removeEventListener('ended', onEnded);
+      gone = true; clearTimeout(timer); clearTimeout(retry); clearInterval(watch);
+      v.removeEventListener('playing', onPlaying); v.removeEventListener('error', onError); v.removeEventListener('ended', onEnded);
       for (const e of ['volumechange', 'pause', 'play', 'playing']) v.removeEventListener(e, duck);
       v.pause(); v.removeAttribute('src'); v.load(); duckAmbient('drivein', false);
     };
-  }, [active, ch.id, supported]);
+  }, [active, ch.id, supported, st.tries]);
 
   useEffect(() => {
     if (!active || ch.kind !== 'youtube' || !youtubeHost.current) return;
@@ -120,18 +122,19 @@ export function DriveInScreen({ api, visible }: { api: { current: DriveInApi | n
       ready: () => setStatus('ready'),
       state: (playing, silent) => {
         setStatus(playing ? 'playing' : 'ready'); setMuted(silent);
+        if (playing) channelPlays();
         duckAmbient('drivein', playing && !silent);
       },
       sound: setDriveInSound,
       error: (reason, code) => {
         console.warn('[Drive-In] YouTube channel failed', { channel: ch.id, videoId: ch.videoId, reason, code });
-        toast(`${ch.name}: ${reason}`);
+        if (!waiting()) toast(`${ch.name}: ${reason}`);
         setStatus('searching'); skipBadChannel();
       },
     });
     youtube.current = controller;
     return () => { controller.destroy(); youtube.current = null; duckAmbient('drivein', false); };
-  }, [active, ch.id]);
+  }, [active, ch.id, st.tries]);
 
   useEffect(() => {
     if (!st.sound) { youtube.current?.mute(); if (video.current) video.current.muted = true; }

@@ -110,6 +110,18 @@ describe('a game ride', () => {
     x.step(320 * 30); wait(20); expect(partsOf(kept()[0]!)).toBe(2); expect(copy()).toEqual(then);
     vi.restoreAllMocks(); x.step(5 * 30); wait(20); expect(copy()).toEqual(x.record());
   });
+  it.each([['a', 1], ['ł', 2]])('leaves room for settings, however long the ride (%s)', async (letter, bytes) => {
+    const p = await page.s.createProfile('T'), k = await import('./keptRides'), size = () => Object.keys(localStorage).reduce((n, key) => n + localStorage.getItem(key)!.length * bytes, 0);
+    const ride = { ...testRecord({ id: 'long-1', profileId: p.id, gameId: 'starfighter', durationS: 0 }), samples: [] as SessionRecord['samples'], events: [] as SessionRecord['events'] };
+    let last = ride.durationS, stood = 0;
+    for (let m = 1; m <= 60; m++) { // 100 kB a time
+      for (let i = 0; i < 310; i++) ride.events.push({ t: m, type: letter.repeat(320 / bytes) });
+      k.keepRide({ ...ride, durationS: m }); const now = copy(`${KEY}.long-1`); expect(now.events).toEqual(ride.events.slice(0, now.durationS * 310));
+      if (now.durationS === last) stood++; last = now.durationS;
+    }
+    expect(stood).toBeGreaterThan(10); expect(size()).toBeGreaterThan(3_800_000); expect(size()).toBeLessThanOrEqual(4_000_000);
+    k.dropRide('long-1'); expect(localStorage.length).toBe(0); k.keepRide({ ...ride, id: `next-${bytes}`, events: [], durationS: 5 }); expect(kept()).toHaveLength(1); // and it is free again
+  });
   it('is kept by the rules of the warm-up only: real devices, real time, two minutes of pedaling, and under way', async () => {
     const p = await page.s.createProfile('T'), none = () => { wait(20); expect(kept()).toEqual([]); page.s.abandonSession(); };
     start(p, { real: false }); none();
@@ -170,7 +182,8 @@ describe('what waits together', () => {
     const transaction = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = () => { throw new DOMException('lost', 'UnknownError'); };
     try { expect(await relaunch(1)).toEqual([]); } finally { IDBDatabase.prototype.transaction = transaction; }
     expect(kept()).toHaveLength(1); expect(copy()).toEqual(ride);
-    expect((await relaunch(1)).map((c) => c.record)).toEqual([ride]); expect((await saved(p)).lifetime.sessions).toBe(1); expect(localStorage.length).toBe(0);
+    const set = vi.spyOn(Storage.prototype, 'setItem'); // it stays where it is: at no moment is there no copy
+    expect((await relaunch(1)).map((c) => c.record)).toEqual([ride]); expect((await saved(p)).lifetime.sessions).toBe(1); expect(localStorage.length).toBe(0); expect(set).not.toHaveBeenCalled();
   });
   it('a ride whose save failed: it outlives the page, whole', async () => {
     const p = await page.s.createProfile('T'), x = start(p); wait(20); x.step(15 * 30);

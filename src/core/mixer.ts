@@ -57,6 +57,7 @@ export class ResistanceMixer implements ResistanceController {
   }
   setDifficulty(d: number): void { this.diff = Math.min(1.5, Math.max(0.5, d)); }
   difficulty(): number { return this.diff; }
+  get stopped(): boolean { return this.panicOn; }
   panic(on: boolean): void {
     this.panicOn = on;
     if (on) { this.syncGearing(); this.send({ mode: 'sim', gradePct: 0, ...(this.nativeGears ? { virtualGear: 1 } : {}) }); }

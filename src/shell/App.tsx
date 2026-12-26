@@ -34,6 +34,7 @@ import { installAudioUnlock, play as sfx } from '../audio/sfx';
 import {
   abandonSession, bindDebugInput, createProfile, creditRide, deleteProfile, finishSession, listProfiles, lobbyActiveSeconds, lobbyIsReal,
   captureLobbyFrame, lastProfileId, saveSettings, rememberProfile, restoreSavedSetup, saveGameData, saveProfile, stopLobby, takePendingRide, unlockMedia, WARMUP_CREDIT_S, lobbySession,
+  trainerTakesOver,
 } from './services';
 import type { MediaRun, Screen, SessionLike } from './types';
 
@@ -189,10 +190,19 @@ export function App() {
     if (r) { applyCredit(r); rideEnded.current = true; setRestartKey((k) => k + 1); go({ name: 'summary', record: r.record, award: r.award }); return; }
     go({ name: 'profiles' }); // a short or demo ride is discarded when the lobby restarts for the picker
   };
+  const saveGame = (id: string, d: unknown) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, gameData: { ...cur.gameData, [id]: d } }); void saveGameData(cur.id, id, d); };
   const restartGame = async (g: GameModule, media?: MediaRun) => {
     const p = profileRef.current;
     if (p) { const r = await finishSession(p); setProfile(r.profile); void refresh(); toast(`Ride saved · +${r.award.xpGained} XP`, 'good'); }
     go({ name: 'game', game: g, run: Date.now(), media });
+  };
+  /** The trainer connected after the game had started on the demo bike: drop what the demo bike rode, its save too, and start over. */
+  const startOver = (g: GameModule, media: MediaRun | undefined, save: unknown): boolean => {
+    if (!trainerTakesOver(g)) return false;
+    abandonSession(); saveGame(g.id, save);
+    toast('Trainer connected · starting over on your bike', 'good');
+    go({ name: 'game', game: g, run: Date.now(), media });
+    return true;
   };
   const quitGame = async (g: GameModule) => {
     const p = profileRef.current;
@@ -227,7 +237,7 @@ export function App() {
     case 'game':
       body = profile && <GameHost key={screen.run ?? 0} game={screen.game} profile={profile} media={screen.media} onQuit={() => void quitGame(screen.game)}
         onAbandon={() => { abandonSession(); rideOut(screen.game); go({ name: 'menu' }); }} onRestart={() => void restartGame(screen.game, screen.media)}
-        onSave={(d) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, gameData: { ...cur.gameData, [screen.game.id]: d } }); void saveGameData(cur.id, screen.game.id, d); }}
+        onTrainer={(save) => startOver(screen.game, screen.media, save)} onSave={(d) => saveGame(screen.game.id, d)}
         onControlsSeen={(sig) => { const cur = profileRef.current; if (!cur) return; const next = markControlsSeen(cur, screen.game.id, sig); setProfile(next); void saveSettings(cur.id, { controlsSeen: next.settings.controlsSeen }); }}
         onCoach={(key, record) => { const cur = profileRef.current; if (!cur) return; const next = rememberCoach(cur, key, record); setProfile(next); void saveSettings(cur.id, { coach: next.settings.coach }); }}
         onTips={(tips) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, settings: { ...cur.settings, tips } }); void saveSettings(cur.id, { tips }); }} />; break;

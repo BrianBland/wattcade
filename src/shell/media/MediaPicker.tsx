@@ -4,7 +4,7 @@ import { UiSpinner, UiTabs, UiMessage } from '../../ui';
 import { createMediaTimings } from '../../media/online/timing';
 import { MediaTimingStats } from './MediaTimingStats';
 import { BufferProgress } from './BufferProgress';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { GameModule, MediaTimeline, Profile } from '../../contracts';
 import { buildTimeline, searchOnline, mediaServerConfig, subscribeMediaServer, estimatedAnalysis, type OnlineProvider, matchesQuery, planMix, rateQueue, type QueueMode, type SongAnalysis, type SongMeta, PreviewPrefetch, type PartialPreview } from '../../media';
 import { prepareStreamWindow, mediaLibrary, rollingMediaRun, unlockMedia } from '../services';
@@ -108,6 +108,8 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   const partialOf = (m: SongMeta | undefined) => (m?.sourceUrl ? prefetch.current?.get(m.id) : undefined);
 
   useEffect(() => { localStorage.setItem(queueStorageKey(profile.id), serializeQueue(queue.map((songId) => ({ songId, origin: { kind: 'manual' } })), mode)); }, [queue, mode]);
+  // Start waits for these songs, so they are analysed first. The library keeps the list when the picker closes: a trip to the menu costs nothing.
+  useLayoutEffect(() => lib.prefer(queue), [queue]);
   // queue → program timeline (for the strip, the game's preview and the stats)
   useEffect(() => {
     let alive = true;

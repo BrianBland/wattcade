@@ -77,7 +77,8 @@ export class MediaLibrary {
 
   /** Re-queue anything that was mid-analysis when the app closed, or was analysed before ANALYSIS_VERSION changed. Call once at startup. */
   async resume(): Promise<void> {
-    for (const m of await this.o.storage.listMeta()) {
+    const place = (m: SongMeta) => (this.wanted.includes(m.id) ? this.wanted.indexOf(m.id) : this.wanted.length); // the queued songs first
+    for (const m of (await this.o.storage.listMeta()).sort((a, b) => place(a) - place(b))) {
       const stale = m.status === 'ready' && !isOnline(m.id) && !await this.analysis(m.id);
       if (stale) await this.o.storage.putMeta({ ...m, status: 'pending' }); // not playable until its turn comes
       if (stale || m.status === 'pending' || m.status === 'analyzing') this.enqueue(m.id);
@@ -162,7 +163,12 @@ export class MediaLibrary {
     this.changed();
   }
 
-  retry(id: string): void { this.enqueue(id); }
+  /** The rider asked for this one by hand, so it goes before the songs nobody is waiting for. */
+  retry(id: string): void { this.queue = [id, ...this.queue.filter((x) => x !== id)]; void this.pump(); }
+
+  private wanted: readonly string[] = [];
+  /** The songs queued for the ride, in order: they are analysed before the rest of the library. Each call replaces the last list. */
+  prefer(ids: readonly string[]): void { this.wanted = [...ids]; }
 
   async analysis(id: string): Promise<SongAnalysis | undefined> {
     const s = this.demoScores.get(id);
@@ -211,7 +217,8 @@ export class MediaLibrary {
     this.busy = true;
     try {
       while (this.queue.length) {
-        const id = this.queue.shift()!;
+        const id = this.wanted.find((x) => this.queue.includes(x)) ?? this.queue[0];
+        this.queue = this.queue.filter((x) => x !== id);
         const m = await this.o.storage.getMeta(id); if (!m) continue;
         try {
           await this.o.storage.putMeta({ ...m, status: 'analyzing', error: undefined }); this.changed();

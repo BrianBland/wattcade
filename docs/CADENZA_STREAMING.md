@@ -151,7 +151,8 @@ POST `/health` advertises API version 2 and ranged-audio support. POST `/search`
 All routes require `Authorization: Bearer TOKEN` when configured and allow only the configured
 browser origin. OPTIONS preflights do not require authorization. Responses use `no-store`.
 The server accepts only individual HTTPS YouTube/SoundCloud track destinations, runs subprocesses
-without a shell, and deletes temporary files after success or failure.
+without a shell, and deletes temporary files after success or failure. It keeps the signed audio address of each song in
+memory for its next pieces, uses only addresses yt-dlp gave for such a page, over HTTPS, and never logs them.
 
 Online metadata and queue order persist, but rolling PCM and window analysis stay in this run's
 memory. Reloading requires extraction again. There is no offline online-music cache.
@@ -171,7 +172,8 @@ Code review found six serial range extractions for the default 180-second startu
 previews previously fetched up to 90 seconds of the first track, discarded decoded audio,
 and cancelled any in-flight extraction at Start. Playback then re-fetched those ranges and
 ran analysis again even for analysis-seeded windows. A 50-minute source uses bounded ranges,
-not a full-file download, but every missing window launches yt-dlp and ffmpeg independently.
+not a full-file download, but every missing window launched yt-dlp and ffmpeg independently
+(until December 2026, see "One lookup per song").
 The observed three-minute delay has not been reproduced against the live source here.
 
 The regression fixture uses a 3,000-second song: after enqueue-time preparation of six
@@ -196,6 +198,23 @@ Startup now needs four windows (120 seconds) rather than waiting for all six def
 The engine fixture starts at 60 seconds of simulated time, then fills the 180-second rolling
 buffer during playback. This keeps the 90-second pause reserve and 120-second recovery
 threshold unchanged; an extractor slower than playback can still cause subsequent buffering.
+
+## One lookup per song (December 2026)
+
+The server used to start yt-dlp for every window, and each time yt-dlp looked the whole song up again: 8 lookups for a
+4-minute song, about 120 for an hour of music. Now it looks a song up once, keeps the answer in memory and cuts every window
+from it with the same two ffmpeg steps yt-dlp uses, so the audio is byte for byte the same. The first window of a song takes
+as long as before; later ones took 0.45 s instead of 4.2 s from YouTube and 1.0 s instead of 2.6 s from SoundCloud (medians, one test machine).
+
+Mixes longer than about ten minutes had a second problem: YouTube slows a request for more than about 10 MB down to twice the
+speed of the music, and ffmpeg always asked for the rest of the file. A 34-second window of an 88-minute mix took 25 s; six of
+them one after the other add up to 2.5 minutes, close to the three-minute delay reported in October (above). The server now asks
+for a bounded part of the file: 0.8 s.
+
+If the saved address is refused, runs out or can't be cut, that window goes through yt-dlp as before.
+
+The server has to be updated and restarted by hand for this (`git pull`, then `systemctl --user restart wattcade-media`, or
+stop and start `npm run media:resolver`). The app needs no change, and older apps and servers keep working together.
 
 ## Per-player timing diagnostics
 

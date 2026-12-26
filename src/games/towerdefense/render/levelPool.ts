@@ -1,9 +1,10 @@
 import workerUrl from './levelWorker?worker&url';
 import { openWorker } from './worker';
 import { MAX_ATTEMPTS, pickAttempt, planLevel, type Generated } from '../sim/generator';
-import type { LevelSpec } from '../sim/campaign';
+import { quickRide, type LevelSpec } from '../sim/campaign';
 import { specKey } from '../sim/baked';
 import { knownLevel, primeLevel } from '../sim/levelCache';
+import { quickGrounds } from '../sim/unlocks';
 import type { LevelWorkerReply, LevelWorkerRequest } from './levelWorker';
 
 export type MapSpec = Pick<LevelSpec, 'seed' | 'roadStyle' | 'ground' | 'pads'>;
@@ -117,3 +118,11 @@ export function prefetchLevel(spec: MapSpec): Promise<void> | null {
   inFlight.set(key, p);
   return p;
 }
+
+/** The maps after these in their seed series: what a start, the end of a run or "New map" brings up next. */
+export const mapsAfter = (maps: readonly MapSpec[], open: number): MapSpec[] => maps.map(m => quickRide(m.seed + 1, 0, quickGrounds(open)));
+/**
+ * Make the first of `specs` that isn't there yet, taking it off the list, but only with nothing else left to make. Not
+ * with one worker (one or two cores): there it would hold up the pictures.
+ */
+export function prefetchSpare(specs: MapSpec[]) { while (poolSize() > 1 && specs.length && !inFlight.size) void prefetchLevel(specs.shift()!); }

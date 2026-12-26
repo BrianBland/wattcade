@@ -227,6 +227,7 @@ export function App() {
     case 'game':
       body = profile && <GameHost key={screen.run ?? 0} game={screen.game} profile={profile} media={screen.media} onQuit={() => void quitGame(screen.game)}
         onAbandon={() => { abandonSession(); rideOut(screen.game); go({ name: 'menu' }); }} onRestart={() => void restartGame(screen.game, screen.media)}
+        restarts={() => { const next = screenRef.current; return next.name === 'game' && next.game === screen.game && next.media === screen.media; }}
         onSave={(d) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, gameData: { ...cur.gameData, [screen.game.id]: d } }); void saveGameData(cur.id, screen.game.id, d); }}
         onControlsSeen={(sig) => { const cur = profileRef.current; if (!cur) return; const next = markControlsSeen(cur, screen.game.id, sig); setProfile(next); void saveSettings(cur.id, { controlsSeen: next.settings.controlsSeen }); }}
         onCoach={(key, record) => { const cur = profileRef.current; if (!cur) return; const next = rememberCoach(cur, key, record); setProfile(next); void saveSettings(cur.id, { coach: next.settings.coach }); }}

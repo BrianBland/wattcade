@@ -94,6 +94,8 @@ export class MixEngine {
   private ranges: RangeSource | undefined;
   private scheduled = new Set<string>();
   private preparing = false;
+  /** Failed downloads in a row, and when to ask again. */
+  private fails = 0; private againAt = 0;
   private state: EngineState = 'idle';
   /** Program clock: p = anchorP + (ctx.currentTime − anchorCtx) while playing. */
   private anchorP = 0; private anchorCtx = 0;
@@ -257,9 +259,11 @@ export class MixEngine {
     if (this.ranges) {
       const ranges = this.ranges;
       ranges.evict(p);
-      if (!this.preparing) {
+      if (!this.preparing && performance.now() >= this.againAt) {
         this.preparing = true;
-        void ranges.prepare(p).then(() => { this.lastError = ''; }).catch((e) => { this.lastError = String(e.message ?? e); }).finally(() => { this.preparing = false; });
+        void ranges.prepare(p).then(() => { this.lastError = ''; this.fails = 0; })
+          .catch((e) => { this.lastError = String(e.message ?? e); this.againAt = performance.now() + Math.min(4000, 1000 * 2 ** this.fails++); })
+          .finally(() => { this.preparing = false; });
       }
       const lead = ranges.readyThrough(p) - p;
       // Reserve analyzed music for the next effort and recovery, freezing both clocks if preparation falls behind.

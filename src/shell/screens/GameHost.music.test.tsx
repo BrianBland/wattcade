@@ -24,14 +24,14 @@ vi.mock('../components/Toasts', () => ({ toast: vi.fn(), achievementToast: vi.fn
 vi.mock('../../audio/sfx', () => ({ duckAmbient: vi.fn(), play: vi.fn(), unlockAudio: vi.fn() }));
 import { GameHost } from './GameHost';
 
-let container: HTMLDivElement, now = 0;
+let container: HTMLDivElement, now = 0; const draw = vi.fn();
 /** Runs the shell's loop; the music plays on by `music` seconds a second. */
 const frames = (n: number, dt = 1 / 60, music = 1) => act(async () => { for (let i = 0; i < n; i++) { now += dt * 1000; m.s.heard += dt * music; m.s.raf!(now); } });
 beforeEach(async () => {
   vi.clearAllMocks(); Object.assign(m.s, { heard: -0.12, picture: 0, trim: 1, state: 'playing', raf: null });
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { m.s.raf = cb; return 1; }); vi.stubGlobal('cancelAnimationFrame', vi.fn()); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   container = document.createElement('div'); document.body.appendChild(container);
-  const renderer = { mount: vi.fn(), render: vi.fn(), unmount: vi.fn() } as unknown as GameRenderer, game = { id: 'cadenza', title: 'Cadenza', loadRenderer: async () => renderer } as unknown as GameModule;
+  const renderer = { mount: vi.fn(), render: draw, unmount: vi.fn() } as unknown as GameRenderer, game = { id: 'cadenza', title: 'Cadenza', loadRenderer: async () => renderer } as unknown as GameModule;
   await act(async () => { render(<GameHost game={game} profile={{ level: 1, settings: {} } as Profile} media={{ timeline: {}, plan: {} } as unknown as MediaRun} onQuit={() => {}} onAbandon={() => {}} onRestart={() => {}} onSave={() => {}} />, container); });
   await act(async () => { await vi.waitFor(() => expect(m.s.raf).not.toBeNull()); }); // loaded
   await act(async () => container.querySelector<HTMLButtonElement>('button')!.click()); now = performance.now();
@@ -43,7 +43,8 @@ it('starts and resumes the ride on the music, not before it', async () => {
   await frames(60); expect(Math.abs(m.s.picture - m.s.heard)).toBeLessThan(0.03);
   await act(async () => m.s.system!('pause')); await frames(10, 1 / 60, 0); const at = m.s.picture;
   m.s.heard -= 0.1; await act(async () => m.s.system!('pause')); // the player starts again a little before where it stopped
-  await frames(4); expect(m.s.picture).toBe(at); expect(m.session.idle).toHaveBeenCalled(); // the bike goes on, the picture waits
+  draw.mockClear(); m.session.idle.mockClear();
+  await frames(4); expect(m.s.picture).toBe(at); expect(m.session.idle).toHaveBeenCalledTimes(4); expect(draw).toHaveBeenCalledTimes(4); // the ride waits; bike, trainer and drawing go on
   await frames(60); expect(Math.abs(m.s.picture - m.s.heard)).toBeLessThan(0.03); expect(m.s.picture).toBeGreaterThan(at + 0.9);
 });
 

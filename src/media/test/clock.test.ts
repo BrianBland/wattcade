@@ -25,9 +25,9 @@ describe('catching up after a stall', () => {
 
   it('leaves small differences to the gentle nudge, and holds a picture that is far ahead', () => {
     const sync = new ProgramSync();
-    for (const behindS of [0.29, 0.2, 0.06, 0, -0.06, -0.24]) expect(Math.abs(sync.update(10, 10 - behindS, true) - 1)).toBeLessThanOrEqual(0.02 + 1e-9);
+    for (const behindS of [0.49, 0.3, 0.06, 0, -0.06, -0.24]) expect(Math.abs(sync.update(10, 10 - behindS, true) - 1)).toBeLessThanOrEqual(0.02 + 1e-9);
     expect(sync.update(10.02, 9.5, true)).toBe(4); expect(sync.update(10.04, 9.9, true)).toBe(4);
     expect(sync.update(10.06, 10.4, true)).toBe(0); // ahead again: catching up is over
-    expect(sync.update(10.4, 10.2, true)).toBeCloseTo(1.02);
+    expect(sync.update(10.4, 10.1, true)).toBeCloseTo(1.02);
   });
 });

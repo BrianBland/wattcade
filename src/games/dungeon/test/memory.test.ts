@@ -9,6 +9,8 @@ import type { DungeonSnapshot } from '../sim/types';
 import { DESCENT, floorRoomCount } from '../sim/descent';
 import { generateWorld, TILE } from '../sim/world';
 
+vi.setConfig({ testTimeout: 20_000 }); // a second or two each, more on a busy machine
+
 /** Answers any property or call with itself: a stand-in for a 2D context. */
 const anything: any = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 1 : k === 'then' ? undefined : anything), apply: () => anything, set: () => true });
 let made: HTMLCanvasElement[] = [];

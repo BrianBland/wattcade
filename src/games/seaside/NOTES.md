@@ -42,6 +42,8 @@
   tiles, for one frame. Don't read `attribute.array` on terrain: it merges every time (development builds warn).
 - `worldView.ts`: eye / atmos / calm / roll / post (+ `shimmer` heat haze) per frame; streaming + dissolves on a wall
   clock; bar pitch from the view direction. `fishingRig.ts` shared rod; `traffic.ts`/`cars.ts`, `birds.ts`; HUD kit `pixelHud.ts` (bitmap font, pixel panels; the shop counter uses it too); `barsLight` dims the bars in dark sets; `shopView.ts` dioramas (+ seeds); `perf.ts` governor.
+- The lobby's background load draws the saved place (`simOpts.skipMenu` in `prewarm.ts`), so its world is built behind the
+  menu; a rider who picks another line there starts from nothing (`leaveMenu`). Called off, it stops at its next step (`stopLoading`).
 - Sound (#197, `docs/seaside/AUDIO.md`): pure `soundMix.ts` (beds, voices, `SoundTicker`, `musicFor`); `sound.ts`, `music.ts` play it.
 ## Verification (no media committed): typecheck, test, `npm run sim -- --game seaside --script z2 --minutes 150`
 - `scripts/seaside-tour.ts` (3 stills per scene, rollers → angel), `scripts/seaside-{morning,belly,island,cavern,flight,ending,shop,sound}-review.ts`, `seaside-{bench,hitch,pops}.ts`, `/dev/seaside-play.html`. Frames are

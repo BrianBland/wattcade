@@ -26,14 +26,14 @@ function lobbyInsets(): Insets {
   return readHudInsets(stage?.querySelector<HTMLElement>('.mount') ?? null, stage?.querySelector<HTMLElement>('.hud-probe') ?? null);
 }
 
-let pending: { gameId: string; profileId: string; promise: Promise<WarmGame | null>; cancelled: boolean } | null = null;
+let pending: { gameId: string; profileId: string; promise: Promise<WarmGame | null>; cancelled: boolean; stop?: () => void } | null = null;
 
 const HIDDEN = 'position:fixed;inset:0;opacity:0;pointer-events:none;z-index:-1;overflow:hidden';
 
 /** Start loading `game` in the background (replacing any other); resolves once it is ready to show (null on failure). */
 export function prewarmGame(game: GameModule, profile: Profile, media?: { timeline: MediaTimeline }): Promise<WarmGame | null> {
   cancelPrewarm();
-  const job = { gameId: game.id, profileId: profile.id, cancelled: false, promise: null as unknown as Promise<WarmGame | null> };
+  const job: NonNullable<typeof pending> = { gameId: game.id, profileId: profile.id, cancelled: false, promise: null as unknown as Promise<WarmGame | null> };
   job.promise = (async () => {
     const host = document.createElement('div');
     host.className = 'prewarm';
@@ -44,6 +44,7 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
     try {
       renderer = await game.loadRenderer();
       if (job.cancelled) throw new Error('cancelled');
+      job.stop = () => (renderer as { stopLoading?: () => void }).stopLoading?.();
       let send: ((a: unknown) => void) | null = null, fxOut: ((fx: MusicFx) => void) | undefined;
       const queued: unknown[] = [];
       const attach = (s: (a: unknown) => void, fx?: (fx: MusicFx) => void) => { send = s; fxOut = fx; for (const a of queued.splice(0)) s(a); };
@@ -58,7 +59,8 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
       await renderer.ready?.();
       if (job.cancelled) throw new Error('cancelled');
       try { // one frame from a stand-in sim: builds the scene, compiles shaders and fills caches while the real ride still runs
-        const s = createGameSession({ game, profile, input: new NullInput(), fake: {}, ...(media ? { media: { timeline: media.timeline } } : {}) });
+        // (Seaside opens on a menu that shows nothing of its world: skipMenu draws the saved place behind it instead)
+        const s = createGameSession({ game, profile, input: new NullInput(), fake: {}, ...(game.id === 'seaside' ? { simOpts: { skipMenu: true } } : {}), ...(media ? { media: { timeline: media.timeline } } : {}) });
         const snap = s.sim.snapshot();
         await nextFrame();
         await renderer.prepare?.(snap);
@@ -82,6 +84,7 @@ export function cancelPrewarm() {
   const job = pending; pending = null;
   if (!job) return;
   job.cancelled = true;
+  job.stop?.(); // (a game that knows how to; the others finish the step they are in first)
   void job.promise.then((w) => { if (w) disposeWarm(w); });
 }
 

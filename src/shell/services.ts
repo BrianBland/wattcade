@@ -14,7 +14,7 @@ import { choosePick, equip, newUnlocks, pendingPicks, unlockHint } from '../cosm
 import type { Item, Slot } from '../cosmetics/types';
 import { readSavedSetup, rememberDevices, resolveSavedSetup } from './savedSetup';
 import { withTimeout } from '../devices/ftms/steps';
-import { discoverSavedDevice, notSeen } from './savedDiscovery';
+import { awaitSavedDevice, canHear, discoverSavedDevice, notSeen } from './savedDiscovery';
 import { bluetoothLog, bluetoothLogText, bluetoothError, ConnectionCancelled, type ConnectionOptions } from '../devices/bluetooth/lifecycle';
 import { getDriveIn } from './drivein/store';
 import { ridesByGame, type GameRides } from './arcade';
@@ -149,8 +149,7 @@ export async function connectDevice(kind: DeviceKind): Promise<void> {
   return openDevice(kind);
 }
 
-async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automatic = false, look?: { ms: number; missed: BluetoothDevice[] }): Promise<void> {
-  if (!automatic) restorationCanceled.add(kind);
+async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automatic = false, look?: { ms?: number; missed: BluetoothDevice[] }): Promise<void> {
   if (typeof navigator === 'undefined' || !navigator.bluetooth) {
     status[kind] = { connected: false, error: 'Web Bluetooth unavailable — use Bluefy on iPad or Chrome on desktop (HTTPS or localhost).' }; notify(); return;
   }
@@ -161,7 +160,7 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
   const owns = () => connectionScopes[kind] === scope && !scope.signal.aborted;
   const check = () => { if (!owns()) throw new ConnectionCancelled(); };
   let picking = !granted;
-  const replace = async () => { check(); picking = false; previousScope?.abort(); await retireDevice(kind); check(); };
+  const replace = async () => { check(); picking = false; if (!automatic) restorationCanceled.add(kind); previousScope?.abort(); await retireDevice(kind); check(); };
   const options: ConnectionOptions = { signal: scope.signal, beforeConnect: replace };
   const onLog = (s: string) => bluetoothLog(`${kind}: ${s}`);
   const hrAction = automatic ? 'Automatic watch connection' : granted ? 'Saved watch retry' : 'Watch selection';
@@ -232,7 +231,7 @@ async function restoreSetup(): Promise<void> {
     for (const device of granted.controller ?? []) authorizedSides.set(device.id, device);
     for (const kind of kinds) if (status[kind].queued) status[kind].detail = 'Queued for setup';
     for (const device of granted.hr ?? []) authorizedHrDevices.set(device.id, device);
-    const missed: BluetoothDevice[] = [];
+    let missed: BluetoothDevice[] = [];
     // Serialize GATT setup to avoid overloading the iPad's Bluetooth bridge.
     for (const kind of kinds) {
       if (restorationCanceled.has(kind)) continue;
@@ -240,7 +239,7 @@ async function restoreSetup(): Promise<void> {
         status[kind] = { connected: false, error: 'Choose your device to reconnect; saved permission is unavailable.' };
       } else {
         const first = kind === 'hr' && kinds.length > 1;
-        await openDevice(kind, granted[kind], true, first ? { ms: FIRST_LOOK_MS, missed } : undefined);
+        await openDevice(kind, granted[kind], true, { ms: first ? FIRST_LOOK_MS : undefined, missed });
         if (first && missed.length && !status.hr.connected && !restorationCanceled.has('hr')) status.hr = { connected: false, busy: true, queued: true, detail: 'Not seen yet · looking again after the others' };
         if (kind === 'controller' && status[kind].connected && granted[kind]!.length < saved[kind]!.length) {
           status[kind].error = 'Select the other controller again to restore Bluetooth permission.';
@@ -248,10 +247,40 @@ async function restoreSetup(): Promise<void> {
       }
       notify();
     }
-    if (status.hr.queued) await openDevice('hr', missed, true);
+    if (status.hr.queued) { const again = missed; missed = []; await openDevice('hr', again, true, { missed }); }
+    lastPress = Date.now();
+    if (typeof document !== 'undefined') for (const e of ['pointerdown', 'keydown', 'visibilitychange']) document.addEventListener(e, () => { lastPress = Date.now(); }, { capture: true, passive: true });
+    // A watch that was heard but gave no pulse is left alone.
+    for (const kind of kinds) for (const device of granted[kind] ?? []) if (kind !== 'hr' || !canHear(device) || missed.includes(device)) void keepLooking(kind, device);
   } catch (e) {
     for (const kind of kinds) if (!restorationCanceled.has(kind)) status[kind] = { connected: false, error: e instanceof Error ? e.message : String(e) };
     notify();
+  }
+}
+/** The rider's last tap, key or menu press. */
+let lastPress = 0;
+/**
+ * When to look for a device that was off at start-up: for ten minutes after the last press, so a page left open somewhere does
+ * not take the trainer, and not in a game, where a strap must not disturb a trainer in use and a trainer must not end a demo
+ * ride that is long enough to be saved.
+ */
+const mayLook = (): boolean => !fakeMode && Date.now() - lastPress < 600_000
+  && (!active || (active.fakeBike ? active.recorder.samples.length < MIN_AWARD_ACTIVE_S : !status.trainer.connected));
+/** A saved device that was off (or failed) at start-up connects by itself once it is on, until the rider chooses one or disconnects. */
+async function keepLooking(kind: DeviceKind, device: BluetoothDevice): Promise<void> {
+  const group = () => kind === 'controller' ? rideGroup() : undefined;
+  const wanted = () => !restorationCanceled.has(kind)
+    && (kind === 'controller' ? (group()?.count ?? 0) < 2 && !group()?.ids.includes(device.id) && authorizedSides.has(device.id) : !devices[kind]);
+  // Without adverts a look is a try to connect. A saved strap is often just not worn today: no such tries beside a trainer in use.
+  const may = () => mayLook() && (kind !== 'hr' || canHear(device) || !status.trainer.connected);
+  // Setting a device up holds the rider's buttons, so one that keeps failing is not tried forever.
+  for (let tries = kind === 'hr' ? 1 : 3; tries > 0 && wanted();) {
+    const scope = new AbortController();
+    const off = subscribeDevices(() => { if (!wanted()) scope.abort(); });
+    try { await awaitSavedDevice(device, may, scope.signal); } catch { return; } finally { off(); }
+    while (setupBusy() && wanted()) await new Promise(r => setTimeout(r, 1000));
+    if (wanted() && may()) { tries--; await openDevice(kind, [device], true); }
+    else if (devices[kind]?.id !== device.id && !group()?.ids.includes(device.id)) device.gatt?.disconnect();
   }
 }
 
@@ -593,7 +622,7 @@ function lobbyDebugStart(): { startDistance: number; startBiome?: number } {
 const menuPressed = new Set<Button>();
 /** Lobby input: ticks the shared InputHub and keeps every press for the menus (several sim steps may run per frame). */
 const lobbyInput = {
-  beginTick(dt: Seconds) { input.beginTick(dt); for (const b of input.state().pressed) menuPressed.add(b); },
+  beginTick(dt: Seconds) { input.beginTick(dt); for (const b of input.state().pressed) { menuPressed.add(b); lastPress = Date.now(); } },
   state: (): Readonly<InputState> => input.state(),
 };
 export const lobbySession = (): SessionLike | null => lobby;

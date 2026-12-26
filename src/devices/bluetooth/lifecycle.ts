@@ -139,27 +139,36 @@ export class ConnectionLifecycle {
       if (!this.closed) { this.looks = 0; giveUp(); }
     });
   }
+  /**
+   * The same looks for a device that has not answered since the page opened: `heard` is the try, `may` says whether now is a
+   * good time. Resolves once the device is there. Aborting leaves its connection alone, since someone else may have made it.
+   */
+  find(heard: (a: Attempt) => Promise<void>, may: () => boolean, signal: AbortSignal): Promise<void> {
+    signal.addEventListener('abort', () => { this.closed = true; this.abort.abort(); }, { once: true });
+    return this.look(heard, may);
+  }
   /** One ordinary try now and then, for as long as the device stays away. Silent, so the rider's buttons stay as they are. */
-  private async look(setup: (a: Attempt) => Promise<void>): Promise<void> {
+  private async look(setup: (a: Attempt) => Promise<void>, may: () => boolean = () => true): Promise<void> {
     const name = `${this.device.name ?? 'BLE'} [${this.device.id}]`;
     let last = '';
     for (;;) {
       const n = this.looks++;
       await pause(n < 20 ? 15000 : n < 40 ? 30000 : 60000, this.abort.signal);
-      const turn = lookTail.then(() => this.lookOnce(setup)); // lost devices take turns
+      const turn = lookTail.then(() => this.lookOnce(setup, may)); // lost devices take turns
       lookTail = turn.catch(() => {});
       try { await turn; bluetoothLog(`${name}: back after ${n + 1} looks`); return; }
       catch (e) { this.check(); const why = bluetoothError(e); if (why !== last) bluetoothLog(`${name}: still away: ${last = why}`); }
     }
   }
-  private async lookOnce(setup: (a: Attempt) => Promise<void>): Promise<void> {
-    while (goingFirst || pageHidden()) await pause(1000, this.abort.signal);
+  private async lookOnce(setup: (a: Attempt) => Promise<void>, may: () => boolean): Promise<void> {
+    while (goingFirst || pageHidden() || !may()) await pause(1000, this.abort.signal);
     this.check();
     if (pendingGatt.has(this.device.id)) throw new Error('Previous GATT connection is still settling');
     const look = new AbortController(), stop = () => look.abort(); looking = look;
     this.abort.signal.addEventListener('abort', stop, { once: true });
+    const watch = setInterval(() => { if (!may()) stop(); }, 1000);
     const work = tail.then(() => this.setupOnce(setup, () => {}, look.signal, true)); tail = work.catch(() => {});
-    try { await work; } finally { looking = undefined; this.abort.signal.removeEventListener('abort', stop); }
+    try { await work; } finally { looking = undefined; clearInterval(watch); this.abort.signal.removeEventListener('abort', stop); }
   }
   private async setupOnce(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void, signal: AbortSignal, quiet = false): Promise<void> {
     this.check(); const a = new Attempt(this.device, signal, progress, quiet); this.attempt = a;

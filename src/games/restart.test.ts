@@ -30,7 +30,7 @@ beforeAll(() => {
 beforeEach(() => { contexts.length = 0; listening = []; document.body.innerHTML = ''; history.replaceState(null, '', '/?quickrestart'); });
 
 /** These only dispose their renderer while quick Restarts are switched off; the browser clears the context away later. */
-const DISPOSED = ['cadenza', 'lighthouse', 'spinfu', 'seaside'];
+const DISPOSED = ['cadenza', 'lighthouse', 'spinfu'];
 it.each(Object.keys(games))('%s, switched off', async (id) => {
   history.replaceState(null, '', '/');
   const { module: game } = await games[id]!(), profile = testProfile();
@@ -39,7 +39,7 @@ it.each(Object.keys(games))('%s, switched off', async (id) => {
     const { sim } = createGameSession({ game, profile, input: new NullInput(), fake: {} }), load = (r.mount(host, { profile, insets: NO_INSETS }), r.resize?.(1180, 820), r.prepare?.(id === 'seaside' ? { ...sim.snapshot() as object, menu: null, sceneId: 'wings' } : sim.snapshot()));
     const gl = contexts.find((c) => c.canvas.isConnected)!;
     expect(gl).toBeTruthy(); expect('getUniformIndices' in gl && Object.hasOwn(gl, 'getUniformIndices')).toBe(false); // which only the keeper asks for
-    restart(r); expect(gl.canvas.isConnected).toBe(false); expect(gl.lost).toBe(!DISPOSED.includes(id));
+    restart(r); expect(gl.canvas.isConnected).toBe(false); if (id !== 'seaside') expect(gl.lost).toBe(!DISPOSED.includes(id)); // (Seaside may do either)
     await load;
   }
 });

@@ -1,7 +1,11 @@
 import type { RangeSource } from '../online/rolling';
 import { progTime, type MixItem, type MixPlan, type PlanEntry } from '../mix/plan';
+import type { SongAnalysis } from '../types';
 import { cutSong, sameSound, type SongCut } from './cut';
 
+/** From here on a song plays in pieces: decoded whole, half an hour takes a page about 2.8 GB at the start of a ride. A shorter one plays as ever. */
+const LONG_S = 1800;
+export const playsInPieces = (a: SongAnalysis): boolean => !!a.cut && a.durationS >= LONG_S;
 /** A piece of a long song; its last one takes the rest. */
 const PIECE_S = 60;
 /** So far ahead a long song is decoded and handed to the audio clock: the page may be asleep that long. A song that starts, as ever. */
@@ -23,7 +27,7 @@ export class SongPieces implements RangeSource {
   private gen = 0;
   constructor(private plan: MixPlan, items: readonly MixItem[], private ctx: Pick<BaseAudioContext, 'decodeAudioData' | 'sampleRate'>, private file: (id: string) => Promise<ArrayBuffer>) {
     this.pieces = plan.entries.flatMap((e) => {
-      const { durationS, cut: long = false } = items[e.index].analysis, n = long ? Math.max(1, Math.floor(durationS / PIECE_S)) : 1;
+      const { analysis } = items[e.index], { durationS } = analysis, long = playsInPieces(analysis), n = long ? Math.max(1, Math.floor(durationS / PIECE_S)) : 1;
       return Array.from({ length: n }, (_, i) => ({ startS: i * PIECE_S, endS: i < n - 1 ? (i + 1) * PIECE_S : durationS }))
         .map((s) => ({ ...s, e, long, fromP: Math.max(e.startP, progTime(e.segs, s.startS)), toP: Math.min(e.endP, progTime(e.segs, s.endS)) })).filter((s) => s.fromP < s.toP);
     }).sort((a, b) => a.fromP - b.fromP);

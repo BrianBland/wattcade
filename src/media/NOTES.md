@@ -33,7 +33,7 @@ CONTRACT-REQUEST: (#64) add optional `MediaCoverage {t0,t1,rhythm,structure}` an
   follows tempo, turntable-style), gain/EQ automation and echo. Program clock = AudioContext clock. Not <audio>: Safari is choppy at
   rate ≠ 1 through Web Audio (WebKit 240405). `preload()` decodes the first song during the countdown.
   `positionS()` subtracts output latency + `wattcade.media.latencyMs`. Call `unlock()` from a gesture (iOS).
-- `player/songPieces.ts` `SongPieces`: a queue with a long song that was analysed in parts (`SongAnalysis.cut`) plays through the engine's ranges: that song in
+- `player/songPieces.ts` `SongPieces`: a queue with a song of half an hour or more that was analysed in parts (`SongAnalysis.cut`) plays through the engine's ranges: that song in
   pieces of a minute, three minutes ahead on the audio clock, its file held in memory; the other songs whole, 40 s ahead. A piece that fails three times
   brings back the whole decode. Any other queue never makes one.
 

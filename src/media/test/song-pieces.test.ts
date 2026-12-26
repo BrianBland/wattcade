@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeAudioContext } from '../../audio/fakeAudio';
 import { planMix, songTime, type MixItem } from '../mix/plan';
 import { MixEngine } from '../player/engine';
-import { SongPieces } from '../player/songPieces';
+import { playsInPieces, SongPieces } from '../player/songPieces';
 import { ANALYSIS_VERSION, type QueueMode, type SongAnalysis } from '../types';
 
 const HZ = 1000, RATE = 44100, SONG = 10_000_000; // sound at a thousand samples a second; every sample says which song it is of, and where
@@ -22,10 +22,10 @@ function analysis(durationS: number, bpm: number, cut: boolean): SongAnalysis {
     sections: [{ t0: 0, t1: 64 * beat, kind: 'intro', energy: 0.3 }, { t0: 64 * beat, t1: durationS - 64 * beat, kind: 'verse', energy: 0.6 }, { t0: durationS - 64 * beat, t1: durationS, kind: 'outro', energy: 0.3 }], ...(cut ? { cut: true as const } : {}) };
 }
 
-const LONG = 1000.7, SONGS = [{ s: 200, bpm: 120 }, { s: LONG, bpm: 126 }, { s: 180, bpm: 122 }];
+const LONG = 1800.7, SONGS = [{ s: 200, bpm: 120 }, { s: LONG, bpm: 126 }, { s: 180, bpm: 122 }];
 let ctx: ReturnType<typeof fakeAudioContext>, engine: MixEngine, decoded: Buf[], sources: Source[], reads: string[], spoil: (b: Buf) => Buf;
 beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { engine.dispose(); vi.useRealTimers(); });
+afterEach(() => { engine?.dispose(); vi.useRealTimers(); });
 
 function setup(mode: QueueMode = 'continuous', songs = SONGS) {
   const files = songs.map((x, i) => wav(i, x.s)), items: MixItem[] = songs.map((x, i) => ({ id: `${i}`, title: '', artist: '', analysis: analysis(x.s, x.bpm, x.s > 900) }));
@@ -56,6 +56,11 @@ function complete(plan: ReturnType<typeof planMix>, a: number, b: number, p0: nu
     const now = all.filter((s) => s.song === e.index && s.when <= t && t < s.until); if (now.length !== 1) throw new Error(`song ${e.index} sounds ${now.length} times at ${p.toFixed(2)} s`);
   }
 }
+
+it('is only for songs of half an hour or more that were analysed in parts', () => {
+  const plays = (s: number, cut: boolean) => playsInPieces(analysis(s, 120, cut));
+  expect([plays(1800, true), plays(1799, true), plays(3600, false)]).toEqual([true, false, false]);
+});
 
 describe('a queue with a long song', () => {
   it.each(['continuous', 'crossfade', 'automix'] as const)('sounds in full, %s', async (mode) => {

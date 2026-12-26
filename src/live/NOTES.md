@@ -19,15 +19,12 @@ feed is an empty 304 and isn't parsed again; one full download if that fails) an
 its URL (absolute base, so chunks/assets/workers resolve there; module workers get a same-origin blob shim).
 Each game has three layers pinned per profile in localStorage (`store.ts`): sim, render, tuning (null = built-in).
 - tuning: `TuningRegistry.applyDefaults` moves untouched tunables at once; rider overrides stay.
-- art: same sim, the version's renderer; only when `snapshotFormat` matches the running sim. `shell/game/liveSwap.ts` builds
-  it in a hidden layer while the running one keeps drawing, and GameHost trades the two between two frames. A version that
-  breaks or isn't ready in 3 min is dropped, and the rider keeps the picture they have.
-  Both are in memory for that long, so only the games in `ROOM_FOR_TWO` get this. Each was checked for: nothing sent to the
-  ride and no sound started while hidden (but for Spin-Fu, whose `prepare` replays the last ones, as it always did);
-  `unmount()` leaves the other copy alone; and at most about 200 MB more at the peak than unmounting first,
-  gone 30 s later (Chromium and WebKit; Spin-Fu's old picture can stay until the next garbage collection). Check the same
-  before adding one. The others unmount first and show nothing until the new one can
-  draw: Dynamo (over 1 GB more, and its `mount` holds the ride), Seaside (not checked yet), and any renderer that follows a sim swap.
+- art: GameHost unmounts the renderer and mounts the version's, same sim; only when `snapshotFormat` matches the running sim.
+  Never two renderers at once: a second one adds up to 200 MB at the peak, and an iPad doesn't tell how
+  much it has left. Meanwhile a flat copy of the last picture stays up (`shell/game/heldPicture.ts`), and
+  the old game's canvases are emptied before the next one is built, which makes up for that copy. A version that breaks,
+  or isn't ready in 5 min, makes way for the built-in one. After a logic hand-over that changes `snapshotFormat` nothing is
+  held: the old renderer can't draw the new snapshots.
 - logic: pinned; a game with `GameSim.checkpoint()` hands over mid-ride when it returns state (Dynamo: in the Garage,
   between runs): the save is backed up, `session.swapSim(mod, state)` starts the new sim with `{resume: state}`, and the
   renderer follows if its pin or `snapshotFormat` needs it. Games without checkpoints take it on the next start.

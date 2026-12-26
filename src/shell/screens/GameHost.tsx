@@ -27,12 +27,15 @@ import { keepScreenAwake } from '../wakeLock';
 import { live, resolveLiveRun } from '../../live/client';
 import { LiveHost } from '../../live/host';
 import { LiveStore } from '../../live/store';
-import { buildBehind, roomForTwo } from '../game/liveSwap';
+import { emptyCanvases, holdPicture } from '../game/heldPicture';
 import { LiveChip, LiveVersions } from '../../live/ui';
 import type { TuneDefault } from '../../live/types';
 
 /** Ride milestone toast every this many pedalling seconds. */
 const MILESTONE_S = 600;
+/** A live update's renderer that isn't ready after this long is given up for the built-in one, which gets all the time it needs.
+ *  Far more than any needs: Dynamo's takes half a minute on a desktop. */
+const BUILD_LIMIT_MS = 300_000;
 
 type Phase = 'intro' | 'menu' | 'play' | 'ending';
 const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
@@ -161,7 +164,12 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       const m = Math.floor(pv.activeS / MILESTONE_S);
       if (m > seen.milestone) { seen.milestone = m; toast(`⏱ ${(m * MILESTONE_S) / 60} min ridden · ${Math.round(pv.kj)} kJ`); play('milestone'); }
     };
-    let behind: AbortController | null = null; // a live update's new picture, being built out of sight
+    let letGo = () => {}; // takes away the picture held up while a live update's renderer is built
+    let building: GameRenderer | null = null; // that renderer, until it can draw
+    const stopBuilding = () => {
+      const b = building, done = warmHost?.querySelectorAll('canvas') ?? []; building = null; if (!b) return;
+      try { b.unmount(); } catch { /* best effort */ } emptyCanvases(done);
+    };
     (async () => {
       try {
         // Live updates (src/live): start from this game's pinned versions; back up the save when the logic changes
@@ -229,35 +237,31 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         // mid-ride swaps for live updates: tunables move at once; a renderer is swapped while the sim keeps running
         const dropRenderer = () => { const old = renderer; renderer = null; rendererRef.current = null; try { old?.unmount(); } catch { /* best effort */ } };
         const swapRenderer = async (mod: GameModule, dropNow = false) => {
-          behind?.abort(); behind = null; // the newest change wins
-          if (renderer && !dropNow && roomForTwo(game.id)) { // the old picture keeps drawing the ride until the new one can
-            const stop = behind = new AbortController();
-            const next = await mod.loadRenderer();
-            const built = await buildBehind(next, { ...mountCtx, insets: readInsets() }, () => session.sim.snapshot(), stop.signal);
-            if (!built) return;
-            if (disposed || phaseRef.current === 'ending') { built.drop(); return; } // the old one is playing the ride's ending
-            dropRenderer(); warmHost?.remove(); warmHost = built.show(el);
-            next.resize?.(el.clientWidth, el.clientHeight); next.setInsets?.(readInsets()); // the size may have changed while it loaded
-            renderer = next; rendererRef.current = next;
-            return;
-          }
           if (dropNow) dropRenderer(); // the sim's snapshots just changed shape: stop drawing them with the old renderer
           const next = await mod.loadRenderer();
           if (disposed) { next.unmount(); return; }
-          dropRenderer();
-          warmHost?.remove(); warmHost = null;
-          next.mount(mount.current!, { ...mountCtx, insets: readInsets() });
-          next.setInsets?.(readInsets());
-          try { await next.ready?.(); } catch (e) { next.unmount(); throw e; } // its art didn't load: leave the mount clear for the built-in one
-          if (next.prepare) { try { await next.prepare(session.sim.snapshot()); } catch { /* best effort */ } }
-          if (disposed) { next.unmount(); return; }
+          const old = renderer, done = el.querySelectorAll('canvas');
+          if (old) letGo = holdPicture(el, () => old.render(session.sim.snapshot(), session.ctx.bike(), input.state()));
+          dropRenderer(); stopBuilding(); // one renderer at a time: a second one doesn't fit in memory on every iPad
+          if (old) emptyCanvases(done);
+          warmHost?.remove(); warmHost = document.createElement('div'); warmHost.style.cssText = 'position:absolute;inset:0;overflow:hidden'; el.appendChild(warmHost);
+          building = next;
+          let limit: ReturnType<typeof setTimeout> | undefined;
+          try {
+            next.mount(warmHost, { ...mountCtx, insets: readInsets() });
+            next.setInsets?.(readInsets());
+            const get = async () => { await next.ready?.(); if (next.prepare && building === next) { try { await next.prepare(session.sim.snapshot()); } catch { /* best effort */ } } };
+            await Promise.race([get(), new Promise((_, no) => { if (mod !== game) limit = setTimeout(() => no(new Error('it took too long to load')), BUILD_LIMIT_MS); })]);
+          } catch (e) { if (building !== next) return; stopBuilding(); warmHost.remove(); throw e; } finally { clearTimeout(limit); }
+          if (building !== next) return; // the rider left, or a newer change came: it is unmounted already
+          building = null;
           next.resize?.(el.clientWidth, el.clientHeight); next.setInsets?.(readInsets()); // the size may have changed while it loaded
-          renderer = next; rendererRef.current = next;
+          renderer = next; rendererRef.current = next; letGo();
         };
         // a logic change waiting for the sim's next checkpoint (GameSim.checkpoint); the loop hands over
         let queuedSim: { mod: GameModule; sha: string | null } | null = null;
         const host = live.isEnabled() ? new LiveHost(game, profile.id, liveRun?.layers ?? null, {
-          swapRenderer: (mod, dropNow) => swapRenderer(mod, dropNow).catch(async (e) => { if (!renderer && !disposed) await swapRenderer(game); throw e; }),
+          swapRenderer: (mod, dropNow) => swapRenderer(mod, dropNow).catch(async (e) => { if (!renderer && !disposed) await swapRenderer(game).catch(() => letGo()); throw e; }), // it broke: back to the built-in one
           applyTuning: (d) => { still.wake(); session.tuning?.applyDefaults(game.id, d ?? builtInTuning); },
           queueSim: (q) => { if (q && typeof session.sim.checkpoint !== 'function') return false; queuedSim = q; return true; },
         }) : null;
@@ -344,7 +348,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachStill(); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
       renderer?.unmount(); rendererRef.current = null; releaseWake(); setLiveHost(null);
       music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(); music.current = null; duckAmbient('music', false);
-      behind?.abort();
+      stopBuilding(); letGo();
     };
   }, [game]);
 

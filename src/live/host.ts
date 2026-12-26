@@ -7,7 +7,7 @@ import { LiveStore } from './store';
 import type { LiveVersion, TuneDefault } from './types';
 
 interface LiveOps {
-  /** Draw the running sim with `mod`'s renderer instead of the current one (dropNow: stop drawing at once). */
+  /** Unmount the current renderer and draw the running sim with `mod`'s renderer instead (dropNow: stop drawing at once). */
   swapRenderer(mod: GameModule, dropNow?: boolean): Promise<void>;
   /** Hand the sim over to `q.mod`'s at the running sim's next checkpoint (null cancels). False: the sim has no checkpoints. */
   queueSim(q: { mod: GameModule; sha: string | null } | null): boolean;

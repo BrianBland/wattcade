@@ -27,7 +27,7 @@ import { BiomeAtmosphere } from './atmosphere';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly, SHADOW_ONLY } from './shadow';
 import { fitShadow, glowComposer, syncGpu } from './post';
-import { mergeStatic, mergeStaticKind } from './merge';
+import { mergeLevels, mergeStatic, mergeStaticKind, releaseLevels, type Shapes } from './merge';
 import { Crowd, type Member } from './crowd';
 import { START, Track, speciesOf } from './track';
 import { Outpost, type Head } from './outpost';
@@ -101,6 +101,8 @@ export class World3D {
   private corpses: Member[] = [];
   private towers = new Map<number, TowerEntry>();
   private spareTowers = new Map<string, TowerEntry>();
+  /** what the towers standing here are drawn from: one set of buffers for each kind */
+  private shapes: Shapes = new Map();
   private outpost: Outpost | null = null;
   private lob: Lobber; private trace = new RailTrace(); private scorches: Scorches;
   private bolts: Array<{ b: Bolt; until: number; pts: THREE.Vector3[]; reT: number }> = [];
@@ -498,7 +500,7 @@ export class World3D {
     // merge its still parts: run it through every level and its firing cycle so anything that moves stays apart
     const R = rng(5), aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6), V(-1.6, 0.1, -0.4)].map((p) => p.add(at)), cam = this.camera;
     // (the first of each kind exercises; later ones replay what it showed: building mid-ride must not stall the ride)
-    mergeStaticKind(`tower:${kind}`, t.root, (check) => {
+    mergeLevels(`tower:${kind}`, t.root, t.lv, (check) => {
       for (let l = 1; l <= 5; l++) {
         t.setLevel(l); check();
         for (let i = 0; i < 240; i++) {
@@ -510,7 +512,7 @@ export class World3D {
           if (i % 8 === 0) check();
         }
       }
-    }, undefined, true);
+    }, this.shapes);
     t.root.traverse((o) => { if ((o as THREE.PointLight).isPointLight) o.visible = false; }); // a field of tower lights would cost every lit pixel
     t.root.matrixAutoUpdate = true;
     t.setLevel(1);
@@ -753,5 +755,6 @@ function segDist(x: number, y: number, l: { x0: number; y0: number; x1: number; 
   return Math.hypot(x - l.x0 - ex * u, y - l.y0 - ey * u);
 }
 function disposeTree(o: THREE.Object3D) {
+  releaseLevels(o); // (joined parts leave it first: other towers may draw from the same buffers)
   o.traverse((c) => { const m = c as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
 }

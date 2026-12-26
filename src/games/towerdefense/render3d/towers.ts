@@ -92,7 +92,7 @@ export class Flamethrower {
   private pilot: THREE.Group; private pilotCore: THREE.Mesh; private pilotTip: THREE.Mesh; private pilotLight = new THREE.PointLight(0x4a8aff, 0.15, 0.2, 2);
   private needles: THREE.Object3D[] = []; private heat = 0; private muzzleLocal = V(0, 0, 0);
   private fan = new FlameFan(Math.tan(0.55)) /* the sim's cone half-angle (TOWERS.flamer.cone) */; private fanLen = 0; private fanW = 1; private groundGlow = new THREE.PointLight(0xff6a1a, 0, 2.2, 1.6);
-  private lv = new Levels(); private bill = new THREE.Group(); private slots5!: THREE.MeshBasicMaterial; private jawU = new THREE.Group(); private jawL = new THREE.Group(); private palate!: THREE.MeshBasicMaterial; private eyes!: THREE.MeshBasicMaterial; private open = 0; private static JAW = 0.27; private static HEAD_UP = 0.07; private static HEAD_S = 1.35; private inlay!: THREE.MeshBasicMaterial; private static BY = 0.07; private static Z0 = 0.12;
+  readonly lv = new Levels(); private bill = new THREE.Group(); private slots5!: THREE.MeshBasicMaterial; private jawU = new THREE.Group(); private jawL = new THREE.Group(); private palate!: THREE.MeshBasicMaterial; private eyes!: THREE.MeshBasicMaterial; private open = 0; private static JAW = 0.27; private static HEAD_UP = 0.07; private static HEAD_S = 1.35; private inlay!: THREE.MeshBasicMaterial; private static BY = 0.07; private static Z0 = 0.12;
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
     plinth(r, hdr(2.4, 0.5, 0.08));
@@ -391,7 +391,7 @@ export class PrismLens {
   private heart: THREE.MeshBasicMaterial; private heartMesh: THREE.Mesh; private aura: THREE.ShaderMaterial; private auraMesh: THREE.Mesh; private halo: THREE.Sprite;
   private runes: THREE.Mesh; private runeMat: THREE.MeshBasicMaterial; private slots: THREE.MeshBasicMaterial; private cells: THREE.MeshBasicMaterial;
   private glints: Array<{ s: THREE.Sprite; p: number; f: number }> = []; private motes: Array<{ s: THREE.Sprite; a: number; r: number; y: number; v: number }> = [];
-  private crystal = new THREE.Group(); private beam = new PrismBeam(); private glow = 0; private lv = new Levels(); private inlay!: THREE.MeshBasicMaterial;
+  private crystal = new THREE.Group(); private beam = new PrismBeam(); private glow = 0; readonly lv = new Levels(); private inlay!: THREE.MeshBasicMaterial;
   private glass: THREE.MeshPhysicalMaterial; private cube: THREE.CubeCamera; private lotus = new THREE.Group(); private rays: Array<{ core: THREE.Mesh; haze: THREE.Mesh }> = []; private rayCore: THREE.MeshBasicMaterial; private rayHaze: THREE.MeshBasicMaterial;
   private focus = new THREE.Group(); private focusCore: THREE.Mesh; private focusGlow: THREE.Sprite; private focusStar: THREE.Sprite; private petalGlass!: THREE.MeshPhysicalMaterial; private gimbal = new THREE.Group(); private inner!: THREE.ShaderMaterial; private crown: THREE.Mesh; private crownMat: THREE.MeshBasicMaterial;
   static FOCUS = 0.6; private shot: { t: number; target: () => THREE.Vector3; hit: () => void; fired: boolean } | null = null;
@@ -625,7 +625,7 @@ const BARREL = metal(0x3d3b36, 49, 0.45, 0.8);
 export class Mortar {
   readonly root = new THREE.Group(); readonly light = new THREE.PointLight(0xffb040, 0, 3, 1.6);
   private head = new THREE.Group(); private pivot = new THREE.Group(); private ember: THREE.MeshBasicMaterial; private lamp: THREE.MeshBasicMaterial; private caps!: THREE.MeshBasicMaterial;
-  private lv = new Levels(); private single: THREE.Group; private revolver = new THREE.Group(); private kicks = [0, 0]; private kickVs = [0, 0]; private turn = 0; private ram!: THREE.Object3D; private feed!: THREE.Group; private feedT = 9;
+  readonly lv = new Levels(); private single: THREE.Group; private revolver = new THREE.Group(); private kicks = [0, 0]; private kickVs = [0, 0]; private turn = 0; private ram!: THREE.Object3D; private feed!: THREE.Group; private feedT = 9;
   private inlay!: THREE.MeshBasicMaterial; private beacons!: THREE.MeshBasicMaterial;
   private rackShells: THREE.Group[] = [];
   private arm: THREE.Mesh[] = []; private pistons: THREE.Mesh[] = []; private elbow!: THREE.Mesh; private claw!: THREE.Group; private carried!: THREE.Group;

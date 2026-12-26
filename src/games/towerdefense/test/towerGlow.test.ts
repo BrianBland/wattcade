@@ -14,7 +14,7 @@ const { PrismLens } = await import('../render3d/towers');
 
 useLevel(Object.values(BAKED_LEVELS)[0]);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1.4, 0.1, 100); camera.position.set(3, 9, 12); camera.lookAt(0, 0, 0);
-const glows = new Glows(scene), none = { add() {}, delete() {} }, world = { scene, camera, glows, lights: none };
+const glows = new Glows(scene), none = { add() {}, delete() {} }, world = { scene, camera, glows, lights: none, shapes: new Map() };
 const { makeTower } = World3D.prototype as unknown as { makeTower(kind: string, pad: number): { t: InstanceType<typeof TeslaTower | typeof PrismLens>; glows: THREE.Sprite[] } };
 const field = [makeTower.call(world, 'tesla', 0), makeTower.call(world, 'lens', 1), makeTower.call(world, 'tesla', 2), makeTower.call(world, 'lens', 3)];
 const frame = (t: number) => {
@@ -49,6 +49,12 @@ describe('glow sprites', () => {
       }
       expect(want.length).toBeGreaterThan(80); expect(got.sort()).toEqual(want.sort());
     }
+  });
+  it('a sprite of another kind is left to three', () => {
+    const map = field[0].glows[0].material.map, make = (o: Partial<THREE.SpriteMaterialParameters>) => new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, ...o }));
+    const root = new THREE.Group(), like = make({}), off = make({}); off.center.set(0.5, 0);
+    root.add(like, off, make({ depthTest: false }), make({ alphaMap: map }), make({ alphaTest: 0.1 }), make({ sizeAttenuation: false }), make({ blending: THREE.NormalBlending }), make({ toneMapped: false }));
+    expect(glows.adopt(root)).toEqual([like]); expect(root.children.filter((o) => o.layers.test(camera.layers))).toHaveLength(7);
   });
   it('the rays of a Prism at rest, which light nothing, are not drawn', () => {
     const e = makeTower.call(world, 'lens', 5), t = e.t as InstanceType<typeof PrismLens>; t.setLevel(5);

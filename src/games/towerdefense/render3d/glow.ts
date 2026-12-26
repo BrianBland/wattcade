@@ -23,6 +23,8 @@ const FRAG = /* glsl */`
     #include <colorspace_fragment>
   }`;
 
+/** a sprite the shader above draws just as three would; any other kind is left to three */
+const plain = ({ material: m, center: c }: THREE.Sprite) => !!m.map && m.blending === THREE.AdditiveBlending && m.depthTest && !m.depthWrite && m.toneMapped && m.sizeAttenuation && !m.alphaMap && !m.alphaTest && c.x === 0.5 && c.y === 0.5;
 /** the sprites of one texture and draw order */
 class Pool {
   readonly mesh: THREE.Mesh; n = 0; private geo = new THREE.InstancedBufferGeometry(); private buf!: THREE.InstancedInterleavedBuffer; data!: Float32Array;
@@ -60,10 +62,10 @@ export class Glows {
     if (!p) { this.pools.set(key, (p = new Pool(map, s.renderOrder))); this.scene.add(p.mesh); }
     return p;
   }
-  /** take over drawing the additive sprites under `root`; returns them, for `sync` */
+  /** take over drawing the plain additive sprites under `root`; returns them, for `sync` */
   adopt(root: THREE.Object3D): THREE.Sprite[] {
     const mine: THREE.Sprite[] = [];
-    root.traverse((o) => { const s = o as THREE.Sprite; if (s.isSprite && s.material.map && s.material.blending === THREE.AdditiveBlending) { s.layers.set(UNSEEN); this.pool(s); mine.push(s); } });
+    root.traverse((o) => { const s = o as THREE.Sprite; if (s.isSprite && plain(s)) { s.layers.set(UNSEEN); this.pool(s); mine.push(s); } });
     return mine;
   }
   /** what is lit now, as the camera sees it: after the scene's world matrices, before rendering */

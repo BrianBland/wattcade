@@ -16,6 +16,7 @@ import { HUD_LAYOUT_EVENT, readHudInsets } from '../hud/insets';
 import type { LobbyEntrance } from '../../games/warmup/render/entrance';
 import { holdX, spawnAheadM, type StageEntrance } from './entrance';
 import { keepScreenAwake } from '../wakeLock';
+import { useScreenEffect } from '../screenEffect';
 
 /** Stop pedalling this long after a creditable ride and it is saved on its own (a fresh ride starts). */
 const AUTO_SAVE_IDLE_S = 180;
@@ -87,7 +88,7 @@ export function WarmupStage({ profile, profiles, hud, restartKey, driveInVisible
   useEffect(() => { renderer.current?.setInsets?.(readInsets()); }, [hud]);
 
   // frame loop, input, screen kept awake
-  useEffect(() => {
+  useScreenEffect(() => {
     setExternalMenuDriver(true);
     const detachKeys = input.attachKeyboard(window);
     const detachPad = input.attachGamepad();

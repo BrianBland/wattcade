@@ -59,9 +59,9 @@ it('does nothing more than before when all goes well: two writes, no pause', asy
 
 it('keeps a ride that can not be saved, unpaid, and saves it with the next one, oldest first', async () => {
   const p = await s.createProfile('T'), rides = [ride(p), ride(p, 'dungeon'), ride(p)];
-  trouble = ALWAYS('full'); const t0 = performance.now();
+  trouble = ALWAYS('full'); const wait = vi.spyOn(globalThis, 'setTimeout');
   await expect(s.creditRide(rides[0]!, p)).rejects.toBeInstanceOf(RideWaits);
-  expect(performance.now() - t0).toBeLessThan(3000); // nobody waits long for the message
+  const waitedMs = wait.mock.calls.reduce((sum, [, ms]) => sum + (ms ?? 0), 0); expect(waitedMs).toBeGreaterThan(1000); expect(waitedMs).toBeLessThan(3000); // nobody waits long for the message
   await expect(s.creditRide(rides[1]!, p)).rejects.toBeInstanceOf(RideWaits);
   expect(late).toEqual([]); expect(waiting.map((w) => w.record)).toEqual(rides.slice(0, 2));
   trouble = []; expect(await saved(p)).toMatchObject({ rides: [], xp: 0 });

@@ -18,6 +18,7 @@ import { CAVERN_WORLD, type CavernShot } from './cavernShots';
 import { FlightSet } from './flight';
 import { FLIGHT_WORLD, type FlightShot } from './flightShots';
 import { EndingSet } from './ending';
+import { readyAhead } from './drawAhead';
 import { ENDING_WORLD, type EndingShot } from './endingShots';
 import { BELLY_LAYERS, GATE_LAYERS, PARTS, type DrillLayer, type DrillView } from '../sim/belly';
 import { STORY } from '../sim/story';
@@ -62,6 +63,8 @@ export class SeasideRenderer implements GameRenderer {
   private cavern: CavernSet | null = null;
   private flight: FlightSet | null = null;
   private endSet: EndingSet | null = null;
+  /** The next scene's set before it's needed (null once it could not be built ahead). */
+  private next: MorningSet | EndingSet | null | undefined;
   /** Seconds since the beach's first fish went on the fire (null before). */
   private cooked: number | null = null;
   private profile: Readonly<Profile> | null = null;
@@ -125,8 +128,9 @@ export class SeasideRenderer implements GameRenderer {
   /** The Morning set on the coast world. */
   private ensureWorld(defer = false): MorningSet {
     if (!this.morning) {
+      const ready = this.takeNext(MorningSet);
       this.dropSets();
-      this.morning = new MorningSet(this.ensureView('coast', defer), defer);
+      this.morning = ready ?? new MorningSet(this.ensureView('coast', defer), true);
       loadTitleFont(); // the opening title shares the end title's face
     }
     if (!defer) finish(this.morning.work);
@@ -185,11 +189,27 @@ export class SeasideRenderer implements GameRenderer {
   /** The ending (the cliff, the angel) over the coast world. */
   private ensureEnding(): EndingSet {
     if (!this.endSet) {
+      const ready = this.takeNext(EndingSet);
       this.dropSets();
-      this.endSet = new EndingSet(this.ensureView('coast'));
+      this.endSet = ready ?? new EndingSet(this.ensureView('coast'), true);
+      finish(this.endSet.work);
       loadTitleFont();
     }
     return this.endSet;
+  }
+
+  /** Get the next scene's set ready while this one is ridden, a little a frame, so the change doesn't freeze. */
+  private readyNext(Kind: typeof MorningSet | typeof EndingSet, name: string): void {
+    if (this.next !== null) this.next = readyAhead(this.next ?? new Kind(this.view!, true), name);
+  }
+
+  /** The set made ahead, if it is a `Kind` (whoever asks now holds it). */
+  private takeNext<T>(Kind: new (view: WorldView, defer?: boolean) => T): T | null {
+    const n = this.next;
+    if (!n || !(n instanceof Kind)) return null;
+    n.send.return(); // whatever wasn't sent goes as it is drawn
+    this.next = undefined;
+    return n;
   }
 
   /** Release whichever set is up (each holds GPU resources on the shared view). */
@@ -197,6 +217,7 @@ export class SeasideRenderer implements GameRenderer {
     this.morning?.dispose(); this.morning = null; this.belly?.dispose(); this.belly = null;
     this.island?.dispose(); this.island = null; this.cavern?.dispose(); this.cavern = null;
     this.flight?.dispose(); this.flight = null; this.endSet?.dispose(); this.endSet = null;
+    this.next?.dispose(); this.next = undefined;
   }
 
   private tickClock(s: SeasideSnapshot): number {
@@ -219,6 +240,7 @@ export class SeasideRenderer implements GameRenderer {
     }
     if (!s.menu && FLIGHT_WORLD.has(s.sceneId)) {
       const shot = this.ensureFlight().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
+      if (s.sceneId === 'wings') this.readyNext(MorningSet, 'the sunset');
       if (shot) { this.drawFlightHud(g, s, shot); return; }
     }
     if (!s.menu && CAVERN_WORLD.has(s.sceneId)) {
@@ -236,6 +258,7 @@ export class SeasideRenderer implements GameRenderer {
     }
     if (this.onMorning(s)) {
       const shot = this.ensureWorld().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
+      if (s.sceneId === 'sunset') this.readyNext(EndingSet, 'the ending');
       if (shot) { this.drawWorldHud(g, s, shot); return; }
     }
     this.worldCanvas!.style.display = 'none';

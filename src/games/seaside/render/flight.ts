@@ -140,6 +140,8 @@ export class FlightSet {
     this.plasma.visible = fire > 0.02;
     this.plasma.scale.set((1 + 0.15 * wob(t * 3, 4)) * fire, (1 + 0.3 * Math.abs(wob(t * 5, 5))) * fire, Math.max(0.01, fire));
     this.wingLight.intensity = 4 * fire;
+    // off for good before the coast shows: the number of lights is part of the land's shaders, and it stays the same from here to the sunset
+    this.wingLight.visible = fire > 0 || !fx.terrain;
     // the cloud deck: puffs rushing at you
     const cl = re?.cloud ?? 0;
     let q = 0;

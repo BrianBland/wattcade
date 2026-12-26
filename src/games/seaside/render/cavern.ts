@@ -17,6 +17,7 @@ import { GATE_SCENES, GateSet } from './gate';
 import { CAVERN_SKY } from '../world/cavern';
 import { FishingRig } from './fishingRig';
 import { castTarget } from './fishingPose';
+import { readyAhead } from './drawAhead';
 import { cavernShot, type CavernShot } from './cavernShots';
 import { lerpV, type V3 } from './rideCam';
 import type { WorldView } from './worldView';
@@ -29,8 +30,6 @@ const PAL = definePalette({
 const P = PAL.idx;
 const NONE = { cast: false, receive: false };
 const N_LIGHTS = 5, N_EELS = 10;
-/** Work per frame on the gate while you stand at the fan (ms). */
-const SLICE_MS = 2;
 interface Pose { eye: V3; target: V3 }
 
 /** A magma eel (head at +x, ~4.6 m before scaling): dark cooled bands over a molten body, a white-hot belly seam. */
@@ -162,14 +161,7 @@ export class CavernSet {
 
   /** A little of the gate each frame at the fan, so riding on to it has nothing left to build. */
   private gateAhead(): void {
-    if (this.nextGate === null) return;
-    const g = (this.nextGate ??= new GateSet(this.view, true)), until = performance.now() + SLICE_MS;
-    try {
-      do if (g.work.next().done) { g.send.next(); return; } while (performance.now() < until);
-    } catch (e) {
-      console.warn('Seaside: the gate could not be built ahead', e);
-      g.dispose(); this.nextGate = null; // `openGate` starts over
-    }
+    if (this.nextGate !== null) this.nextGate = readyAhead(this.nextGate ?? new GateSet(this.view, true), 'the gate');
   }
 
   /** The gate, whole: what `gateAhead` made of it, and the rest at once. */

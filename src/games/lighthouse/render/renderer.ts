@@ -23,6 +23,8 @@ import { IslandMusic } from './music';
 import { IslandAmbience } from './ambience';
 import { addToAlbum, loadAlbum, popSchedule, postcardLines, snapshot } from './postcard';
 import { createLighthouse, createScenery, createTerrainWork, REEFS, type Lighthouse, type Terrain } from './world';
+import { endRenderer } from '../../kit/dispose';
+import { openRenderer, pace } from '../../kit/keptContext';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
@@ -79,7 +81,7 @@ export class LighthouseRenderer implements GameRenderer {
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets }) {
     this.insetB = ctx.insets?.bottom ?? 0;
     this.color = ctx.profile.color; this.send = ctx.send;
-    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const r = openRenderer('lighthouse', { antialias: true, powerPreference: 'high-performance' }, (o) => new THREE.WebGLRenderer(o));
     r.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     r.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
@@ -491,10 +493,10 @@ export class LighthouseRenderer implements GameRenderer {
   /** Build the island and warm its shaders a little per frame, so the page keeps moving while it loads. */
   async prepare(snapshot?: unknown) {
     const cancelled = () => !this.renderer?.domElement.isConnected;
-    if (!this.renderer || !(await sliced(this.world, { cancelled }))) return;
+    if (!this.renderer || !(await sliced(this.world, { ...pace(this.renderer), cancelled }))) return;
     const s = snapshot as Snap | undefined;
     if (s?.buildings && s.grow) this.syncTown(s); // the town as the first frame will show it, so it warms too
-    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled });
+    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { ...pace(this.renderer), cancelled });
   }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
@@ -623,8 +625,7 @@ export class LighthouseRenderer implements GameRenderer {
     this.hud?.unmount();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
     disposeShared();
-    this.renderer?.dispose();
-    this.renderer?.domElement.remove();
+    endRenderer(this.renderer);
     this.ships.clear();
   }
 }

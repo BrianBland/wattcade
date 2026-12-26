@@ -2,6 +2,7 @@
 // a draw of the whole scene per material, though 9 in 10 of those built no shader. One object of each kind gets a draw of
 // its own, since that may build shaders. The rest only have shapes and textures to send, so they share draws.
 import type * as THREE from 'three';
+import { pace } from '../../kit/keptContext';
 import { nextFrame } from '../../kit/sliced';
 import { warmGroups } from '../../kit/warmScene';
 
@@ -49,26 +50,29 @@ const MOST = 16, EXTRA_MS = 16;
 /** Frames to wait, all told, for a graphics context the browser took away before loading goes on without it. */
 const LOST_FRAMES = 150;
 
-/** Draw every material of `scene` (shown or hidden) at least once, one draw a frame. Resolves when done or cancelled. */
+/** Draw every material of `scene` (shown or hidden) at least once, one draw a frame (more after a Restart, whose shaders are
+ *  there already). Resolves when done or cancelled. */
 export async function warm(r: Pick<THREE.WebGLRenderer, 'render' | 'info' | 'getContext'>, scene: THREE.Scene, camera: THREE.Camera, cancelled: () => boolean): Promise<void> {
   const reps = warmGroups(scene).map((g) => g[0]!), kinds = new Set<string>(), first: THREE.Object3D[] = [], rest: THREE.Object3D[] = [];
   await nextFrame(); // whatever the caller just built had this frame already
   for (const o of reps) { const k = shaderKind(o); (kinds.has(k) ? rest : first).push(o); kinds.add(k); }
   const all = [...first, ...rest];
+  const { budgetMs = 0 } = pace(r);
+  let frame = -Infinity; // when the frame we are in began
   let single = 0; // the longest draw of one object that built nothing: what a draw costs on this device
   for (let i = 0, n = 0, lost = 0; i < all.length;) { // the first draw shows nothing: only the background and the empty shadow map
-    await nextFrame();
+    if (performance.now() - frame >= budgetMs) { await nextFrame(); frame = performance.now(); }
     if (cancelled()) return;
     if (r.getContext().isContextLost()) { // what was sent is gone with it: start over once it is back
       if (++lost > LOST_FRAMES) return;
-      i = n = 0; continue;
+      i = n = 0; frame = -Infinity; continue;
     }
     const programs = r.info.programs?.length, start = performance.now();
     drawOnly(scene, all.slice(i, i + n), () => r.render(scene, camera));
     const ms = performance.now() - start, built = r.info.programs?.length !== programs;
-    if (n === 1 && !built) single = Math.max(single, ms);
+    if (n === 1 && (!built || budgetMs)) single = Math.max(single, ms);
     i += n;
-    // Back to one at a time after a shader nobody expected: more of its kind may follow.
-    n = i < first.length || built ? 1 : ms > single + EXTRA_MS ? Math.ceil(n / 2) : Math.min(MOST, n * 2);
+    // Back to one at a time after a shader nobody expected: more of its kind may follow. After a Restart three's side of a shader is all there is to build.
+    n = !n || (!budgetMs && (i < first.length || built)) ? 1 : ms > single + EXTRA_MS ? Math.ceil(n / 2) : Math.min(MOST, n * 2);
   }
 }

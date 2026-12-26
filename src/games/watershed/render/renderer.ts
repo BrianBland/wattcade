@@ -26,6 +26,7 @@ import { EventsLayer } from './eventsLayer';
 import { WaterView } from './waterView';
 import { CurrentLayer } from './currentLayer';
 import { disposeTree, releaseRenderer } from '../../kit/dispose';
+import { openRenderer, pace } from '../../kit/keptContext';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
@@ -108,7 +109,7 @@ export class WatershedRenderer implements GameRenderer {
     this.insetB = ctx.insets?.bottom ?? 0;
     this.profile = ctx.profile;
     this.color = ctx.profile.color;
-    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const r = openRenderer('watershed', { antialias: true, powerPreference: 'high-performance' }, (o) => new THREE.WebGLRenderer(o));
     r.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.08;
@@ -598,8 +599,8 @@ export class WatershedRenderer implements GameRenderer {
     const s = snapshot as WatershedSnapshot;
     if (!this.renderer || !s || !s.h) return;
     const cancelled = () => !this.renderer?.domElement.isConnected;
-    if (!(await sliced(this.ensureWorld(s), { cancelled }))) return;
-    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled });
+    if (!(await sliced(this.ensureWorld(s), { ...pace(this.renderer), cancelled }))) return;
+    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { ...pace(this.renderer), cancelled });
   }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {

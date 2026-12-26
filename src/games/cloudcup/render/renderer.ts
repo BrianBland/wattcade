@@ -21,6 +21,7 @@ import { buildFiringWorks } from './firingWorks';
 import { firebox, fireboxLight, requiredCoverage } from '../sim/kiln';
 import { buildYardWork } from './yard';
 import { disposeTree, releaseRenderer } from '../../kit/dispose';
+import { openRenderer, pace } from '../../kit/keptContext';
 import { softDot } from '../../kit/canvasTexture';
 import { finish, sliced, type Work } from '../../kit/sliced';
 import './rally.css';
@@ -121,11 +122,11 @@ export class Renderer implements GameRenderer {
     this.stage.className = 'scrapjet-stage';
     this.root.append(this.stage);
     host.append(this.root);
-    this.gl = new T.WebGLRenderer({
+    this.gl = openRenderer('cloudcup', {
       antialias: true,
       alpha: true,
       powerPreference: 'high-performance',
-    });
+    }, (o) => new T.WebGLRenderer(o));
     this.gl.setPixelRatio(Math.min(1.6, window.devicePixelRatio || 1));
     this.gl.setClearColor(0, 0);
     this.gl.outputColorSpace = T.SRGBColorSpace;
@@ -332,15 +333,15 @@ export class Renderer implements GameRenderer {
   }
   /** Build the first snapshot's course, then draw it a material at a time over a few frames so every shader is ready. */
   async prepare(snapshot: unknown) {
-    const gl = this.gl, cancelled = () => this.disposed || this.gl !== gl;
-    if (!(await sliced(this.world, { cancelled }))) return;
+    const gl = this.gl, quick = pace(gl), cancelled = () => this.disposed || this.gl !== gl;
+    if (!(await sliced(this.world, { ...quick, cancelled }))) return;
     if (snapshot) {
       const id = (snapshot as RaceView).course;
       this.courseWork = { id, work: this.courseSteps(id) };
-      if (!(await sliced(this.courseWork.work, { cancelled }))) return;
+      if (!(await sliced(this.courseWork.work, { ...quick, cancelled }))) return;
       this.courseWork = null;
     }
-    await warmScene(this.scene, () => gl.render(this.scene, this.camera), { cancelled });
+    await warmScene(this.scene, () => gl.render(this.scene, this.camera), { ...quick, cancelled });
   }
   resize(w: number, h: number) {
     this.width = w;

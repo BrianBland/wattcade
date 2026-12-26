@@ -35,6 +35,8 @@ import {
   setOutlineViewport,
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
+import { endRenderer } from '../../kit/dispose';
+import { openRenderer, pace } from '../../kit/keptContext';
 import { withoutDrawing } from '../../kit/warmScene';
 import { warm } from './warm';
 import { finish, nextFrame, sliced, type Work } from '../../kit/sliced';
@@ -101,7 +103,7 @@ export class SpinFuRenderer implements GameRenderer {
     this.width = Math.max(1, container.clientWidth || window.innerWidth || 800);
     this.height = Math.max(1, container.clientHeight || window.innerHeight || 600);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = openRenderer('spinfu', { antialias: true, powerPreference: 'high-performance' }, (o) => new THREE.WebGLRenderer(o));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(this.width, this.height);
     renderer.shadowMap.enabled = true;
@@ -228,7 +230,7 @@ export class SpinFuRenderer implements GameRenderer {
 
   async prepare(snapshot: unknown): Promise<void> {
     if (!this.renderer || !this.scene || !this.camera) return;
-    if (!(await sliced(this.world, { cancelled: () => !this.renderer?.domElement.isConnected }))) return;
+    if (!(await sliced(this.world, { ...pace(this.renderer), cancelled: () => !this.renderer?.domElement.isConnected }))) return;
     await nextFrame();
     const snap = snapshot as SpinFuSnapshot | undefined;
     if (snap?.weapon?.id) {
@@ -968,11 +970,8 @@ export class SpinFuRenderer implements GameRenderer {
     this.mats?.disposeAll();
     this.mats = null;
 
-    if (this.renderer) {
-      this.renderer.dispose();
-      this.renderer.domElement.remove();
-      this.renderer = null;
-    }
+    endRenderer(this.renderer);
+    this.renderer = null;
     if (this.overlayCanvas) {
       this.overlayCanvas.remove();
       this.overlayCanvas = null;

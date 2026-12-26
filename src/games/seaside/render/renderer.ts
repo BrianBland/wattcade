@@ -32,6 +32,7 @@ import { bellyHud, endCredits, END_TITLE, endTitle, inside, layout, type Box } f
 import { musicCredits } from './musicScore';
 import { SeasideSound } from './sound';
 import { DUSK, FONT_DESC, FONT_H, PAPER, PAPER_DIM, pixelBubble, pixelChevron, pixelLabel, pixelPanel, pixelText, SIGN, textCells, unitFor, wrapCells, type PanelStyle } from './pixelHud';
+import { pace } from '../../kit/keptContext';
 import { withoutDrawing } from '../../kit/warmScene';
 import { finish, nextFrame, sliced } from '../../kit/sliced';
 import { loadFace } from '../../kit/fonts';
@@ -117,6 +118,8 @@ export class SeasideRenderer implements GameRenderer {
     if (!this.view) {
       const save = (this.profile?.gameData as Record<string, unknown> | undefined)?.seaside;
       this.view = new WorldView(this.worldCanvas!, getWorld(world), { pixel: pixelSetting(save), overlay: this.overlayEl, defer });
+      const was = this.worldCanvas!, now = this.view.stage.renderer.domElement;
+      if (now !== was) { now.style.cssText = was.style.cssText; was.replaceWith(now); this.worldCanvas = now; } // the last ride's, after a Restart
       this.view.resize(this.W, this.H); this.view.setInsets(this.insets);
     } else this.view.setWorld(getWorld(world));
     return this.view;
@@ -494,8 +497,8 @@ export class SeasideRenderer implements GameRenderer {
     if (world) {
       const cancelled = () => !this.canvas?.isConnected;
       const set = this.onMorning(s) ? this.ensureWorld(true) : null;
-      const view = set?.view ?? this.ensureView(world, true);
-      if (!(await sliced(view.work, { cancelled })) || (set && !(await sliced(set.work, { cancelled })))) return;
+      const view = set?.view ?? this.ensureView(world, true), quick = pace(view.stage.renderer);
+      if (!(await sliced(view.work, { ...quick, cancelled })) || (set && !(await sliced(set.work, { ...quick, cancelled })))) return;
       await nextFrame();
       withoutDrawing(view.stage.renderer, () => this.render(s, null as never, null as never));
     }

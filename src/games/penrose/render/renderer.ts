@@ -18,6 +18,7 @@ import { layout } from './layout';
 import { buildLevelScene, type BuiltScene, eventSparkColor, SD, Y_AXIS } from './sceneBuilder';
 import { PenroseAudio } from './sound';
 import { releaseRenderer } from '../../kit/dispose';
+import { openRenderer, pace } from '../../kit/keptContext';
 import { warmScene } from '../../kit/warmScene';
 import {
   createHazeUniforms,
@@ -169,7 +170,7 @@ export class PenroseRenderer implements GameRenderer {
     this.stageEl = mkEl('div', 'pp-stage', root);
 
     // WebGL Renderer + orthographic isometric camera
-    const R3 = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const R3 = openRenderer('penrose', { antialias: true, alpha: true }, (o) => new THREE.WebGLRenderer(o));
     R3.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
     R3.setClearColor(0x000000, 0);
     R3.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -223,7 +224,7 @@ export class PenroseRenderer implements GameRenderer {
     const built = this.built;
     if (!built) return;
     this.fitCamera(snap.yawRad); this.aimCamera(snap.yawRad + snap.peekYawRad);
-    await warmScene(built.scene, () => R3.render(built.scene, camera), { cancelled: () => this.R3 !== R3 || this.built !== built || !R3.domElement.isConnected });
+    await warmScene(built.scene, () => R3.render(built.scene, camera), { ...pace(R3), cancelled: () => this.R3 !== R3 || this.built !== built || !R3.domElement.isConnected });
   }
 
   setInsets(insets: Insets): void {

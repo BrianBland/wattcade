@@ -2,7 +2,7 @@
 // route, the rider's bars, look blending + dream dial, post, the chunky-pixel setting / automatic perf fallback, and
 // HUD insets. The game renderer drives it with frame({ t, routeS, speed, look, dream }) every animation frame.
 import * as THREE from 'three';
-import { disposeTree } from '../../kit/dispose';
+import { disposeTree, endRenderer } from '../../kit/dispose';
 import type { Insets } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
 import { addGridWork, aimSun, makeStage, type Stage } from '../stills/stage';
@@ -13,6 +13,7 @@ import { applyLookState, LookDirector } from './looks';
 import { PerfGovernor, type PixelSetting } from './perf';
 import { PostFX } from './post';
 import { rowToCameraY, viewLayout } from './viewLayout';
+import { pace } from '../../kit/keptContext';
 import { warmScene } from '../../kit/warmScene';
 import { finish, type Work } from '../../kit/sliced';
 
@@ -86,7 +87,7 @@ export class WorldView {
     // Retina iPad shades 78 % more pixels for detail the chunky voxels and ink lines don't show
     this.ratio = o.pixelRatio ?? Math.min(globalThis.devicePixelRatio || 1, 1.5);
     const sk = world.sky;
-    this.stage = makeStage(canvas, 1, 1, { ...sk, sunDir: new THREE.Vector3(...sk.sunDir) }, { preserve: o.preserve ?? false, shadowMap: 2048 });
+    this.stage = makeStage(canvas, 1, 1, { ...sk, sunDir: new THREE.Vector3(...sk.sunDir) }, { preserve: o.preserve ?? false, shadowMap: 2048, ride: true });
     this.stage.renderer.setPixelRatio(1);
     this.stage.renderer.info.autoReset = false; // count the whole frame (scene + post passes) for the overlay
     this.post = new PostFX(this.stage.renderer, 1, 1);
@@ -196,7 +197,7 @@ export class WorldView {
   /** Draw the world a material at a time over a few frames (post passes included), so the next frame compiles nothing. */
   warm(cancelled: () => boolean): Promise<number> {
     finish(this.work);
-    return warmScene(this.stage.scene, () => this.post.render(this.stage.scene, this.stage.camera, Math.max(0, this.lastT)), { cancelled });
+    return warmScene(this.stage.scene, () => this.post.render(this.stage.scene, this.stage.camera, Math.max(0, this.lastT)), { ...pace(this.stage.renderer), cancelled });
   }
 
   /** Per-frame fog / sky / light / swell overrides, back to the world's own when omitted. */
@@ -268,6 +269,6 @@ export class WorldView {
   dispose(): void {
     this.terrain?.dispose(); // unset when the build never finished
     this.post.dispose();
-    this.stage.renderer.dispose();
+    endRenderer(this.stage.renderer);
   }
 }

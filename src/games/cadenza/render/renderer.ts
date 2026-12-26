@@ -9,7 +9,8 @@ import { MixerRig } from './mixerRig';
 import { hasRibbons, ShipRibbons } from './ribbons';
 import { cameraMotionFx, createChaseCameraScratch, portraitFovBoost, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
-import { disposeTree } from '../../kit/dispose';
+import { disposeTree, endRenderer } from '../../kit/dispose';
+import { openRenderer, pace } from '../../kit/keptContext';
 import { makeStage, STAGE_GRADE, STAGE_ORDER, stageFade, stageFor, type Stage, type StageKind } from './stages';
 import { Craft } from './craft';
 import { chimeRatio } from './chime';
@@ -105,7 +106,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.insets = ctx.insets ?? null;
     this.color = ctx.profile.color;
     // no canvas MSAA: every frame is drawn into render targets first, the canvas only ever gets a full-screen quad
-    const r = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    const r = openRenderer('cadenza', { antialias: false, powerPreference: 'high-performance' }, (o) => new THREE.WebGLRenderer(o));
     this.pixelRatio = Math.min(2, dpr()); r.setPixelRatio(this.pixelRatio);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
     r.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
@@ -139,7 +140,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.musicFx?.({ degrade: 0 });
     this.hud?.dispose(); this.flash?.remove(); this.retire?.(); this.retire = undefined;
     this.dropPending(); for (const k of this.keepers) k.dispose(); this.keepers = []; disposeTree(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
-    this.post?.dispose(); this.lean?.dispose(); this.renderer?.dispose(); this.renderer?.domElement.remove();
+    this.post?.dispose(); this.lean?.dispose(); endRenderer(this.renderer);
   }
 
   private buildStreaks() {
@@ -225,7 +226,7 @@ export class CadenzaRenderer implements GameRenderer {
     for (const k of keep) k.add(this.scene);
     this.keepers.push(...keep);
     try {
-      await warmScene(this.scene, () => this.draw(), { cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
+      await warmScene(this.scene, () => this.draw(), { ...pace(this.renderer), cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
     } finally { for (const k of keep) k.remove(this.scene); }
   }
   private keepersFor(path: Path): typeof this.keepers {

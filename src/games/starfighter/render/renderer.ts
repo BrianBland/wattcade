@@ -20,6 +20,7 @@ import { kitWork } from './kit';
 import { SquadronHud, bigPerfect } from './hud';
 import { WING_OFFSETS } from '../sim/progression';
 import { disposeTree, releaseRenderer } from '../../kit/dispose';
+import { openRenderer, pace } from '../../kit/keptContext';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
@@ -57,7 +58,7 @@ export class SfRenderer implements GameRenderer {
   };
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets; hudControls?: boolean }) {
     this.container = container; this.profile = ctx.profile; this.color = ctx.profile.color; this.send = ctx.send; this.insets = ctx.insets ?? NO_INSETS;
-    const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const gl = openRenderer('starfighter', { antialias: true, alpha: true, powerPreference: 'high-performance' }, (o) => new THREE.WebGLRenderer(o));
     gl.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); gl.setClearColor('#050917', 0); gl.info.autoReset = false;
     gl.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
     this.webgl = gl; container.appendChild(gl.domElement); this.post = new SquadronPost(gl, this.scene, this.camera);
@@ -105,10 +106,10 @@ export class SfRenderer implements GameRenderer {
    *  page keeps moving, not mid-ride when one first appears. */
   async prepare() {
     if (!this.webgl || this.compiled) return;
-    if (!(await sliced(this.world, { cancelled: () => !this.webgl?.domElement.isConnected }))) return;
+    if (!(await sliced(this.world, { ...pace(this.webgl), cancelled: () => !this.webgl?.domElement.isConnected }))) return;
     for (const w of this.warm) this.scene.add(w);
     try {
-      await warmScene(this.scene, () => { this.webgl!.setViewport(0, 0, this.w, this.h); this.post!.warmDraw(); }, { cancelled: () => !this.webgl?.domElement.isConnected || !this.post });
+      await warmScene(this.scene, () => { this.webgl!.setViewport(0, 0, this.w, this.h); this.post!.warmDraw(); }, { ...pace(this.webgl), cancelled: () => !this.webgl?.domElement.isConnected || !this.post });
     } finally { for (const w of this.warm) this.scene.remove(w); }
     this.compiled = true;
   }

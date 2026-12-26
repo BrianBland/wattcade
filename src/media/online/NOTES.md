@@ -15,3 +15,4 @@
 - Search retries transient 429s while cancelled extraction slots release.
 - Tests cover zero duplicate loads, bounds, order, cancellation, retry, simulated latency and engine startup/recovery.
 - Timing collector is opt-in per player, fixed-size/run-local; fetch/decode/downmix/analysis/commit durations, counts, failures and peak activity.
+- A piece the line has lost is given up: no answer after 95 s (the server gives up on it after 90 s), or 30 s without a byte while it arrives. A slow line is never cut off. After a failure the engine asks again after 1, 2 and then every 4 s.

@@ -22,22 +22,19 @@ interface Entry<D> { key: string; job: TileJob; data?: D; building: boolean; see
 // prefetch this far ahead (seconds of travel, and fixed metres), forget tiles unwanted for KEEP_S, cap the cache, prop segments (m)
 const LOOKAHEAD_S = [1.5, 3, 6], LOOKAHEAD_M = [40, 120], KEEP_S = 8, MAX_TILES = 1600, PROP_SEG = 64, PROP_RANGE = 260;
 const PREFETCH = 1e6;
-// the first land's big tiles: none under this many times the smallest, detail this share as far out; picked anew after this
-// far (m), and a camera cut from this far on (m)
-const BIG_TILE = 4, BIG_DETAIL = 0.5, BIG_STEP = 20, CUT = 100;
+// the first land's big tiles: none under this many times the smallest, detail this share as far out
+const BIG_TILE = 4, BIG_DETAIL = 0.5;
 // LodDef.firstPath: beside the path is within this far of it (m), and gets tiles of at most this many times the smallest;
-// measured from this far ahead of the rider (m), who rides on up to BIG_STEP before it is picked anew
-const PATH = 4, PATH_TILE = 2, PATH_AHEAD = 12;
+// from this far behind the rider on (m)
+const PATH = 4, PATH_TILE = 2, PATH_BEHIND = 12;
 
 export class TileStreamer<D> {
   readonly tiles = new Map<string, Entry<D>>();
   /** The display set for the latest update. */ wanted: Leaf[] = [];
   stats = { evicted: 0 };
-  /** Everything the latest camera should see, built or not: the display set, unless that is still the first land. */
-  private full: Leaf[] = [];
-  /** The first land (see refine): the whole view in big tiles, and where they were picked. */
-  private big: Leaf[] = []; private bigAt: Vec3 = { x: Infinity, y: 0, z: 0 };
-  private refined = false;
+  /** What the latest camera should see, built or not: the display set, except while that is the first land. */ full: Leaf[] = [];
+  /** The first land: the view from where the rider starts, in big tiles. */
+  private big: Leaf[] = [];
   private queue = new Map<string, number>();
   private split = new Set<Square>();
   private readonly roots: Square[];
@@ -46,8 +43,8 @@ export class TileStreamer<D> {
   private time = 0;
   private readonly lod;
 
-  /** `first`: nothing is on screen yet. Until the full set has been built once, the display set is the best land there is:
-   *  big tiles (asked for before all others), then whatever `refine` has put in their place. */
+  /** `first`: nothing is on screen yet. The first view is picked in big tiles too, once; they are asked for before all
+   *  others, and are the display set while the full one is not all built. Until that has been on screen (see settle). */
   constructor(readonly world: WorldDef, public first = false) {
     this.lod = lodOf(world);
     const b = world.bounds, c = world.corridor, corners: Array<[number, number]> = [];
@@ -88,15 +85,9 @@ export class TileStreamer<D> {
     // Recompute queued priorities for this frame: old display jobs must not outrank the new camera.
     for (const k of this.queue.keys()) this.queue.set(k, Infinity);
     const sel = this.full = this.select(cam, true);
-    if (!this.first) this.wanted = sel;
-    else {
-      const moved = Math.hypot(cam.x - this.bigAt.x, cam.z - this.bigAt.z);
-      if (moved > CUT) this.refined = false; // another place: its first land, and what is on screen stays until that is there
-      // (a first land that has been built is shown, not picked again)
-      if (moved > CUT || (moved > BIG_STEP && (this.refined || !this.ready()))) { this.bigAt = { ...cam }; this.big = this.select(cam, false, at ? this.world.route.at(Math.min(this.world.route.length, at.routeS + PATH_AHEAD)) : cam); }
-      if (!this.refined) this.wanted = this.big;
-      for (const l of this.big) this.want(l, l.d - PREFETCH);
-    }
+    if (this.first && !this.big.length) this.big = this.select(cam, false, at ? this.world.route.at(Math.min(this.world.route.length, at.routeS + this.lod.firstPath - PATH_BEHIND)) : cam);
+    this.wanted = this.first && !sel.every(this.built) ? this.big : sel;
+    for (const l of this.big) this.want(l, l.d - PREFETCH);
     for (const l of sel) this.want(l, l.d);
     const ahead: Vec3[] = [];
     if (at) {
@@ -109,31 +100,7 @@ export class TileStreamer<D> {
     this.evict();
   }
 
-  /**
-   * The first land is on screen: put what has been built since in its place. Each square changes in one go, and only to a
-   * set of tiles that covers it exactly and is all there, so there is never a hole, never two tiles on one spot, and never
-   * a bigger tile again for want of a smaller one. The first land is over once the full set is built.
-   */
-  refine(): void {
-    if (this.full.every(this.built)) { this.settle(); return; }
-    const byKey = (ls: Leaf[]) => new Map(ls.map((l) => [l.key, l])), out: Leaf[] = [];
-    const shown = byKey(this.wanted), full = byKey(this.full), big = byKey(this.big);
-    const within = (q: Square, set: Map<string, Leaf>): Leaf[] => { const l = set.get(q.key); return l ? [l] : (q.quarters ?? []).flatMap((c) => within(c, set)); };
-    const visit = (q: Square) => { // down to the larger of the tile shown and the tile wanted here
-      if (!shown.has(q.key) && !full.has(q.key)) { q.quarters!.forEach(visit); return; }
-      const next = [within(q, full), shown.has(q.key) ? within(q, big) : []].find((ls) => ls.length && ls.every(this.built));
-      out.push(...(next ?? within(q, shown)));
-    };
-    this.roots.forEach(visit);
-    for (const s of [...this.road, ...this.props]) {
-      const l = full.get(s.near.key) ?? full.get(s.far.key);
-      const next = l && [l, shown.get(s.near.key), shown.get(s.far.key), big.get(s.far.key)].find((x) => x && this.built(x));
-      if (next) out.push(next);
-    }
-    this.wanted = out; this.refined = true;
-  }
-
-  /** The full set and nothing less from here on. */
+  /** The first land is over: the full set and nothing less from here on. */
   settle(): void { this.first = false; this.wanted = this.full; this.big = []; }
 
   private built = (l: Leaf): boolean => this.tiles.get(l.key)?.data !== undefined;

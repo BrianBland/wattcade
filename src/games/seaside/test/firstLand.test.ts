@@ -1,8 +1,9 @@
-// The first land after "Continue" (and after a change of world): the whole view in big tiles, then finer ones in their
-// place. At no moment a hole, two tiles on one spot, or a square that goes back to bigger tiles.
+// The first land after "Continue" (and after a change of world): the whole view in big tiles, then all of it in full detail.
+// What is on screen is always one or the other, whole, and full detail comes when it always did.
 import type * as THREE from 'three';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WorldDef } from '../world/def';
+import { makeRng } from '../../../core';
 import { TileStreamer, type Leaf } from '../world/streaming';
 import { TerrainLOD } from '../world/terrainLOD';
 import { TileBuilder, type TileJob } from '../world/tileBuild';
@@ -12,73 +13,91 @@ import { flatCorridor, flatWorld } from './fixtures';
 type Square = { x0: number; z0: number; S: number };
 const squares = (ls: Leaf[]) => ls.flatMap((l) => (l.job.kind === 'tile' ? [l.job as Square] : []));
 const road = (ls: Leaf[]) => ls.flatMap((l) => (l.job.kind === 'road' ? [l.job.s0] : []));
-/** The side of the square in `set` that this one lies in (itself included), or 0. */
-function around(set: Map<string, Square>, j: Square): number {
-  for (let S = j.S; S <= 4096; S *= 2) if (set.has(`${Math.floor(j.x0 / S) * S},${Math.floor(j.z0 / S) * S},${S}`)) return S;
-  return 0;
-}
-const byPlace = (js: Square[]) => new Map(js.map((j) => [`${j.x0},${j.z0},${j.S}`, j]));
 
-/** Exactly the ground of the world, and each stretch of road near the camera, once. */
+/** Exactly the ground of the world, and each stretch of road in view (`full`: all there is to see), once. */
 function expectWhole(w: WorldDef, shown: Leaf[], full: Leaf[], where: string) {
-  const js = squares(shown), at = byPlace(js), b = w.bounds;
+  const js = squares(shown), at = new Set(js.map((j) => `${j.x0},${j.z0},${j.S}`)), b = w.bounds;
   let area = 0;
   for (const j of js) {
-    if (around(at, { x0: Math.floor(j.x0 / (2 * j.S)) * 2 * j.S, z0: Math.floor(j.z0 / (2 * j.S)) * 2 * j.S, S: 2 * j.S })) throw new Error(`${where}: two tiles on one spot`);
+    for (let S = 2 * j.S; S <= 4096; S *= 2) if (at.has(`${Math.floor(j.x0 / S) * S},${Math.floor(j.z0 / S) * S},${S}`)) throw new Error(`${where}: two tiles on one spot`);
     area += Math.max(0, Math.min(j.x0 + j.S, b.x1) - Math.max(j.x0, b.x0)) * Math.max(0, Math.min(j.z0 + j.S, b.z1) - Math.max(j.z0, b.z0));
   }
   expect(at.size, where).toBe(js.length);
   expect(area, `${where}: a hole`).toBeCloseTo((b.x1 - b.x0) * (b.z1 - b.z0), 3);
-  expect(new Set(road(shown)).size, where).toBe(road(shown).length);
-  const near = road(full.filter((l) => l.d < (w.corridor?.range ?? 0) - 150));
-  expect(near.filter((s) => !road(shown).includes(s)), `${where}: no road here`).toEqual([]);
+  const roads = new Set(road(shown));
+  expect(roads.size, where).toBe(road(shown).length);
+  expect(road(full.filter((l) => l.d < (w.corridor?.range ?? 0) - 150)).filter((s) => !roads.has(s)), `${where}: no road here`).toEqual([]);
 }
 
-/** Ride from `s0`, `perTick` tiles built every tenth of a second, until the land is in full detail (or `seconds` are up). */
-function ride(w: WorldDef, s0: number, o: { speed: number; perTick: number; seconds: number; jumpAt?: number }) {
-  const st = new TileStreamer<object>(w, true), pictures: Leaf[][] = [];
-  let built = 0, firstAt = -1, s = s0, before: Leaf[] | undefined;
-  const look = () => {
-    const full = (st as unknown as { full: Leaf[] }).full;
-    if (!st.ready() || st.wanted === pictures.at(-1)) return;
-    expectWhole(w, st.wanted, full, `${w.id} at ${s.toFixed(0)} m, picture ${pictures.length}`);
-    if (before) {
-      const was = byPlace(squares(before)), asked = byPlace(squares(full));
-      for (const j of squares(st.wanted)) if (!around(was, j)) expect(asked.has(`${j.x0},${j.z0},${j.S}`), 'a bigger tile again, though the camera wants smaller ones').toBe(true);
-    } else firstAt = built;
-    pictures.push(before = st.wanted);
-  };
-  for (let i = 0; i < o.seconds * 10 && st.first !== false; i++) {
-    if (i === o.jumpAt) { s = (s + w.route.length / 3) % w.route.length; before = undefined; } // a cut: another place, with a first land of its own
-    s = Math.min(w.route.length, s + o.speed / 10);
-    const p = w.route.at(s);
-    st.update({ x: p.x, y: p.y + w.eye, z: p.z }, i / 10, { routeS: s, speed: o.speed });
-    for (let k = 0; k < o.perTick; k++) { const j = st.next(); if (!j) break; st.done(j.key, {}); built++; }
-    look();
-    if (pictures.length && st.wanted === pictures.at(-1) && i % 5 === 0) { st.refine(); look(); }
+/**
+ * The same ride with the first land and without: every tenth of a second the workers finish as many tiles for either as they
+ * have time for (`rate`). The rider goes `speed(i)` m/s from `s0`, or is suddenly somewhere else (`jump`).
+ */
+function ride(w: WorldDef, s0: number, o: { speed(i: number): number; jump?(i: number): number | null; rate(i: number): number; seconds: number }) {
+  const st = new TileStreamer<object>(w, true), was = new TileStreamer<object>(w), L = w.route.length;
+  const r = { st, /** the tick of the first land, of full detail, and of full detail without a first land (-1: not in time) */ land: -1, full: -1, wasFull: -1,
+    /** the tiles of the first land, and how many had been built when it was there */ first: [] as Leaf[], built: 0 };
+  let s = s0, built = 0;
+  for (let i = 0; i < o.seconds * 10 && (r.full < 0 || r.wasFull < 0); i++) {
+    s = o.jump?.(i) ?? Math.min(L, Math.max(0, s + o.speed(i) / 10));
+    const p = w.route.at(s), cam = { x: p.x, y: p.y + w.eye, z: p.z }, at = { routeS: s, speed: o.speed(i) }, where = `${w.id}, ${s.toFixed(0)} m, tick ${i}`;
+    was.update(cam, i / 10, at);
+    if (r.wasFull < 0 && was.ready()) r.wasFull = i;
+    for (let k = 0; k < o.rate(i); k++) { const j = was.next(); if (!j) break; was.done(j.key, {}); }
+    if (r.full >= 0) continue;
+    st.update(cam, i / 10, at);
+    // the full set, tile for tile what it always was, from the moment it is all there; until then the first land, the same all along
+    expect(st.full.map((l) => l.key), where).toEqual(was.wanted.map((l) => l.key));
+    const all = st.full.every((l) => st.get(l.key));
+    expect(st.wanted === st.full, where).toBe(all);
+    if (!i) { r.first = st.wanted; expectWhole(w, st.wanted, st.full, `${where}, first land`); expect(st.wanted.length, where).toBeLessThan(st.full.length * 0.7); }
+    if (!all) expect(st.wanted, where).toBe(r.first);
+    if (st.ready() && r.land < 0) { r.land = i; r.built = built; }
+    if (all) { r.full = i; expectWhole(w, st.full, st.full, where); st.settle(); }
+    for (let k = 0; k < o.rate(i); k++) { const j = st.next(); if (!j) break; st.done(j.key, {}); built++; }
   }
-  return { st, pictures, firstAt, built };
+  return r;
 }
 
-it('shows the whole land after a fraction of the tiles, then only ever refines it', () => {
-  const w = flatWorld(), { st, pictures, firstAt } = ride(w, 100, { speed: 8, perTick: 3, seconds: 60 });
-  const n = new TileStreamer(w).select({ x: 0, y: 1.5, z: -100 }, false).length;
-  expect(firstAt).toBeGreaterThan(0);
-  expect(firstAt).toBeLessThan(n / 2);
-  expect(pictures.length).toBeGreaterThan(5);
-  expect(st.first).toBe(false); // in full detail while riding
-  expect(squares(pictures.at(-1)!).map((j) => j.S)).toContain(8);
+it('shows the whole land after a fraction of the tiles, then all of it in full detail', () => {
+  const r = ride(flatWorld(), 100, { speed: () => 8, rate: () => 3, seconds: 60 });
+  expect(r.land).toBeGreaterThan(0);
+  expect(r.land).toBeLessThan(r.wasFull / 2);
+  expect(r.st.first).toBe(false);
+  expect(squares(r.st.wanted).map((j) => j.S)).toContain(8);
 });
 
-it.each(['coast', 'belly', 'island', 'cavern'])('leaves no hole and no overlap on the way to full detail: %s', (id) => {
-  const w = getWorld(id), L = w.route.length;
-  for (const o of [{ speed: 25, perTick: 12, seconds: 6 }, { speed: -8, perTick: 12, seconds: 6 }, { speed: 8, perTick: 4, seconds: 15 }, { speed: 8, perTick: 25, seconds: 6, jumpAt: 25 }])
-    expect(ride(w, L / 2, o).pictures.length, JSON.stringify(o)).toBeGreaterThan(0);
-}, 30_000);
+it.each(['coast', 'belly', 'island', 'cavern'])('random rides: the first land comes after its own tiles, and full detail waits for no more than those: %s', (id) => {
+  const w = getWorld(id), L = w.route.length, wrong: string[] = [];
+  let full = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const rng = makeRng(seed * 7919), pace = 2 + rng() * 12, turn = 10 + Math.floor(rng() * 60), stop = rng() < 0.3, rate = 2 + Math.floor(rng() ** 2 * 30), jumpAt = rng() < 0.4 ? 5 + Math.floor(rng() * 40) : -1, to = rng() * L;
+    const r = ride(w, rng() * L, { seconds: 25, rate: () => rate, speed: (i) => (i < turn ? pace : stop ? 0 : seed % 3 ? pace : -pace), jump: (i) => (i === jumpAt ? to : null) });
+    const own = Math.ceil(r.first.length / rate), who = `seed ${seed}: ${pace.toFixed(0)} m/s, ${rate * 10} tiles/s`;
+    if (r.land < 0 ? own < 250 : r.land > own + 1) wrong.push(`${who}: the first land came at ${r.land}, its tiles take ${own}`);
+    // (and a second for what came into view meanwhile)
+    const late = r.wasFull + own + 10;
+    if (r.wasFull >= 0) { full++; if (r.full < 0 ? late < 250 : r.full > late) wrong.push(`${who}: full detail at ${r.full}, not ${r.wasFull} + ${own}`); }
+  }
+  expect(wrong).toEqual([]);
+  expect(full).toBeGreaterThan(5);
+}, 60_000);
+
+it('shows the full land also when a big tile never comes', () => {
+  const st = new TileStreamer<object>(flatWorld(), true), cam = { x: 0, y: 1.5, z: -100 };
+  st.update(cam, 0);
+  const lost = st.next()!.key; // its worker never answers
+  for (let j; (j = st.next()); ) st.done(j.key, {});
+  expect(st.ready()).toBe(false);
+  st.update(cam, 0.1);
+  expect(st.full.map((l) => l.key)).not.toContain(lost);
+  expect(st.wanted).toBe(st.full);
+  expect(st.ready()).toBe(true);
+});
 
 it('beside a stone path the first land is fine enough to meet it, also once the rider has ridden on: under a coarse wall one could see the sea', () => {
   const w = getWorld('island');
-  for (const s of [500, 3146, w.route.length - 300]) for (const on of [0, 19]) {
+  for (const s of [500, 3146, w.route.length - 300]) for (const on of [0, 20, 60, 90]) {
     const st = new TileStreamer<object>(w, true), eye = (at: number) => { const p = w.route.at(at); return { x: p.x, y: p.y + w.eye, z: p.z }; };
     for (const at of [s, s + on]) st.update(eye(at), 0, { routeS: at, speed: 8 });
     const p = eye(s + on), far = (j: Square) => Math.hypot(Math.max(j.x0 - p.x, 0, p.x - j.x0 - j.S), Math.max(j.z0 - p.z, 0, p.z - j.z0 - j.S)), here = `${on} m on from ${s} m`;
@@ -143,7 +162,7 @@ it('puts the land on screen while no frames are drawn, and ends with the picture
   expect(landed).toEqual(picture(U));
 }, 30_000);
 
-it('hands nothing back to big tiles or bare sea while the rider rides on', () => {
+it('never shows bare sea again while the rider rides on', () => {
   const T = onScreen(small());
   let bare = 0, frames = 0;
   for (let i = 0; i < 200; i++) {

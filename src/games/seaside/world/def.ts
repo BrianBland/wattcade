@@ -72,7 +72,7 @@ interface SkyDef {
 export interface LodDef {
   res: number; minTile: number; splitK: number; skirt: number; flatAOFrom: number; routeAlpha: number;
   hysteresis: number; fade: number; decor: number; decorMax: number; cluster: number;
-  /** Along the path the first land's big tiles stay this far (m) from a spot just ahead of the rider: coarse walls beside a path cut into a steep flank have no foot. */ firstPath: number;
+  /** How far (m) from a spot this far ahead of the rider the path has no big tiles in the first land, so for about twice this: coarse walls beside a path cut into a steep flank have no foot. */ firstPath: number;
 }
 
 export interface WorldDef {

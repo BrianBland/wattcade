@@ -132,6 +132,6 @@ export function islandWorld(): WorldDef {
     },
     scatter: islandScatter(height),
     sun: { coarse: { cell: 8, ...ISLAND_BOUNDS }, patches: [{ cell: 2, size: 512, maxVoxel: 4 }, { cell: 0.25, size: 128, maxVoxel: 0.25, apron: 48 }] },
-    waterAmp: 0.05, sky: ISLAND_SKY, look: 'midday', lod: { firstPath: 24 },
+    waterAmp: 0.05, sky: ISLAND_SKY, look: 'midday', lod: { firstPath: 64 },
   };
 }

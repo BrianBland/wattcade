@@ -2,7 +2,7 @@
 // Web Worker pool (tileWorker.ts; `workers: 0` builds inline) and turns them into three.js meshes.
 //
 // The visible set only changes atomically: the previous set stays on screen until every tile of the new one is ready,
-// so there are never holes. (The first land comes in big tiles, and is refined square by square: TileStreamer.refine.)
+// so there are never holes. (The very first set is in big tiles: TileStreamer.first.)
 // Visible tiles of the same size merge into clusters (C × C tiles → one mesh per part) to
 // keep draw calls low; clusters that change level cross-fade with a screen-door dissolve.
 import * as THREE from 'three';
@@ -12,9 +12,8 @@ import { lodOf, type WorldDef } from './def';
 import { TileBuilder, type PartRole, type TileData, type TileJob } from './tileBuild';
 import { TileStreamer, type Vec3 } from './streaming';
 
-// the first land (ms): how often finer tiles take over from big ones; how often there is time for making meshes, while frames
-// are drawn and while none are (it may be loading behind the lobby); no frame for this long means none are drawn
-const REFINE_MS = 500, SLICE_MS = 16, HIDDEN_SLICE_MS = 32, HIDDEN_MS = 250;
+// until the full land has been on screen once, there is time for making meshes this often (ms), whether frames are drawn or not
+const SLICE_MS = 32;
 
 interface TerrainLODOpts {
   /** Worker threads (0 = build synchronously on the calling thread). Default: min(4, cores − 1). */ workers?: number;
@@ -31,9 +30,7 @@ export class TerrainLOD {
   private mats = new Map<string, THREE.Material>();
   private clusters = new Map<string, Cluster>();
   private staged = new Map<string, Cluster>();
-  private frameMs = 0; private sliceAt = 0; private refinedAt = 0; private drawnAt = 0;
-  /** Up to and with the swap that ends the first land: swaps are cuts (a dissolve would need new materials for every patch at once). */
-  private landing = false;
+  private frameMs = 0; private sliceAt = 0;
   private shownSig = '';
   private waiters: Array<() => void> = [];
   private pool: Array<{ w: Worker; busy: string | null }> = [];
@@ -56,7 +53,7 @@ export class TerrainLOD {
       w.onmessage = (e) => this.onBuilt(slot, (e.data as { data: TileData }).data);
       this.pool.push(slot);
     }
-    if (this.pool.length) this.streamer.first = this.landing = true; else this.inline = new TileBuilder(world);
+    if (this.pool.length) this.streamer.first = true; else this.inline = new TileBuilder(world);
     this.stats.workers = this.pool.length;
   }
 
@@ -73,7 +70,7 @@ export class TerrainLOD {
     const c = new THREE.Vector3(cam.x, cam.y, cam.z);
     // camera cuts (or time jumping) swap instantly; continuous motion cross-fades
     this.instant = c.distanceTo(this.lastCam) > 20 || time < this.time || time - this.time > 0.5;
-    this.time = time; this.lastCam.copy(c); this.frameMs = 0; this.sliceAt = 0; this.drawnAt = performance.now();
+    this.time = time; this.lastCam.copy(c); this.frameMs = 0; this.sliceAt = 0;
     this.stepFades();
     this.streamer.update(cam, time, at);
     this.pump();
@@ -145,11 +142,9 @@ export class TerrainLOD {
    */
   private tryApply() {
     const st = this.streamer, now = performance.now();
-    if (st.first) { // also between frames and when none are drawn, but then no more than the first land
-      const drawn = now - this.drawnAt < HIDDEN_MS;
-      if (now - this.sliceAt < (drawn ? SLICE_MS : HIDDEN_SLICE_MS)) return;
+    if (st.first) {
+      if (now - this.sliceAt < SLICE_MS) return;
       this.sliceAt = now; this.frameMs = 0;
-      if (drawn && this.shownSig && this.ready() && now - this.refinedAt >= REFINE_MS) { this.refinedAt = now; st.refine(); }
     }
     const sig = this.sig(), bare = st.first && !this.shownSig; // nothing on screen yet: make meshes while tiles still arrive
     if (sig === this.shownSig || (!bare && !st.ready())) return;
@@ -175,7 +170,7 @@ export class TerrainLOD {
     this.stats.applyMaxMs = Math.max(this.stats.applyMaxMs, this.frameMs);
     if (!complete) return;
     // the swap: staged clusters in, replaced ones out
-    const cut = this.instant || this.landing;
+    if (st.first) this.instant = true; // (a dissolve would need new materials for every patch at once)
     let faces = 0;
     for (const [ck, members] of groups) {
       const csig = sigs.get(ck)!;
@@ -186,7 +181,7 @@ export class TerrainLOD {
         this.staged.delete(csig);
         this.clusters.set(ck, c);
         this.root.add(c.group);
-        if (!cut && this.lod.fade > 0) this.startFade(c, 1);
+        if (!this.instant && this.lod.fade > 0) this.startFade(c, 1);
         const m = members[0].job;
         if (!this.instant && m.kind === 'tile') { // pop metric: how big are this cluster's cubes on screen right now?
           const s = m.S / this.lod.res, dist = Math.max(1, Math.hypot(m.x0 + m.S - this.lastCam.x, m.z0 + m.S - this.lastCam.z));
@@ -199,7 +194,8 @@ export class TerrainLOD {
     for (const [ck, c] of this.clusters) if (!groups.has(ck)) this.retire(ck, c);
     for (const c of this.staged.values()) c.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); // built for a set that moved on
     this.staged.clear();
-    this.shownSig = sig; this.landing = st.first;
+    this.shownSig = sig;
+    if (st.wanted === st.full) st.settle();
     this.stats.leaves = st.wanted.length; this.stats.faces = faces; this.stats.clusters = this.clusters.size;
     const w = this.waiters; this.waiters = []; w.forEach((r) => r());
   }
@@ -234,7 +230,7 @@ export class TerrainLOD {
   /** Remove a cluster from the live set: dissolve it out (or drop it now on cuts). */
   private retire(ck: string, c: Cluster) {
     this.clusters.delete(ck);
-    if (this.instant || this.landing || !this.lod.fade) { this.dropGroup(c); return; }
+    if (this.instant || !this.lod.fade) { this.dropGroup(c); return; }
     this.startFade(c, -1);
     this.fading.push(c);
   }

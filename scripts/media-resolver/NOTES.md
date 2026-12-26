@@ -4,7 +4,8 @@
   external executables because extraction/transcoding cannot run in the static site.
 - Only individual HTTPS YouTube/SoundCloud track pages; no arbitrary URL proxy, cookies,
   credentials or DRM support. No playlists. Public search uses ytsearch/scsearch.
-- API v2 health/search/chunk; WAV windows ≤40 s (90 s timeout).
+- API v2 health/search/chunk; windows ≤40 s (90 s timeout), stereo 44.1 kHz 16-bit: WAV, or the same samples as FLAC when
+  the request says `format: 'flac'`. yt-dlp makes the WAV first and packs it to FLAC in a second step (why: service.ts).
 - Temporary-file cleanup, 64 MB output limit, 12-hour streamed tracks; exact section cuts via ffmpeg.
 - Node JS runtime enabled for yt-dlp-ejs; install yt-dlp[default].
 - Localhost bind by default; non-loopback requires a token; exact-origin CORS; two jobs max.

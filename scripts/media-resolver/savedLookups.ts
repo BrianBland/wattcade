@@ -67,10 +67,10 @@ export class SavedLookups {
   constructor(private lookup: Lookup, private ffmpeg: RunFfmpeg = runFfmpeg, private now: () => number = Date.now) {}
 
   /**
-   * Writes the piece to `dir`/track.wav, or says false: then yt-dlp has to. `url` is a checked track page, `left` the time
+   * Writes the piece to `dir`/track.wav (or .flac, packed from that WAV as yt-dlp does), or says false: then yt-dlp has to. `url` is a checked track page, `left` the time
    * the whole request still has. Fails only as yt-dlp would have: a lookup that fails, or a request that was cancelled.
    */
-  async cut(url: string, startS: number, durationS: number, dir: string, left: () => number, signal?: AbortSignal): Promise<boolean> {
+  async cut(url: string, startS: number, durationS: number, dir: string, left: () => number, signal?: AbortSignal, format: 'wav' | 'flac' = 'wav'): Promise<boolean> {
     const song = await this.find(url, left, signal), s = song.source;
     if (!s) return false;
     const endS = Math.min(startS + durationS, s.durationS), lengthS = endS - startS;
@@ -89,7 +89,9 @@ export class SavedLookups {
       // A connection lost halfway (or a bound that was too early) leaves a short file, not an error. Only the end of a song may come a little early.
       const slackS = endS > s.durationS - 5 ? 5 : 0.5;
       if ((await stat(wav)).size < (lengthS - slackS) * BYTES_PER_S) throw new Error('The piece is too short.');
-      await rename(wav, join(dir, 'track.wav'));
+      const done = join(dir, `cut.${format}`);
+      if (format === 'flac') await this.ffmpeg(['-i', `file:${wav}`, '-map', '0', '-dn', '-ignore_unknown', '-sample_fmt', 's16', `file:${done}`], left(), signal);
+      await rename(done, join(dir, `track.${format}`));
       song.worked = true;
       return true;
     } catch {

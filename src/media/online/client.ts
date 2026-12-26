@@ -3,6 +3,7 @@ import type { SongMeta } from '../library/store';
 export type OnlineProvider = 'youtube' | 'soundcloud';
 interface ResolverConfig { url: string; token: string }
 import { mediaServerConfig } from './config';
+import { measureMedia, type MediaTimings } from './timing';
 
 async function resolverRequest(config: ResolverConfig, route: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   const base = new URL(config.url.replace(/\/$/, '') + '/', location.origin);
@@ -48,9 +49,22 @@ export async function checkMediaServer(config = mediaServerConfig()): Promise<{ 
     return { name: data.name };
   } finally { clearTimeout(timer); }
 }
-export async function loadAudioRange(song: SongMeta, startS: number, durationS: number, config = mediaServerConfig(), signal?: AbortSignal): Promise<ArrayBuffer> {
+/** This browser failed to decode a FLAC window: ask for WAV until the page is reloaded. */
+let wavOnly = false;
+/** Fetch and decode one window of a streamed song. Asks for FLAC; a media server from before FLAC answers with WAV. */
+export async function loadAudioWindow(song: SongMeta, startS: number, durationS: number, decode: (data: ArrayBuffer) => Promise<AudioBuffer>,
+  config = mediaServerConfig(), signal?: AbortSignal, timings?: MediaTimings): Promise<AudioBuffer> {
   if (!config.enabled || !song.sourceUrl) throw new Error('Connect a media server to load online music.');
-  const r = await resolverRequest(config, 'chunk', { url: song.sourceUrl, startS, durationS }, signal);
-  if (!r.headers.get('Content-Type')?.startsWith('audio/wav')) throw new Error('Media server did not return a WAV audio range.');
-  return r.arrayBuffer();
+  const load = (format?: 'flac') => measureMedia(timings, 'fetch', async () => {
+    const r = await resolverRequest(config, 'chunk', { url: song.sourceUrl, startS, durationS, format }, signal);
+    const type = /^audio\/(wav|flac)\b/.exec(r.headers.get('Content-Type') ?? '')?.[1];
+    if (!type) throw new Error('Media server did not return a WAV or FLAC audio range.');
+    return { type, data: await r.arrayBuffer() };
+  });
+  const decoded = (data: ArrayBuffer) => measureMedia(timings, 'decode', () => decode(data));
+  if (!wavOnly) {
+    const { type, data } = await load('flac');
+    try { return await decoded(data); } catch (e) { if (type !== 'flac') throw e; wavOnly = true; }
+  }
+  return decoded((await load()).data);
 }

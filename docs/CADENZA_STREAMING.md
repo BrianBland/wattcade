@@ -147,7 +147,8 @@ Audio still needs a tap or key gesture on iOS; Bluetooth compatibility is indepe
 ## API, storage and checks
 
 POST `/health` advertises API version 2 and ranged-audio support. POST `/search` takes
-`{provider, query}`; POST `/chunk` takes `{url, startS, durationS}` and returns stereo 44.1 kHz WAV.
+`{provider, query}`; POST `/chunk` takes `{url, startS, durationS}` and returns stereo 44.1 kHz 16-bit WAV,
+or the same samples as FLAC if the request adds `format: "flac"`.
 All routes require `Authorization: Bearer TOKEN` when configured and allow only the configured
 browser origin. OPTIONS preflights do not require authorization. Responses use `no-store`.
 The server accepts only individual HTTPS YouTube/SoundCloud track destinations, runs subprocesses

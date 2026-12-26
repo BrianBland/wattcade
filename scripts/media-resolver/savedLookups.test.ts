@@ -13,7 +13,7 @@ const info = (over: object = {}) => JSON.stringify({ duration: 240, protocol: 'h
 function rig(answer: (url: string, signal: AbortSignal) => string | Promise<string> = () => info()) {
   const r = { now: NOW, lookups: [] as string[], steps: [] as string[][], ytDlp: 0, dirs: new Set<string>(),
     ffmpeg: (args: string[]): number => Number(args[args.indexOf('-t') + 1]),
-    piece: (startS = 0, durationS = 32, url = page(), signal?: AbortSignal) => extractRange(url, startS, durationS, run, signal, saved).then(String) };
+    piece: (startS = 0, durationS = 32, url = page(), signal?: AbortSignal, format?: 'flac') => extractRange(url, startS, durationS, run, signal, format, saved).then(String) };
   let seconds = 0;
   const saved = new SavedLookups(async (url, _ms, signal) => { r.lookups.push(url); return answer(url, signal); }, async (args) => {
     r.steps.push(args);
@@ -50,6 +50,12 @@ it('cuts with the two ffmpeg steps yt-dlp runs, on HTTPS only, and ends with the
   expect(r.steps[4].slice(6, 10)).toEqual(['-ss', '210', '-t', '30']);
   expect(readLookup(info({ protocol: 'm3u8_native', ext: 'm4a' }), NOW)?.container).toBe('mp4');
   expect(readLookup(info({ ext: 'm4a' }), NOW)?.container).toBe('ipod');
+});
+
+it('packs FLAC from the WAV with yt-dlp\'s third step when the app asks for it, and leaves it to yt-dlp as FLAC', async () => {
+  const r = rig(); expect(await r.piece(28, 34, page(), undefined, 'flac')).toEqual(cut);
+  expect(r.steps[2].map((a) => a.replace(/file:.*\//, ''))).toEqual(['-i', 'cut.wav', '-map', '0', '-dn', '-ignore_unknown', '-sample_fmt', 's16', 'cut.flac']);
+  expect(r.lookups).toHaveLength(1); expect(r.ytDlp).toBe(0);
 });
 
 it('asks for a long file in requests the source sends at full speed, and for a short one as yt-dlp does', async () => {

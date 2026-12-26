@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import type { GameModule, Profile } from '../../contracts';
-import { createGameSession, NullInput } from '../../core';
 import { allGames } from '../../games/registry';
 import { defaultProfile } from '../../progression';
 
@@ -23,11 +22,14 @@ it('gets the saved place ready behind Seaside\'s menu, and changes nothing in th
   expect(p).toEqual(before);
 });
 
-it('gets every other game ready for exactly what it always did', () => {
-  for (const g of allGames) if (g.id !== 'seaside') {
-    const asked: PropertyKey[] = [];
-    const spied: GameModule = { ...g, createSim: (ctx, o) => g.createSim(ctx, new Proxy(o ?? {}, { get: (t, k) => { asked.push(k); return Reflect.get(t, k); }, has: (t, k) => { asked.push(k); return Reflect.has(t, k); }, ownKeys: (t) => { asked.push('skipMenu'); return Reflect.ownKeys(t); } })) };
-    createGameSession({ game: spied, profile: profile(), input: new NullInput(), fake: {}, simOpts: { skipMenu: true } }).sim.snapshot();
-    expect(asked, g.id).not.toContain('skipMenu');
+it('starts every other game with exactly the options it always got', async () => {
+  const got: Record<string, unknown[]> = {};
+  for (const g of allGames) {
+    got[g.id] = [];
+    await prewarmGame({ ...watched(g, []), createSim: (_, o) => { got[g.id].push(o); throw new Error('seen'); } }, profile());
   }
+  const { seaside: ours, ...others } = got;
+  expect(ours).toEqual([{ seed: expect.any(Number), skipMenu: true }]);
+  expect(Object.keys(others).length).toBeGreaterThan(10);
+  for (const [id, os] of Object.entries(others)) expect(os, id).toEqual([{ seed: expect.any(Number) }]);
 });

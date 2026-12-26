@@ -58,8 +58,8 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
       await renderer.ready?.();
       if (job.cancelled) throw new Error('cancelled');
       try { // one frame from a stand-in sim: builds the scene, compiles shaders and fills caches while the real ride still runs
-        // (skipMenu: Seaside opens on a menu that shows nothing of its world, so it draws the saved place behind it instead)
-        const s = createGameSession({ game, profile, input: new NullInput(), fake: {}, simOpts: { skipMenu: true }, ...(media ? { media: { timeline: media.timeline } } : {}) });
+        // (Seaside opens on a menu that shows nothing of its world: skipMenu draws the saved place behind it instead)
+        const s = createGameSession({ game, profile, input: new NullInput(), fake: {}, ...(game.id === 'seaside' ? { simOpts: { skipMenu: true } } : {}), ...(media ? { media: { timeline: media.timeline } } : {}) });
         const snap = s.sim.snapshot();
         await nextFrame();
         await renderer.prepare?.(snap);

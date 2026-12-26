@@ -7,7 +7,7 @@ import type { LiveManifest, LiveVersion } from './types';
 import type { LiveStore as Store } from './store';
 
 const profile = { id: 'p1', gameData: {} } as unknown as Profile;
-const mod = (name: string, snapshotFormat = 1) => ({ id: 'g', title: name, snapshotFormat, createSim: () => name, loadRenderer: async () => name }) as unknown as GameModule;
+const mod = (name: string, snapshotFormat = 1, renderer: () => Promise<unknown> = async () => ({})) => ({ id: 'g', title: name, snapshotFormat, createSim: () => name, loadRenderer: renderer }) as unknown as GameModule;
 const builtIn = mod('built-in');
 const version = (sha: string) => ({ sha, short: sha, message: '', time: 0, base: `https://${sha}.test/`, shell: '', games: { g: { entry: 'g.js' } } }) as unknown as LiveVersion;
 const never = <T>() => new Promise<T>(() => {});
@@ -100,4 +100,52 @@ it('a silent feed costs a start only what is left of its 4 s, and is asked again
   answers = true; await vi.advanceTimersByTimeAsync(60_000);
   expect(await start()).toMatchObject({ s: 0, layers: { render: 'v1' }, notes: [] });
   m.live.setEnabled(false);
+});
+
+/** Load the art of what a start got, as the road and the game screen do: null, or why it gave up and after how many seconds. */
+async function draw() {
+  const run = m.resolveLiveRun(builtIn, profile); await vi.advanceTimersByTimeAsync(10);
+  const { render } = (await run)!, t0 = performance.now();
+  const end = render.loadRenderer().then((r) => r.ready?.()).then(() => null, (e: Error) => ({ s: Math.round((performance.now() - t0) / 1000), why: e.message }));
+  await vi.advanceTimersByTimeAsync(130_000);
+  return end;
+}
+const NOTE = "Art v1 didn't load (no answer): using the built-in one";
+
+it.each([
+  ['drawing code', 30, (t: Promise<unknown>) => t], ['pictures', 90, async (t: Promise<unknown>) => ({ ready: () => t })],
+])('%s that never comes: gives up after %s s, and the next starts have the built-in art until it does', async (_what, limit, renderer) => {
+  let come!: (x: unknown) => void; const silent = new Promise((r) => { come = r; });
+  pin({ sim: 'v1', render: 'v1' }); modules.v1 = after(0, mod('v1', 1, () => renderer(silent)));
+  expect(await draw()).toMatchObject({ s: limit, why: expect.stringContaining("didn't load") });
+  expect(await start()).toMatchObject({ layers: { sim: 'v1', render: null }, logic: 'v1', art: 'built-in', notes: [NOTE] });
+  come({}); await vi.advanceTimersByTimeAsync(0);
+  expect(await start()).toMatchObject({ layers: { sim: 'v1', render: 'v1' }, art: 'v1', notes: [] });
+});
+
+it('late art that the logic cannot do without: all built-in, never a mix that draws the wrong snapshots', async () => {
+  modules.v1 = after(0, mod('v1', 2, never)); modules.v2 = after(0, mod('v2', 3));
+  for (const pins of [{ sim: 'v1', render: 'v1' }, { sim: 'v1' }, { sim: 'v1', render: 'v2' }]) {
+    pin(pins);
+    if (pins.render !== 'v2') await draw();
+    expect(await start()).toMatchObject({ layers: BUILT_IN, logic: 'built-in', art: 'built-in' });
+  }
+});
+
+it('art that comes in time, or fails by itself, does as before', async () => {
+  let ready = 0;
+  pin({ render: 'v1' }); modules.v1 = after(0, mod('v1', 1, async () => { await after(20, 0); return { ready: () => after(60, ready++) }; }));
+  expect(await draw()).toBeNull(); expect(ready).toBe(1);
+  modules.v1 = after(0, mod('v1', 1, () => Promise.reject(new Error('404'))));
+  expect(await draw()).toMatchObject({ s: 0, why: '404' });
+  expect((await start()).art).toBe('v1');
+});
+
+it('a warm-up that waits for a silent server ends too', async () => {
+  pin({ render: 'v1' }); modules.v1 = after(0, mod('v1', 1, async () => ({ prepare: never })));
+  const run = m.resolveLiveRun(builtIn, profile); await vi.advanceTimersByTimeAsync(10);
+  const renderer = await (await run)!.render.loadRenderer();
+  let ended = ''; renderer.prepare!({})!.catch(() => { ended = `after ${Math.round((performance.now() - t0) / 1000)} s`; }); const t0 = performance.now();
+  await vi.advanceTimersByTimeAsync(130_000);
+  expect(ended).toBe('after 90 s');
 });

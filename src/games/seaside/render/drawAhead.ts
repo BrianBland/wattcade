@@ -9,6 +9,59 @@ import { sceneTarget } from './post';
 
 type Drawn = THREE.InstancedMesh; // (or a plain mesh, without the instance fields)
 
+/** Work per frame on a set that is made ready (ms). */
+const SLICE_MS = 2;
+
+/** A set that can be made before it's needed: `work` builds it (out of sight), `send` then hands it to the graphics chip. */
+interface AheadSet { readonly work: Work; readonly send: Work; dispose(): void }
+
+/** A frame's share of making `set` ready. Null when it could not be built: whoever needs it then starts over. */
+export function readyAhead<S extends AheadSet>(set: S, name: string): S | null {
+  const until = performance.now() + SLICE_MS;
+  try {
+    do if (set.work.next().done) { set.send.next(); break; } while (performance.now() < until);
+    return set;
+  } catch (e) {
+    console.warn(`Seaside: ${name} could not be built ahead`, e);
+    set.dispose(); return null;
+  }
+}
+
+/** A stand-in for `o`: it shares its geometry and material, and is drawn wherever the camera looks. */
+function copyOf(o: Drawn): Drawn {
+  const c = o.clone(false);
+  c.visible = true; c.frustumCulled = false; c.count = 1;
+  return c;
+}
+
+/**
+ * Get everything in `arriving` ready to be shown on `stage`, in the lights that are on now: a thing a frame. First every
+ * shader is asked for; then a copy of each thing, shrunk to nothing, joins the stage for one frame, so that frame does
+ * what the thing's own first one would (its buffers, its shadow) without a pixel of it showing.
+ */
+export function* stageAhead({ renderer, scene, camera }: Pick<Stage, 'renderer' | 'scene' | 'camera'>, arriving: THREE.Object3D): Work {
+  const copies: Drawn[] = [], target = sceneTarget(1, 1), lost = () => renderer.getContext().isContextLost();
+  arriving.traverse((o) => { if ((o as Drawn).material) copies.push(copyOf(o as Drawn)); });
+  try {
+    for (const o of copies) {
+      if (lost()) return; // it comes back empty: what is needed is then made as it is drawn
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      try { renderer.compile(o, camera, scene); } finally { renderer.setRenderTarget(was); }
+      yield;
+    }
+    for (const o of copies) {
+      if (lost()) return;
+      o.scale.setScalar(0); scene.add(o);
+      yield;
+      o.removeFromParent();
+    }
+  } finally { // (also when it is called off half way)
+    target.dispose();
+    for (const o of copies) { o.removeFromParent(); if (o.isInstancedMesh) o.dispose(); } // its own few numbers
+  }
+}
+
 /**
  * Draw what `stage` needs from the moment `arriving` (on it already, but hidden) is shown: a thing a piece, each alone,
  * out of sight and on a single pixel. First every shader is asked for, then every thing is drawn, so the browser has
@@ -24,9 +77,8 @@ export function* drawAhead({ renderer, scene, camera }: Pick<Stage, 'renderer' |
   for (const c of arriving.children) c.traverseVisible(light);
 
   const copies: Drawn[] = [], pixel = sceneTarget(1, 1);
-  const copy = (o: Drawn, coloured = false) => { // (it shares its geometry and material with the thing itself)
-    const c = o.clone(false);
-    c.visible = true; c.frustumCulled = false; c.count = 1;
+  const copy = (o: Drawn, coloured = false) => {
+    const c = copyOf(o);
     if (coloured) c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3), 3);
     copies.push(c);
     return c;

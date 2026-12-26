@@ -13,6 +13,7 @@ import { definePalette } from '../voxel/palette';
 import { ease, hash2, clamp01, lerp } from '../voxel/noise';
 import { CH1, coastRoute, edgeD, pierGeom, roadX, SEA_LEVEL } from '../world/coastLayout';
 import { groundAt } from '../world/coast';
+import { stageAhead } from './drawAhead';
 import { FishingRig } from './fishingRig';
 import { LANE, lerpV } from './rideCam';
 import { bigOneView, morningShot, shopDoor, type MorningShot, type V3 } from './morningShots';
@@ -88,6 +89,8 @@ export class MorningSet {
   rig!: FishingRig;
   /** The set's build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
   readonly work: Work;
+  /** Once it's built: gets it ready to be shown, a thing a frame. */
+  readonly send: Work = this.sendWork();
   private root = new THREE.Group();
   private bird!: Flier;
   private flock: Flier[] = [];
@@ -119,8 +122,15 @@ export class MorningSet {
     if (!defer) finish(this.work);
   }
 
+  private *sendWork(): Work {
+    yield* stageAhead(this.view.stage, this.root);
+    const car = this.carTemplate(0, 0); yield; // every car has its shader
+    yield* stageAhead(this.view.stage, car);
+  }
+
   private *build(): Work {
     const st = this.view.stage;
+    this.root.visible = false; // until its first frame
     this.rig = new FishingRig(st, true);
     yield* this.rig.work;
     this.bird = new Flier(st, 'big bird', ALBATROSS); yield;
@@ -175,6 +185,7 @@ export class MorningSet {
   frame(snap: SeasideSnapshot, t: number, dt: number, cadence: number): MorningShot | null {
     const shot = morningShot(snap);
     if (!shot) return null;
+    this.root.visible = true;
     const fx = shot.fx;
     // camera: ease from the last shot when the scene changes (a cut when the jump is big)
     let pose: Pose = { eye: shot.eye, target: shot.target, heading: shot.heading };
@@ -253,16 +264,20 @@ export class MorningSet {
       live.add(c.id);
       let m = this.carMeshes.get(c.id);
       if (!m) {
-        const key = `${c.model}:${c.colour}`;
-        let tpl = this.carTemplates.get(key);
-        if (!tpl) { tpl = new THREE.Group(); addGrid(this.view.stage, `car ${key}`, buildCar(c.model, c.colour), { palette: CARS_PAL.linear, jitter: 0.03 }, tpl, { cast: true, receive: false }); this.carTemplates.set(key, tpl); }
-        m = tpl.clone(); this.carMeshes.set(c.id, m); this.carRoot.add(m);
+        m = this.carTemplate(c.model, c.colour).clone(); this.carMeshes.set(c.id, m); this.carRoot.add(m);
       }
       const p = r.offset(Math.max(0, Math.min(r.length, c.s)), c.dir > 0 ? CAR_LANE.with : CAR_LANE.toward), tg = r.tangent(Math.max(0, Math.min(r.length, c.s)));
       m.position.set(p.x, p.y - 0.12, p.z);
       m.rotation.y = Math.atan2(tg.x * c.dir, tg.z * c.dir);
     }
     for (const [id, m] of this.carMeshes) if (!live.has(id)) { this.carRoot.remove(m); this.carMeshes.delete(id); }
+  }
+
+  private carTemplate(model: number, colour: number): THREE.Group {
+    const key = `${model}:${colour}`;
+    let tpl = this.carTemplates.get(key);
+    if (!tpl) { tpl = new THREE.Group(); addGrid(this.view.stage, `car ${key}`, buildCar(model, colour), { palette: CARS_PAL.linear, jitter: 0.03 }, tpl, { cast: true, receive: false }); this.carTemplates.set(key, tpl); }
+    return tpl;
   }
 
   private props(shot: MorningShot, t: number) {
@@ -339,7 +354,8 @@ export class MorningSet {
   }
 
   dispose(): void {
-    this.rig.dispose();
+    this.rig?.dispose(); // unset when the build never started
     disposeTree(this.mouth, this.root, ...this.carTemplates.values());
+    this.send.return();
   }
 }

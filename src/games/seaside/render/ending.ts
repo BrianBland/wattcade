@@ -5,13 +5,15 @@
 // the sunset; then the white bird over the morning sea.
 import * as THREE from 'three';
 import type { SeasideSnapshot } from '../sim/types';
-import { addGrid } from '../stills/stage';
+import { addGridWork } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
 import { buildBike, KIT } from '../world/rider';
 import { buildLou, louArm, LOU } from '../world/lou';
 import { disposeTree } from '../../kit/dispose';
-import { addGlow } from '../stills/later/kit';
+import { finish, type Work } from '../../kit/sliced';
+import { addGlowWork } from '../stills/later/kit';
+import { stageAhead } from './drawAhead';
 import { buildWing } from './flight';
 import { ALBATROSS, Flier, glideFlap } from './birds';
 import { EVENING } from './flightShots';
@@ -96,32 +98,43 @@ function buildCar(): VoxelGrid {
 }
 
 export class EndingSet {
+  /** The set's build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
+  readonly work: Work;
+  /** Once it's built: gets it ready to be shown, a thing a frame. */
+  readonly send: Work = this.sendWork();
   private root = new THREE.Group();
   private rider = new THREE.Group();
   private legs: THREE.Group[][] = [[], []];
   private wings: Array<{ pivot: THREE.Group; sx: number }> = [];
-  private halo: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
+  private halo!: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
   private car = new THREE.Group();
   private arm = new THREE.Group();
-  private bird: Flier;
+  private bird!: Flier;
 
-  constructor(private view: WorldView) {
-    const st = view.stage;
+  constructor(private view: WorldView, defer = false) {
+    this.work = this.build();
+    if (!defer) finish(this.work);
+  }
+
+  private *sendWork(): Work { yield* stageAhead(this.view.stage, this.root); }
+
+  private *build(): Work {
+    const st = this.view.stage;
     // the rider: bike, body, legs (a frame per crank angle), wings at the shoulder blades, the halo
     const bike = new VoxelGrid(0.025); buildBike(bike);
-    addGrid(st, 'angel bike', bike, { palette: KIT.linear, jitter: 0.02 }, this.rider, NONE);
-    addGrid(st, 'angel', buildRider(), { palette: RIDER.linear, jitter: 0.02 }, this.rider, NONE);
-    [1, -1].forEach((sx, side) => {
+    yield* addGridWork(st, 'angel bike', bike, { palette: KIT.linear, jitter: 0.02 }, this.rider, NONE); yield;
+    yield* addGridWork(st, 'angel', buildRider(), { palette: RIDER.linear, jitter: 0.02 }, this.rider, NONE); yield;
+    for (const [side, sx] of [1, -1].entries()) {
       for (let f = 0; f < LEG_FRAMES; f++) {
         const g = new THREE.Group();
-        addGrid(st, `leg ${sx} ${f}`, buildLeg(sx, (f / LEG_FRAMES) * Math.PI * 2 + (side ? Math.PI : 0)), { palette: RIDER.linear, jitter: 0.02 }, g, NONE);
-        g.visible = false; this.rider.add(g); this.legs[side].push(g);
+        yield* addGridWork(st, `leg ${sx} ${f}`, buildLeg(sx, (f / LEG_FRAMES) * Math.PI * 2 + (side ? Math.PI : 0)), { palette: RIDER.linear, jitter: 0.02 }, g, NONE);
+        g.visible = false; this.rider.add(g); this.legs[side].push(g); yield;
       }
-    });
+    }
     for (const sx of [-1, 1]) {
       const pivot = new THREE.Group(); pivot.position.set(sx * 0.1, 1.36, -0.08);
-      addGlow(st, 'angel wing', buildWing(sx, 3.4), 1.12, pivot); // unlit: white against the sun, a little glow
-      this.rider.add(pivot); this.wings.push({ pivot, sx });
+      yield* addGlowWork(st, 'angel wing', buildWing(sx, 3.4), 1.12, pivot); // unlit: white against the sun, a little glow
+      this.rider.add(pivot); this.wings.push({ pivot, sx }); yield;
     }
     this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.011, 6, 40),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff1c2).multiplyScalar(1.6), transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
@@ -131,12 +144,12 @@ export class EndingSet {
     const fill = new THREE.PointLight(0xffd6b0, 6, 9, 1.2); fill.position.set(0, 2.4, 2.6); this.rider.add(fill);
     this.rider.rotation.order = 'YXZ'; this.rider.visible = false;
     // Lou's car, Lou at the wheel (one hand on it, the other waving), its lamps lit
-    addGrid(st, 'lou car', buildCar(), { palette: CAR.linear, jitter: 0.03 }, this.car, { cast: true, receive: false });
+    yield* addGridWork(st, 'lou car', buildCar(), { palette: CAR.linear, jitter: 0.03 }, this.car, { cast: true, receive: false }); yield;
     const k = 0.85, lou = new THREE.Group();
-    addGrid(st, 'lou driving', buildLou({ pose: 'wave', scale: k, voxel: 0.03 }), { palette: LOU.linear, jitter: 0.03 }, lou, NONE);
+    yield* addGridWork(st, 'lou driving', buildLou({ pose: 'wave', scale: k, voxel: 0.03 }), { palette: LOU.linear, jitter: 0.03 }, lou, NONE); yield;
     lou.position.set(0.38, 0.55 - 0.8 * k, 0.04); this.car.add(lou);
-    addGrid(st, 'lou arm', louArm({ scale: 1.3, voxel: 0.025 }), { palette: LOU.linear, jitter: 0.03 }, this.arm, NONE);
-    this.arm.position.set(0.38 + 0.27 * k, 0.55 - 0.8 * k + 1.44 * k, 0.04); this.car.add(this.arm);
+    yield* addGridWork(st, 'lou arm', louArm({ scale: 1.3, voxel: 0.025 }), { palette: LOU.linear, jitter: 0.03 }, this.arm, NONE);
+    this.arm.position.set(0.38 + 0.27 * k, 0.55 - 0.8 * k + 1.44 * k, 0.04); this.car.add(this.arm); yield;
     const lamp = (color: number, k2: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k2), fog: false });
     for (const x of [-0.62, 0.62]) {
       const h = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.08), lamp(0xfff2d0, 3)); h.position.set(x, 0.62, 2.27); this.car.add(h);
@@ -191,5 +204,8 @@ export class EndingSet {
     }
   }
 
-  dispose(): void { disposeTree(this.root); }
+  dispose(): void {
+    this.send.return();
+    disposeTree(this.root);
+  }
 }

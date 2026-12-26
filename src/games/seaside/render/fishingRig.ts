@@ -49,6 +49,7 @@ export class FishingRig {
 
   private *build(): Work {
     const st = this.st, cam = st.camera;
+    this.setVisible(false);
     const dir = new THREE.Vector3(-0.3, 0.8, -1).normalize();
     yield* addGridWork(st, 'rod handle', buildRod([dir.x, dir.y, dir.z]), { palette: KIT.linear, jitter: 0.04 }, this.rod, NONE); yield;
     const blankRoot = new THREE.Group();
@@ -89,7 +90,6 @@ export class FishingRig {
     this.splash.frustumCulled = false;
     this.root.add(this.splash);
     st.scene.add(this.root);
-    this.setVisible(false);
   }
 
   setVisible(on: boolean): void { this.root.visible = on; this.rod.visible = on; }

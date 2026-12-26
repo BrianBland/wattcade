@@ -38,6 +38,8 @@
 - The gate is made while the rider stands at the fan (`CavernSet.gateAhead`, about 2 ms a frame), and `drawAhead.ts` then
   draws it, and one of each kind in sight, in the light it brings, a thing a frame: more lights mean new shaders for all.
   New props go in `GateSet.build`, with a `yield` between pieces of a few ms. Arriving early finishes the rest at once.
+- The sunset (`MorningSet`) is made on the wings and the ending on the sunset road the same way (`renderer.readyNext`); `stageAhead`
+  sends them, for sets that add no lights. The coast is lit alike from the clouds to the cliff (`wingLight` goes out behind the white).
 - `morningShots.ts` (pure): `rideSpan` rails; `rideCam.ts` camera + bike heading (bars follow), `Leg`s into/out of stops; title rolls 200 m. #194 `flightShots.ts`: glide over the sea → cypress
   (`CYPRESS.clear`) → `rideCam(LAND_S)` = Sunset start; Sunset ends at `LIFT_S` (the hard right). #195 `endingShots.ts`:
   cliff path off the bend → over the road at `CLIFF.passS` (Lou's car under) → angel climb `SUNWARD`; `ending.ts` set.

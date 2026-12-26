@@ -84,6 +84,8 @@ function cavern() {
 }
 const NOTHING = { shaders: 0, props: 0 };
 
+vi.setConfig({ testTimeout: 30_000 }); // about a second each; a busy machine once took over 5
+
 it('has everything the gate needs before the rider leaves the fan, and stops for nothing after that', () => {
   const r = cavern(), first = r.frame('fan', 0.1), lights = r.gl.lights;
   expect(first.shaders).toBeGreaterThan(5); // the cavern's own

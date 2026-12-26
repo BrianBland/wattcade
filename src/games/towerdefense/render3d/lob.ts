@@ -122,6 +122,9 @@ const lavaMat = (glow: number) => new THREE.MeshStandardMaterial({ map: LAVA_COL
 export type Munition = 'fire' | 'mortar';
 const MAX_DECALS = 48, MAX_ROCKS = 160, ROCK_LIFE = 8;
 interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; t: number; apex: number; mesh: THREE.Object3D; onHit: (p: THREE.Vector3) => void; trailT: number; spin: THREE.Vector3 }
+/** a chunk of debris; `lift`: how far its middle rests above the ground. A mortar's chips are drawn together, a
+ *  fireball's glowing chunks (`cool`) are meshes of their own */
+interface Rock { m: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; age: number; lift: number; cool?: THREE.MeshStandardMaterial }
 interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number; flame: number }
 
 /** a lobbed shot's arc height over flat ground for a throw of `dist`: Lobber flies a + (b - a) k + sin(pi k) apex */
@@ -130,16 +133,21 @@ const lobApex = (dist: number) => 0.35 + dist * 0.28;
 export function lobPitch(a: THREE.Vector3, b: THREE.Vector3) { const dist = Math.hypot(b.x - a.x, b.z - a.z); return Math.atan2(b.y - a.y + Math.PI * lobApex(dist), Math.max(1e-3, dist)); }
 export class Lobber {
   private add: Layer; private smoke: Layer; private fire: Layer;
-  private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number; cool?: THREE.MeshStandardMaterial }> = [];
+  private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Rock[] = [];
   private decals: THREE.Mesh[] = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
   private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
   private flashT = 0; private R = rng(909); private now = 0;
   /** how big the shells and lava bombs (and their trails) are drawn: the game's far camera wants them larger than the close-up test page */
   munitionScale = 1;
   private shellGeo: THREE.BufferGeometry; private shellMats: THREE.Material[];
+  // shapes every shot shares: a shot builds none of its own, so none are left behind
+  private bandGeo = new THREE.CylinderGeometry(0.0262, 0.0262, 0.014, 18); private finGeo = new THREE.BoxGeometry(0.003, 0.03, 0.022); private ringGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+  private chunkGeos = Array.from({ length: 10 }, (_, i) => lavaGeo(0.016, i * 13));
+  private chips = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), ROCK, MAX_ROCKS);
   constructor(private scene: THREE.Scene, private ground: (x: number, z: number) => number) {
     this.add = new Layer(scene, true, 1400); this.smoke = new Layer(scene, false, 900); this.fire = new Layer(scene, true, 1600, FLAME);
     scene.add(this.flash, this.fireLight);
+    this.chips.castShadow = true; this.chips.frustumCulled = false; this.chips.count = 0; this.chips.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.chips);
     // mortar shell: ogive nose, body, hazard band, boat tail; fins added per shot
     this.shellGeo = new THREE.LatheGeometry([[0, -0.07], [0.018, -0.065], [0.024, -0.04], [0.026, 0.0], [0.024, 0.03], [0.016, 0.055], [0.006, 0.07], [0, 0.072]].map(([r, y]) => new THREE.Vector2(r, y)), 18);
     this.shellMats = [new THREE.MeshStandardMaterial({ color: 0x3b3f33, roughness: 0.5, metalness: 0.6 }), new THREE.MeshStandardMaterial({ color: 0xe8c22a, roughness: 0.45, metalness: 0.3 })];
@@ -149,8 +157,8 @@ export class Lobber {
     let mesh: THREE.Object3D;
     if (kind === 'mortar') {
       const g = new THREE.Group(), body = new THREE.Mesh(this.shellGeo, this.shellMats[0]); body.castShadow = true; g.add(body);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0262, 0.0262, 0.014, 18), this.shellMats[1]); band.position.y = 0.012; g.add(band);
-      for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.03, 0.022), this.shellMats[0]); const an = (i / 4) * Math.PI * 2; f.position.set(Math.cos(an) * 0.022, -0.065, Math.sin(an) * 0.022); f.rotation.y = -an; g.add(f); }
+      const band = new THREE.Mesh(this.bandGeo, this.shellMats[1]); band.position.y = 0.012; g.add(band);
+      for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(this.finGeo, this.shellMats[0]); const an = (i / 4) * Math.PI * 2; f.position.set(Math.cos(an) * 0.022, -0.065, Math.sin(an) * 0.022); f.rotation.y = -an; g.add(f); }
       mesh = g;
       for (let i = 0; i < 8; i++) this.puff(1, a, V((this.R() - 0.5) * 0.4, 0.3 + this.R() * 0.4, (this.R() - 0.5) * 0.4), 0.06, 0.25, 1.2); // launch smoke
       for (let i = 0; i < 3; i++) this.puff(5, a, V(0, 0.5, 0), 0.12, 0.2, 0.08);
@@ -233,21 +241,28 @@ export class Lobber {
     for (const r of this.rocks) {
       r.age += dt; r.v.y -= 6.5 * dt; r.m.position.addScaledVector(r.v, dt);
       r.m.rotation.x += r.w.x * dt; r.m.rotation.y += r.w.y * dt; r.m.rotation.z += r.w.z * dt;
-      const g = this.ground(r.m.position.x, r.m.position.z) + r.m.scale.y * 0.5;
+      const g = this.ground(r.m.position.x, r.m.position.z) + r.lift;
       if (r.cool) r.cool.emissiveIntensity = 2.6 * (1 - smooth(0, 5, r.age)) + 0.05;
       if (r.m.position.y < g) { r.m.position.y = g; r.v.y = Math.abs(r.v.y) * 0.25; r.v.x *= 0.5; r.v.z *= 0.5; r.w.multiplyScalar(0.5); }
     }
     for (const r of this.rings) { r.age += dt; r.m.scale.setScalar(0.05 + smooth(0, 0.35, r.age) * 0.9); (r.m.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - smooth(0.05, 0.4, r.age)); }
-    this.rings = this.rings.filter((r) => { if (r.age > 0.45) { this.scene.remove(r.m); return false; } return true; });
+    this.rings = this.rings.filter((r) => { if (r.age > 0.45) { this.dropRing(r.m); return false; } return true; });
     // a long fight leaves a capped number of scorch marks and settled chunks: the oldest go first
-    while (this.decals.length > MAX_DECALS) { const d = this.decals.shift()!; this.scene.remove(d); d.geometry.dispose(); (d.material as THREE.Material).dispose(); }
-    while (this.rocks.length > MAX_ROCKS || (this.rocks.length && this.rocks[0].age > ROCK_LIFE)) { const r = this.rocks.shift()!; this.scene.remove(r.m); r.m.geometry.dispose(); }
+    while (this.decals.length > MAX_DECALS) this.dropDecal(this.decals.shift()!);
+    while (this.rocks.length > MAX_ROCKS || (this.rocks.length && this.rocks[0].age > ROCK_LIFE)) { const r = this.rocks.shift()!; this.scene.remove(r.m); if (r.cool && r.cool !== this.rocks[0]?.cool) r.cool.dispose(); }
     this.add.step(dt, this.ground); this.smoke.step(dt, this.ground); this.fire.step(dt, this.ground);
   }
 
+  private dropShot(s: Shot) {
+    this.scene.remove(s.mesh); if (s.kind !== 'fire') return;
+    const m = s.mesh as THREE.Mesh; m.geometry.dispose(); (m.material as THREE.Material).dispose(); // (each lava bomb is lumpy in its own way)
+  }
+  private dropRing(m: THREE.Mesh) { this.scene.remove(m); (m.material as THREE.Material).dispose(); }
+  private dropDecal(m: THREE.Mesh) { this.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+
   private impact(s: Shot) {
     const R = this.R, p = s.b.clone(); p.y = this.ground(p.x, p.z);
-    this.scene.remove(s.mesh);
+    this.dropShot(s);
     this.flash.position.copy(p).add(V(0, 0.2, 0)); this.flashT = 0.18;
     this.decal(p, s.kind === 'mortar' ? 0.42 : 0.36);
     if (s.kind === 'mortar') {
@@ -258,11 +273,11 @@ export class Lobber {
       for (let i = 0; i < 6; i++) this.puff(1, p.clone().add(V(0, 0.1, 0)), V((R() - 0.5) * 0.2, 0.5 + R() * 0.3, (R() - 0.5) * 0.2), 0.12, 0.45, 2.4, 1.2, 0.02);
       for (let i = 0; i < 30; i++) { const a = R() * Math.PI * 2, sp = 1 + R() * 2.2; this.puff(3, p.clone().add(V(0, 0.03, 0)), V(Math.cos(a) * sp, 0.6 + R() * 1.8, Math.sin(a) * sp), 0.018, 0.008, 0.3 + R() * 0.35, 1.2, -6.5); }
       for (let i = 0; i < 18; i++) {
-        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), ROCK), sc = 0.008 + R() ** 2 * 0.03; m.scale.set(sc, sc * (0.6 + R() * 0.6), sc); m.castShadow = true;
-        m.position.copy(p).add(V((R() - 0.5) * 0.1, 0.03, (R() - 0.5) * 0.1)); this.scene.add(m);
-        const a = R() * Math.PI * 2, sp = 0.4 + R() * 1.1; this.rocks.push({ m, v: V(Math.cos(a) * sp, 0.9 + R() * 1.6, Math.sin(a) * sp), w: V(R() * 20 - 10, R() * 20 - 10, R() * 20 - 10), age: 0 });
+        const m = new THREE.Object3D(), sc = 0.008 + R() ** 2 * 0.03; m.scale.set(sc, sc * (0.6 + R() * 0.6), sc);
+        m.position.copy(p).add(V((R() - 0.5) * 0.1, 0.03, (R() - 0.5) * 0.1));
+        const a = R() * Math.PI * 2, sp = 0.4 + R() * 1.1; this.rocks.push({ m, v: V(Math.cos(a) * sp, 0.9 + R() * 1.6, Math.sin(a) * sp), w: V(R() * 20 - 10, R() * 20 - 10, R() * 20 - 10), age: 0, lift: m.scale.y * 0.5 });
       }
-      const ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.42, 0.3), alphaMap: RING, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.42, 0.3), alphaMap: RING, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
       ring.position.copy(p).add(V(0, 0.02, 0)); this.scene.add(ring); this.rings.push({ m: ring, age: 0 });
     } else {
       this.flash.color.setHex(0xff6a1a);
@@ -273,9 +288,9 @@ export class Lobber {
       for (let i = 0; i < 34; i++) { const a = R() * Math.PI * 2, sp = 0.4 + R() * 1.2; this.puff(8, p.clone().add(V(0, 0.04, 0)), V(Math.cos(a) * sp, 0.6 + R() * 1.4, Math.sin(a) * sp), 0.012 + R() * 0.016, 0.008, 1.2 + R() * 1.6, 0.6, -6.5); }
       const chunk = lavaMat(2.6);
       for (let i = 0; i < 10; i++) {
-        const sc = 0.4 + R() * 0.6, m = new THREE.Mesh(lavaGeo(0.016 * sc, i * 13), chunk); m.castShadow = true;
+        const sc = 0.4 + R() * 0.6, m = new THREE.Mesh(this.chunkGeos[i], chunk); m.scale.setScalar(sc); m.castShadow = true;
         m.position.copy(p).add(V((R() - 0.5) * 0.06, 0.03, (R() - 0.5) * 0.06)); this.scene.add(m);
-        const a = R() * Math.PI * 2, sp = 0.3 + R() * 0.9; this.rocks.push({ m, v: V(Math.cos(a) * sp, 0.8 + R() * 1.2, Math.sin(a) * sp), w: V(R() * 16 - 8, R() * 16 - 8, R() * 16 - 8), age: 0, cool: chunk });
+        const a = R() * Math.PI * 2, sp = 0.3 + R() * 0.9; this.rocks.push({ m, v: V(Math.cos(a) * sp, 0.8 + R() * 1.2, Math.sin(a) * sp), w: V(R() * 16 - 8, R() * 16 - 8, R() * 16 - 8), age: 0, lift: 0.5, cool: chunk });
       }
       // burning ground: a few patches of lava fire that flicker for a few seconds
       for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + R(), d = i ? 0.1 + R() * 0.12 : 0; const q = p.clone().add(V(Math.cos(a) * d, 0.02, Math.sin(a) * d)); this.ignite(() => q, 0.045, 2.6 + R() * 1.5, true); }
@@ -292,11 +307,13 @@ export class Lobber {
     const sc = persp ? heightPx / 2 * camera.projectionMatrix.elements[5] : heightPx / ((camera as THREE.OrthographicCamera).top - (camera as THREE.OrthographicCamera).bottom) * camera.zoom;
     for (const m of [this.add.mat, this.smoke.mat, this.fire.mat]) { m.uniforms.uScale.value = sc; m.uniforms.uPersp.value = persp; }
     this.add.draw(); this.smoke.draw(); this.fire.draw();
+    let n = 0; for (const r of this.rocks) if (!r.cool && n < MAX_ROCKS) { r.m.updateMatrix(); this.chips.setMatrixAt(n++, r.m.matrix); }
+    if (n || this.chips.count) { this.chips.count = n; this.chips.instanceMatrix.needsUpdate = true; }
   }
   clear() {
-    for (const s of this.shots) this.scene.remove(s.mesh); this.shots.length = 0; this.burns.length = 0;
-    for (const r of this.rocks) this.scene.remove(r.m); this.rocks.length = 0;
-    for (const d of this.decals) this.scene.remove(d); this.decals.length = 0;
+    for (const s of this.shots) this.dropShot(s); this.shots.length = 0; this.burns.length = 0;
+    for (const r of this.rocks) { this.scene.remove(r.m); r.cool?.dispose(); } this.rocks.length = 0; this.chips.count = 0;
+    for (const d of this.decals) this.dropDecal(d); this.decals.length = 0;
     this.add.clear(); this.smoke.clear(); this.fire.clear(); this.fireLight.intensity = 0;
   }
 }

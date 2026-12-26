@@ -22,6 +22,22 @@ it('gets the saved place ready behind Seaside\'s menu, and changes nothing in th
   expect(p).toEqual(before);
 });
 
+it('tells a game that is called off while it gets ready, so that nobody waits for the rest', async () => {
+  const log: string[] = [];
+  let end = () => {}, started = () => {};
+  const preparing = new Promise<void>((r) => { started = r; });
+  const game = { ...seaside, loadRenderer: async () => ({
+    mount() {}, render() {}, unmount: () => { log.push('unmount'); }, stopLoading: () => { log.push('stop'); end(); },
+    prepare: () => { started(); return new Promise<void>((r) => { end = r; }); },
+  }) } as unknown as GameModule;
+  const load = prewarmGame(game, profile());
+  await preparing;
+  cancelPrewarm();
+  expect(await Promise.race([load, new Promise((r) => setTimeout(() => r('still loading'), 500))])).toBeNull();
+  expect(log).toEqual(['stop', 'unmount']);
+  expect(document.querySelector('.prewarm')).toBeNull();
+});
+
 it('starts every other game with exactly the options it always got', async () => {
   const got: Record<string, unknown[]> = {};
   for (const g of allGames) {

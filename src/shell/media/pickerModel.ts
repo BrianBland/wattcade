@@ -93,3 +93,17 @@ export function previewIntent(o: {
 export interface PendingRemoval { kind: 'queue' | 'library'; id: string; title: string; queueBefore: string[] }
 /** Undo window for removals (ms). */
 export const UNDO_MS = 6000;
+
+/** The song list rests this long between two refreshes (ms). */
+export const REFRESH_MS = 250;
+/** Runs `job` at once, and again at the earliest `ms` after `done()` (or 2 s after it began, if that never comes). Calls meanwhile become one, so the last change always counts. */
+export function spaced(job: () => void, ms: number, atMost = 2000): { call(): void; done(): void; stop(): void } {
+  let pause: ReturnType<typeof setTimeout> | undefined, missed = false, stopped = false;
+  const end = () => { pause = undefined; if (missed) run(); };
+  const run = () => { missed = false; pause = setTimeout(end, atMost); job(); };
+  return {
+    call() { if (stopped) return; if (pause === undefined) run(); else missed = true; },
+    done() { if (stopped || pause === undefined) return; clearTimeout(pause); pause = setTimeout(end, ms); },
+    stop() { stopped = true; clearTimeout(pause); },
+  };
+}

@@ -20,6 +20,11 @@ its URL (absolute base, so chunks/assets/workers resolve there; module workers g
 Each game has three layers pinned per profile in localStorage (`store.ts`): sim, render, tuning (null = built-in).
 - tuning: `TuningRegistry.applyDefaults` moves untouched tunables at once; rider overrides stay.
 - art: GameHost unmounts the renderer and mounts the version's, same sim; only when `snapshotFormat` matches the running sim.
+  Never two renderers at once: a second one adds up to 200 MB at the peak, and an iPad doesn't tell how
+  much it has left. Meanwhile a flat copy of the last picture stays up (`shell/game/heldPicture.ts`), and
+  the old game's canvases are emptied before the next one is built, which makes up for that copy. A version that breaks,
+  or isn't ready in 5 min, makes way for the built-in one. After a logic hand-over that changes `snapshotFormat` nothing is
+  held: the old renderer can't draw the new snapshots.
 - logic: pinned; a game with `GameSim.checkpoint()` hands over mid-ride when it returns state (Dynamo: in the Garage,
   between runs): the save is backed up, `session.swapSim(mod, state)` starts the new sim with `{resume: state}`, and the
   renderer follows if its pin or `snapshotFormat` needs it. Games without checkpoints take it on the next start.
@@ -44,5 +49,5 @@ version's renderer taints its canvases and getImageData throws ("The operation i
 `BASE_URL` ones load from the version. Only Dynamo has a checkpoint so far. After each publish CI runs
 `scripts/live/smoke.ts`: headless Chrome on the live origin imports every game chunk and its renderer cross-origin. `LIVE_DEBUG=1` adds `live/shell-modules.json` for hash debugging.
 
-Tests: `client.test.ts` (polling), `feed.test.ts`, `store.test.ts`, `build.test.ts`, `src/core/tuningLive.test.ts`, swapSim in `src/core/core.test.ts`,
+Tests: `client.test.ts` (polling), art swaps in `src/shell/screens/GameHost.swap.test.tsx`, `feed.test.ts`, `store.test.ts`, `build.test.ts`, `src/core/tuningLive.test.ts`, swapSim in `src/core/core.test.ts`,
 Garage checkpoint in `src/games/towerdefense/test/sim.test.ts`.

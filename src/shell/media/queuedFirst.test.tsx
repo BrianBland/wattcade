@@ -12,7 +12,7 @@ import { scoreAnalysis } from '../../media/synth/truth';
 import { defaultProfile } from '../../progression';
 
 let lib: MediaLibrary;
-vi.mock('../services', () => ({ mediaLibrary: () => lib, hasConnectedController: () => false, subscribeDevices: () => () => {}, unlockMedia: () => {}, prepareStreamWindow: vi.fn(), rollingMediaRun: vi.fn() }));
+vi.mock('../services', async (load) => ({ ...(await load<object>()), mediaLibrary: () => lib, hasConnectedController: () => false, subscribeDevices: () => () => {}, unlockMedia: () => {}, prepareStreamWindow: vi.fn(), rollingMediaRun: vi.fn() }));
 vi.mock('../menuInput', () => ({ onMenuPress: () => () => {} }));
 const { MediaPicker } = await import('./MediaPicker');
 

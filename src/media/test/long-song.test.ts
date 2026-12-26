@@ -13,6 +13,8 @@ const got = vi.hoisted(() => ({ parts: [] as Float32Array[] }));
 vi.mock('../analysis/client', () => ({ analyzePartsInWorker: async (part: (i: number) => Promise<Float32Array | null>) => { got.parts = []; for (let i = 0; ; i++) { const p = await part(i); if (!p) return { bpm: 120 }; got.parts.push(p); } } }));
 const { analyzeLong, LONG_SONG_S } = await import('../analysis/long');
 
+vi.setConfig({ testTimeout: 20_000 }); // a second or two each, more on a busy machine
+
 describe('the frames of a song in parts', () => {
   const song = renderScore(makeScore('edm', 3, { short: true }), ANALYSIS_SR), rng = makeRng(5);
   const inParts = (lengths: () => number) => { const p = new FrameParts(ANALYSIS_SR); for (let o = 0; o < song.length;) { const n = Math.max(1, Math.floor(lengths())); p.push(song.slice(o, o + n)); o += n; } return p.done(); };

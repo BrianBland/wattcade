@@ -1,6 +1,7 @@
 // The dungeon floor in the 32 px zone art: floors, damp wall bases, 1.5-tile wall faces, capstone wall tops with lit trims,
 // pits, pools/mud/lava, baked decor and wall hangings. Rasterised lazily in chunks (same scheme as the 16 px background).
 import { TILE, type World } from '../sim/world';
+import { CanvasCache, makeCanvas } from '../../kit/canvas';
 import { ATLAS, sheetImage, zoneOf, type ZoneId, type Rect } from './art32';
 import { BAY, hash } from './fx32';
 
@@ -154,26 +155,19 @@ function dress(w: World, zone: ZoneId, at: (x: number, y: number) => number): { 
 
 const chunkPool: HTMLCanvasElement[] = [];
 export interface FloorBg32 { draw(g: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number): void; prefill(budgetMs: number, fx?: number, fy?: number): void; release(): void }
-const masks = new Map<number, HTMLCanvasElement>();
-/** damp-band masks for a floor tile: bit 1 wall above, 2 wall left, 4 wall right */
-function dampMask(bits: number): HTMLCanvasElement {
-  let c = masks.get(bits);
-  if (c) return c;
-  c = document.createElement('canvas'); c.width = c.height = T32; const g = c.getContext('2d')!; g.fillStyle = '#fff';
-  for (let y = 0; y < T32; y++) for (let x = 0; x < T32; x++) {
-    let on = false; const chk = (x + y) % 2 === 0;
-    if (bits & 1) on = on || y < 5 || (y < 11 && (chk || y < 9));
-    if (bits & 2) on = on || x < 2 || (x < 4 && chk);
-    if (bits & 4) on = on || x > 29 || (x > 27 && chk);
-    if (on) g.fillRect(x, y, 1, 1);
-  }
-  masks.set(bits, c); return c;
+/** The dark floor with every other pixel left out: the dithered edge of the damp band. */
+function checkered(sheet: CanvasImageSource, dark: Rect): HTMLCanvasElement {
+  const c = makeCanvas(TEX, TEX), g = c.getContext('2d')!, img = g.createImageData(TEX, TEX);
+  for (let y = 0; y < TEX; y++) for (let x = y & 1; x < TEX; x += 2) img.data[(y * TEX + x) * 4 + 3] = 255;
+  g.putImageData(img, 0, 0); g.globalCompositeOperation = 'source-in';
+  g.drawImage(sheet, dark[0], dark[1], TEX, TEX, 0, 0, TEX, TEX); return c;
 }
-const scratch = (() => { let c: HTMLCanvasElement | null = null; return () => { if (!c) { c = document.createElement('canvas'); c.width = c.height = T32; } return c; }; })();
 
 export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
   const sheet = sheetImage(info.zone); if (!sheet) return null;
   const Z = ATLAS.zones[info.zone], R = Z.rects, ramp = Z.ramp;
+  // pieces that repeat all over the floor are painted once and stamped; they are freed with the floor
+  const pieces = new CanvasCache(64), piece = (key: string, paint: () => HTMLCanvasElement) => pieces.get(key) ?? pieces.set(key, paint());
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w.w || y >= w.h ? TILE.WALL : w.tiles[y * w.w + x]);
   const isW = (x: number, y: number) => at(x, y) === TILE.WALL, face = (x: number, y: number) => isW(x, y) && !isW(x, y + 1);
   const blit = (g: CanvasRenderingContext2D, r: Rect, ox: number, oy: number, sw: number, sh: number, dx: number, dy: number) => g.drawImage(sheet, r[0] + ox, r[1] + oy, sw, sh, dx, dy, sw, sh);
@@ -182,10 +176,10 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
     blit(g, R.floor, tx, ty, T32, T32, px, py);
     const bits = (isW(x, y - 1) ? 1 : 0) | (isW(x - 1, y) ? 2 : 0) | (isW(x + 1, y) ? 4 : 0);
     if (bits) { // damp, darker band where the floor meets the walls (one ramp step, chunky dither edge)
-      const s = scratch(), sg = s.getContext('2d')!; sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, T32, T32);
-      sg.drawImage(sheet, R.floorDark[0] + tx, R.floorDark[1] + ty, T32, T32, 0, 0, T32, T32);
-      sg.globalCompositeOperation = 'destination-in'; sg.drawImage(dampMask(bits), 0, 0); sg.globalCompositeOperation = 'source-over';
-      g.drawImage(s, px, py);
+      const D = R.floorDark, edge = piece('edge', () => checkered(sheet, D));
+      if (bits & 1) { blit(g, D, tx, ty, T32, 9, px, py); g.drawImage(edge, tx, ty + 9, T32, 2, px, py + 9, T32, 2); }
+      if (bits & 2) { blit(g, D, tx, ty, 2, T32, px, py); g.drawImage(edge, tx + 2, ty, 2, T32, px + 2, py, 2, T32); }
+      if (bits & 4) { blit(g, D, tx + 30, ty, 2, T32, px + 30, py); g.drawImage(edge, tx + 28, ty, 2, T32, px + 28, py, 2, T32); }
     }
   };
   const tile = (g: CanvasRenderingContext2D, x: number, y: number, facesOnly: boolean) => {
@@ -232,7 +226,7 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
       if (at(x, y + 1) !== TILE.PIT) { g.fillStyle = ramp[6]; g.fillRect(px, py + 31, T32, 1); g.fillStyle = ramp[4]; g.fillRect(px, py + 30, T32, 1); }
       return;
     }
-    if (k === TILE.SWAMP) { drawPoolBase(g, info.zone, ramp, x, y, (dx, dy) => at(x + dx, y + dy) === TILE.SWAMP, (dx, dy, ww, hh) => blit(g, R.floor, (x * T32) % TEX + dx, (y * T32) % TEX + dy, ww, hh, x * T32 + dx, y * T32 + dy)); return; }
+    if (k === TILE.SWAMP) { drawPoolBase(g, info.zone, ramp, x, y, piece, (dx, dy) => at(x + dx, y + dy) === TILE.SWAMP, (dx, dy, ww, hh) => blit(g, R.floor, (x * T32) % TEX + dx, (y * T32) % TEX + dy, ww, hh, x * T32 + dx, y * T32 + dy)); return; }
   };
   const props = [...info.decor].sort((a, b) => a.foot - b.foot);
   const cw = Math.ceil(w.w / CHUNK), ch = Math.ceil(w.h / CHUNK), S = CHUNK * T32;
@@ -258,7 +252,7 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
     if (yEnd < w.h) for (let x = cx * CHUNK; x < Math.min(w.w, (cx + 1) * CHUNK); x++) tile(g, x, yEnd, true);   // faces rising in from the row below
     chunks[i] = c; built++; return c;
   };
-  return {
+  const bg: FloorBg32 = {
     draw(g, sx, sy, sw, sh) {
       for (let cy = Math.max(0, Math.floor(sy / S)); cy <= Math.min(ch - 1, Math.floor((sy + sh) / S)); cy++)
         for (let cx = Math.max(0, Math.floor(sx / S)); cx <= Math.min(cw - 1, Math.floor((sx + sw) / S)); cx++)
@@ -274,6 +268,7 @@ export function buildBackground32(w: World, info: FloorInfo): FloorBg32 | null {
       }
     },
   };
+  return { ...bg, release() { bg.release(); pieces.clear(); } };
 }
 
 /** Pool body ramps, deep → shallow → lip highlight: Keep slate water, Crypt teal ghost-water, Catacombs mud, Deep cooled crust. */
@@ -283,11 +278,9 @@ const POOL_RAMP: Record<ZoneId, string[]> = {
   catacombs: ['#140c07', '#1c120c', '#2e1f14', '#46301e', '#6e5440'],
   deep: ['#120402', '#1a0604', '#3a1008', '#5a1a0a', '#7a2a10'],
 };
-/** Static base of a pool tile: depth-shaded body (dithered steps from the bank in), a dark stone lip, lit coping on the far bank. */
-function drawPoolBase(g: CanvasRenderingContext2D, zone: ZoneId, ramp: string[], x: number, y: number, sw: (dx: number, dy: number) => boolean, floor: (dx: number, dy: number, w: number, h: number) => void) {
-  const px = x * T32, py = y * T32, P = POOL_RAMP[zone];
-  const N = !sw(0, -1), S = !sw(0, 1), Wn = !sw(-1, 0), E = !sw(1, 0);
-  const cNW = !N && !Wn && !sw(-1, -1), cNE = !N && !E && !sw(1, -1), cSW = !S && !Wn && !sw(-1, 1), cSE = !S && !E && !sw(1, 1);
+/** The body of a pool tile, by which of its sides (N S W E) and inner corners (NW NE SW SE) are banks. */
+function poolBody(P: string[], [N, S, Wn, E, cNW, cNE, cSW, cSE]: boolean[]): HTMLCanvasElement {
+  const c = makeCanvas(T32, T32), g = c.getContext('2d')!;
   // distance (px) to the nearest bank; the top bank counts double (the far side reads as a shelf going down)
   for (let yy = 0; yy < T32; yy++) for (let xx = 0; xx < T32; xx++) {
     let d = 99;
@@ -296,8 +289,17 @@ function drawPoolBase(g: CanvasRenderingContext2D, zone: ZoneId, ramp: string[],
     if (cSW) d = Math.min(d, Math.hypot(xx, 31 - yy)); if (cSE) d = Math.min(d, Math.hypot(31 - xx, 31 - yy));
     const v = Math.min(3, d / 4.5) + (BAY[(yy & 3) * 4 + (xx & 3)] / 16 - 0.5) * 0.9;
     const k = v < 0.3 ? 3 : v < 1.3 ? 2 : v < 2.5 ? 1 : 0;
-    g.fillStyle = P[k]; g.fillRect(px + xx, py + yy, 1, 1);
+    g.fillStyle = P[k]; g.fillRect(xx, yy, 1, 1);
   }
+  return c;
+}
+/** Static base of a pool tile: depth-shaded body (dithered steps from the bank in), a dark stone lip, lit coping on the far bank. */
+function drawPoolBase(g: CanvasRenderingContext2D, zone: ZoneId, ramp: string[], x: number, y: number, piece: (key: string, paint: () => HTMLCanvasElement) => HTMLCanvasElement, sw: (dx: number, dy: number) => boolean, floor: (dx: number, dy: number, w: number, h: number) => void) {
+  const px = x * T32, py = y * T32, P = POOL_RAMP[zone];
+  const N = !sw(0, -1), S = !sw(0, 1), Wn = !sw(-1, 0), E = !sw(1, 0);
+  const cNW = !N && !Wn && !sw(-1, -1), cNE = !N && !E && !sw(1, -1), cSW = !S && !Wn && !sw(-1, 1), cSE = !S && !E && !sw(1, 1);
+  const banks = [N, S, Wn, E, cNW, cNE, cSW, cSE];
+  g.drawImage(piece(banks.map(Number).join(''), () => poolBody(P, banks)), px, py);
   // far bank: lit coping, a dark lip, then the wet shelf; side and near banks get a dark 1 px lip
   if (N) { g.fillStyle = ramp[3]; g.fillRect(px, py, T32, 1); g.fillStyle = ramp[2]; g.fillRect(px, py + 1, T32, 2); g.fillStyle = '#07060b'; g.fillRect(px, py + 3, T32, 1); g.fillStyle = P[4]; g.globalAlpha = 0.5; g.fillRect(px, py + 4, T32, 1); g.globalAlpha = 1; }
   if (Wn) { g.fillStyle = '#07060b'; g.fillRect(px, py, 1, T32); }

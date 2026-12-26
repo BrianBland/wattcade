@@ -179,17 +179,22 @@ export class Hud {
     if (this.popLeft > 0) { this.popLeft -= dt; if (this.popLeft <= 0) this.pop.classList.remove('on'); }
   }
 
+  private written = new Map<HTMLElement, string>();
+  /** Writes a panel's markup, or a line's text, if it changed. They are updated every frame and change a few times a second. */
+  private write(el: HTMLElement, html: string) { if (this.written.get(el) !== html) { this.written.set(el, html); el.innerHTML = html; } }
+  private text(el: Element, text: string) { if (el.textContent !== text) el.textContent = text; }
+
   update(s: WatershedSnapshot) {
     this.updateMenu(s);
     if (s.menu) return;
     const b = s.block, o = s.jobs?.objective && (s.phase === 'river') ? s.jobs.objective : null;
-    this.block.innerHTML = `<div class="nm">${b.name}<b>${fmt(b.left)}</b></div>`
+    this.write(this.block, `<div class="nm">${b.name}<b>${fmt(b.left)}</b></div>`
       + `<span class="st" style="background:${STYLE_COLOR[b.style]}">${STYLE_WORD[b.style]}</span> <span class="rpm">${rpmLine(s)}</span>`
       + `<span style="font-size:13px;opacity:.8">ERG ${Math.round(b.ftp * 100)}% FTP</span>`
       + (o ? `<div class="obj ${o.state}"><b>${o.state === 'done' ? '✓ ' : o.state === 'failed' ? '✗ ' : '◎ '}${o.title}</b><div class="pbar"><i style="width:${Math.round(o.progress * 100)}%"></i></div></div>` : `<div class="hint">${b.hint}</div>`)
-      + (s.level ? levelLine(s) : '');
+      + (s.level ? levelLine(s) : ''));
     const f = s.salmon, sky = s.sky;
-    this.stats.innerHTML = s.phase === 'evaporate'
+    this.write(this.stats, s.phase === 'evaporate'
       ? `<span>Vapor</span><b>${Math.round(sky.vapor)}</b><span>Sunlight</span><b>${sky.inSun ? '☀️ yes' : '—'}</b>`
       : s.phase === 'cloud'
       ? `<span>Cloud size</span><b>${Math.round(sky.size)}</b><span>Cloudlets</span><b>${sky.caught}</b>`
@@ -202,7 +207,7 @@ export class Hud {
         + `<span>Gorge depth</span><b>${(s.deepestCut * 4).toFixed(0)} m</b>`
       : `<span>Gorge depth</span><b>${(s.deepestCut * 4).toFixed(0)} m</b>`
         + `<span>Flour · Planks</span><b>${Math.round(s.jobs.mills[0].output)} · ${Math.round(s.jobs.mills[1].output)}</b>`
-        + `<span>Harvests</span><b>${s.jobs.fields.reduce((a, f) => a + f.harvests, 0)}</b>`;
+        + `<span>Harvests</span><b>${s.jobs.fields.reduce((a, f) => a + f.harvests, 0)}</b>`);
 
     const key = `${s.blocks.length}:${b.index}`;
     if (key !== this.planKey) {
@@ -212,7 +217,7 @@ export class Hud {
     const u = this.plan.querySelector('u') as HTMLElement;
     u.style.left = `${Math.min(100, (100 * s.t) / s.rideS)}%`;
     const lbl = this.plan.querySelectorAll('.lbl span');
-    lbl[0].textContent = fmt(s.t); lbl[1].textContent = `-${fmt(Math.max(0, s.rideS - s.t))}`;
+    this.text(lbl[0], fmt(s.t)); this.text(lbl[1], `-${fmt(Math.max(0, s.rideS - s.t))}`);
 
     const pos = (rpm: number) => Math.max(0, Math.min(100, (100 * (rpm - this.rpmLow)) / (this.rpmHigh - this.rpmLow)));
     const band = this.meter.querySelector('.band') as HTMLElement, dot = this.meter.querySelector('.dot') as HTMLElement;
@@ -228,7 +233,7 @@ export class Hud {
     surge.style.left = `${pos(s.boost.at)}%`;
     surge.classList.toggle('ready', s.boost.ready); surge.classList.toggle('on', s.boost.active);
     const sg = this.meter.querySelector('.sg') as HTMLElement;
-    sg.textContent = s.boost.active ? 'SURGING' : `SURGE ${Math.round(s.boost.at)}`;
+    this.text(sg, s.boost.active ? 'SURGING' : `SURGE ${Math.round(s.boost.at)}`);
     sg.classList.toggle('ready', s.boost.ready && s.boost.base > 30); sg.classList.toggle('on', s.boost.active);
     dot.classList.toggle('ok', f?.needLeap ? s.cadence >= LEAP_RPM : s.inBand);
   }

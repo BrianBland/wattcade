@@ -27,7 +27,7 @@ import type { DebugActions, DebugSnapshot } from '../debug/types';
 import { controllerPresent } from './hud/layout';
 
 export const input = new InputHub({ debounceMs: 90 });
-export let dataHub = new DataHub();
+export const dataHub = new DataHub();
 const profileStore = new ProfileStore();
 const sessionStore = new SessionStore();
 
@@ -175,8 +175,7 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
       if (granted) await discoverSavedDevice(granted[0], progress, scope.signal);
       const d = granted ? await FtmsTrainer.connectDevice(granted[0], progress, onLog, options) : await FtmsTrainer.connect(progress, onLog, options);
       check(); devices.trainer = d; status.trainer.detail = d.connectionDetail;
-      const offData = d.onSample(() => { offData(); leaveDemoBike(); });
-      deviceOffs.trainer = [offData, dataHub.attachTrainer(d), d.onStatus((st) => { if (devices.trainer !== d) return; status.trainer = { ...status.trainer, connected: st.connected, busy: !st.connected && !!st.detail && st.detail !== 'closed' && !st.detail.startsWith('Reconnect failed'), detail: st.detail }; notify(); })];
+      deviceOffs.trainer = [dataHub.attachTrainer(d), d.onStatus((st) => { if (devices.trainer !== d) return; status.trainer = { ...status.trainer, connected: st.connected, busy: !st.connected && !!st.detail && st.detail !== 'closed' && !st.detail.startsWith('Reconnect failed'), detail: st.detail }; notify(); })];
       rememberDevices(kind, [d.id]);
     }
     else if (kind === 'hr') {
@@ -388,8 +387,6 @@ const anyReal = () => Object.keys(devices).length > 0;
 // ---------- sessions ----------
 let active: GameSession | null = null;
 let activeGameId = '';
-/** Seconds of the running ride that the demo bike rode before the real trainer took over. */
-let demoSamples = 0;
 export const activeSession = (): SessionLike | null => active;
 /** The game session if one is running, else the warm-up lobby (for debug + fake keys). */
 const current = (): GameSession | null => active ?? lobby;
@@ -397,7 +394,7 @@ const current = (): GameSession | null => active ?? lobby;
 export function startSession(game: GameModule, profile: Profile, onSave: (d: unknown) => void, media?: { timeline: MediaTimeline; announce?(id: string, t: number): void }): SessionLike {
   input.applySettings(profile.settings); debugState.timeScale = 1;
   const useFake = fakeMode || !anyReal();
-  activeGameId = game.id; demoSamples = 0;
+  activeGameId = game.id;
   active = createGameSession({
     game, profile, input, dataHub: useFake ? undefined : dataHub,
     fake: useFake ? { script: fakeScript } : false, onSave, media,
@@ -407,22 +404,9 @@ export function startSession(game: GameModule, profile: Profile, onSave: (d: unk
   return active;
 }
 
-/**
- * The real trainer's first data. A ride on the demo bike only because nothing was connected yet goes on with the real
- * devices, once: they move into the ride's own hub, so its totals and averages carry on, and the resistance eases in.
- */
-function leaveDemoBike(): void {
-  const s = active, game = getGame(activeGameId);
-  if (!s?.fakeBike || fakeMode || (game && missingRequirement(game))) return;
-  dataHub.detachTrainer(); dataHub.detachHr(); dataHub.detachController();
-  dataHub = s.dataHub;
-  dataHub.attachTrainer(devices.trainer);
-  if (devices.hr) dataHub.attachHr(devices.hr); else dataHub.detachHr();
-  if (devices.controller) dataHub.attachController(devices.controller, input);
-  dataHub.store.setConnected({ hr: status.hr.connected, controller: status.controller.connected }); // one may be reconnecting
-  s.fakeBike = undefined; demoSamples = s.recorder.samples.length;
-  s.mixer.rampIn();
-}
+/** The game rides the demo bike only because nothing was connected when it started, and a trainer that can play it now sends data. */
+export const trainerTakesOver = (game: GameModule): boolean =>
+  !!active?.fakeBike && !fakeMode && status.trainer.connected && devices.trainer?.stats().packets > 0 && !missingRequirement(game);
 
 // ---------- media (music library + player; SPEC §5.6) ----------
 let library: MediaLibrary | null = null;
@@ -532,7 +516,7 @@ export async function finishSession(profile: Profile): Promise<{ record: Session
   const record = session.finish();
   const real = !session.fakeBike && debugState.timeScale === 1; // only real, real-time riding feeds the power profile
   session.mixer.panic(true); active = null;
-  return creditRecord(profile, record, real && { ...record, samples: record.samples.slice(demoSamples) });
+  return creditRecord(profile, record, real);
 }
 /** Drop the running game session without saving (left from its intro, before riding). */
 export function abandonSession(): void {
@@ -552,8 +536,8 @@ export function previewAward(profile: Profile): { level: number; achievements: A
     activeS: activeSeconds(rec), kj: rec.stats.kj,
   };
 }
-/** Save a finished record and apply XP / achievements to `profile`. `real`: the part of it ridden on real devices. */
-async function creditRecord(profile: Profile, record: SessionRecord, real: SessionRecord | false): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {
+/** Save a finished record and apply XP / achievements to `profile`. */
+async function creditRecord(profile: Profile, record: SessionRecord, real: boolean): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {
   await sessionStore.save(record);
   // A checkpoint may have committed after this snapshot. Award against the stored game slots.
   const stored = await profileStore.get(profile.id);
@@ -561,7 +545,7 @@ async function creditRecord(profile: Profile, record: SessionRecord, real: Sessi
   const r = awardSession(current, record);
   let next = r.profile;
   // Every real ride, however short, updates the shared power profile (a 1 min ride can still hold your best 5 s).
-  const power = real ? updatePowerProfile(stored?.power ?? current.power, real) : null;
+  const power = real ? updatePowerProfile(stored?.power ?? current.power, record) : null;
   if (power) next = { ...next, power: power.power };
   const saved = await awardProfile(next);
   const award: AwardView = {
@@ -672,7 +656,7 @@ export const lobbyActiveSeconds = (): number => {
 export async function creditRide(record: SessionRecord, latest?: Profile | null): Promise<{ record: SessionRecord; award: AwardView; profile: Profile } | null> {
   const p: Profile | undefined = latest?.id === record.profileId ? latest : await profileStore.get(record.profileId);
   if (!p) return null;
-  return creditRecord(p, record, record); // warm-up records exist only for real devices (lobbyRecord)
+  return creditRecord(p, record, true); // warm-up records exist only for real devices (lobbyRecord)
 }
 /** Checkpoint the running warm-up so a closed tab still gets credit next launch. */
 export function checkpointLobby(): void {

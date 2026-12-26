@@ -41,8 +41,10 @@ const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
  * (trainer held neutral) -> GO: resistance ramps in at once, no countdown -> play (pause menu, mid-ride toasts) ->
  * optional recap -> onQuit (the rider rides out onto the overworld, then the summary).
  */
-export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach, onTips }: {
+export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onTrainer, onSave, onControlsSeen, onCoach, onTips }: {
   game: GameModule; profile: Profile; media?: MediaRun; onQuit: () => void; onAbandon: () => void; onRestart: () => void; onSave: (d: unknown) => void;
+  /** Asked while the game may start over: if the trainer has just connected to a game on the demo bike, does so with `save` (from before this game) and says true. */
+  onTrainer?: (save: unknown) => boolean;
   /** The rider started from the full controls card: remember this signature so it isn't shown again. */
   onControlsSeen?: (signature: string) => void;
   /** The Coach showed a cue or saw it learned: persist this record under `profile.settings.coach[key]`. */
@@ -92,7 +94,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const rendererRef = useRef<GameRenderer | null>(null);
   const left = useRef(false); // leaving (quit/abandon) happens once
   const leave = (fn: () => void) => { if (left.current) return; left.current = true; fn(); };
-  const cb = useRef({ onQuit, onAbandon, onCoach }); cb.current = { onQuit, onAbandon, onCoach };
+  const cb = useRef({ onQuit, onAbandon, onTrainer, onCoach }); cb.current = { onQuit, onAbandon, onTrainer, onCoach };
   const profileNow = useRef(profile); profileNow.current = profile; // the Tips setting can change mid-ride
   // The Coach (src/shell/coach): reads the sim's cues ~10 times a second during play and shows at most one
   const [coachShow, setCoachShow] = useState<CoachShow | null>(null);
@@ -280,6 +282,8 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
           if (disposed) return;
           const dt = Math.min(0.25, (now - last) / 1000); last = now;
           const ph = phaseRef.current;
+          // never behind the pause menu, a panic stop or the ending
+          if (!pausedRef.current && !left.current && ph !== 'ending' && !(ph === 'play' && session.mixer?.stopped) && cb.current.onTrainer?.(startProfile.gameData[game.id])) { disposed = left.current = true; return; }
           const audioEngine = music.current?.engine;
           const waiting = ph === 'play' && !pausedRef.current && audioEngine && ['starting', 'buffering'].includes(audioEngine.getState());
           const wait = waiting ? audioEngine.lastError ? `Music is waiting · ${audioEngine.lastError}` : 'Buffering music…' : '';

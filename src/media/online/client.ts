@@ -18,12 +18,16 @@ async function fetchPiece(url: URL, init: RequestInit): Promise<Response> {
   if (signal?.aborted) cancel();
   signal?.addEventListener('abort', cancel);
   try {
-    const r = await fetch(url, { ...init, signal: stop.signal }), reader = r.body?.getReader(), parts: BlobPart[] = [];
+    const r = await fetch(url, { ...init, signal: stop.signal }), reader = r.body?.getReader(), parts: Uint8Array[] = [];
     if (!reader) return r;
     for (;;) {
       clearTimeout(timer); timer = setTimeout(giveUp, SILENCE_MS);
       const { done, value } = await reader.read();
-      if (done) return new Response(new Blob(parts), { status: r.status, headers: r.headers });
+      if (done) {
+        const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        parts.reduce((at, p) => { all.set(p, at); return at + p.length; }, 0);
+        return new Response(all, { status: r.status, headers: r.headers });
+      }
       parts.push(value);
     }
   } catch (e) { throw lost && !signal?.aborted ? new Error('The media server stopped answering.') : e; }

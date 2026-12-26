@@ -10,9 +10,18 @@ import { V, fbm, paint } from './util';
 const MAX_LEVEL = 5;
 /** level-gated groups: each is shown while min <= level <= max */
 export class Levels {
-  level = 3; private parts: Array<[THREE.Object3D, number, number]> = [];
+  level = 3; readonly top = MAX_LEVEL; private parts: Array<[THREE.Object3D, number, number]> = [];
+  /** still parts of several levels baked together (merge.ts mergeLevels): the shape each shows at levels 1, 2, … */
+  private joined: Array<[THREE.Mesh, Array<THREE.BufferGeometry | null>]> = [];
   at(parent: THREE.Object3D, min: number, max = MAX_LEVEL): THREE.Group { const g = new THREE.Group(); parent.add(g); this.parts.push([g, min, max]); return g; }
-  set(l: number) { this.level = l; for (const [g, a, b] of this.parts) g.visible = l >= a && l <= b; }
+  range(o: THREE.Object3D): readonly [number, number] | undefined { for (const [g, a, b] of this.parts) if (g === o) return [a, b]; return undefined; }
+  shows([a, b]: readonly [number, number]) { return this.level >= a && this.level <= b; }
+  join(m: THREE.Mesh, at: Array<THREE.BufferGeometry | null>) { this.joined.push([m, at]); }
+  set(l: number) {
+    this.level = l; for (const [g, a, b] of this.parts) g.visible = l >= a && l <= b;
+    // (a shadow stand-in is only ever visible inside the shadow pass: shadow.ts)
+    for (const [m, at] of this.joined) { const g = at[l - 1]; if (g) m.geometry = g; if (m.castShadow) m.userData.on = !!g; else m.visible = !!g; }
+  }
 }
 
 export const HAZARD = paint(256, 32, (x, y) => { const s = ((x + y) % 32) < 16; const n = 0.85 + fbm(x / 6, y / 6, 61) * 0.3; return s ? [232 * n, 190 * n, 30 * n] : [26 * n, 24 * n, 20 * n]; });

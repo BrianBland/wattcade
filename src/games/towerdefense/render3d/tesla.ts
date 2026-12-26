@@ -276,7 +276,7 @@ export class TeslaTower {
   private needle: THREE.Object3D; private lamp: THREE.Mesh; private balls: THREE.Mesh[] = []; private core: THREE.Mesh;
   private electrodes: THREE.Vector3[] = []; private podTops: THREE.Vector3[] = []; private gap: [THREE.Vector3, THREE.Vector3];
   private static ORB = V(0, 0.9, 0); private static ORB_R = 0.16;
-  private lv = new Levels(); private gapArc3!: Bolt; private gap3: [THREE.Vector3, THREE.Vector3] = [V(0, 0, 0), V(0, 0, 0)];
+  readonly lv = new Levels(); private gapArc3!: Bolt; private gap3: [THREE.Vector3, THREE.Vector3] = [V(0, 0, 0), V(0, 0, 0)];
   private rodTops: THREE.Vector3[] = []; private orS = 1; private pylonTips: THREE.Vector3[] = []; private tethers: Bolt[] = []; private column!: Bolt; private static LIFT = 0.24; private inlay!: THREE.MeshBasicMaterial;
 
   constructor(scene: THREE.Scene, at: THREE.Vector3) {

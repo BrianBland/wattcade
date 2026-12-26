@@ -6,13 +6,16 @@
 // built from rivets, bolts and plates collapses to a few dozen draws with identical pixels.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Levels } from './levels';
+import { SHADOW_ONLY, depthOnly, depthPlain } from './shadow';
 import { PRINT_SKIP, matPrint } from './util';
 
 type Sig = string;
-const sig = (o: THREE.Object3D): Sig => {
+const sig = (o: THREE.Object3D, lv?: Levels): Sig => {
   o.updateMatrix();
-  const m = o as THREE.Mesh, e = o.matrix.elements;
-  let s = (o.visible ? 'v' : 'h') + e.map((x) => x.toFixed(5)).join(',');
+  const m = o as THREE.Mesh, e = o.matrix.elements, r = lv?.range(o);
+  // (a level group that is on at its levels and off at the others has not moved)
+  let s = ((r ? o.visible === lv!.shows(r) : o.visible) ? 'v' : 'h') + e.map((x) => x.toFixed(5)).join(',');
   if (m.isMesh) {
     const g = m.geometry, a = g.attributes.position as THREE.BufferAttribute;
     const im = m as THREE.InstancedMesh; if (im.isInstancedMesh) s += '|i' + im.count + ':' + im.instanceMatrix.version + ':' + (im.instanceColor ? im.instanceColor.version : '-');
@@ -31,13 +34,13 @@ function lookOf(m: THREE.Material): string {
 
 /** objects whose state changed at any point while `exercise` ran (it calls `check` between steps), and the materials
  *  whose settings changed (they animate, so each keeps its own draws) */
-function watch(roots: THREE.Object3D[], exercise: (check: () => void) => void): { moved: Set<THREE.Object3D>; live: Set<THREE.Material> } {
+function watch(roots: THREE.Object3D[], exercise: (check: () => void) => void, lv?: Levels): { moved: Set<THREE.Object3D>; live: Set<THREE.Material> } {
   const base = new Map<THREE.Object3D, Sig>(), moved = new Set<THREE.Object3D>(), mats = new Map<THREE.Material, string>(), live = new Set<THREE.Material>();
-  for (const root of roots) root.traverse((o) => { base.set(o, sig(o)); for (const m of matsAt(o)) mats.set(m, lookOf(m)); });
+  for (const root of roots) root.traverse((o) => { base.set(o, sig(o, lv)); for (const m of matsAt(o)) mats.set(m, lookOf(m)); });
   const check = () => {
     const done = new Set<THREE.Material>(live); // a shared material is printed once per check, a live one never again
     for (const root of roots) root.traverse((o) => {
-      if (!moved.has(o)) { const b = base.get(o); if (b === undefined || b !== sig(o)) moved.add(o); }
+      if (!moved.has(o)) { const b = base.get(o); if (b === undefined || b !== sig(o, lv)) moved.add(o); }
       for (const m of matsAt(o)) { if (done.has(m)) continue; done.add(m); const p = mats.get(m); if (p === undefined || p !== lookOf(m)) live.add(m); }
     });
   };
@@ -104,7 +107,7 @@ export function mergeStaticAll(roots: THREE.Object3D[], exercise: (check: () => 
 }
 
 /** what an exercise showed for one kind of model, by traversal index: replayed for the next model of the same kind */
-interface Plan { n: number; moved: number[]; live: Array<[number, number]> }
+interface Plan { n: number; moved: number[]; live: Array<[number, number]>; baked?: Baked }
 const PLANS = new Map<string, Plan | null>();
 const nodesOf = (roots: THREE.Object3D[]) => { const a: THREE.Object3D[] = []; for (const r of roots) r.traverse((o) => { a.push(o); }); return a; };
 const matsAt = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return !m ? [] : Array.isArray(m) ? m : [m]; };
@@ -115,23 +118,126 @@ const matsAt = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; re
  * exercise adds or removes no nodes are remembered (the tree must line up node for node); others always exercise.
  */
 export function mergeStaticKind(kind: string, root: THREE.Object3D | THREE.Object3D[], exercise: (check: () => void) => void, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
-  const roots = Array.isArray(root) ? root : [root], plan = PLANS.get(kind), list = nodesOf(roots);
+  const roots = Array.isArray(root) ? root : [root], { moved, live } = learn(kind, roots, exercise);
+  return mergeWith(roots, moved, live, skip, freeze);
+}
+/** what moves and which materials animate in a model of this kind: from its plan, or else from the exercise */
+function learn(kind: string, roots: THREE.Object3D[], exercise: (check: () => void) => void, lv?: Levels): { moved: Set<THREE.Object3D>; live: Set<THREE.Material>; plan?: Plan | null } {
+  const plan = PLANS.get(kind), list = nodesOf(roots);
   if (plan && plan.n === list.length) {
     const moved = new Set(plan.moved.map((i) => list[i])), live = new Set<THREE.Material>();
     for (const [i, j] of plan.live) { const m = matsAt(list[i])[j]; if (m) live.add(m); }
-    return mergeWith(roots, moved, live, skip, freeze);
+    return { moved, live, plan };
   }
-  const { moved, live } = watch(roots, exercise), after = nodesOf(roots);
+  const { moved, live } = watch(roots, exercise, lv), after = nodesOf(roots);
   if (plan === undefined) {
     const same = after.length === list.length && after.every((o, i) => o === list[i]);
     if (!same) PLANS.set(kind, null);
     else {
-      const index = new Map(list.map((o, i) => [o, i] as const)), lv: Array<[number, number]> = [];
-      list.forEach((o, i) => matsAt(o).forEach((m, j) => { if (live.has(m)) lv.push([i, j]); }));
-      PLANS.set(kind, { n: list.length, moved: [...moved].map((o) => index.get(o)!).filter((i) => i !== undefined), live: lv });
+      const index = new Map(list.map((o, i) => [o, i] as const)), pairs: Array<[number, number]> = [];
+      list.forEach((o, i) => matsAt(o).forEach((m, j) => { if (live.has(m)) pairs.push([i, j]); }));
+      PLANS.set(kind, { n: list.length, moved: [...moved].map((o) => index.get(o)!).filter((i) => i !== undefined), live: pairs });
+      return { moved, live, plan: PLANS.get(kind) };
     }
   }
-  return mergeWith(roots, moved, live, skip, freeze);
+  return { moved, live };
+}
+
+// ---------- models with levels ----------
+/** one draw of a baked model: what it hangs on, whose material it wears (both by traversal index), and its shape at
+ *  each level (null: nothing to draw). `side`: a shadow stand-in (shadow.ts), drawing with no material of its own */
+interface Joined { on: number; look: number; at: Array<THREE.BufferGeometry | null>; recv: boolean; order: number; side?: [THREE.Side, THREE.Side | null] }
+interface Baked { draws: Joined[]; hide: number[]; uncast: number[]; users: number }
+interface Part { i: number; m: THREE.Mesh; on: THREE.Object3D; rel: THREE.Matrix4; min: number; max: number; see: boolean; cast: boolean; start: number; count: number }
+
+/**
+ * mergeStaticKind for one model with levels (a tower and its upgrades). A level group only switches on and off, so it
+ * is no anchor of its own: the still parts of every level are baked together, one draw per anchor and material, and a
+ * level change picks another stretch of the same buffers (nothing is built or uploaded in an upgrade). A depth pass
+ * needs only the shape, so what an anchor carries casts as one draw whatever its materials. Every model of the kind
+ * draws from the same buffers: `releaseLevels` when one is taken down.
+ */
+export function mergeLevels(kind: string, root: THREE.Object3D, lv: Levels, exercise: (check: () => void) => void): void {
+  const { moved, live, plan } = learn(kind, [root], exercise, lv), list = nodesOf([root]);
+  for (const o of moved) o.userData.moves = true;
+  const baked = plan?.baked ?? bakeLevels(list, moved, live, lv);
+  if (plan) plan.baked = baked;
+  baked.users++; const mine: THREE.Mesh[] = []; root.userData.joined = { baked, mine };
+  for (const i of baked.hide) { list[i].visible = false; list[i].userData.merged = true; }
+  for (const i of baked.uncast) list[i].castShadow = false;
+  for (const d of baked.draws) {
+    const m = new THREE.Mesh(d.at.find(Boolean)!, d.side ? depthOnly(...d.side) : (list[d.look] as THREE.Mesh).material); m.name = d.side ? 'merged shadow' : 'merged';
+    m.castShadow = !!d.side; m.receiveShadow = d.recv; m.renderOrder = d.order; list[d.on].add(m); mine.push(m);
+    if (d.side) { m.visible = false; SHADOW_ONLY.add(m); }
+    lv.join(m, d.at);
+  }
+  lv.set(lv.level); freezeStill(root, moved);
+}
+/** a model made by mergeLevels is taken down: its joined parts leave it (others may still draw from their buffers),
+ *  and the last one of the kind frees the buffers */
+export function releaseLevels(root: THREE.Object3D) {
+  const { baked, mine } = (root.userData.joined ?? {}) as { baked?: Baked; mine?: THREE.Mesh[] }; if (!baked || !mine) return;
+  delete root.userData.joined; for (const m of mine) { m.removeFromParent(); SHADOW_ONLY.delete(m); }
+  if (--baked.users > 0) return;
+  for (const d of baked.draws) for (const g of d.at) g?.dispose();
+  for (const p of PLANS.values()) if (p?.baked === baked) delete p.baked;
+}
+function bakeLevels(list: THREE.Object3D[], moved: Set<THREE.Object3D>, live: Set<THREE.Material>, lv: Levels): Baked {
+  const root = list[0], index = new Map(list.map((o, i) => [o, i] as const)), prints = new Map<THREE.Material, string>(), anchors = new Map<THREE.Object3D, Part[]>();
+  const matKey = (m: THREE.Material) => { if (live.has(m)) return m.uuid; let p = prints.get(m); if (p === undefined) prints.set(m, (p = lookOf(m))); return p; };
+  list.forEach((o, i) => {
+    const m = o as THREE.Mesh, im = m as THREE.InstancedMesh; if (!m.isMesh || !m.visible || moved.has(m) || m.children.length || Array.isArray(m.material)) return;
+    if ((im.isInstancedMesh && (im.instanceColor || im.count > 256)) || m.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return;
+    // climb to the nearest ancestor that moves (or the root), through level groups; every other object between must be visible
+    const rel = (m.updateMatrix(), m.matrix.clone()); let a = m.parent!, min = 1, max = lv.top;
+    for (; a !== root && !moved.has(a); a = a.parent!) {
+      const r = lv.range(a); if (r) { min = Math.max(min, r[0]); max = Math.min(max, r[1]); } else if (!a.visible) return;
+      a.updateMatrix(); rel.premultiply(a.matrix);
+    }
+    // (see-through surfaces are depth-sorted per object: merged, their facets would draw in a different order)
+    const mat = m.material as THREE.MeshPhysicalMaterial, see = mat.transparent || mat.transmission > 0, cast = m.castShadow;
+    if (min > max || (see && !cast) || (cast && !depthPlain(mat))) return; // (a material that shapes its own shadow keeps its own draws)
+    const p: Part = { i, m, on: a, rel, min, max, see, cast, start: 0, count: 0 }, ps = anchors.get(a); if (ps) ps.push(p); else anchors.set(a, [p]);
+  });
+  const baked: Baked = { draws: [], hide: [], uncast: [], users: 0 };
+  for (const [on, all] of anchors) {
+    // one vertex buffer for everything on this anchor, and one index buffer the draws share
+    const geos: THREE.BufferGeometry[] = [], parts: Part[] = []; let n = 0;
+    for (const p of all) { const g = prep(p.m, p.rel); if (!g) continue; p.start = n; p.count = g.index!.count; n += p.count; geos.push(g); parts.push(p); }
+    const whole = mergeGeometries(geos, false); geos.forEach((g) => g.dispose()); if (!whole) continue;
+    whole.computeBoundingSphere();
+    const from = whole.index!.array, order: Part[] = [], ends: Array<() => void> = []; let len = 0;
+    const put = (ps: Part[]) => { const at = len; for (const p of ps) { order.push(p); len += p.count; } return at; };
+    /** a stretch of the index buffer for each level: the parts shown at the top level last, in the order they come in,
+     *  so most levels are a slice of one list; a level that is not gets a list of its own */
+    const draw = (ps: Part[], keys: string[], o: Omit<Joined, 'on' | 'at'>) => {
+      const sorted = [...ps].sort((a, b) => (a.max < lv.top ? 0 : a.min) - (b.max < lv.top ? 0 : b.min)), at = put(sorted), runs: Array<[number, number] | null> = [];
+      for (let l = 1; l <= lv.top; l++) {
+        const on = sorted.map((p) => l >= p.min && l <= p.max), a = on.indexOf(true), b = on.lastIndexOf(true), size = (q: Part[]) => q.reduce((s, p) => s + p.count, 0);
+        if (a < 0) runs.push(null);
+        else if (on.slice(a, b).every(Boolean)) runs.push([at + size(sorted.slice(0, a)), size(sorted.slice(a, b + 1))]);
+        else { const some = sorted.filter((_, i) => on[i]); runs.push([put(some), size(some)]); }
+      }
+      ends.push(() => {
+        const made = new Map<string, THREE.BufferGeometry>();
+        baked.draws.push({ ...o, on: index.get(on)!, at: runs.map((r) => {
+          if (!r) return null;
+          let g = made.get(r.join()); if (g) return g;
+          g = new THREE.BufferGeometry(); for (const k of keys) g.setAttribute(k, whole.attributes[k]);
+          g.setIndex(whole.index); g.setDrawRange(r[0], r[1]); g.boundingSphere = whole.boundingSphere; made.set(r.join(), g); return g;
+        }) });
+      });
+    };
+    const by = <K>(ps: Part[], key: (p: Part) => K) => { const g = new Map<K, Part[]>(); for (const p of ps) { const k = key(p), q = g.get(k); if (q) q.push(p); else g.set(k, [p]); } return g.values(); };
+    for (const ps of by(parts.filter((p) => !p.see), (p) => `${matKey(p.m.material as THREE.Material)}|${p.m.receiveShadow}|${p.m.renderOrder}`)) draw(ps, KEEP, { look: ps[0].i, recv: ps[0].m.receiveShadow, order: ps[0].m.renderOrder });
+    // (a shadow needs no normals, but without them three compiles one more depth program)
+    for (const ps of by(parts.filter((p) => p.cast), (p) => { const m = p.m.material as THREE.Material; return `${m.side}|${m.shadowSide}`; })) { const m = ps[0].m.material as THREE.Material; draw(ps, ['position', 'normal'], { look: ps[0].i, recv: false, order: 0, side: [m.side, m.shadowSide] }); }
+    const to = whole.attributes.position.count > 65535 ? new Uint32Array(len) : new Uint16Array(len); let w = 0;
+    for (const p of order) for (let k = 0; k < p.count; k++) to[w++] = from[p.start + k];
+    whole.setIndex(new THREE.BufferAttribute(to, 1)); for (const f of ends) f();
+    for (const p of parts) { if (!p.see) baked.hide.push(p.i); if (p.cast) baked.uncast.push(p.i); }
+  }
+  return baked;
 }
 
 function mergeWith(roots: THREE.Object3D[], moved: Set<THREE.Object3D>, live: Set<THREE.Material>, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {

@@ -1,4 +1,4 @@
-// A tower's world matrices are worked out only where something moved, and come out as three's own walk has them.
+// Joined tower parts are out of the tree, so three has little left to place every frame; what is in it, it places as always.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { BAKED_LEVELS } from '../sim/baked';
@@ -41,28 +41,20 @@ function products() {
   const n = spy.mock.calls.length; spy.mockRestore(); return n;
 }
 
-describe('settled towers', () => {
-  it.each(KINDS)('a %s at rest costs next to nothing, and a busy one only its moving parts', (kind) => {
-    const e = make(kind); e.t.setLevel(5); run(e, 0, 30); scene.updateMatrixWorld();
-    expect(products()).toBeLessThan(20);
-    let all = 0; e.t.root.traverse(() => { all++; }); run(e, 1, 9); const busy = products();
-    expect(all).toBeGreaterThan(400); expect(busy).toBeGreaterThan(1); expect(busy).toBeLessThan(all / 2);
-    // a spare, hidden until it is built, is not walked at all (a Prism has a beam of its own in the scene); taken, it is whole where it lands
-    e.t.root.visible = false; run(e, 2, 9); expect(products()).toBeLessThan(20);
-    e.t.root.visible = true; e.t.root.position.x += 3; expect(products()).toBeGreaterThan(all / 2);
+describe('what a standing tower costs three to place', () => {
+  // (the parts that were joined, hundreds of them, are no longer placed: with them it took 482, 574, 455 and 642)
+  it.each([['tesla', 150], ['flamer', 135], ['lens', 230], ['mortar', 160]] as Array<[Kind, number]>)('a level-5 %s takes at most %i matrix products a frame', (kind, most) => {
+    const before = products(), e = make(kind); e.t.setLevel(5); run(e, 0, 30);
+    expect(products() - before).toBeGreaterThan(50); expect(products() - before).toBeLessThanOrEqual(most);
   });
-  it.each(KINDS)('the parts of a %s are placed as three would place them, running, upgraded and dropping in', (kind) => {
-    const e = make(kind); let moves = 0; const was = new Map<THREE.Object3D, string>();
-    for (const l of [1, 3, 5, 4]) {
-      e.t.setLevel(l);
-      for (let i = 0; i < 12; i++) {
-        run(e, l * 10 + i / 6, 10); if (i === 6) e.t.root.position.y += 0.3;
-        scene.updateMatrixWorld();
-        const mine = new Map<THREE.Object3D, string>(); e.t.root.traverseVisible((o) => { mine.set(o, o.matrixWorld.elements.join()); });
-        THREE.Object3D.prototype.updateMatrixWorld.call(e.t.root, true);
-        for (const [o, m] of mine) { expect(o.matrixWorld.elements.join()).toBe(m); if (was.has(o) && was.get(o) !== m) moves++; was.set(o, m); }
-      }
+  it.each(KINDS)('a part added to a standing %s, wherever it hangs, is shown and follows it', (kind) => {
+    const e = make(kind); e.t.setLevel(5); run(e, 0, 5); let n = 0; const shown: THREE.Object3D[] = []; e.t.root.traverseVisible((o) => { shown.push(o); });
+    for (const on of shown) {
+      const part = new THREE.Mesh(); part.position.set(0.1, 0.2, 0.3); on.add(part); e.t.root.position.x += 0.5; scene.updateMatrixWorld();
+      const at = part.position.clone(); for (let o: THREE.Object3D | null = on; o; o = o.parent) at.applyMatrix4(o.matrix.compose(o.position, o.quaternion, o.scale));
+      expect(new THREE.Vector3().setFromMatrixPosition(part.matrixWorld).distanceTo(at)).toBeLessThan(1e-5);
+      let seen = false; e.t.root.traverseVisible((o) => { if (o === part) seen = true; }); expect(seen).toBe(true); part.removeFromParent(); n++;
     }
-    expect(moves).toBeGreaterThan(100);
+    expect(n).toBeGreaterThan(50);
   });
 });

@@ -60,6 +60,8 @@ function watch(e: Entry) {
   });
   // (it stays hidden, so hiding it once more would not show: marked with a zero, any switching of it does)
   for (const s of still) if (s.o.userData.merged) s.o.visible = s.shown = 0 as unknown as boolean;
+  // (and it has left the tree: code that asks where it is would be told wrong, so here it fails)
+  for (const { o } of worn) { expect(o.parent, name(o)).toBeNull(); o.matrixWorld = null!; }
   return {
     joined: worn.map((w) => w.o as THREE.Mesh), moving,
     check(all: boolean) {
@@ -69,6 +71,7 @@ function watch(e: Entry) {
         if (!s.group && s.o.visible !== s.shown) wrong.add(`${name(s.o)} was shown or hidden`);
       }
       if (!all) return wrong;
+      for (const { o } of worn) if (o.children.length) wrong.add(`${name(o)} was given a part of its own`);
       for (const { o, own, by } of worn) if ((o as THREE.Mesh).material !== own || !by || (by !== own && look(by) !== look(own))) wrong.add(`${name(o)} changed its look`);
       for (const [o, was] of moving) if (was !== JSON.stringify([place(o), o.visible, shape(o)])) moving.delete(o);
       return wrong;

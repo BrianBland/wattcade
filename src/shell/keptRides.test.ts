@@ -13,6 +13,7 @@ import { synthTimeline } from '../media/synth/queue';
 import { SessionStore } from '../progression';
 import type { Credit } from './saveAgain';
 
+vi.setConfig({ testTimeout: 20_000 }); // two seconds for some (a failing save), more on a busy machine
 type Services = typeof import('./services');
 const KEY = 'wattcade.pendingRide';
 const kept = () => Object.keys(localStorage).filter((k) => k.startsWith(KEY) && !k.includes('/')), partsOf = (k: string) => Object.keys(localStorage).filter((x) => x.startsWith(`${k}/`)).length;

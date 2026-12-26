@@ -2,6 +2,7 @@
 // orange, gold and cyan paint. Laid out like a real inscription, not a grid: glyphs of every size in ragged lines with
 // word dots, the gaps packed with smaller ones. `runeLayout` and `glyphPath` are pure.
 import * as THREE from 'three';
+import { finish, type Work } from '../../kit/sliced';
 import { rnd } from '../stills/later/kit';
 
 /** Glowing paint, in sets: each stone takes one set, so neighbours differ (orange, gold and cyan, as first painted). */
@@ -45,7 +46,9 @@ interface RuneLayout { runes: RunePlace[]; dots: Array<[number, number, number]>
 /** Lay out an inscription on a W × H px panel (`cell` a typical glyph height): ragged lines, each its own height (now
  *  and then a line of great glyphs), glyphs of varied width in words split by dots; then the gaps (line ends, between
  *  lines, round the small glyphs of a big line) filled with smaller glyphs, scattered rather than in rows. */
-export function runeLayout(W: number, H: number, seed: number, cell = 96): RuneLayout {
+export const runeLayout = (W: number, H: number, seed: number, cell = 96) => finish(layoutWork(W, H, seed, cell));
+/** `runeLayout` in pieces (see kit/sliced): the lines, then a few hundred tries at filling a gap a piece. */
+function* layoutWork(W: number, H: number, seed: number, cell: number): Work<RuneLayout> {
   const out: RuneLayout = { runes: [], dots: [] }, r = (k: number) => rnd(seed, k, 977), pad = cell * 0.12;
   const x0 = pad, y0 = pad, x1 = W - pad, y1 = H - pad, rag = Math.min(1, (x1 - x0) / (cell * 4)); // narrow panels (columns) aren't ragged
   let y = y0, k = 0;
@@ -83,6 +86,7 @@ export function runeLayout(W: number, H: number, seed: number, cell = 96): RuneL
   for (const f of [0.5, 0.36, 0.26, 0.19]) {
     const s = cell * f, step = s * 0.5, tries = Math.ceil((W * H) / (step * step));
     for (let t = 0; t < tries; t++) {
+      if (t % 500 === 0) yield;
       const cx = x0 + r(k++) * (x1 - x0), cy = y0 + r(k++) * (y1 - y0), w = s * (0.8 + r(k++) * 0.4), h = s * (0.8 + r(k++) * 0.4);
       if (!free(cx, cy, w, h, s * 0.12)) continue;
       out.runes.push({ x: cx, y: cy, w, h, rot: (r(k++) - 0.5) * 0.3, seed: Math.floor(r(k++) * 1e6), pig: Math.floor(r(k++) * 64) });
@@ -92,19 +96,21 @@ export function runeLayout(W: number, H: number, seed: number, cell = 96): RuneL
   return out;
 }
 
-/** A painted inscription on a `cols` × `rows` cell panel; paint from `pigments` (default: all). */
-export function runeTexture(cols: number, rows: number, seed: number, pigments: readonly string[] = ALL, cell = 96): THREE.CanvasTexture {
+/** A painted inscription on a `cols` × `rows` cell panel; paint from `pigments` (default: all). In pieces (see
+ *  kit/sliced): the layout, then a glyph a piece. */
+export function* runeTexture(cols: number, rows: number, seed: number, pigments: readonly string[] = ALL, cell = 96): Work<THREE.CanvasTexture> {
   const cv = document.createElement('canvas'), W = cols * 96, H = rows * 96;
   cv.width = W; cv.height = H;
-  const g = cv.getContext('2d')!, lay = runeLayout(W, H, seed, cell);
+  const g = cv.getContext('2d')!, lay = yield* layoutWork(W, H, seed, cell);
   g.lineCap = 'round'; g.lineJoin = 'round';
   /** Paint `p` (in a local frame at x, y turned rot) in glowing `c`. */
   const paint = (p: Path2D, x: number, y: number, rot: number, w: number, c: string, a = 1) => {
     g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = a; g.lineWidth = w; g.strokeStyle = c; g.shadowColor = c; g.shadowBlur = 6 + w; g.stroke(p); g.restore();
   };
   for (const [x, y, d] of lay.dots) { const p = new Path2D(); p.arc(0, 0, d * 0.5, 0, Math.PI * 2); paint(p, x, y, 0, d * 1.2, ALL[Math.floor(rnd(Math.round(x), Math.round(y), seed) * ALL.length)]); }
-  lay.runes.forEach((ru, i) => {
-    if (rnd(i, 3, seed) < 0.06) return; // worn away
+  for (const [i, ru] of lay.runes.entries()) {
+    yield;
+    if (rnd(i, 3, seed) < 0.06) continue; // worn away
     const q = (k: number) => rnd(ru.seed, k, 5), p = new Path2D(), s = Math.min(ru.w, ru.h) * 0.42, kind = Math.floor(q(1) * GLYPH_KINDS);
     // variety: a glyph may be squashed or stretched, mirrored, carry a small glyph inside or beside it, or a dot
     const sx = (q(4) < 0.5 ? -1 : 1) * (0.75 + q(5) * 0.5), sy = 0.75 + q(6) * 0.5, m = new DOMMatrix().scale(sx, sy);
@@ -114,7 +120,7 @@ export function runeTexture(cols: number, rows: number, seed: number, pigments: 
     else if (extra < 0.36) { const sat = new Path2D(); glyphPath(sat, Math.floor(q(9) * GLYPH_KINDS), s * 0.28); p.addPath(sat, new DOMMatrix().translate(s * 0.95, -s * 0.85)); }
     else if (extra < 0.6) { p.moveTo(s * 1.05, -s * 0.9); p.arc(s * 0.9, -s * 0.9, Math.max(2, s * 0.06), 0, Math.PI * 2); }
     paint(p, ru.x, ru.y, ru.rot, Math.max(3, Math.min(14, s * (0.1 + q(10) * 0.1))), pigments[ru.pig % pigments.length], 0.8 + q(11) * 0.2);
-  });
+  }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   return tex;

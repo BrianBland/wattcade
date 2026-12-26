@@ -3,6 +3,7 @@
 // already cut, one end face per layer, the cracks that let the sea light in). World-space grids are built in world
 // coordinates around an origin at their spot; rig grids are in the rig's own space.
 import { VoxelGrid } from '../voxel/grid';
+import { finish, type Work } from '../../kit/sliced';
 import { hash2 as rnd, noise2 } from '../voxel/noise';
 import { BELLY_LAYERS, type PartId } from '../sim/belly';
 import { textAt, textWidth } from './coastBuild';
@@ -13,10 +14,12 @@ type V3 = [number, number, number];
 const at = (u: number, d: number): V3 => { const p = gutPoint(u, d); return [p.x, p.y, p.z]; };
 const grid = (size: number, o: V3) => new VoxelGrid(size, [Math.round(o[0] / size) * size, Math.round(o[1] / size) * size, Math.round(o[2] / size) * size]);
 /** Fill voxels of `g` in a world box whose centre passes fn. */
-export function fill(g: VoxelGrid, min: V3, max: V3, fn: (x: number, y: number, z: number) => number) {
+export function fill(g: VoxelGrid, min: V3, max: V3, fn: (x: number, y: number, z: number) => number) { finish(fillWork(g, min, max, fn)); }
+/** `fill` in pieces (see kit/sliced): a piece per layer of voxels along x. */
+export function* fillWork(g: VoxelGrid, min: V3, max: V3, fn: (x: number, y: number, z: number) => number): Work {
   const s = g.size, o = g.origin;
   const lo = [0, 1, 2].map((a) => Math.floor((min[a] - o[a]) / s)), hi = [0, 1, 2].map((a) => Math.ceil((max[a] - o[a]) / s));
-  for (let x = lo[0]; x <= hi[0]; x++) for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) {
+  for (let x = lo[0]; x <= hi[0]; x++, yield) for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) {
     const v = fn(o[0] + (x + 0.5) * s, o[1] + (y + 0.5) * s, o[2] + (z + 0.5) * s);
     if (v) g.set(x, y, z, v);
   }
@@ -168,22 +171,24 @@ export function buildSparkle(id: PartId): VoxelGrid {
 // ---- the drill rig (in rig space: origin between the grips, −z ahead) ---------------------------------------------
 
 /** The scavenged drill: housing where the stem was, two grips with gloves on them, a work lamp. The bit is separate. */
-export function buildDrillRig(): VoxelGrid {
+export const buildDrillRig = () => finish(drillRigWork());
+/** `buildDrillRig` in pieces (see kit/sliced). */
+export function* drillRigWork(): Work<VoxelGrid> {
   const d = new VoxelGrid(0.008), Y = -0.14, Z = 0; // housing centre below the grips
-  d.wbox([-0.12, Y - 0.06, Z - 0.22], [0.12, Y + 0.1, Z + 0.12], L.drillBody);
+  d.wbox([-0.12, Y - 0.06, Z - 0.22], [0.12, Y + 0.1, Z + 0.12], L.drillBody); yield;
   d.wbox([-0.125, Y + 0.02, Z - 0.22], [0.125, Y + 0.035, Z + 0.12], L.drillDark);
   d.wbox([-0.09, Y + 0.1, Z - 0.16], [0.09, Y + 0.13, Z + 0.06], L.drillBody2);
   for (let k = 0; k < 5; k++) d.wbox([-0.1 + k * 0.045, Y + 0.13, Z - 0.12], [-0.085 + k * 0.045, Y + 0.145, Z + 0.02], L.drillDark);
   d.wellipsoid([0, Y + 0.02, Z - 0.24], [0.07, 0.07, 0.04], L.drillSteel2); // chuck
-  d.wbox([-0.03, Y + 0.13, Z - 0.2], [0.03, Y + 0.16, Z - 0.17], L.lamp);
+  d.wbox([-0.03, Y + 0.13, Z - 0.2], [0.03, Y + 0.16, Z - 0.17], L.lamp); yield;
   for (const sx of [-1, 1]) {
     const gx = sx * 0.2;
     d.wbox([gx - 0.025, -0.12, -0.05], [gx + 0.025, 0.12, 0.05], L.drillDark);
     d.wsegment([gx - sx * 0.02, 0, 0], [sx * 0.12, Y + 0.04, -0.04], 0.02, L.drillSteel2);
-    d.wellipsoid([gx, 0.03, 0.02], [0.045, 0.06, 0.05], L.gloveG);
+    d.wellipsoid([gx, 0.03, 0.02], [0.045, 0.06, 0.05], L.gloveG); yield;
     for (let f = 0; f < 4; f++) d.wsegment([gx + sx * 0.03, 0.075 - f * 0.026, -0.035], [gx - sx * 0.03, 0.07 - f * 0.026, -0.05], 0.012, L.gloveG2);
-    d.wsegment([gx - sx * 0.03, 0.08, 0.01], [gx - sx * 0.04, 0.09, -0.04], 0.012, L.gloveTop);
-    d.wsegment([gx, 0.04, 0.06], [gx + sx * 0.12, -0.12, 0.45], 0.045, L.drillDark);
+    d.wsegment([gx - sx * 0.03, 0.08, 0.01], [gx - sx * 0.04, 0.09, -0.04], 0.012, L.gloveTop); yield;
+    d.wsegment([gx, 0.04, 0.06], [gx + sx * 0.12, -0.12, 0.45], 0.045, L.drillDark); yield;
   }
   return d;
 }
@@ -191,12 +196,15 @@ export function buildDrillRig(): VoxelGrid {
 export const CHUCK: V3 = [0, -0.12, -0.26];
 
 /** A unit-length fluted bit along +z (the renderer scales it to reach the face): two cutting edges round a core. */
-export function buildBit(): VoxelGrid {
+export const buildBit = () => finish(bitWork());
+/** `buildBit` in pieces (see kit/sliced). */
+export function* bitWork(): Work<VoxelGrid> {
   const g = new VoxelGrid(0.006);
   for (let k = 0; k <= 160; k++) {
     const u = k / 160, zz = u, r = 0.055 * (1 - u * 0.75);
     g.wellipsoid([0, 0, zz], [r * 0.55, r * 0.55, 0.008], L.drillSteel2);
     for (const ph of [0, Math.PI]) { const a = u * 40 + ph; g.wellipsoid([Math.cos(a) * r, Math.sin(a) * r, zz], [0.012, 0.012, 0.01], L.drillSteel); }
+    if (k % 20 === 0) yield;
   }
   return g;
 }

@@ -15,6 +15,13 @@ the saved watch pool retains other household watches, with the last-used first.
    The first look for each saved watch is only 3 seconds, so one that is off does not hold
    up the trainer. A watch not heard by then gets a full look after the controller sides,
    and stays queued (it can be skipped) until then.
+   A device that was off, or failed, is then looked for like a lost one (step 6) and connects
+   by itself once it is on: a 3-second listen, or one 8-second connect attempt without
+   advertisement support (a watch then gets none while a trainer is connected). The looks
+   stop ten minutes after the rider's last tap, key or menu press and go on at the next one.
+   In a game they run only while no trainer is in use, and in a demo ride only for its first
+   two minutes. They end when the rider disconnects that device or picks another, after
+   three failed setups, and for a watch that was heard but gave no pulse.
 3. A shared queue coordinates discovery and complete setup transactions across roles,
    including manual connections and recovery. The Connect screen distinguishes queued
    devices from active work. Skip removes a queued role from this startup. A new picker

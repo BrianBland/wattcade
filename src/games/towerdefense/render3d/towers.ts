@@ -602,7 +602,7 @@ export class PrismLens {
     // L5: petal rays light up as the charge builds, and the focus swells; firing, it flares
     const rk = smooth(0.15, 0.75, g) * flick, fl = 0.8 + 0.2 * Math.sin(t * 43);
     this.rayCore.opacity = Math.min(1, rk * fl); this.rayHaze.opacity = Math.min(1, rk * 0.7);
-    for (const r of this.rays) { r.core.scale.x = r.core.scale.z = 0.003 * (0.4 + rk); r.haze.scale.x = r.haze.scale.z = 0.011 * (0.4 + rk); }
+    for (const r of this.rays) { r.core.visible = r.haze.visible = rk > 0; r.core.scale.x = r.core.scale.z = 0.003 * (0.4 + rk); r.haze.scale.x = r.haze.scale.z = 0.011 * (0.4 + rk); }
     this.focusCore.scale.setScalar(0.5 + g * 1.4); this.focusGlow.scale.setScalar(0.08 + g * 0.3); this.focusStar.scale.setScalar(0.05 + g * 0.22); this.focusStar.material.rotation = t;
     (this.focusGlow.material as THREE.SpriteMaterial).opacity = 0.35 + 0.65 * smooth(0, 1, g);
     this.lotus.rotation.y = t * 0.08; this.focus.position.y = PrismLens.FOCUS + Math.sin(t * 1.1) * 0.012;

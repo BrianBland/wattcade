@@ -34,6 +34,7 @@ import { Outpost, type Head } from './outpost';
 import { Bolt, TeslaTower } from './tesla';
 import { Flamethrower, Mortar, PrismLens } from './towers';
 import { Lobber } from './lob';
+import { Glows } from './glow';
 import { RailTrace } from './rail';
 import { Scorches } from './scorch';
 import { SCORCHED } from './scorchMath';
@@ -48,7 +49,7 @@ import { warmScene } from '../../kit/warmScene';
 import { sliced } from '../../kit/sliced';
 
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
-interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3; base: THREE.Vector3; dropAt: number; built: boolean }
+interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3; base: THREE.Vector3; dropAt: number; built: boolean; glows: THREE.Sprite[] }
 /** a corpse stays this long (sim seconds) before its alien goes back to the pool */
 const CORPSE_S = 6;
 /**
@@ -103,7 +104,7 @@ export class World3D {
   private spareTowers = new Map<string, TowerEntry>();
   private outpost: Outpost | null = null;
   private lob: Lobber; private trace = new RailTrace(); private scorches: Scorches;
-  private bolts: Array<{ b: Bolt; until: number; pts: THREE.Vector3[]; reT: number }> = [];
+  private bolts: Array<{ b: Bolt; until: number; pts: THREE.Vector3[]; reT: number; glows: THREE.Sprite[] }> = []; private glows = new Glows(this.scene);
   private R = rng(77);
   private lastFx = -1; private lastT = -1; private physAcc = 0;
   private shells = new Set<string>();
@@ -242,7 +243,7 @@ export class World3D {
       await pause(); if (cancelled()) return false;
     }
     // a Tesla's first chain should not build (and compile) its bolts mid-ride
-    while (this.bolts.length < 8) { const bo = new Bolt(0.011, 0.2); bo.group.visible = false; this.scene.add(bo.group); this.bolts.push({ b: bo, until: 0, pts: [], reT: 0 }); }
+    while (this.bolts.length < 8) { const bo = new Bolt(0.011, 0.2); bo.group.visible = false; this.scene.add(bo.group); this.bolts.push({ b: bo, until: 0, pts: [], reT: 0, glows: this.glows.adopt(bo.group) }); }
     this.scene.updateMatrixWorld(true);
     cableRoutes(level);
     this.stage = null; this.director.reset(); this.aim(0);
@@ -284,7 +285,7 @@ export class World3D {
   overview() {
     if (this.overviewDrawn || !this.terrain || !this.outpost) return;
     this.aim(0); this.atmosphere?.update(0, this.camera, true); this.scene.updateMatrixWorld(true);
-    this.crowd?.sync(); fitShadow(this.sun, this.camera, 2048); this.renderer.shadowMap.needsUpdate = true;
+    this.crowd?.sync(); this.syncGlows(); fitShadow(this.sun, this.camera, 2048); this.renderer.shadowMap.needsUpdate = true;
     this.composer.render();
     this.overviewDrawn = true;
   }
@@ -422,7 +423,7 @@ export class World3D {
     this.lob.update(this.camera, this.H * this.dpr);
     this.scene.updateMatrixWorld();
     this.scorches.update(t, (o) => isPosed(o as Member));
-    this.crowd.sync();
+    this.crowd.sync(); this.syncGlows();
     fitShadow(this.sun, this.camera, 2048); this.shadowTick++;
     // walkers move well under a shadow texel a frame: the shadow map redraws every other frame
     this.renderer.shadowMap.needsUpdate = (this.shadowTick & 1) === 0 || dt === 0;
@@ -514,8 +515,10 @@ export class World3D {
     t.root.traverse((o) => { if ((o as THREE.PointLight).isPointLight) o.visible = false; }); // a field of tower lights would cost every lit pixel
     t.root.matrixAutoUpdate = true;
     t.setLevel(1);
-    return { kind, level: 1, t, arcT: 0, firing: -1, aim: at.clone().add(V(0, 0, -1)), base: t.root.position.clone(), dropAt: -99, built: true };
+    return { kind, level: 1, t, arcT: 0, firing: -1, aim: at.clone().add(V(0, 0, -1)), base: t.root.position.clone(), dropAt: -99, built: true, glows: this.glows.adopt(t.root) };
   }
+  private *glowing() { for (const e of this.towers.values()) yield e.glows; for (const b of this.bolts) if (b.b.group.visible) yield b.glows; }
+  private syncGlows() { this.glows.sync(this.glowing(), this.camera); }
   private updateTowers(s: TdSnapshot, t: number, dt: number) {
     for (const [pad, e] of this.towers) {
       const tv = s.towers.find((x) => x.pad === pad); if (!tv) continue;
@@ -683,7 +686,7 @@ export class World3D {
   }
   private bolt(a: THREE.Vector3, b: THREE.Vector3, until: number) {
     let slot = this.bolts.find((x) => x.until <= this.lastT);
-    if (!slot) { if (this.bolts.length >= 24) return; const bo = new Bolt(0.011, 0.2); this.scene.add(bo.group); slot = { b: bo, until: 0, pts: [], reT: 0 }; this.bolts.push(slot); }
+    if (!slot) { if (this.bolts.length >= 24) return; const bo = new Bolt(0.011, 0.2); this.scene.add(bo.group); slot = { b: bo, until: 0, pts: [], reT: 0, glows: this.glows.adopt(bo.group) }; this.bolts.push(slot); }
     slot.until = until; slot.pts = [a, b]; slot.reT = 0; slot.b.group.visible = true;
   }
   private stepBolts(t: number) {
@@ -741,7 +744,7 @@ export class World3D {
     this.clearLevel(); this.scorches.dispose();
     for (const tw of this.spareTowers.values()) this.dropTower(tw);
     this.spareTowers.clear();
-    this.scene.traverse(o => SHADOW_ONLY.delete(o));
+    this.scene.traverse(o => SHADOW_ONLY.delete(o)); this.glows.dispose();
     this.environment.dispose(); this.sun.shadow.dispose();
     for (const pass of this.composer.passes) pass.dispose();
     this.composer.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.canvas.remove();

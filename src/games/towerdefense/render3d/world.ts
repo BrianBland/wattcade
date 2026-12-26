@@ -744,7 +744,7 @@ export class World3D {
     this.scene.traverse(o => SHADOW_ONLY.delete(o));
     this.environment.dispose(); this.sun.shadow.dispose();
     for (const pass of this.composer.passes) pass.dispose();
-    this.composer.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.canvas.remove();
+    this.composer.dispose(); this.renderer.dispose(); this.canvas.width = this.canvas.height = 1; this.renderer.forceContextLoss(); this.canvas.remove(); // shrunk (a lost one can't be): three and our materials hold on to every canvas they drew to
   }
 }
 

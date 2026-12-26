@@ -71,6 +71,7 @@ let paintHolds = 1, importHold = true;
 /** Defer paints until the returned release is called (World3D.load). */
 export function deferPaints(): () => void {
   paintHolds++;
+  useSkins();
   let held = true;
   return () => { if (held) { held = false; paintHolds--; } };
 }
@@ -102,23 +103,26 @@ export function painted(t: THREE.Texture) {
 
 export function paint(w: number, h: number, fn: (x: number, y: number) => RGB, srgb = true) {
   const c = textureCanvas(w, h);
-  const g = c.getContext('2d')!; const img = g.createImageData(w, h);
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
-  let y = 0;
-  const rows = (until: number) => {
-    for (; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const p = fn(x, y), i = (y * w + x) * 4;
-        img.data[i] = p[0]; img.data[i + 1] = p[1]; img.data[i + 2] = p[2]; img.data[i + 3] = 255;
+  const start = () => {
+    const g = c.getContext('2d')!; const img = g.createImageData(w, h);
+    let y = 0;
+    queuePaint(t, (until: number) => {
+      for (; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const p = fn(x, y), i = (y * w + x) * 4;
+          img.data[i] = p[0]; img.data[i + 1] = p[1]; img.data[i + 2] = p[2]; img.data[i + 3] = 255;
+        }
+        if (y + 1 < h && clock() >= until) { y++; return false; }
       }
-      if (y + 1 < h && clock() >= until) { y++; return false; }
-    }
-    g.putImageData(img, 0, 0); t.needsUpdate = true;
-    return true;
+      g.putImageData(img, 0, 0); t.needsUpdate = true;
+      return true;
+    });
   };
-  queuePaint(t, rows);
+  start();
+  if (importing) skins.push({ t, c, w, h, start });
   return t;
 }
 /** Fill `t` with `job` (paints rows until the clock passes `until`; true once done) between frames while paints are
@@ -126,6 +130,27 @@ export function paint(w: number, h: number, fn: (x: number, y: number) => RGB, s
 export function queuePaint(t: THREE.Texture, job: (until: number) => boolean) {
   if (typeof document === 'undefined' || paintHolds <= 0) job(Infinity);
   else { paintJobs.set(t, job); paintTimer ??= setTimeout(pumpPaints, 0); }
+}
+
+// A live update brings its own copy of these modules, and a copy never leaves the page: every version would keep the skins
+// it painted at import (about 48 MB). So a live version that starts loading a level tells the other live versions, and they
+// let go of theirs. Two copies stay painted, or the next ride would load slower: the version in use, and the one built
+// into the app, which the lobby loads ahead whatever version the rider is on. A live version the rider goes back to paints
+// its skins again behind the loading card.
+const LIVE = typeof document !== 'undefined' && typeof location !== 'undefined' && !import.meta.url.startsWith(location.origin);
+const SKINS = 'dynamo:skins', skins: Array<{ t: THREE.Texture; c: ReturnType<typeof textureCanvas>; w: number; h: number; start(): void }> = [];
+let importing = LIVE, using = false, bare = false;
+if (LIVE) addEventListener(SKINS, () => {
+  if (using || bare) return;
+  bare = true;
+  for (const { t, c } of skins) { paintJobs.delete(t); c.width = c.height = 1; }
+});
+function useSkins() {
+  if (!LIVE) return;
+  importing = false; using = true;
+  dispatchEvent(new Event(SKINS)); // every copy hears it before this returns
+  using = false;
+  if (bare) { bare = false; for (const { c, w, h, start } of skins) { c.width = w; c.height = h; start(); } }
 }
 /** The clock `queuePaint` jobs compare `until` against. */
 export const paintClock = clock;

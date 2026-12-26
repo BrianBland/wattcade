@@ -59,6 +59,8 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
       liveRun = await Promise.race([resolveLiveRun(game, profile).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), RESOLVE_MS))]);
       resolveMs = performance.now() - t0;
       if (job.cancelled) return null;
+    } else if (live.isEnabled() && new LiveStore(profile.id).game(game.id).pins.tuning) { // only balance numbers were taken: loading needn't wait for them, but the start will, so ask for them now (they are asked for once)
+      void resolveLiveRun(game, profile).catch(() => null);
     }
     const from = liveRun?.render ?? game;
     const host = document.createElement('div');

@@ -5,7 +5,7 @@ import type { SessionLike } from '../types';
 import { lobbyGame } from '../../games/registry';
 import { riderLook } from '../../cosmetics/unlocks';
 import {
-  checkpointLobby, getDeviceStatus, getFake, input, lobbyActiveSeconds, lobbyIsReal, lobbySession, startLobby, stopLobby,
+  checkpointLobby, getDeviceStatus, input, lobbyActiveSeconds, lobbyIsReal, lobbySession, onDemoBike, startLobby, stopLobby,
   subscribeDevices, takeLobbyPresses, WARMUP_CREDIT_S,
 } from '../services';
 import { deliverMenuPresses, setExternalMenuDriver } from '../menuInput';
@@ -21,8 +21,6 @@ import { keepScreenAwake } from '../wakeLock';
 const AUTO_SAVE_IDLE_S = 180;
 const CHECKPOINT_S = 20;
 
-const deviceKey = () => { const s = getDeviceStatus(); return `${getFake()}|${s.trainer.connected}|${s.hr.connected}|${s.controller.connected}`; };
-
 type LobbyRenderer = GameRenderer & {
   setScreen?(r: { x: number; y: number; w: number; h: number } | null): void;
   setEntrance?(e: LobbyEntrance | null): void; entered?(): boolean;
@@ -30,7 +28,9 @@ type LobbyRenderer = GameRenderer & {
 
 /**
  * The Warm-up Ride behind every menu: runs the lobby session, draws the scenery full-bleed, and drives the
- * shared InputHub for the menus. Restarts the ride (keeping the road position) when the rider or devices change.
+ * shared InputHub for the menus. Restarts the ride (keeping the road position) when the rider changes, and
+ * between the demo bike and real devices; one that drops or returns is part of the same ride, and so is one that joins
+ * later, except the trainer when nobody has pedalled yet: waiting for it is not ride time.
  */
 export function WarmupStage({ profile, profiles, hud, restartKey, driveInVisible, onSession, onRideEnded, entrance = null, onEntered }: {
   profile: Profile | null; profiles: readonly Profile[]; hud: boolean; restartKey: number;
@@ -50,14 +50,22 @@ export function WarmupStage({ profile, profiles, hud, restartKey, driveInVisible
   const entranceRef = useRef<StageEntrance | null>(entrance); entranceRef.current = entrance;
   const driveIn = useRef<DriveInApi | null>(null);
   const size = useRef({ w: 0, h: 0, inset: 0 });
-  const [devKey, setDevKey] = useState(deviceKey);
+  const [demo, setDemo] = useState(onDemoBike);
   const [autoSaves, setAutoSaves] = useState(0);
   const cb = useRef({ onSession, onRideEnded, onEntered }); cb.current = { onSession, onRideEnded, onEntered };
   const riders = useMemo(() => profiles.filter(p => p.id !== profile?.id)
     .map(p => ({ id: p.id, name: p.name, look: riderLook(p) })), [profiles, profile?.id]);
   const readInsets = (): Insets => readHudInsets(mount.current, probe.current);
 
-  useEffect(() => subscribeDevices(() => setDevKey(deviceKey())), []);
+  const [joins, setJoins] = useState(0);
+  useEffect(() => {
+    let had = getDeviceStatus().trainer.connected;
+    return subscribeDevices(() => {
+      const has = getDeviceStatus().trainer.connected;
+      if (has && !had && lobbyActiveSeconds() < 5) setJoins(n => n + 1); // (a last cadence is held for 3 s)
+      had = has; setDemo(onDemoBike());
+    });
+  }, []);
 
   // ride lifecycle: cleanup credits the ride that is ending
   useEffect(() => {
@@ -69,7 +77,7 @@ export function WarmupStage({ profile, profiles, hud, restartKey, driveInVisible
       cb.current.onSession(null);
       if (rec) cb.current.onRideEnded(rec);
     };
-  }, [profile?.id, devKey, restartKey, autoSaves]);
+  }, [profile?.id, demo, joins, restartKey, autoSaves]);
   useEffect(() => { lobbySession()?.sim.receive?.({ type: 'riders', riders }); }, [riders]);
 
   // renderer (remounted per rider, and when their look changes in the Locker)

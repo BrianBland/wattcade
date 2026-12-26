@@ -383,6 +383,8 @@ export async function disconnectDevice(kind: DeviceKind): Promise<void> {
   await retireDevice(kind); status[kind] = { connected: false }; notify();
 }
 const anyReal = () => Object.keys(devices).length > 0;
+/** A ride started now would be on the demo bike. A device that dropped still counts: it is being looked for. */
+export const onDemoBike = (): boolean => fakeMode || !anyReal();
 
 // ---------- sessions ----------
 let active: GameSession | null = null;
@@ -608,7 +610,7 @@ export function startLobby(profile: Profile | null): SessionLike {
   if (lobby) stopLobby();
   const p = profile ?? { ...defaultProfile('Guest'), id: 'guest', color: '#00f0ff' };
   input.applySettings(p.settings);
-  const useFake = fakeMode || !anyReal();
+  const useFake = onDemoBike();
   const startedAt = Date.now();
   lobby = createGameSession({
     game: lobbyGame, profile: p, input: lobbyInput, dataHub: useFake ? undefined : dataHub,

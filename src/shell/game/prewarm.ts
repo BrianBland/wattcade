@@ -51,6 +51,8 @@ export function hasPinnedCode(gameId: string, profileId: string): boolean {
 /** Start loading `game` in the background (replacing any other); resolves once it is ready to show (null on failure). */
 export function prewarmGame(game: GameModule, profile: Profile, media?: { timeline: MediaTimeline }): Promise<WarmGame | null> {
   cancelPrewarm();
+  // only balance numbers were taken: loading needn't wait for them, but the start will, so ask for them now (they are asked for once)
+  if (live.isEnabled() && !hasPinnedCode(game.id, profile.id) && new LiveStore(profile.id).game(game.id).pins.tuning) void resolveLiveRun(game, profile).catch(() => null);
   const job = { gameId: game.id, profileId: profile.id, cancelled: false, promise: null as unknown as Promise<WarmGame | null> };
   job.promise = (async () => {
     let liveRun: LiveRun | null = null, resolveMs = 0;

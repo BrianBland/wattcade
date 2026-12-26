@@ -82,12 +82,12 @@ describe('prewarmGame with a live update taken', () => {
   it.each([
     ['live updates are off', false, { sim: 'v2', render: 'v2' }], ['nothing is pinned', true, {}], ['only tuning is pinned', true, { tuning: 'v2' }],
   ])('starts loading the built-in game at once when %s', async (_when, on, pins) => {
-    enabled = on; pin(pins);
+    enabled = on; pin(pins); resolve.mockReturnValue(new Promise(() => {})); // no answer
     const { game } = fakeGame(), load = vi.spyOn(game, 'loadRenderer');
     const job = prewarmGame(game, profile);
     expect(load).toHaveBeenCalledOnce(); // in the same tick
     expect(await job).toMatchObject({ from: game, liveRun: null, resolveMs: 0 });
-    expect(resolve).not.toHaveBeenCalled();
+    expect(resolve).toHaveBeenCalledTimes(on && 'tuning' in pins ? 1 : 0); // numbers are asked for on the way, and not waited for
   });
   it('cancelled while resolving: nothing is loaded or left behind', async () => {
     const builtIn = fakeGame(), v2 = fakeGame();

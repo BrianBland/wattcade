@@ -35,6 +35,7 @@ import {
   abandonSession, bindDebugInput, createProfile, creditRide, deleteProfile, finishSession, listProfiles, lobbyActiveSeconds, lobbyIsReal,
   captureLobbyFrame, lastProfileId, saveSettings, rememberProfile, restoreSavedSetup, saveGameData, saveProfile, stopLobby, takePendingRide, unlockMedia, WARMUP_CREDIT_S, lobbySession,
 } from './services';
+import { onLateRide, RideWaits, waiting, type Credit } from './saveAgain';
 import type { MediaRun, Screen, SessionLike } from './types';
 
 /** Menus fade away after this long without menu input, leaving the ride as a screensaver. */
@@ -74,10 +75,19 @@ export function App() {
   const refresh = () => listProfiles().then(setProfiles);
 
   const applyCredit = (r: { profile: Profile }) => { if (profileRef.current?.id === r.profile.id) setProfile(r.profile); void refresh(); };
+  const sayCredit = (label: string, r: Credit) => toast(`${label}: ${formatDuration(r.record.durationS)} · +${r.award.xpGained} XP`, 'good');
+  useEffect(() => onLateRide((r) => { applyCredit(r); sayCredit('Saved your earlier ride', r); }), []);
+  /** The app goes on without the award of a ride that can't be saved now. It is kept, and saved with the next one. */
+  const waits = (e: unknown): null => {
+    if (!(e instanceof RideWaits)) throw e;
+    toast('Ride not saved yet · keep the app open, it is saved with your next one'); return null;
+  };
   const credit = async (rec: SessionRecord, label = 'Warm-up saved') => {
-    const r = await creditRide(rec, profileRef.current);
-    if (r) { applyCredit(r); toast(`${label}: ${formatDuration(rec.durationS)} · +${r.award.xpGained} XP`, 'good'); }
-    return r;
+    try {
+      const r = await creditRide(rec, profileRef.current);
+      if (r) { applyCredit(r); sayCredit(label, r); }
+      return r;
+    } catch (e) { return waits(e); }
   };
 
   useEffect(() => {
@@ -185,21 +195,26 @@ export function App() {
   /** Confirmed End ride: save it if it counts (real devices, >= WARMUP_CREDIT_S pedalling), then back to the rider picker. */
   const endRide = async () => {
     const rec = endRideStatus().kind === 'save' ? stopLobby() : null;
-    const r = rec ? await creditRide(rec, profileRef.current) : null;
+    let r: Credit | null = null;
+    try { r = rec || waiting.length ? await creditRide(rec, profileRef.current) : null; } catch (e) { waits(e); }
     if (r) { applyCredit(r); rideEnded.current = true; setRestartKey((k) => k + 1); go({ name: 'summary', record: r.record, award: r.award }); return; }
     go({ name: 'profiles' }); // a short or demo ride is discarded when the lobby restarts for the picker
   };
   const restartGame = async (g: GameModule, media?: MediaRun) => {
     const p = profileRef.current;
-    if (p) { const r = await finishSession(p); setProfile(r.profile); void refresh(); toast(`Ride saved · +${r.award.xpGained} XP`, 'good'); }
+    try {
+      if (p) { const r = await finishSession(p); setProfile(r.profile); void refresh(); toast(`Ride saved · +${r.award.xpGained} XP`, 'good'); }
+    } catch (e) { waits(e); }
     go({ name: 'game', game: g, run: Date.now(), media });
   };
   const quitGame = async (g: GameModule) => {
     const p = profileRef.current;
     rideOut(g);
     if (!p) return go({ name: 'menu' });
-    const r = await finishSession(p);
-    setProfile(r.profile); void refresh(); go({ name: 'summary', record: r.record, award: r.award, delayMs: SUMMARY_DELAY_MS });
+    try {
+      const r = await finishSession(p);
+      setProfile(r.profile); void refresh(); go({ name: 'summary', record: r.record, award: r.award, delayMs: SUMMARY_DELAY_MS });
+    } catch (e) { waits(e); go({ name: 'menu' }); }
   };
 
   let body;

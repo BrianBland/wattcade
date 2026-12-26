@@ -25,6 +25,7 @@ import { RideControllerGroup } from '../devices/zwiftRide';
 import type { AchievementView, AwardView, DeviceKind, DeviceStatusMap, LevelView, SessionLike, MediaRun } from './types';
 import type { DebugActions, DebugSnapshot } from '../debug/types';
 import { controllerPresent } from './hud/layout';
+import { lateRide, patiently, RideWaits, waiting, type Credit, type FinishedRide } from './saveAgain';
 
 export const input = new InputHub({ debounceMs: 90 });
 export const dataHub = new DataHub();
@@ -512,7 +513,7 @@ export async function finishSession(profile: Profile): Promise<{ record: Session
   const record = session.finish();
   const real = !session.fakeBike && debugState.timeScale === 1; // only real, real-time riding feeds the power profile
   session.mixer.panic(true); active = null;
-  return creditRecord(profile, record, real);
+  return (await saveRides({ record, real }, profile))!;
 }
 /** Drop the running game session without saving (left from its intro, before riding). */
 export function abandonSession(): void {
@@ -532,18 +533,42 @@ export function previewAward(profile: Profile): { level: number; achievements: A
     activeS: activeSeconds(rec), kj: rec.stats.kj,
   };
 }
-/** Save a finished record and apply XP / achievements to `profile`. */
-async function creditRecord(profile: Profile, record: SessionRecord, real: boolean): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {
-  await sessionStore.save(record);
+/**
+ * Save the rides that wait, oldest first, then `ride`. Null: its rider is gone (or there was none). Throws `RideWaits` if it
+ * can't be saved now. `latest` is used for rides of that rider (avoids a stale read).
+ */
+async function saveRides(ride: FinishedRide | null, latest?: Profile | null): Promise<Credit | null> {
+  const again = patiently(), left: FinishedRide[] = [];
+  let own: Credit | null = null;
+  for (const r of [...waiting.splice(0), ...(ride ? [ride] : [])]) {
+    const id = r.record.profileId, late = r !== ride;
+    let credit: Credit | null = null;
+    try {
+      const p: Profile | undefined = latest?.id === id ? latest : await again(() => profileStore.get(id));
+      if (p) credit = await creditRecord(p, r, again, late);
+    } catch (e) { console.warn('ride not saved', e); left.push(r); } // the next one may still fit
+    if (!credit) continue;
+    if (latest?.id === id) latest = credit.profile;
+    if (late) lateRide(credit); else own = credit;
+  }
+  waiting.unshift(...left);
+  if (left.length && (!ride || left.includes(ride))) throw new RideWaits();
+  return own;
+}
+/** Save a finished record and apply XP / achievements to `profile`. `late`: an earlier try failed. */
+async function creditRecord(profile: Profile, { record, real }: FinishedRide, again: ReturnType<typeof patiently>, late: boolean): Promise<Credit> {
+  await again(() => sessionStore.save(record));
   // A checkpoint may have committed after this snapshot. Award against the stored game slots.
-  const stored = await profileStore.get(profile.id);
+  const stored = await again(() => profileStore.get(profile.id));
   const current = stored ? { ...profile, gameData: stored.gameData } : profile;
-  const r = awardSession(current, record);
+  // A write can land and still be reported as failed. Such a ride is not paid, or counted, twice.
+  const paid = late && current.lastPlayed[record.gameId] === record.startedAt, counted = late && stored?.power?.lastRideAt === record.startedAt;
+  const r = paid ? { profile: current, xpGained: 0, newAchievements: [] } : awardSession(current, record);
   let next = r.profile;
   // Every real ride, however short, updates the shared power profile (a 1 min ride can still hold your best 5 s).
-  const power = real ? updatePowerProfile(stored?.power ?? current.power, record) : null;
+  const power = counted ? { power: stored!.power!, improved: [] } : real ? updatePowerProfile(stored?.power ?? current.power, record) : null;
   if (power) next = { ...next, power: power.power };
-  const saved = await awardProfile(next);
+  const saved = await again(() => awardProfile(next)); // the same values each time
   const award: AwardView = {
     xpGained: r.xpGained,
     levelBefore: profile.level, levelAfter: next.level,
@@ -648,11 +673,9 @@ export const lobbyActiveSeconds = (): number => {
   return activeSamplesCount;
 };
 
-/** Credit a warm-up record to its rider. `latest` is used if it is that rider (avoids a stale read). */
-export async function creditRide(record: SessionRecord, latest?: Profile | null): Promise<{ record: SessionRecord; award: AwardView; profile: Profile } | null> {
-  const p: Profile | undefined = latest?.id === record.profileId ? latest : await profileStore.get(record.profileId);
-  if (!p) return null;
-  return creditRecord(p, record, true); // warm-up records exist only for real devices (lobbyRecord)
+/** Credit a warm-up record to its rider (none: only the rides that wait). `latest` is used if it is that rider (avoids a stale read). */
+export async function creditRide(record: SessionRecord | null, latest?: Profile | null): Promise<Credit | null> {
+  return saveRides(record && { record, real: true }, latest); // warm-up records exist only for real devices (lobbyRecord)
 }
 /** Checkpoint the running warm-up so a closed tab still gets credit next launch. */
 export function checkpointLobby(): void {

@@ -28,14 +28,19 @@ export function litByList(shader: THREE.ShaderLibShader, slots: Float32Array): T
   return { ...shader, uniforms: { ...shader.uniforms, lightList: { value: slots } }, fragmentShader: pars + shader.fragmentShader.replace(at, at + sum) };
 }
 
+/** Only what this renderer draws gets the longer shader: other games on the page share three with this one. (Apart from the
+ *  class so that the renderer, which our shared materials keep for good, does not keep the scene through these functions.) */
+function drawLit(renderer: THREE.WebGLRenderer, slots: Float32Array) {
+  const lib = THREE.ShaderLib, lit = litByList(lib.physical, slots);
+  const using = <A extends unknown[], R>(draw: (...a: A) => R) => (...a: A): R => { const was = lib.physical; lib.physical = lit; try { return draw(...a); } finally { lib.physical = was; } };
+  renderer.render = using(renderer.render.bind(renderer)); renderer.compile = using(renderer.compile.bind(renderer));
+}
+
 export class LightList {
   private lights = new Set<THREE.PointLight>();
   private slots = new Float32Array(LIST_VEC4S * 4);
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    // only what this renderer draws gets the longer shader: other games on the page share three with this one
-    const lib = THREE.ShaderLib, lit = litByList(lib.physical, this.slots);
-    const using = <A extends unknown[], R>(draw: (...a: A) => R) => (...a: A): R => { const was = lib.physical; lib.physical = lit; try { return draw(...a); } finally { lib.physical = was; } };
-    renderer.render = using(renderer.render.bind(renderer)); renderer.compile = using(renderer.compile.bind(renderer));
+    drawLit(renderer, this.slots);
     const before = scene.onBeforeRender;
     scene.onBeforeRender = (...a) => { before.apply(scene, a); this.fill(a[2]); };
   }

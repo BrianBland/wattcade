@@ -3,6 +3,8 @@
 // WebGL that accepts everything and notes the shaders made and the lights they are told of.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { LIST_VEC4S, LightList, MAX_LIGHTS, litByList } from '../render3d/lightList';
 import { STYLE_FIT } from '../sim/generator';
 
@@ -87,6 +89,15 @@ describe('the list of lights', () => {
     scene.onBeforeRender(null!, scene, camera, null!, null!, null!);
     expect(slots.filter((_, i) => i % 8 === 3).reduce((n, reach) => n + Number(reach > 0), 0)).toBe(MAX_LIGHTS);
     expect([...slots.slice(-4)]).toEqual([0, 0, 0, 0]);
+  });
+  it('lets go of the battlefield when the ride is over, though the renderer lives on', async () => {
+    // (materials every ride shares keep each renderer they were drawn with, so what a renderer holds stays for good)
+    setFlagsFromString('--expose-gc'); const collect = runInNewContext('gc') as () => void;
+    const renderer = { render() {}, compile() {} } as unknown as THREE.WebGLRenderer;
+    const ride = () => { const scene = new THREE.Scene(); new LightList(renderer, scene).add(new THREE.PointLight()); return new WeakRef(scene); };
+    const over = ride();
+    await new Promise((r) => setTimeout(r)); collect();
+    expect(over.deref()).toBeUndefined(); renderer.render(null!, null!);
   });
   it('is read by the lit shader of this version of three, and only while the battlefield is drawn', () => {
     const text = litByList(THREE.ShaderLib.physical, new Float32Array(LIST_VEC4S * 4)).fragmentShader;

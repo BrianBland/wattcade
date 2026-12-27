@@ -114,6 +114,12 @@ export class SavedLookups {
     }
   }
 
+  /** A lookup somebody else made (to show the song behind a pasted link) saves the first piece its own. If its address has died by then, the next piece looks the song up afresh. */
+  keep(url: string, json: string): void {
+    const source = readLookup(json, this.now()), known = this.songs.get(url);
+    if (source && !(known && known.until > this.now())) this.put(url, { ready: Promise.resolve(), stop: new AbortController(), waiting: 0, source, until: source.goodUntil, worked: true });
+  }
+
   private start(url: string, timeoutMs: number): Song {
     const stop = new AbortController();
     const song: Song = { stop, waiting: 0, source: null, until: Infinity, worked: false,
@@ -122,10 +128,14 @@ export class SavedLookups {
         song.until = song.source?.goodUntil ?? this.now() + LEAVE_IT;
       }) };
     song.ready.catch(() => this.drop(url, song));
+    this.put(url, song);
+    return song;
+  }
+
+  private put(url: string, song: Song): void {
     this.songs.delete(url);
     if (this.songs.size >= MAX_SONGS) this.songs.delete(this.songs.keys().next().value!);
     this.songs.set(url, song);
-    return song;
   }
 
   private drop(url: string, song: Song): void { if (this.songs.get(url) === song) this.songs.delete(url); }

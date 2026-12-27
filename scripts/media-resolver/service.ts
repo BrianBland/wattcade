@@ -69,13 +69,18 @@ const runExtractor: RunExtractor = async (args, timeout, signal) => {
 };
 
 const COMMON = ['--js-runtimes', 'node', '--no-plugin-dirs', '--ignore-config', '--no-warnings', '--no-playlist', '--socket-timeout', '20', '--retries', '1', '--no-progress'];
-export async function search(provider: Provider, query: string, run = runExtractor): Promise<OnlineTrack[]> {
+/** Everything about one song, with the audio the pieces are cut from. */
+const LOOKUP = [...COMMON, '-f', 'bestaudio/best', '--dump-single-json', '--skip-download', '--'];
+const lookups = new SavedLookups((url, timeoutMs, signal) => runExtractor([...LOOKUP, url], timeoutMs, signal));
+
+/** A pasted link is looked up to show the song; that lookup is kept (`saved`) for the song's pieces. */
+export async function search(provider: Provider, query: string, run = runExtractor, saved = run === runExtractor ? lookups : undefined): Promise<OnlineTrack[]> {
   if (!['youtube', 'soundcloud'].includes(provider)) throw new Error('Unknown music source.');
   if (!query.trim() || query.length > 300) throw new Error('Enter a search or track URL (up to 300 characters).');
   const direct = /^https?:\/\//i.test(query.trim()) ? trackUrl(query.trim()) : null;
   if (direct && direct.provider !== provider) throw new Error('Select the source matching that track link.');
   const target = direct?.url ?? `${provider === 'youtube' ? 'ytsearch' : 'scsearch'}10:${query.trim()}`;
-  const json = await run([...COMMON, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000);
+  const json = await run(direct ? [...LOOKUP, target] : [...COMMON, '--dump-single-json', '--skip-download', '--flat-playlist', '--', target], 60000);
   const result = JSON.parse(json);
   const tracks: unknown[] = direct ? [result] : result?.entries ?? [];
   if (!Array.isArray(tracks)) throw new Error('The source returned an invalid search response.');
@@ -91,11 +96,9 @@ export async function search(provider: Provider, query: string, run = runExtract
     const details = [...counts].map(([reason, n]) => `${n}: ${problemText[reason]}`).join('; ');
     throw new Error(`No playable tracks among ${tracks.length} search results. ${details}. Try an individual song or another search.`);
   }
+  if (direct) saved?.keep(playable[0].pageUrl, json);
   return playable;
 }
-
-const lookups = new SavedLookups((url, timeoutMs, signal) =>
-  runExtractor([...COMMON, '-f', 'bestaudio/best', '--dump-single-json', '--skip-download', '--', url], timeoutMs, signal));
 
 /**
  * Download only the requested window: cut from the song's saved lookup, or else by yt-dlp, which looks the song up again and

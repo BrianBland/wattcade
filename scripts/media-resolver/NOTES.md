@@ -22,6 +22,7 @@ Streams up to 12 h, ≤40 s windows; range requests do not apply full-source fil
   ffmpeg cuts them with yt-dlp's own two steps, so the files are the same byte for byte. Memory only, 200 songs, 3/4 of the address's own
   expiry and at most 5 h (30 min if it names none). A piece that can't be cut this way goes yt-dlp's way once; a song that never
   could stays there for 10 min. Lookups that fail are reported as before, not tried twice. All within the request's 90 s.
+- A pasted link is looked up to show the song; that lookup is kept for its pieces (`keep`), under the same expiry. If the address has died by the first piece, that piece goes yt-dlp's way and the next one looks the song up afresh.
 - ffmpeg exits 0 with a short file when the connection drops halfway: `cut` checks the length. It also prints the signed addresses it opens,
   even at `-loglevel error`: its output is thrown away. `--dump-single-json` ignores `--match-filters`: `readLookup` checks live/length itself.
 - YouTube sends requests for more than about 10 MB at 32 kB/s, and ffmpeg asks for everything up to the file's end. So a piece of a mix longer than

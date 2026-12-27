@@ -33,7 +33,7 @@ require a login, impose regional restrictions, or block extraction. No account c
 support is provided. Use content you have permission to use. Live streams, playlists, and
 tracks over 12 hours are excluded. Direct links and searches whose results are all excluded
 show the reason (including missing durations or the duration limit), rather than a silent empty list. Window requests have a 90-second extractor timeout,
-a 40-second maximum range (including late windows in multi-hour videos), and a 64 MB output limit. Two extraction/search jobs can run at once. The legacy full-file endpoint retains its separate
+a 40-second maximum range (including late windows in multi-hour videos), and a 64 MB output limit. Two extraction jobs and two searches can run at once. The legacy full-file endpoint retains its separate
 30-minute/64 MB cap; online playback uses the window endpoint. Range extraction depends on upstream
 seeking support; verify the server can supply windows faster than playback before a long ride.
 

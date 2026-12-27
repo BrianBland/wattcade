@@ -68,13 +68,13 @@ const runExtractor: RunExtractor = async (args, timeout, signal) => {
 };
 
 const COMMON = ['--js-runtimes', 'node', '--no-plugin-dirs', '--ignore-config', '--no-warnings', '--no-playlist', '--socket-timeout', '20', '--retries', '1', '--no-progress'];
-export async function search(provider: Provider, query: string, run = runExtractor): Promise<OnlineTrack[]> {
+export async function search(provider: Provider, query: string, run = runExtractor, signal?: AbortSignal): Promise<OnlineTrack[]> {
   if (!['youtube', 'soundcloud'].includes(provider)) throw new Error('Unknown music source.');
   if (!query.trim() || query.length > 300) throw new Error('Enter a search or track URL (up to 300 characters).');
   const direct = /^https?:\/\//i.test(query.trim()) ? trackUrl(query.trim()) : null;
   if (direct && direct.provider !== provider) throw new Error('Select the source matching that track link.');
   const target = direct?.url ?? `${provider === 'youtube' ? 'ytsearch' : 'scsearch'}10:${query.trim()}`;
-  const json = await run([...COMMON, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000);
+  const json = await run([...COMMON, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000, signal);
   const result = JSON.parse(json);
   const tracks: unknown[] = direct ? [result] : result?.entries ?? [];
   if (!Array.isArray(tracks)) throw new Error('The source returned an invalid search response.');

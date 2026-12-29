@@ -4,10 +4,10 @@ import { UiSpinner, UiTabs, UiMessage } from '../../ui';
 import { createMediaTimings } from '../../media/online/timing';
 import { MediaTimingStats } from './MediaTimingStats';
 import { BufferProgress } from './BufferProgress';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { GameModule, MediaTimeline, Profile } from '../../contracts';
 import { buildTimeline, searchOnline, mediaServerConfig, subscribeMediaServer, estimatedAnalysis, type OnlineProvider, matchesQuery, planMix, rateQueue, type QueueMode, type SongAnalysis, type SongMeta, PreviewPrefetch, type PartialPreview } from '../../media';
-import { prepareStreamWindow, mediaLibrary, rollingMediaRun, unlockMedia } from '../services';
+import { keepOpening, prepareStreamWindow, mediaLibrary, rollingMediaRun, unlockMedia } from '../services';
 import { onMenuPress } from '../menuInput';
 import { Btn } from '../components/Bits';
 import { toast } from '../components/Toasts';
@@ -15,7 +15,7 @@ import { songPieces } from '../services';
 import { duckAmbient, play as sfx } from '../../audio/sfx';
 import type { MediaRun } from '../types';
 import { loadQueue as loadPersistedQueue, queueIds, queueStorageKey, serializeQueue } from '../../media/queue';
-import { canPreview, MODES, moveItem, nextMode, pickerNav, previewIntent, previewStart, queueRows, SECTION_COLORS, UNDO_MS, type PendingRemoval, type PickerFocus, type PreviewTrigger } from './pickerModel';
+import { canPreview, MODES, moveItem, nextMode, pickerNav, previewIntent, previewStart, queueRows, REFRESH_MS, SECTION_COLORS, spaced, UNDO_MS, type PendingRemoval, type PickerFocus, type PreviewTrigger } from './pickerModel';
 import { formatDuration } from '../format';
 import { useSearchKeyboard } from './useSearchKeyboard';
 
@@ -69,20 +69,28 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   const [timeline, setTimeline] = useState<MediaTimeline | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [, bump] = useState(0);
+  const paced = useRef<ReturnType<typeof spaced> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
+  const adding = useRef(false); // files were picked: show My music as soon as the first of them is in it
   // library contents (and live analysis progress)
   useEffect(() => {
     let alive = true;
     const refresh = () => {
-      void lib.localSongs().then((s) => { if (alive) { setLocal(s); setLoaded(true); bump((x) => x + 1); } });
+      void lib.localSongs().then((s) => {
+        if (!alive) return;
+        setLocal(s); setLoaded(true); bump((x) => x + 1);
+        if (adding.current && s.length) { adding.current = false; setTab(0); }
+      });
       void lib.sampleSongs().then((s) => { if (alive) setSamples(s); });
     };
-    refresh();
-    const off = lib.subscribe(refresh);
-    return () => { alive = false; off(); };
+    // every step of every song ends up here, and each time the whole library is read and all of its rows are drawn
+    const p = paced.current = spaced(refresh, REFRESH_MS), off = lib.subscribe(p.call);
+    p.call();
+    return () => { alive = false; off(); p.stop(); };
   }, []);
+  useEffect(() => paced.current?.done(), [local]); // a new list is on the screen
   useEffect(() => { if (loaded && !local.length && tab === 0 && !query) setTab(1); }, [loaded]); // no songs yet: show the samples
   const demos = useMemo(() => lib.demoSongs(), []);
   const all = useMemo(() => new Map([...demos, ...samples, ...online, ...local].map((m) => [m.id, m])), [demos, samples, online, local]);
@@ -104,11 +112,13 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   }, [profile.id, timings, resolver.bufferS]);
   const pickerAlive = useRef(true);
   useEffect(() => () => { pickerAlive.current = false; prefetch.current?.cancel(); }, []);
-  useEffect(() => { prefetch.current?.setQueue(resolver.enabled ? queued : []); }, [queue.join('|'), resolver.enabled, queued.length]);
+  useEffect(() => { if (queued.length === queue.length) keepOpening(queued); prefetch.current?.setQueue(resolver.enabled ? queued : []); }, [queue.join('|'), resolver.enabled, queued.length]);
   useEffect(() => { prefetch.current?.pause(searching); }, [searching]);
   const partialOf = (m: SongMeta | undefined) => (m?.sourceUrl ? prefetch.current?.get(m.id) : undefined);
 
   useEffect(() => { localStorage.setItem(queueStorageKey(profile.id), serializeQueue(queue.map((songId) => ({ songId, origin: { kind: 'manual' } })), mode)); }, [queue, mode]);
+  // Start waits for these songs, so they are analysed first. The library keeps the list when the picker closes: a trip to the menu costs nothing.
+  useLayoutEffect(() => lib.prefer(queue), [queue]);
   // queue → program timeline (for the strip, the game's preview and the stats)
   useEffect(() => {
     let alive = true;
@@ -203,8 +213,10 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   const pickFiles = () => fileInput.current?.click();
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    const added = await lib.importFiles(files);
-    setTab(0); toast(`Added ${added.length} song${added.length === 1 ? '' : 's'} · analyzing…`, 'good');
+    adding.current = true;
+    let added: SongMeta[];
+    try { added = await lib.importFiles(files); if (adding.current) setTab(0); } finally { adding.current = false; }
+    toast(`Added ${added.length} song${added.length === 1 ? '' : 's'} · analyzing…`, 'good');
   };
   const start = async () => {
     if (!ready) { toast(queued.length ? 'Waiting for analysis to finish…' : 'Add a song to the queue first'); sfx('deny'); return; }
@@ -292,7 +304,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
             {tab === 3 && onlineError && <UiMessage title="Music search" tone="error">{onlineError}</UiMessage>}
             {!list.length && !(tab === 3 && (searching || onlineError)) && <UiMessage class="mp-empty" tone="empty" title={query?'No matching tracks':'No tracks here yet'}>{tab === 0 ? (query ? 'No matches.' : 'No songs yet. Choose "+ Add music" to pick files from your iPad (MP3, M4A, FLAC, WAV).') : tab === 3 ? 'Search YouTube or SoundCloud, then tap Add to queue a song.' : 'Choose another source or add music to your library.'}</UiMessage>}
             {list.map((m, i) => m.id === hidden ? null : (
-              <SongRow m={m} focused={zoneIs('list') && focus.list === i} progress={lib.progress.get(m.id)} partial={partialOf(m)} previewing={previewing === m.id}
+              <SongRow key={m.id} m={m} focused={zoneIs('list') && focus.list === i} progress={lib.progress.get(m.id)} partial={partialOf(m)} previewing={previewing === m.id}
                 inQueue={queue.filter((x) => x === m.id).length}
                 onClick={() => { unlockMedia(); setFocus({ ...focus, zone: 'list', list: i }); }} onAdd={() => { unlockMedia(); add(m); }}
                 onPreviewEnter={(t) => previewEnter(m, t)} onPreviewLeave={() => previewLeave(m)}
@@ -347,7 +359,8 @@ function StatusChip({ m, progress, partial }: { m: SongMeta; progress?: { p: num
   if (m.status === 'error') return <span class="mp-chip bad" title={m.error}>⚠ tap Add to retry</span>;
   if (m.status === 'remote') return <span class="mp-chip">{m.genre ? `${m.genre} · ` : ''}↓ {Math.round((m.size ?? 0) / 1e6)} MB</span>;
   if (progress?.stage === 'downloading') return <span class="mp-chip"><UiSpinner /> downloading</span>;
-  return <span class="mp-chip"><UiSpinner /> {progress ? `${Math.round(progress.p * 100)}%` : m.status === 'pending' ? 'queued' : '…'}</span>;
+  if (!progress && m.status === 'pending') return <span class="mp-chip">queued</span>; // no spinner: hundreds of them turning slow the page down
+  return <span class="mp-chip"><UiSpinner /> {progress ? `${Math.round(progress.p * 100)}%` : '…'}</span>;
 }
 
 function SongRow({ m, focused, progress, partial, previewing, inQueue, onClick, onAdd, onPreviewEnter, onPreviewLeave, onDelete }: {

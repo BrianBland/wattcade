@@ -4,10 +4,40 @@ export type OnlineProvider = 'youtube' | 'soundcloud';
 interface ResolverConfig { url: string; token: string }
 import { mediaServerConfig } from './config';
 
+/**
+ * The server gives up on a piece of a song after 90 s itself, and only then or when it has all of it does it answer. So when
+ * there is no answer by ANSWER_MS, or a piece under way stands still for SILENCE_MS, the line has lost it. A slow line is fine.
+ */
+const ANSWER_MS = 95_000, SILENCE_MS = 30_000;
+/** `fetch` for a piece of a song: read to the end, or given up when nothing comes any more. */
+async function fetchPiece(url: URL, init: RequestInit): Promise<Response> {
+  const { signal } = init, stop = new AbortController(), cancel = () => stop.abort();
+  let lost = false;
+  const giveUp = () => { lost = true; stop.abort(); };
+  let timer = setTimeout(giveUp, ANSWER_MS);
+  if (signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel);
+  try {
+    const r = await fetch(url, { ...init, signal: stop.signal }), reader = r.body?.getReader(), parts: Uint8Array[] = [];
+    if (!reader) return r;
+    for (;;) {
+      clearTimeout(timer); timer = setTimeout(giveUp, SILENCE_MS);
+      const { done, value } = await reader.read();
+      if (done) {
+        const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        parts.reduce((at, p) => { all.set(p, at); return at + p.length; }, 0);
+        return new Response(all, { status: r.status, headers: r.headers });
+      }
+      parts.push(value);
+    }
+  } catch (e) { throw lost && !signal?.aborted ? new Error('The media server stopped answering.') : e; }
+  finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
+}
+
 async function resolverRequest(config: ResolverConfig, route: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   const base = new URL(config.url.replace(/\/$/, '') + '/', location.origin);
   if (!['https:', 'http:'].includes(base.protocol)) throw new Error('Use an HTTP or HTTPS resolver URL.');
-  const r = await fetch(new URL(route, base), { method: 'POST', signal,
+  const r = await (route === 'chunk' ? fetchPiece : fetch)(new URL(route, base), { method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) },
     body: JSON.stringify(body) });
   if (!r.ok) {

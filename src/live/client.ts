@@ -1,6 +1,6 @@
 // Browser side of live updates: poll the feed, fetch version manifests, import a version's game module, and
 // resolve which code a game starts with. Off unless the rider turns on Settings → Live updates.
-import type { GameModule, Profile } from '../contracts';
+import type { GameModule, GameRenderer, Profile } from '../contracts';
 import { findVersion, type Layers } from './feed';
 import { LiveStore } from './store';
 import type { LiveFeed, LiveManifest, LiveVersion, TuneDefault } from './types';
@@ -9,11 +9,45 @@ const FEED_URL: string = import.meta.env?.VITE_LIVE_FEED || 'https://live-wattca
 /** The commit the running app was built from (deploys set it); null in dev. */
 export const BUILD_SHA: string | null = import.meta.env?.VITE_BUILD_SHA || null;
 const POLL_MS = 20_000;
+/**
+ * How long a start waits for the feed, a version's code, its drawing code and its pictures before it goes on without: a
+ * server that takes a request and never answers must not hold up a ride. A slow line (750 kbit/s, 300 ms) needs at most
+ * 1.4 s and 3.1 s for the first two, and 18 s for the other two together.
+ */
+const FEED_MS = 4000, CODE_MS = 7500, DRAW_MS = 30_000, ART_MS = 90_000;
+class NoAnswer extends Error {}
+/** When a request was made. A later start waits only for the rest of its time, and uses an answer that came after all. */
+const asked = new WeakMap<Promise<unknown>, number>();
+function inTime<T>(p: Promise<T>, ms: number): Promise<T> {
+  const now = performance.now(), since = asked.get(p) ?? now, late = () => { asked.set(p, -Infinity); return new NoAnswer('no answer'); };
+  asked.set(p, since);
+  if (since + ms <= now) return Promise.race([p, Promise.reject(late())]);
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(late()), since + ms - now); })]).finally(() => clearTimeout(timer));
+}
+
+/** Versions whose art didn't come in time: starts do without it until it has. */
+const lateArt = new WeakSet<GameModule>();
+/** `mod`, but with a renderer that fails to load, instead of never being ready, when its server goes silent. */
+function artInTime(mod: GameModule): GameModule {
+  const wait = <T>(p: Promise<T>, ms: number) => inTime(p, ms).catch((e: unknown) => {
+    if (!(e instanceof NoAnswer)) throw e;
+    const came = () => { lateArt.delete(mod); };
+    lateArt.add(mod); p.then(came, came);
+    throw new Error("This version's art didn't load (no answer). Go back and start again to ride with the built-in one.");
+  });
+  return { ...mod, loadRenderer: async () => {
+    const r = await wait(mod.loadRenderer(), DRAW_MS), ready = r.ready?.bind(r), prepare = r.prepare?.bind(r);
+    if (ready) r.ready = () => wait(Promise.resolve(ready()), ART_MS);
+    if (prepare) r.prepare = (snapshot) => inTime(Promise.resolve(prepare(snapshot)), ART_MS); // a start goes on without it
+    return r;
+  } };
+}
 
 type Listener = () => void;
 
 async function fetchFeed(cache: RequestCache): Promise<string> {
-  const r = await fetch(FEED_URL, { cache });
+  const r = await fetch(FEED_URL, { cache, signal: AbortSignal.timeout?.(POLL_MS) }); // an answer that never comes must not end the polling
   if (!r.ok) throw new Error(`feed ${r.status}`);
   const text = await r.text();
   if (!text) throw new Error('feed empty');
@@ -66,13 +100,13 @@ class LiveClient {
       finally { this.inflight = null; }
       return this.feed;
     })();
+    asked.set(this.inflight, performance.now());
     return this.inflight;
   }
 
-  /** The feed, fetching it first if there isn't one yet (gives up after `ms`). */
-  async ready(ms = 4000): Promise<LiveFeed | null> {
-    if (this.feed) return this.feed;
-    return Promise.race([this.poll(), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+  /** The feed, fetching it first if there isn't one yet (gives up `ms` after it was asked for). */
+  async ready(ms = FEED_MS): Promise<LiveFeed | null> {
+    return this.feed ?? inTime(this.poll(), ms).catch(() => null);
   }
 
   manifest(v: LiveVersion): Promise<LiveManifest> {
@@ -121,18 +155,40 @@ export function buildVersionBase(sha: string | null = BUILD_SHA, feedUrl: string
   } catch { return null; }
 }
 
-/** True for the errors a browser gives when a module script (or its chunk) can't be fetched. */
+/** True for the errors a browser gives when a module script, its chunk or its stylesheet can't be fetched. */
 export function isChunkLoadError(e: unknown): boolean {
   const m = e instanceof Error ? `${e.name} ${e.message}` : String(e);
-  return /dynamically imported module|module script|Importing a module|error loading dynamically|Load failed|Failed to fetch/i.test(m);
+  return /dynamically imported module|module script|Importing a module|error loading dynamically|Load failed|Failed to fetch|Unable to preload CSS/i.test(m);
 }
+
+/** There is no connection right now: worth waiting for. */
+export class NoConnection extends Error {}
+/** Load a game's renderer. Without a connection, wait for it (`onWait`) and try again, until `gone()`. */
+export async function loadWhenOnline(game: GameModule, gone: () => boolean, onWait: () => void): Promise<GameRenderer> {
+  for (let ms = 1000; ; ms = Math.min(5000, ms * 2)) {
+    try { return await game.loadRenderer(); } catch (e) {
+      if (!(e instanceof NoConnection) || gone()) throw e;
+      onWait();
+      await new Promise((r) => setTimeout(r, ms));
+      if (gone()) throw e;
+    }
+  }
+}
+
+/** Does the app's own site answer? (A version that is gone fails like a dead line does: its host answers without CORS headers.) */
+const online = () => fetch('/', { method: 'HEAD', cache: 'no-store' }).then(() => true, () => false);
 
 const buildCopies = new Map<string, Promise<GameModule>>();
 /** This build's own copy of a game, from its version URL (which no later deploy replaces). */
 function buildCopy(gameId: string, base: string): Promise<GameModule> {
   let p = buildCopies.get(gameId);
   if (!p) {
-    p = fetch(`${base}live/manifest.json`).then((r) => { if (!r.ok) throw new Error(`manifest ${r.status}`); return r.json() as Promise<LiveManifest>; })
+    const manifest = () => fetch(`${base}live/manifest.json`);
+    p = manifest().catch(async () => {
+      if (!await online()) throw new NoConnection();
+      return manifest().catch(() => { throw new Error('manifest out of reach'); });
+    })
+      .then((r) => { if (!r.ok) throw new Error(`manifest ${r.status}`); return r.json() as Promise<LiveManifest>; })
       .then((v) => live.module(v, gameId));
     p.catch(() => buildCopies.delete(gameId));
     buildCopies.set(gameId, p);
@@ -141,24 +197,29 @@ function buildCopy(gameId: string, base: string): Promise<GameModule> {
 }
 
 /**
- * A deploy replaces the site's hashed chunks, so an app opened before it can't import a game's renderer any more. When
- * that happens, load the same build's copy from its version URL instead; if that fails too, say a reload is needed.
+ * A deploy replaces the site's hashed chunks, so an app opened before it can't import a game's renderer any more. And a
+ * browser never asks again for a module it failed to get once, nor does Vite for a stylesheet. So after one failure, load
+ * the same build's copy from its version URL instead; if that fails too, say a reload is needed, or (NoConnection) that
+ * it can be tried again.
  */
 export function keepRenderersLoadable(games: GameModule[], base: string | null = buildVersionBase()) {
   if (!base) return;
   for (const g of games) {
     const own = g.loadRenderer.bind(g);
-    g.loadRenderer = () => own().catch(async (e: unknown) => {
+    let broken: unknown;
+    g.loadRenderer = () => (broken ? Promise.reject(broken) : own()).catch(async (e: unknown) => {
       if (!isChunkLoadError(e)) throw e;
+      broken = e;
       try { return await (await buildCopy(g.id, base)).loadRenderer(); } catch (e2) {
+        if (e2 instanceof NoConnection) throw new NoConnection(`${g.title} couldn't load: no connection.`);
         console.warn(`[live] ${g.id}: built-in renderer and this build's published copy both failed`, e, e2);
-        throw new Error(`${g.title} couldn't load: the app was updated since this page opened. Reload to play it.`);
+        throw new Error(`${g.title} couldn't load: ${isChunkLoadError(e2) ? 'the connection dropped' : 'the app was updated since this page opened'}. Reload to play it.`);
       }
     });
   }
 }
 
-interface LiveRun {
+export interface LiveRun {
   /** Layers the game starts with (missing versions fall back to built-in). */
   layers: Layers;
   sim: GameModule; render: GameModule;
@@ -173,26 +234,37 @@ export async function resolveLiveRun(game: GameModule, profile: Profile): Promis
   const feed = await live.ready();
   const notes: string[] = [];
   const layers: Layers = { sim: null, render: null, tuning: null };
+  // each layer can come from another version: all are asked for at once, so that the waits below run side by side
+  const code = (v: LiveVersion) => inTime(live.module(v, game.id), CODE_MS), tuned = (v: LiveVersion) => inTime(live.manifest(v), CODE_MS);
+  const [sv, rv, tv] = [pins.sim, pins.render, pins.tuning].map((sha) => findVersion(feed, sha));
+  for (const p of [sv && code(sv), rv && code(rv), tv && tuned(tv)]) p?.catch(() => { /* handled below */ });
   const load = async (sha: string | null, what: string): Promise<GameModule | null> => {
     if (!sha) return null;
     const v = findVersion(feed, sha);
-    if (!v) { notes.push(`${what} ${sha.slice(0, 7)} isn't in the feed any more: using the built-in one`); return null; }
-    try { return await live.module(v, game.id); } catch (e) { notes.push(`${what} ${v.short} didn't load (${e instanceof Error ? e.message : e}): using the built-in one`); return null; }
+    if (!v) { notes.push(`${what} ${sha.slice(0, 7)} ${feed ? "isn't in the feed any more" : "didn't load (no list of versions)"}: using the built-in one`); return null; }
+    try {
+      const m = await code(v);
+      if (what === 'Art' && lateArt.has(m)) throw new NoAnswer('no answer');
+      return m;
+    } catch (e) { notes.push(`${what} ${v.short} didn't load (${e instanceof Error ? e.message : e}): using the built-in one`); return null; }
   };
-  const simMod = await load(pins.sim, 'Logic');
+  let simMod = await load(pins.sim, 'Logic');
   if (simMod) layers.sim = pins.sim;
   let renderMod = await load(pins.render, 'Art');
   if (renderMod) layers.render = pins.render;
   const fmt = (m: GameModule) => m.snapshotFormat ?? 1;
+  if (simMod && lateArt.has(simMod) && fmt(renderMod ?? game) !== fmt(simMod)) {
+    notes.push('The art that matches the logic is still missing: using the built-in game');
+    simMod = renderMod = null; layers.sim = layers.render = null;
+  }
   if (fmt(renderMod ?? game) !== fmt(simMod ?? game)) {
     notes.push('Art and logic versions draw different snapshots: using the art that matches the logic');
     renderMod = simMod; layers.render = layers.sim;
   }
   let tuning: Record<string, TuneDefault> | null = null;
-  const tv = findVersion(feed, pins.tuning);
-  if (tv) { try { tuning = await live.tuning(tv, game.id); layers.tuning = tv.sha; } catch { notes.push(`Tuning ${tv.short} didn't load: using built-in values`); } }
+  if (tv) { try { await tuned(tv); tuning = await live.tuning(tv, game.id); layers.tuning = tv.sha; } catch { notes.push(`Tuning ${tv.short} didn't load: using built-in values`); } }
   const sim = simMod ? { ...game, createSim: simMod.createSim.bind(simMod) } : game;
-  const render = renderMod ?? game;
+  const render = renderMod ? artInTime(renderMod) : game;
   return { layers, sim, render, tuning, notes };
 }
 

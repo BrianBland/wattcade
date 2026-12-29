@@ -16,3 +16,12 @@ it('renders immediately after a long gap without a burst of catch-up frames', ()
   expect(gate.ready(5001)).toBe(false);
   expect(gate.ready(5000 + 1000 / 60)).toBe(true);
 });
+
+it.each([59.94, 60, 60.05, 120])('draws evenly on a %d Hz screen whose frame times are whole milliseconds', (refresh) => {
+  for (let phase = 0; phase < 1; phase += 0.05) {
+    const gate = new FrameGate(), drawn: number[] = [];
+    for (let i = 0; i < refresh * 10; i++) { const t = 100 + phase + i * 1000 / refresh; if (gate.ready(Math.floor(t))) drawn.push(t); }
+    expect(drawn.length).toBeGreaterThanOrEqual(599); expect(drawn.length).toBeLessThanOrEqual(601);
+    expect(drawn.filter((t, i) => i && t - drawn[i - 1] > 20).length).toBeLessThanOrEqual(1); // (60.05 Hz: one refresh more than 60 a second needs, now and then)
+  }
+});

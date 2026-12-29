@@ -1,5 +1,6 @@
 import { mixHex } from './chrome';
 // Original bitmap alphabet shared by the dungeon UI and display lettering.
+import { CanvasCache } from '../../kit/canvas';
 import { ellipsize } from '../../kit/text';
 export const GLYPHS: Record<string, string> = {
   A: '01110/10001/10001/11111/10001/10001/10001',
@@ -149,7 +150,7 @@ export function textLayout(text: string, size: number, x: number, y: number,
 }
 
 // Sizes share cached native-resolution labels; bound memory for changing counters and timers.
-const labels = new Map<string, HTMLCanvasElement>();
+const labels = new CanvasCache(256);
 function labelSprite(text: string, color: string, outline: boolean): HTMLCanvasElement {
   const key = `${outline ? 1 : 0}|${color}|${text}`;
   let canvas = labels.get(key);
@@ -170,9 +171,7 @@ function labelSprite(text: string, color: string, outline: boolean): HTMLCanvasE
     });
     x += width + 1;
   }
-  if (labels.size >= 256) labels.delete(labels.keys().next().value!);
-  labels.set(key, canvas);
-  return canvas;
+  return labels.set(key, canvas);
 }
 
 function drawText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, outline: boolean) {
@@ -202,7 +201,9 @@ export function fillTextShadow(g: CanvasRenderingContext2D, text: string, x: num
 
 // ---- Display face: a heavy capital style for titles, banners and boss names. Built from the same alphabet with each
 // stroke doubled to the right, filled top-lit to base to shaded, then a dark outline with a one-pixel drop.
-const displayCache = new Map<string, HTMLCanvasElement>();
+const displayCache = new CanvasCache(128);
+/** Frees every drawn word. */
+export function clearTextCache() { labels.clear(); displayCache.clear(); }
 const boldWidth = (c: string) => glyph(c).width + (c === ' ' ? 0 : 1);
 /** Width in screen pixels of `text` in the display face at integer `scale` (outline included). */
 export function displayWidth(text: string, scale: number): number {
@@ -237,8 +238,7 @@ function displaySprite(text: string, color: string, outline: string): HTMLCanvas
     if (r === 0 && !at(x, y - 1) && at(x - 1, y)) g.fillStyle = mixHex(color, '#ffffff', 0.7);   // glint along the top edges
     g.fillRect(x, y, 1, 1);
   }
-  if (displayCache.size > 128) displayCache.delete(displayCache.keys().next().value!);
-  displayCache.set(key, cv); return cv;
+  return displayCache.set(key, cv);
 }
 /** Draw `text` in the display face with its top-left (or top-centre) at (x, y), at an integer `scale`. */
 export function displayText(g: CanvasRenderingContext2D, text: string, x: number, y: number, scale: number, color: string, center = false, outline = '#0b0910') {

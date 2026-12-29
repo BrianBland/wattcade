@@ -31,6 +31,7 @@ import {
   FACE_COLORS,
   type HazeUniforms,
   LevelDisposer,
+  type MaterialBin,
   lum,
   mixHex,
   mixPal,
@@ -172,7 +173,7 @@ export interface BuiltScene {
     renderer: THREE.WebGLRenderer,
   ) => void;
   triggerSpark: (pos: Vec3, color?: string) => void;
-  dispose: () => void;
+  dispose: (bin?: MaterialBin) => void;
 }
 
 /* ---------- Dynamic Updater Helpers ---------- */
@@ -1039,9 +1040,9 @@ export function buildLevelScene(
     boundsAtYaw,
     sync,
     triggerSpark,
-    dispose: () => {
+    dispose: (bin) => {
       scene.clear();
-      D.dispose();
+      D.dispose(bin);
     },
   };
 }

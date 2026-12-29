@@ -31,7 +31,7 @@ export interface SessionLike {
   /** Advance bike/devices/mixer without the sim (intros); returns presses. */
   idle(realDtS: number): ReadonlySet<Button>;
   pause(): void; resume(): void;
-  mixer?: { rampIn(seconds?: number): void; readonly command?: TrainerCommand | null };
+  mixer?: { rampIn(seconds?: number): void; readonly stopped?: boolean; readonly command?: TrainerCommand | null };
   finish(): SessionRecord;
   ctx: { bike(): Readonly<BikeState>; debug?(key: string, value: number | string | boolean): void; load?(): unknown };
   media?: { positionS(): number; setTrim(trim: number | null): void };

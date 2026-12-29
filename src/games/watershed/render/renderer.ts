@@ -204,7 +204,7 @@ export class WatershedRenderer implements GameRenderer {
     this.fields = new CropFields(s, this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y), this.forest.wind); yield;
     this.geo = new EventsLayer(this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y)); yield;
     this.clouds = new Clouds(ny + 60); yield;
-    this.salmon = new SalmonLayer(this.color, this.wx, this.wz); yield;
+    this.salmon = new SalmonLayer(this.color, this.wx, this.wz); yield* this.salmon.work;
     this.current = new CurrentLayer(this.color, this.wx, this.wz); yield;
 
     this.scene.add(this.terrainView.mesh, this.water.mesh, this.outer.group, this.sea.mesh, this.drops, this.spring, this.forest.group, this.bank.group, this.skyLayer.group, this.jobs.group, this.fields.group, this.geo.group, this.clouds.group, this.salmon.group, this.current.group);

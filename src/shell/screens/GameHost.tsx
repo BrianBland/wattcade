@@ -31,6 +31,7 @@ import { LiveStore } from '../../live/store';
 import { emptyCanvases, holdPicture } from '../game/heldPicture';
 import { LiveChip, LiveVersions } from '../../live/ui';
 import type { TuneDefault } from '../../live/types';
+import { loadWhenOnline } from '../../live/client';
 
 /** Ride milestone toast every this many pedalling seconds. */
 const MILESTONE_S = 600;
@@ -74,6 +75,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const tail = pauseTailStart(!!onTips, barOptional(game)); // Controls' focus index: Help/History/Versions return focus to their own button
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false); // loading waits for the connection
   // The overworld's last frame stays up while the game loads; the "Preparing" card only appears if loading is slow.
   const backdrop = useRef<HTMLDivElement>(null);
   const [frame] = useState(takeLobbyFrame);
@@ -222,7 +224,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
           renderer = warm.renderer; rendererRef.current = renderer;
           renderer.resize?.(mount.current!.clientWidth, mount.current!.clientHeight);
         } else {
-          renderer = await renderGame.loadRenderer(); rendererRef.current = renderer;
+          renderer = await loadWhenOnline(renderGame, () => disposed, () => setOffline(true)); rendererRef.current = renderer;
           if (disposed) { renderer.unmount(); return; }
           renderer.mount(mount.current!, mountCtx);
         }
@@ -369,7 +371,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         onTransitionEnd={() => backdrop.current?.remove()} />}
       <div class="mount" ref={mount} />
       <div class="hud-probe" ref={probe} />
-      {loading && slow && !error && <div class="game-loading chrome-ui"><UiMessage title={`Preparing ${game.title}`} busy action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>Your ride starts when the scene is ready.</UiMessage></div>}
+      {loading && slow && !error && <div class="game-loading chrome-ui"><UiMessage title={`Preparing ${game.title}`} busy action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>{offline ? 'No connection. Your ride starts when it is back.' : 'Your ride starts when the scene is ready.'}</UiMessage></div>}
       {(musicWait || (profile.settings?.debugStats && media?.timings)) && <div class="game-message chrome-ui">
         {musicWait ? <UiMessage title="Preparing music" busy>
           {musicWait}<BufferProgress read={() => music.current?.engine.bufferProgress() ?? null} />

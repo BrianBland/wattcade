@@ -14,6 +14,8 @@ get one preview window each. Up to two windows are fetched ahead while
 analysis and timeline commits stay in playback order so tempo hints remain consistent.
 Completed decoded audio and analysis transfer into the ride,
 including the in-flight pipeline when Start is pressed; they are not downloaded or analyzed again.
+Start does not wait for a window of a song that begins after the whole buffer, once the first 120 seconds are
+there: that window is let go and the ride asks for it in its turn.
 Picker audio is capped at 128 MiB and released on removal or exit. Windows beyond that budget
 retain analysis only and need audio fetching at playback. Starting immediately can still require
 the remaining startup windows. Waits longer than five seconds show a progress bar in the picker

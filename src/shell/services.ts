@@ -10,6 +10,7 @@ import { createGameSession, DataHub, SCRIPTS, type GameSession } from '../core';
 import { InputHub } from '../input';
 import { ProfileStore, SessionStore, awardSession, updatePowerProfile, defaultProfile, levelForXp, xpForLevel, ACHIEVEMENTS, ACHIEVEMENT_GAME, achievementProgress, MIN_AWARD_ACTIVE_S } from '../progression';
 import { activeSeconds } from '../progression/rideStats';
+import { songsWait, whenRideEnds } from './media/rideFirst';
 import { lobbyBiomeOf, startBiomeFor, type LobbyExit } from './lobbyHandoff';
 import { getGame, lobbyGame } from '../games/registry';
 import { choosePick, equip, newUnlocks, pendingPicks, unlockHint } from '../cosmetics/unlocks';
@@ -457,7 +458,9 @@ export function mediaLibrary(): MediaLibrary {
       },
       renderSynth: async (score) => new Blob([await renderSynthWav(score) as BlobPart], { type: 'audio/wav' }),
       artPalette: paletteFromImageBlob,
+      hold: songsWait,
     });
+    whenRideEnds(() => library?.goOn());
     void library.resume();
   }
   return library;

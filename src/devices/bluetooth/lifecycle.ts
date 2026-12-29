@@ -61,8 +61,14 @@ export class Attempt {
   readonly id = ++nextAttempt;
   private pending = new Set<Promise<unknown>>();
   valid = true;
+  private endWait: (() => void) | undefined;
   constructor(readonly device: BluetoothDevice, readonly signal: AbortSignal, private report: (s: string) => void, private quiet = false) {}
   check(): void { if (!this.valid || this.signal.aborted) throw new ConnectionCancelled(); }
+  /**
+   * The device is gone. Native calls are left alone: the browser ends them itself, and until it has, they hold the radio and so
+   * the queue. A wait for the device's own data has nothing behind it, so it ends now instead of sitting out its time.
+   */
+  drop(): void { this.valid = false; if (this.endWait) { this.log('dropped while waiting'); this.endWait(); } }
   log(s: string): void { if (!this.quiet) bluetoothLog(`${this.device.name ?? 'BLE'} [${this.device.id}] attempt ${this.id}: ${s}`); }
   async step<T>(name: string, operation: () => Promise<T>, ms = 8000, nativeOperation = true): Promise<T> {
     this.check(); this.report(name); this.log(`${name}: start`);
@@ -82,11 +88,12 @@ export class Attempt {
       const result = await Promise.race([native, new Promise<never>((_, reject) => {
         cancel = () => reject(new ConnectionCancelled());
         this.signal.addEventListener('abort', cancel, { once: true });
-        timer = setTimeout(() => reject(new Error(`${name} timed out after ${ms / 1000}s`)), ms);
+        const late = () => reject(new Error(`${name} timed out after ${ms / 1000}s`));
+        timer = setTimeout(late, ms); if (!nativeOperation) this.endWait = late;
       })]);
       this.check(); this.log(`${name}: complete`); return result;
     } catch (e) { this.log(`${name}: ${bluetoothError(e)}`); throw e; }
-    finally { finished = true; clearTimeout(timer); this.signal.removeEventListener('abort', cancel); }
+    finally { finished = true; this.endWait = undefined; clearTimeout(timer); this.signal.removeEventListener('abort', cancel); }
   }
   async drain(): Promise<void> {
     if (!this.pending.size) return;
@@ -113,7 +120,7 @@ export class ConnectionLifecycle {
     if (options.signal?.aborted) void this.close();
   }
   /** True if the rider has already been told that the device is lost: a look that fails is not worth a word. */
-  disconnected(): boolean { if (this.attempt) this.attempt.valid = false; return this.lost; }
+  disconnected(): boolean { this.attempt?.drop(); return this.lost; }
   get isClosed(): boolean { return this.closed; }
   get isReady(): boolean { return this.ready && !this.closed && !this.active && !this.lost; }
   check(): void { if (this.closed) throw new ConnectionCancelled(); }

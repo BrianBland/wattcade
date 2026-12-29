@@ -15,7 +15,12 @@ vi.mock('../game/GameIntro', () => ({ GameIntro: ({onStart,count}: {onStart:()=>
 vi.mock('../components/Toasts', () => ({ toast: vi.fn(), achievementToast: vi.fn() }));
 vi.mock('../../debug/flag', () => ({ loadFlag: () => false, saveFlag: vi.fn() }));
 vi.mock('../../audio/sfx', () => ({ duckAmbient: vi.fn(), play: vi.fn(), unlockAudio: vi.fn() }));
+vi.mock('../../live/client', async (load) => { const m = await load<typeof import('../../live/client')>(); return { ...m, resolveLiveRun: vi.fn(m.resolveLiveRun) }; });
 import { GameHost } from './GameHost';
+import { live, resolveLiveRun } from '../../live/client';
+import { LiveStore } from '../../live/store';
+import type { LiveVersion } from '../../live/types';
+import { cancelPrewarm, prewarmGame } from '../game/prewarm';
 import { MediaTimings } from '../../media/online/timing';
 import type { MediaRun } from '../types';
 import { HUD_LAYOUT_EVENT } from '../hud/insets';
@@ -169,5 +174,63 @@ describe('pause menu exit', () => {
     expect(mocks.abandon).not.toHaveBeenCalled();
     expect(mocks.panic).toHaveBeenLastCalledWith(true);
     expect(container.textContent).not.toContain('Finish ride');
+  });
+});
+
+describe('starting a game loaded on the way to its portal', () => {
+  const profile = { id: 'p1', level: 1, settings: {}, gameData: {} } as unknown as Profile;
+  /** A module that logs what is done with its renderer. */
+  const module = () => {
+    const log: string[] = [], note = (what: string) => () => { log.push(what); };
+    return { log, game: { id: 'fake', title: 'Fake', loadRenderer: async () => { log.push('load'); return { mount: note('mount'), render: () => {}, unmount: note('unmount') }; } } as unknown as GameModule };
+  };
+  let builtIn: ReturnType<typeof module>, v2: ReturnType<typeof module>;
+  const takeUpdate = () => new LiveStore('p1').setPins('fake', { sim: null, render: 'v2', tuning: null });
+  const start = () => mount('fake', undefined, { game: builtIn.game, profile });
+  const started = () => vi.waitFor(() => { expect(container.textContent).toContain('Start game'); });
+  const leave = () => act(async () => render(null, container));
+  beforeEach(() => {
+    localStorage.clear(); builtIn = module(); v2 = module();
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { if (document.querySelector('body > .prewarm')) setTimeout(() => cb(0), 0); return 1; }); // frames for the warm-up only, not the ride's loop
+    vi.spyOn(live, 'isEnabled').mockReturnValue(true);
+    vi.spyOn(live, 'module').mockImplementation(async () => v2.game);
+    live.feed = { versions: [{ sha: 'v2', short: 'v2', message: '', time: 0, base: 'https://v2.test/', shell: '', games: {} } as LiveVersion] };
+  });
+  afterEach(() => { cancelPrewarm(); live.feed = null; vi.restoreAllMocks(); });
+
+  it('a pinned version is loaded, mounted and resolved once, before the portal', async () => {
+    takeUpdate(); await prewarmGame(builtIn.game, profile);
+    expect(v2.log).toEqual(['load', 'mount']);
+    await start(); await started();
+    expect(v2.log).toEqual(['load', 'mount']); expect(builtIn.log).toEqual([]);
+    expect(resolveLiveRun).toHaveBeenCalledOnce();
+    expect(container.querySelector('.mount > .prewarm')).not.toBeNull();
+    expect(new LiveStore('p1').lastStartedSim('fake')).toBeNull(); // the built-in logic, noted as before
+    await leave();
+    expect(v2.log).toEqual(['load', 'mount', 'unmount']);
+  });
+  it('with nothing pinned the built-in game is adopted', async () => {
+    await prewarmGame(builtIn.game, profile);
+    expect(resolveLiveRun).not.toHaveBeenCalled();
+    await start(); await started();
+    expect(builtIn.log).toEqual(['load', 'mount']); expect(live.module).not.toHaveBeenCalled();
+    expect(container.querySelector('.mount > .prewarm')).not.toBeNull();
+  });
+  it('a warm renderer from another version is disposed and the right one loaded', async () => {
+    await prewarmGame(builtIn.game, profile); takeUpdate(); // as when resolving gave up before the portal
+    await start(); await started();
+    expect(builtIn.log).toEqual(['load', 'mount', 'unmount']); expect(v2.log).toEqual(['load', 'mount']);
+    expect(document.querySelector('.prewarm')).toBeNull();
+    await leave();
+    expect(builtIn.log).toEqual(['load', 'mount', 'unmount']); expect(v2.log).toEqual(['load', 'mount', 'unmount']); // each once
+  });
+  it('leaving while the pinned version resolves disposes the warm game', async () => {
+    await prewarmGame(builtIn.game, profile); takeUpdate();
+    vi.mocked(resolveLiveRun).mockReturnValueOnce(new Promise(() => {}));
+    await start();
+    expect(builtIn.log).toEqual(['load', 'mount']);
+    await leave();
+    expect(builtIn.log).toEqual(['load', 'mount', 'unmount']);
+    expect(document.querySelector('.prewarm')).toBeNull();
   });
 });

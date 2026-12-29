@@ -34,6 +34,17 @@ export async function analyzeInWorker(pcm: Float32Array, sr: number, progress?: 
   return call<SongAnalysis>({ kind: 'analyze', pcm, sr }, [pcm.buffer], progress);
 }
 
+/** A long song, part by part (`part` gives null after the last): only two of them are raw sound at the same time. */
+export async function analyzePartsInWorker(part: (index: number) => Promise<Float32Array | null>, parts: number, sr: number, progress?: (p: number, stage: string) => void): Promise<SongAnalysis> {
+  let heard: Promise<unknown> = Promise.resolve();
+  for (let i = 0; ; i++) {
+    const pcm = await part(i); await heard;
+    if (!pcm) return call<SongAnalysis>({ kind: 'finish' }, [], progress);
+    progress?.((0.55 * i) / parts, 'spectrum');
+    heard = call({ kind: 'part', pcm, sr, first: i === 0 }, [pcm.buffer]); heard.catch(() => {}); // told at the next part
+  }
+}
+
 export async function renderSynthWav(score: SynthScore, sr = 32000): Promise<Uint8Array> {
   return call<Uint8Array>({ kind: 'synth', score, sr }, []);
 }

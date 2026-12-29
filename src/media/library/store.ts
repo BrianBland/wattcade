@@ -7,6 +7,8 @@ export interface SongMeta extends SongRef {
   /** remote = an online song not prepared yet. */
   status: 'remote' | 'pending' | 'analyzing' | 'ready' | 'error';
   error?: string;
+  /** How often the page died while it was reading this song, until it was read. */
+  crashes?: number;
   /** Stable page URL for session-only online audio. */
   sourceUrl?: string;
   bpm?: number; key?: string; energy?: number; drops?: number;

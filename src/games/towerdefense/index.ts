@@ -22,6 +22,8 @@ export const module: GameModule = {
     return createTdSim(ctx, opts as TdOpts | undefined);
   },
   loadRenderer() {
-    return import('./render/renderer').then(m => new m.TdRenderer());
+    // The renderer opens the battlefield itself. It is asked for here too, so that failing to fetch it (a TypeError) fails this load.
+    const battlefield = import('./render3d/world').catch((e: unknown) => { if (e instanceof TypeError) throw e; });
+    return Promise.all([import('./render/renderer'), battlefield]).then(([m]) => new m.TdRenderer());
   },
 };

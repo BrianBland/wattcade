@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { at, merged, noise3, paint, smoothNormals } from './models';
+import type { Work } from '../../kit/sliced';
 
 type Paint = (x: number, y: number, z: number, out: THREE.Color) => void;
 
@@ -53,7 +54,8 @@ const beadEye = (r: number, x: number, y: number, z: number) => [
 
 const FUR_DARK = 0x3e2412, FUR = 0x7a4a26, FUR_TIP = 0xa06a3a, MUZZLE = 0xb88a5c;
 
-export function bearModel(): THREE.Group {
+/** Built in pieces (see kit/sliced): the torso, the head, each leg. */
+export function* bearWork(): Work<THREE.Group> {
   const root = new THREE.Group(), m = mat();
   // body: barrel + shoulder hump + rump, one furry mesh (darker belly, sun-bleached back)
   const body = pivot('body', 0, 0, 0);   // rears up around the hind feet (x = 0)
@@ -62,7 +64,7 @@ export function bearModel(): THREE.Group {
     ellipsoid(0.82, 1, 1, 1, 1.55, 2.05, 0, 20),
     ellipsoid(0.85, 1.1, 0.95, 1, 0.05, 1.7, 0, 20),
   ]);
-  body.add(mesh(furry(mergeIndexed(torso), 0.07, 2.4, grad(FUR_DARK, FUR_TIP, 0.9, 2.7), 1), m));
+  body.add(mesh(furry(mergeIndexed(torso), 0.07, 2.4, grad(FUR_DARK, FUR_TIP, 0.9, 2.7), 1), m)); yield;
   // head: skull, long muzzle, ears; pivots at the neck so it can sniff and roar
   const head = pivot('head', 2.25, 2.05, 0);
   const skull = mergeIndexed(merged([ellipsoid(0.55, 1.1, 0.95, 1, 0.1, 0.08, 0, 20), ellipsoid(0.3, 1.6, 0.9, 1, 0.68, -0.08, 0, 16)]));
@@ -77,7 +79,7 @@ export function bearModel(): THREE.Group {
   }
   head.add(mesh(merged(bits), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 })));
   const jaw = mesh(paint(ellipsoid(0.22, 1.5, 0.5, 0.9, 0.55, -0.32, 0, 12), 0x5a3420), m, 'jaw'); head.add(jaw);
-  body.add(head);
+  body.add(head); yield;
   // legs: upper + lower + paw with pale claws; each a pivot at the shoulder / hip
   const leg = (name: string, x: number, z: number, front: boolean) => {
     const L = pivot(name, x, 1.55, z);
@@ -91,7 +93,7 @@ export function bearModel(): THREE.Group {
     low.add(mesh(merged(claws), m));
     L.add(low); body.add(L);
   };
-  leg('lf', 1.75, 0.5, true); leg('rf', 1.75, -0.5, true); leg('lb', 0.05, 0.52, false); leg('rb', 0.05, -0.52, false);
+  leg('lf', 1.75, 0.5, true); yield; leg('rf', 1.75, -0.5, true); yield; leg('lb', 0.05, 0.52, false); yield; leg('rb', 0.05, -0.52, false);
   // stubby tail
   body.add(mesh(paint(ellipsoid(0.16, 1, 1, 1, -0.78, 1.95, 0, 8), FUR), m));
   root.add(body);

@@ -197,6 +197,8 @@ export class TdRenderer implements GameRenderer {
     this.canvas?.removeEventListener('pointermove', this.onMove);
     this.canvas?.remove();
     this.worldToken++; this.world?.dispose(); this.stack?.remove();
+    // the shell can hold on to a renderer it loaded ahead for the rest of the ride: leave nothing big in it
+    this.world = undefined!; if (this.canvas) this.canvas.width = this.canvas.height = 1;
     this.hud?.root.remove();
     stopAmbient(); this.dynamo.stop();
   }

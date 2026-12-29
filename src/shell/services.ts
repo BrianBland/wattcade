@@ -21,6 +21,7 @@ import { awaitSavedDevice, canHear, discoverSavedDevice, notSeen } from './saved
 import { bluetoothLog, bluetoothLogText, bluetoothError, ConnectionCancelled, type ConnectionOptions } from '../devices/bluetooth/lifecycle';
 import { getDriveIn } from './drivein/store';
 import { ridesByGame, type GameRides } from './arcade';
+import { analyzeLong } from '../media/analysis/long';
 import { BIOMES } from '../games/warmup/sim/terrain';
 import { FtmsTrainer } from '../devices/ftms';
 import { HeartRateMonitor } from '../devices/hr';
@@ -453,7 +454,8 @@ export function mediaLibrary(): MediaLibrary {
       storage: new IdbStorage(),
       analyze: async (blob, progress) => {
         progress(0, 'decoding');
-        const { pcm } = await decodeMono(await blob.arrayBuffer(), ANALYSIS_SR);
+        const file = await blob.arrayBuffer(), long = await analyzeLong(file, progress); if (long) return long;
+        const { pcm } = await decodeMono(file, ANALYSIS_SR);
         return analyzeInWorker(pcm, ANALYSIS_SR, progress);
       },
       renderSynth: async (score) => new Blob([await renderSynthWav(score) as BlobPart], { type: 'audio/wav' }),

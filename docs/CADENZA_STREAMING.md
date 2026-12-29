@@ -155,6 +155,9 @@ without a shell, and deletes temporary files after success or failure.
 
 Online metadata and queue order persist, but rolling PCM and window analysis stay in this run's
 memory. Reloading requires extraction again. There is no offline online-music cache.
+The opening of the last mix (one buffer's worth, 180 seconds by default) is the exception: it stays in
+memory as the server sent it, so a restart or the same mix again does not extract it twice. Another mix,
+another game or closing the page lets it go, and the app never saves it to disk.
 
 Tests cover supported destinations, argument handling, temporary-file cleanup, authentication,
 CORS, range limits, overlapping analysis, buffer eviction/retry, transition stability and preservation

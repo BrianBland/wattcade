@@ -7,7 +7,7 @@ import { BufferProgress } from './BufferProgress';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { GameModule, MediaTimeline, Profile } from '../../contracts';
 import { buildTimeline, searchOnline, mediaServerConfig, subscribeMediaServer, estimatedAnalysis, type OnlineProvider, matchesQuery, planMix, rateQueue, type QueueMode, type SongAnalysis, type SongMeta, PreviewPrefetch, type PartialPreview } from '../../media';
-import { prepareStreamWindow, mediaLibrary, rollingMediaRun, unlockMedia } from '../services';
+import { keepOpening, prepareStreamWindow, mediaLibrary, rollingMediaRun, unlockMedia } from '../services';
 import { onMenuPress } from '../menuInput';
 import { Btn } from '../components/Bits';
 import { toast } from '../components/Toasts';
@@ -103,7 +103,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
   }, [profile.id, timings, resolver.bufferS]);
   const pickerAlive = useRef(true);
   useEffect(() => () => { pickerAlive.current = false; prefetch.current?.cancel(); }, []);
-  useEffect(() => { prefetch.current?.setQueue(resolver.enabled ? queued : []); }, [queue.join('|'), resolver.enabled, queued.length]);
+  useEffect(() => { if (queued.length === queue.length) keepOpening(queued); prefetch.current?.setQueue(resolver.enabled ? queued : []); }, [queue.join('|'), resolver.enabled, queued.length]);
   useEffect(() => { prefetch.current?.pause(searching); }, [searching]);
   const partialOf = (m: SongMeta | undefined) => (m?.sourceUrl ? prefetch.current?.get(m.id) : undefined);
 

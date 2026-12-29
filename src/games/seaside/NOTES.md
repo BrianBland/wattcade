@@ -23,6 +23,9 @@
   `bellyProps.ts` junk, boat, parts, drill rig, tunnel + a face per layer + cracks. Belly rails 2.5 / 1.5 m/s.
 - `streaming.ts` picks tiles from up to six places a frame. Squares, road and prop stretches are made once and kept (key, job,
   route distance: they depend only on the world, about 6 MB for the whole coast road) until the scene's world is dropped.
+- First land (`TileStreamer.first`, only with tile workers; also after a change of world): the whole view in big tiles before any
+  other, then the full set in one swap as soon as it is all built, as ever. On screen is always one whole set or the other.
+  `whenReady()` (captures) skips it. `lod.firstPath`: how near the island's cut road needs finer ones from the start.
 - #191 `islandLayout.ts`: road spirals up (grades integrated), ground = f(radius); `islandBuild.ts` head + hall massif.
 - #192 `cavernLayout.ts` in u = −z: stone passage → winding cave (floor = cavern grade integrated, rock warming with
   depth) → mouth → hall, bridge level 20 m over lava to the gate (#193 rides on along it). `cavern.ts` fills only the

@@ -22,11 +22,19 @@ interface Entry<D> { key: string; job: TileJob; data?: D; building: boolean; see
 // prefetch this far ahead (seconds of travel, and fixed metres), forget tiles unwanted for KEEP_S, cap the cache, prop segments (m)
 const LOOKAHEAD_S = [1.5, 3, 6], LOOKAHEAD_M = [40, 120], KEEP_S = 8, MAX_TILES = 1600, PROP_SEG = 64, PROP_RANGE = 260;
 const PREFETCH = 1e6;
+// the first land's big tiles: none under this many times the smallest, detail this share as far out
+const BIG_TILE = 4, BIG_DETAIL = 0.5;
+// LodDef.firstPath: beside the path is within this far of it (m), and gets tiles of at most this many times the smallest;
+// from this far behind the rider on (m)
+const PATH = 4, PATH_TILE = 2, PATH_BEHIND = 12;
 
 export class TileStreamer<D> {
   readonly tiles = new Map<string, Entry<D>>();
   /** The display set for the latest update. */ wanted: Leaf[] = [];
   stats = { evicted: 0 };
+  /** What the latest camera should see, built or not: the display set, except while that is the first land. */ full: Leaf[] = [];
+  /** The first land: the view from where the rider starts, in big tiles. */
+  private big: Leaf[] = [];
   private queue = new Map<string, number>();
   private split = new Set<Square>();
   private readonly roots: Square[];
@@ -35,7 +43,9 @@ export class TileStreamer<D> {
   private time = 0;
   private readonly lod;
 
-  constructor(readonly world: WorldDef) {
+  /** `first`: nothing is on screen yet. The first view is picked in big tiles too, once; they are asked for before all
+   *  others, and are the display set while the full one is not all built. Until that has been on screen (see settle). */
+  constructor(readonly world: WorldDef, public first = false) {
     this.lod = lodOf(world);
     const b = world.bounds, c = world.corridor, corners: Array<[number, number]> = [];
     let R = this.lod.minTile; while (R < 2048) R *= 2;
@@ -74,8 +84,10 @@ export class TileStreamer<D> {
     this.time = time;
     // Recompute queued priorities for this frame: old display jobs must not outrank the new camera.
     for (const k of this.queue.keys()) this.queue.set(k, Infinity);
-    const sel = this.select(cam, true);
-    this.wanted = sel;
+    const sel = this.full = this.select(cam, true);
+    if (this.first && !this.big.length) this.big = this.select(cam, false, at ? this.world.route.at(Math.min(this.world.route.length, at.routeS + this.lod.firstPath - PATH_BEHIND)) : cam);
+    this.wanted = this.first && !sel.every(this.built) ? this.big : sel;
+    for (const l of this.big) this.want(l, l.d - PREFETCH);
     for (const l of sel) this.want(l, l.d);
     const ahead: Vec3[] = [];
     if (at) {
@@ -88,8 +100,13 @@ export class TileStreamer<D> {
     this.evict();
   }
 
+  /** The first land is over: the full set and nothing less from here on. */
+  settle(): void { this.first = false; this.wanted = this.full; this.big = []; }
+
+  private built = (l: Leaf): boolean => this.tiles.get(l.key)?.data !== undefined;
+
   /** True when every tile of the display set has data. */
-  ready(): boolean { return this.wanted.every((l) => this.tiles.get(l.key)?.data !== undefined); }
+  ready(): boolean { return this.wanted.every(this.built); }
 
   /** Highest-priority queued job (marked as building), or null. */
   next(): { key: string; job: TileJob } | null {
@@ -134,17 +151,20 @@ export class TileStreamer<D> {
     }
   }
 
-  /** Leaves for a camera position (display = true updates the hysteresis state). */
-  select(cam: Vec3, display: boolean): Leaf[] {
+  /** Leaves for a camera position (display = true updates the hysteresis state). `big`: the same view in the
+   *  first land's tiles, with the path fine enough around there (LodDef.firstPath). */
+  select(cam: Vec3, display: boolean, big?: { x: number; z: number }): Leaf[] {
     const L = this.lod, c = this.world.corridor, out: Leaf[] = [], nextSplit = new Set<Square>();
     const add = (t: Tile, d: number) => out.push({ key: t.key, job: t.job, d });
+    const boxD = (b: Region, p: { x: number; z: number } = cam) => Math.hypot(Math.max(0, b.x0 - p.x, p.x - b.x1), Math.max(0, b.z0 - p.z, p.z - b.z1));
     const visit = (q: Square) => {
       const { x0, z0, S } = q.job;
       const dx = Math.max(x0 - cam.x, 0, cam.x - (x0 + S)), dz = Math.max(z0 - cam.z, 0, cam.z - (z0 + S));
       const dc = Math.hypot(dx, dz, Math.max(0, Math.abs(cam.y) - 30) * 0.5);
       const d = Math.max(Math.min(q.routeD, dc), dc / L.routeAlpha);
-      const thr = L.splitK * S * (display && this.split.has(q) ? L.hysteresis : 1);
-      if (S > L.minTile && d < thr) {
+      const path = big && q.routeD < PATH && boxD({ x0, x1: x0 + S, z0, z1: z0 + S }, big) < L.firstPath;
+      const thr = L.splitK * S * (display && this.split.has(q) ? L.hysteresis : 1) * (big ? BIG_DETAIL : 1);
+      if (path ? S > L.minTile * PATH_TILE : S > L.minTile * (big ? BIG_TILE : 1) && d < thr) {
         if (display) nextSplit.add(q);
         const h = S / 2;
         q.quarters ??= this.squares([[x0, z0], [x0 + h, z0], [x0, z0 + h], [x0 + h, z0 + h]], h);
@@ -152,9 +172,8 @@ export class TileStreamer<D> {
       } else add(q, d);
     };
     this.roots.forEach(visit);
-    const boxD = (b: Region) => Math.hypot(Math.max(0, b.x0 - cam.x, cam.x - b.x1), Math.max(0, b.z0 - cam.z, cam.z - b.z1));
-    for (const s of this.road) { const d = boxD(s.box); if (d < (c?.range ?? 1500)) add(d < (c?.near ?? 200) ? s.near : s.far, d); }
-    for (const s of this.props) { const d = boxD(s.box); if (d < PROP_RANGE) add(s.near, d); }
+    for (const s of this.road) { const d = boxD(s.box); if (d < (c?.range ?? 1500)) add((big ? boxD(s.box, big) < L.firstPath : d < (c?.near ?? 200)) ? s.near : s.far, d); }
+    if (!big) for (const s of this.props) { const d = boxD(s.box); if (d < PROP_RANGE) add(s.near, d); }
     if (display) this.split = nextSplit;
     return out;
   }

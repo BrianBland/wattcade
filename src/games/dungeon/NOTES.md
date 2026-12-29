@@ -156,7 +156,7 @@ Turning Tide); a rider who answers ambushes/spin-ups/Exposed windows and uses ac
 ## P0 stabilization & cleanup
 - Workout preservation & Camp safety: `inMenu()` is true only before the first run (`sessionRuns === 0`); post-death Camp locks inputs for 2.1 s (`campLockT`, disabled in `autopilot`).
 - Combat/ERG/HUD correctness: Skill Tree / Level-Up overlays clear combat grades (`boss-surge`/`swamp`/`wounded`/`curse-mire`/`combat-load`) to `campGrade` (or `cooldown.erg`) and hide `touchControls`; `SECOND WIND` emits one banner; Strike `usable`/`active` reflects `strikeInReach()`; ERG mode honors active shrines cleanly, lets riders shatter curses at 100+ rpm for 5 s, and requires `ftpFraction >= ergBossSurge * 0.85` for Exposed x2 boss damage.
-- Art32 & renderer lifecycle: `loadArt()` returns a shared Promise exposed via `renderer.ready()`; derived rotated/flashed sprite cache is LRU-bounded and cleared on `unmount()`.
+- Art32 & renderer lifecycle: `loadArt()` returns a shared Promise exposed via `renderer.ready()`; derived rotated/flashed sprite cache is LRU-bounded; the last `unmount()` empties every canvas cache.
 
 ## Unified Polish (AV/Juice, Minimap & Biomes, Combat Spectacle, Loot UX)
 - `sim/elementProcs.ts` (pure): elemental combat procs (Storm crit/Strike chain lightning, Frost shatter on slowed kills, Fire death ignition, Venom spore cloud, Arcane gravity pull) and Archetype-flavored Strikes (`ARCHETYPE_STRIKE`: Rouleur heavy knockback Aegis Slam, Puncheur 5-shard Volt Volley, Grimpeur Col Crusher). Ward-parrying a boss big attack fires 3 golden counter-bolts + shockwave + hitstop.

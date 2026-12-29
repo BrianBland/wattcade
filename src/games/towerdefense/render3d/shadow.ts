@@ -18,10 +18,13 @@ export function depthOnly(side: THREE.Side, shadowSide: THREE.Side | null): THRE
  *  shadow maps. `hookShadowOnly(renderer)` once per renderer */
 export const SHADOW_ONLY = new Set<THREE.Object3D>();
 export function hookShadowOnly(renderer: THREE.WebGLRenderer) {
-  const sm = renderer.shadowMap, base = sm.render.bind(sm);
-  sm.render = (lights, scene, camera) => {
-    if (!sm.enabled || (!sm.autoUpdate && !sm.needsUpdate)) return base(lights, scene, camera);
-    for (const o of SHADOW_ONLY) o.visible = !!o.userData.on;
-    try { base(lights, scene, camera); } finally { for (const o of SHADOW_ONLY) o.visible = false; }
+  const hook = () => {
+    const sm = renderer.shadowMap, base = sm.render.bind(sm);
+    sm.render = (lights, scene, camera) => {
+      if (!sm.enabled || (!sm.autoUpdate && !sm.needsUpdate)) return base(lights, scene, camera);
+      for (const o of SHADOW_ONLY) o.visible = !!o.userData.on;
+      try { base(lights, scene, camera); } finally { for (const o of SHADOW_ONLY) o.visible = false; }
+    };
   };
+  hook(); renderer.domElement.addEventListener('webglcontextrestored', hook); // (three makes a new shadow map then)
 }

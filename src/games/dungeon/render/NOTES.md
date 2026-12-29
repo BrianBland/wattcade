@@ -8,6 +8,9 @@
 - `art32/index.ts`: atlas loading (`loadArt`, `artReady`), `cut`, `charFrame`, `anim` (anchors ax/ay), `rotated`, `mirrored`, `flashOf`.
 - `world32.ts`: background chunks (floor composition, damp band, 48 px wall faces rising 16 px, capstone tops only beside rooms,
   void elsewhere, trims, torches, hangings, baked decor), animated lava, pool glints. `floorInfo` places torches/pillars/decor.
+  A chunk of nothing but solid rock keeps no canvas (a third to a half of the 180 a floor has, 256 KB each).
+- Memory: the sprite, word, number and chunk caches belong to the module, and the last renderer to unmount empties them
+  (`clear*Cache`). A new cache of canvases needs the same: a live art update brings a whole new module, and the old one never leaves.
 - `actors32.ts`: hero (4 stance outfits × front/side/back × 4-frame walk, weapon gripped at the hand and rotated to the aim),
   enemies (Coneling, Saddle Sore, Gel Slime hop, Lost Rider, CO2 Gremlin, Wrench Troll, Directeur Sportif), 7 bosses
   (`bosses2.py`), Gear Masher `boss2.free` + `flailgear` (chain drawn at runtime by `drawFlail32`), shots, coins, items, shrines, sigils, puffs, per-stance DNF.

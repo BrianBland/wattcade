@@ -2,6 +2,7 @@
 // 3 Boss Trophy Relics, and UI badges. Rasterised once to offscreen canvases
 // with a crisp 1px dark outline and integer nearest-neighbor blitting.
 
+import { release } from '../../kit/canvas';
 import { mixHex } from './chrome';
 
 const BASE_PAL: Record<string, string> = {
@@ -718,6 +719,7 @@ export const UI_ICONS: Record<'lock', readonly string[]> = {
 const iconCache = new Map<string, HTMLCanvasElement>();
 
 export function clearSkillArtCache() {
+  for (const c of iconCache.values()) release(c);
   iconCache.clear();
 }
 

@@ -1,6 +1,7 @@
 // Zone atmosphere for the 32 px renderer: Crypt ground fog, falling grit, rising Deep embers, and refracting crystals.
 // All of it is pixel-stepped (dithered alpha, 1 px motes) so it matches the art; positions come from time and hashes only.
 import { shade } from '../../../core/color';
+import { CanvasCache, release } from '../../kit/canvas';
 export const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 export const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
@@ -112,7 +113,9 @@ const DIG: Record<string, string[]> = {
   '6': ['111', '100', '111', '101', '111'], '7': ['111', '001', '010', '010', '010'], '8': ['111', '101', '111', '101', '111'],
   '9': ['111', '101', '111', '001', '111'], '+': ['000', '010', '111', '010', '000'], '-': ['000', '000', '111', '000', '000'],
 };
-const numCache = new Map<string, HTMLCanvasElement>();
+const numCache = new CanvasCache(400);
+/** Frees the numbers, the fog and the crystal layers. */
+export function clearFxCache() { numCache.clear(); for (const c of [fogC, refC, cfM, cfR]) release(c); fogC = refC = cfM = cfR = null; }
 /** A number as chunky world-pixel digits with a 1 px dark outline and a lighter top row (cached per text+colour+size). */
 function numberSprite(text: string, color: string, s: number): HTMLCanvasElement {
   const key = text + color + s; let c = numCache.get(key); if (c) return c;
@@ -125,7 +128,7 @@ function numberSprite(text: string, color: string, s: number): HTMLCanvasElement
     if (on(px, py)) { g.fillStyle = py - 1 < s ? '#ffffff' : py - 1 >= 4 * s ? shade(color, 0.7) : color; g.fillRect(px, py, 1, 1); }
     else if (on(px - 1, py) || on(px + 1, py) || on(px, py - 1) || on(px, py + 1)) { g.fillStyle = '#100d1c'; g.fillRect(px, py, 1, 1); }
   }
-  if (numCache.size > 400) numCache.clear(); numCache.set(key, c); return c;
+  return numCache.set(key, c);
 }
 export const isNumberText = (t: string | undefined) => !!t && /^[+-]?\d{1,6}$/.test(t);
 /** Damage/coin numbers in world pixels: they hop up, hang, then fall back a little while fading; crits are double size and shake. */

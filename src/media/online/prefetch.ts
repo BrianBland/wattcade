@@ -1,5 +1,7 @@
 import { measureMediaSync, type MediaTimings } from './timing';
 import { orderedPipeline } from './ordered';
+import { STREAM_RESUME_LEAD_S } from './buffer';
+import { CROSSFADE_S } from '../mix/plan';
 import type { SongMeta } from '../library/store';
 import type { SongAnalysis } from '../types';
 import { CHUNK_S, CONTEXT_S, estimatedAnalysis, mergeWindow, type SeedWindow } from './rolling';
@@ -40,6 +42,7 @@ export interface PrefetchOptions {
 }
 
 export class PreviewPrefetch {
+  private queue: readonly SongMeta[] = [];
   private songs: SongMeta[] = [];
   private previews = new Map<string, PartialPreview>();
   private paused = false; private closed = false; private handingOff = false;
@@ -57,13 +60,28 @@ export class PreviewPrefetch {
   seeds(): Map<string, SeedWindow[]> {
     return new Map([...this.previews].filter(([, p]) => p.windows.length).map(([id, p]) => [id, p.windows]));
   }
-  /** Stop scheduling and transfer the in-flight window too, rather than aborting and downloading it again. */
+  /**
+   * Stop scheduling and transfer the in-flight window too, rather than aborting and downloading it again. Unless the ride can
+   * start without it: then it is let go, and the ride asks for it in its turn, as for every other window of that song.
+   */
   async takeSeeds(): Promise<Map<string, SeedWindow[]>> {
     this.handingOff = true;
-    await this.pending;
+    if (!this.canSpare()) await this.pending;
     const seeds = this.seeds();
     this.cancel();
     return seeds;
+  }
+  /** The ride has what it needs to start, and the window in flight belongs to a song beyond the whole buffer it keeps while riding. */
+  private canSpare(): boolean {
+    let at = 0; // the earliest this song can start in the mix
+    for (const m of this.queue) {
+      if (at >= this.firstN * CHUNK_S) return true;
+      if (m.id === this.running?.id) return false;
+      const p = this.previews.get(m.id); // none: a song on this device
+      if (p && p.coveredS < Math.min(m.durationS, STREAM_RESUME_LEAD_S - at)) return false;
+      at += Math.max(0, m.durationS - CROSSFADE_S);
+    }
+    return false;
   }
   /** Progress of the active preparation batch, including windows already committed for this song. */
   progress(): { readyS: number; targetS: number } | null {
@@ -74,7 +92,7 @@ export class PreviewPrefetch {
   /** The current queue (in order). Only streamed songs (with sourceUrl) are prefetched; removed songs are dropped from memory. */
   setQueue(queue: readonly SongMeta[]) {
     if (this.closed) return;
-    const seen = new Set<string>();
+    const seen = new Set<string>(); this.queue = queue;
     this.songs = queue.filter((m) => !!m.sourceUrl && m.durationS > 0 && !seen.has(m.id) && !!seen.add(m.id));
     for (const id of [...this.previews.keys()]) if (!seen.has(id)) this.previews.delete(id);
     if (this.running && !seen.has(this.running.id)) this.abortRunning();

@@ -24,6 +24,7 @@ import { EntryChip } from './screens/EntryChip';
 import { cancelPrewarm, prewarmGame } from './game/prewarm';
 import { Delayed } from './components/Delayed';
 import { MediaPicker } from './media/MediaPicker';
+import { holdSongs } from './media/rideFirst';
 import { Toasts, toast } from './components/Toasts';
 import { live } from '../live/client';
 import { FullscreenButton } from './components/FullscreenButton';
@@ -32,9 +33,11 @@ import { handleChannelPress, loadDriveIn, setDriveInVisible } from './drivein/st
 import { formatDuration } from './format';
 import { installAudioUnlock, play as sfx } from '../audio/sfx';
 import {
-  abandonSession, bindDebugInput, createProfile, creditRide, deleteProfile, finishSession, listProfiles, lobbyActiveSeconds, lobbyIsReal,
+  readyMusic, dropMusic, abandonSession, bindDebugInput, createProfile, creditRide, deleteProfile, finishSession, listProfiles, lobbyActiveSeconds, lobbyIsReal,
   captureLobbyFrame, lastProfileId, saveSettings, rememberProfile, restoreSavedSetup, saveGameData, saveProfile, stopLobby, takePendingRide, unlockMedia, WARMUP_CREDIT_S, lobbySession,
+  trainerTakesOver,
 } from './services';
+import { onLateRide, RideWaits, waiting, type Credit } from './saveAgain';
 import type { MediaRun, Screen, SessionLike } from './types';
 
 /** Menus fade away after this long without menu input, leaving the ride as a screensaver. */
@@ -74,10 +77,19 @@ export function App() {
   const refresh = () => listProfiles().then(setProfiles);
 
   const applyCredit = (r: { profile: Profile }) => { if (profileRef.current?.id === r.profile.id) setProfile(r.profile); void refresh(); };
+  const sayCredit = (label: string, r: Credit) => toast(`${label}: ${formatDuration(r.record.durationS)} · +${r.award.xpGained} XP`, 'good');
+  useEffect(() => onLateRide((r) => { applyCredit(r); sayCredit('Saved your earlier ride', r); }), []);
+  /** The app goes on without the award of a ride that can't be saved now. It is kept, and saved with the next one. */
+  const waits = (e: unknown): null => {
+    if (!(e instanceof RideWaits)) throw e;
+    toast('Ride not saved yet · keep the app open, it is saved with your next one'); return null;
+  };
   const credit = async (rec: SessionRecord, label = 'Warm-up saved') => {
-    const r = await creditRide(rec, profileRef.current);
-    if (r) { applyCredit(r); toast(`${label}: ${formatDuration(rec.durationS)} · +${r.award.xpGained} XP`, 'good'); }
-    return r;
+    try {
+      const r = await creditRide(rec, profileRef.current);
+      if (r) { applyCredit(r); sayCredit(label, r); }
+      return r;
+    } catch (e) { return waits(e); }
   };
 
   useEffect(() => {
@@ -116,6 +128,9 @@ export function App() {
   }, [screen.name]);
 
   const screenRef = useRef(screen); screenRef.current = screen;
+  // An online mix downloads from Start on, through the portal and into its game; every other way out stops it.
+  const mix = (screen.name === 'entering' || screen.name === 'game') && screen.media?.rolling ? screen.media : null;
+  useEffect(() => { if (!mix) return; readyMusic(mix); return dropMusic; }, [mix]);
   const go = (s: Screen) => { screenRef.current = s; setScreen(s); };
   /** A profile change from a screen (Locker equips, reward picks): already saved; refresh state + the picker list. */
   const updateProfile = (p: Profile) => { setProfile(p); void refresh(); };
@@ -141,7 +156,7 @@ export function App() {
     }, 200);
     const warm = await prewarmGame(g, p, media);
     clearInterval(timer);
-    if (warm) recordLoadS(g.id, (performance.now() - t0) / 1000);
+    if (warm) recordLoadS(g.id, (performance.now() - t0 - warm.resolveMs) / 1000);
     if (!live()) return; // cancelled or moved on
     setEntryReady(true);
     if (!spawned) spawn(false);
@@ -185,21 +200,35 @@ export function App() {
   /** Confirmed End ride: save it if it counts (real devices, >= WARMUP_CREDIT_S pedalling), then back to the rider picker. */
   const endRide = async () => {
     const rec = endRideStatus().kind === 'save' ? stopLobby() : null;
-    const r = rec ? await creditRide(rec, profileRef.current) : null;
+    let r: Credit | null = null;
+    try { r = rec || waiting.length ? await creditRide(rec, profileRef.current) : null; } catch (e) { waits(e); }
     if (r) { applyCredit(r); rideEnded.current = true; setRestartKey((k) => k + 1); go({ name: 'summary', record: r.record, award: r.award }); return; }
     go({ name: 'profiles' }); // a short or demo ride is discarded when the lobby restarts for the picker
   };
+  const saveGame = (id: string, d: unknown) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, gameData: { ...cur.gameData, [id]: d } }); void saveGameData(cur.id, id, d); };
   const restartGame = async (g: GameModule, media?: MediaRun) => {
     const p = profileRef.current;
-    if (p) { const r = await finishSession(p); setProfile(r.profile); void refresh(); toast(`Ride saved · +${r.award.xpGained} XP`, 'good'); }
+    try {
+      if (p) { const r = await finishSession(p); setProfile(r.profile); void refresh(); toast(`Ride saved · +${r.award.xpGained} XP`, 'good'); }
+    } catch (e) { waits(e); }
     go({ name: 'game', game: g, run: Date.now(), media });
+  };
+  /** The trainer connected after the game had started on the demo bike: drop what the demo bike rode, its save too, and start over. */
+  const startOver = (g: GameModule, media: MediaRun | undefined, save: unknown): boolean => {
+    if (!trainerTakesOver(g)) return false;
+    abandonSession(); saveGame(g.id, save);
+    toast('Trainer connected · starting over on your bike', 'good');
+    go({ name: 'game', game: g, run: Date.now(), media });
+    return true;
   };
   const quitGame = async (g: GameModule) => {
     const p = profileRef.current;
     rideOut(g);
     if (!p) return go({ name: 'menu' });
-    const r = await finishSession(p);
-    setProfile(r.profile); void refresh(); go({ name: 'summary', record: r.record, award: r.award, delayMs: SUMMARY_DELAY_MS });
+    try {
+      const r = await finishSession(p);
+      setProfile(r.profile); void refresh(); go({ name: 'summary', record: r.record, award: r.award, delayMs: SUMMARY_DELAY_MS });
+    } catch (e) { waits(e); go({ name: 'menu' }); }
   };
 
   let body;
@@ -227,7 +256,7 @@ export function App() {
     case 'game':
       body = profile && <GameHost key={screen.run ?? 0} game={screen.game} profile={profile} media={screen.media} onQuit={() => void quitGame(screen.game)}
         onAbandon={() => { abandonSession(); rideOut(screen.game); go({ name: 'menu' }); }} onRestart={() => void restartGame(screen.game, screen.media)}
-        onSave={(d) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, gameData: { ...cur.gameData, [screen.game.id]: d } }); void saveGameData(cur.id, screen.game.id, d); }}
+        onTrainer={(save) => startOver(screen.game, screen.media, save)} onSave={(d) => saveGame(screen.game.id, d)}
         onControlsSeen={(sig) => { const cur = profileRef.current; if (!cur) return; const next = markControlsSeen(cur, screen.game.id, sig); setProfile(next); void saveSettings(cur.id, { controlsSeen: next.settings.controlsSeen }); }}
         onCoach={(key, record) => { const cur = profileRef.current; if (!cur) return; const next = rememberCoach(cur, key, record); setProfile(next); void saveSettings(cur.id, { coach: next.settings.coach }); }}
         onTips={(tips) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, settings: { ...cur.settings, tips } }); void saveSettings(cur.id, { tips }); }} />; break;
@@ -235,6 +264,7 @@ export function App() {
     case 'unlocks': body = profile && <UnlockReveal profile={profile} items={screen.award.newItems} onProfile={updateProfile} onDone={()=>screen.award.picks>0?go({name:'pick'}):home()}/>; break;
   }
   const inGame = screen.name === 'game';
+  useEffect(() => (inGame ? holdSongs() : undefined), [inGame]); // tied to the screen: however a ride ends, the songs go on
   const rider = screen.name === 'profiles' || screen.name === 'editor' ? null : profile;
   useEffect(() => loadDriveIn(rider?.id ?? null), [rider?.id]);
   useEffect(() => setDriveInVisible(screen.name === 'menu'), [screen.name]);

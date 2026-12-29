@@ -169,6 +169,7 @@ function ctx(): AudioContext | null {
   noise = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  keepAwake(ac, () => enabled);
   return ac;
 }
 
@@ -197,6 +198,8 @@ export function _resetAudioForTest(): void {
   voiceReleaseTimes.length = 0;
   beds.clear();
   duckers.clear();
+  for (const k of kept) clearTimeout(k.timer);
+  kept.clear();
   enabled = true;
 }
 
@@ -219,6 +222,7 @@ function playbackSession(): void {
 
 /** Drop a dead context (closed by the browser) so the next ctx() builds a fresh graph. */
 function dropClosedContext(): void {
+  for (const k of kept) if (k.ctx.state === 'closed') { clearTimeout(k.timer); kept.delete(k); }
   if (!ac || ac.state !== 'closed') return;
   ac = null; master = null; noise = null; beds.clear(); voiceReleaseTimes.length = 0;
 }
@@ -226,11 +230,57 @@ function dropClosedContext(): void {
 /** Resume without a gesture (page shown again, app refocused). Works once the context has been unlocked; harmless otherwise. */
 function resumeQuietly(): void {
   dropClosedContext();
-  if (ac) tryResume(ac);
+  for (const k of kept) if (k.ctx.state !== 'running' && (k.ctx === ac || mayWake(k))) { k.tries = 0; askAndRetry(k); }
 }
 function tryResume(c: AudioContext): void {
   if (c.state === 'running') return;
   try { void c.resume()?.catch?.(() => {}); } catch { /* not allowed yet */ }
+}
+
+// ----- sound the system took away (a call, Siri, an alarm, another app) -----
+// WebKit says 'interrupted' while someone else has the sound, and resume() may then take it from them: only a page coming
+// back, a tap, or a press in a ride that stands still without its music does that. A context that has played and says
+// 'suspended' is free again, but the browser left the restart to us: that one we wake without being asked.
+/** Seconds between tries when the browser refuses or does not answer. After the last only a press, a tap or the page coming back asks. */
+const WAKE_AGAIN_S = [1, 2, 4, 8, 16, 30];
+/** A context that stops again sooner than this gets no fresh set of tries. */
+const PLAYED_ON_MS = 3000;
+/** Presses ask at most this often. */
+const PRESS_GAP_MS = 2000;
+interface Kept { ctx: AudioContext; wants: () => boolean; takes: boolean; tries: number; playingSince: number; pressedAt: number; timer?: ReturnType<typeof setTimeout> }
+const kept = new Set<Kept>();
+
+/** Wake `c` by itself once the system gives the sound back, while `wants()`. `takes`: a press may take it back from another app. */
+export function keepAwake(c: AudioContext, wants: () => boolean, takes = false): void {
+  const k: Kept = { ctx: c, wants, takes, tries: 0, playingSince: Infinity, pressedAt: -Infinity };
+  kept.add(k);
+  c.onstatechange = () => {
+    clearTimeout(k.timer);
+    if (c.state === 'running') { k.playingSince = performance.now(); return; }
+    if (performance.now() - k.playingSince > PLAYED_ON_MS) { k.tries = 0; k.playingSince = Infinity; }
+    wakeIfFree(k);
+  };
+}
+/** Never before its first sound (the browser wants a touch for that), nor while the page is hidden. */
+function mayWake(k: Kept): boolean {
+  return k.ctx.state !== 'closed' && k.ctx.currentTime > 0 && globalThis.document?.visibilityState !== 'hidden' && k.wants();
+}
+function wakeIfFree(k: Kept): void {
+  if (k.ctx.state === 'suspended' && k.tries <= WAKE_AGAIN_S.length && mayWake(k)) askAndRetry(k);
+}
+function askAndRetry(k: Kept): void {
+  const wait = WAKE_AGAIN_S[k.tries++]; // counted first: a context may start and stop again at once
+  clearTimeout(k.timer);
+  if (wait) k.timer = setTimeout(() => wakeIfFree(k), wait * 1000);
+  tryResume(k.ctx); // not awaited: it may never settle
+}
+/** Call on a controller press. No browser counts one as a touch, but a context that has played may resume without. */
+export function wakeOnPress(): void {
+  const now = performance.now();
+  for (const k of kept) {
+    const stopped = k.ctx.state === 'suspended' || (k.takes && k.ctx.state !== 'running');
+    if (stopped && now - k.pressedAt >= PRESS_GAP_MS && mayWake(k)) { k.pressedAt = now; tryResume(k.ctx); }
+  }
 }
 
 /**

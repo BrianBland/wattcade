@@ -4,6 +4,7 @@
 // (stage.ts viewOf). The sky, the dead god and the far and mid plates draw at full resolution under the stage
 // (hires.ts): the stage's present() calls under() before it blits the (transparent-skied) stage.
 import type { State } from '../../sim/game';
+import type { Work } from '../../../kit/sliced';
 import type { LevelChunk, RunFrame, Stage } from '../run/types';
 import { loadArt, nearStrip, releasePlates } from './art';
 import { Backdrop, type PlateHook } from './back';
@@ -11,7 +12,7 @@ import { drawHi, hiOf, horizonOf, loadHi, prefetchAll, releaseHi, type Horizon }
 import { Atmosphere, GRADE_K } from './front';
 import { PlayBand } from './band';
 import { clearFades } from './light';
-import { release } from './kit';
+import { ctx2d, makeCanvas, release } from './kit';
 import { LOOKS } from './palette';
 import { sceneOf, type Scene } from './scenery';
 import { bakeSteps, drawAnims, type ChunkArt } from './solids';
@@ -27,6 +28,9 @@ export interface Painter {
   ready(): Promise<void>;
   /** Load what the first frame of this snapshot shows (its district's full-resolution plates). */
   prepare?(s: State): Promise<void>;
+  /** Makes what a ride opening on `frame` takes from the painter's caches, a piece per `yield` (nothing else changes).
+   *  `dev`: device px per art px. */
+  ahead(frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number], dev: number): Work;
   /** The full-resolution backdrop of the last back() (sky, god, far and mid plates, haze), into a
    *  context whose transform maps 1 unit to 1 stage art px (PixelStage.present's `under`). */
   under?(g: G): void;
@@ -93,6 +97,8 @@ export const roomId = (c: Pick<LevelChunk, 'seed' | 'x0' | 'tower'>) => c.seed +
 /** On a zoom step the old bake stands in (scaled) while the new one bakes at this budget instead of all at once. */
 const SWAP_BUDGET_MS = 3;
 const MAX_CHUNKS = 10;
+/** Plates made ahead: far, mid and the first lower levels under it (hires.ts depthPlan). */
+const PLATES = 5;
 const FADE_S = 0.9;
 /** Longest a district change waits for its plates before it crossfades to the look's flat sky instead. */
 const WAIT_S = 2.5;
@@ -412,6 +418,40 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       const sc = sceneFor(undefined, s);
       await loadHi(sc.set, sc.district);
       if (!disposed) prefetchAll();
+    },
+    *ahead(frame, s, toScreen, dev) {
+      if (!stage) return;
+      const at = stage,
+        ph = playH(at),
+        v = viewFrom(at, toScreen),
+        far = farView(frame, v),
+        hz = horizonOf(ph, frame.framing),
+        sc = sceneFor(undefined, s),
+        scratch = makeCanvas(at.w, at.h),
+        g = ctx2d(scratch);
+      try {
+        nearStrip(sc.set, ph);
+        yield;
+        backdrop.draw(g, at, far, sc, 0, m, undefined, true, hz);
+        yield;
+        for (const c of frame.level.span(v.x0 - 1, v.x1 + 1)) {
+          let room: ChunkArt | null;
+          while (!(room = chunkArt(c, s, Math.max(4, Math.round(v.u)), BAKE_BUDGET_MS))) yield;
+          yield;
+          atmos.shafts(g, at, v, [room], 0, m);
+          atmos.lights(g, at, v, [room], 0, m, () => 1);
+          yield;
+        }
+        atmos.draw(g, at, far, sc, frame, 0, m, false);
+        yield;
+        g.setTransform(dev, 0, 0, dev, 0, 0);
+        for (let n = 1; n <= PLATES; n++) {
+          drawHi(g, at, ph, far.cx - far.ox, far.oy - far.cy, sc, 0, 1, null, hz, null, n);
+          yield;
+        }
+      } finally {
+        release(scratch);
+      }
     },
     resize(s) {
       stage = s;

@@ -606,7 +606,7 @@ export function buildTerrain(opts: { pads?: boolean; texelsPerUnit?: number; pre
   }
   pebbles = peb; peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
 }
-  const outer = buildOuter();
+  const outer = buildOuter(), mats = MAT;
   const materials = new Set([groundMat,
     (outer.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial, ...Object.values(MAT)]);
   function disposeMaterials() {
@@ -616,6 +616,7 @@ export function buildTerrain(opts: { pads?: boolean; texelsPerUnit?: number; pre
       mat.dispose();
     }
     for (const texture of textures) texture.dispose();
+    if (MAT === mats) MAT = undefined!; // they hold the ground's picture and mesh; the next terrain makes its own
   }
   return { ground, outer, disposeMaterials, props, groundMat, pebbles, grid: GRID!, groundAt, zone: ZONE };
 }

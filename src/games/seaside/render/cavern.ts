@@ -6,6 +6,7 @@
 // The gate, Drill II and the fall (#193) are the gate set's (render/gate.ts), built as you near the gate.
 import * as THREE from 'three';
 import { disposeTree } from '../../kit/dispose';
+import { finish } from '../../kit/sliced';
 import type { SeasideSnapshot } from '../sim/types';
 import { addGrid } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
@@ -28,6 +29,8 @@ const PAL = definePalette({
 const P = PAL.idx;
 const NONE = { cast: false, receive: false };
 const N_LIGHTS = 5, N_EELS = 10;
+/** Work per frame on the gate while you stand at the fan (ms). */
+const SLICE_MS = 2;
 interface Pose { eye: V3; target: V3 }
 
 /** A magma eel (head at +x, ~4.6 m before scaling): dark cooled bands over a molten body, a white-hot belly seam. */
@@ -90,6 +93,8 @@ export class CavernSet {
   private blend: { from: Pose; t0: number; dur: number } | null = null;
   private fanA = 0; private fanSpin = 0;
   private gate: GateSet | null = null;
+  /** The gate before it's needed (null too once it could not be built ahead). */
+  private nextGate: GateSet | null | undefined;
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v3 = new THREE.Vector3(); private sc = new THREE.Vector3(); private col = new THREE.Color();
 
   constructor(private view: WorldView) {
@@ -138,7 +143,9 @@ export class CavernSet {
     this.last = { id: snap.sceneId, pose };
     this.props(snap, shot, pose, t, dt, cadence);
     // the gate's props once you're near it; the floor's shudder shakes the eye
-    if (!this.gate && (GATE_SCENES.has(snap.sceneId) || -pose.eye.z > GATE_U - 600)) this.gate = new GateSet(this.view);
+    if (!this.gate && (GATE_SCENES.has(snap.sceneId) || -pose.eye.z > GATE_U - 600)) this.openGate();
+    else if (!this.gate && snap.sceneId === 'fan') this.gateAhead();
+    this.gate?.send.next();
     const jolt = this.gate?.update(snap, shot, pose, t, dt, cadence);
     const eye = jolt ? { x: pose.eye.x + jolt.x, y: pose.eye.y + jolt.y, z: pose.eye.z + jolt.z } : pose.eye;
     const k = shot.fx.hall, sk = CAVERN_SKY, black = shot.fx.gate?.fall?.black ?? 0;
@@ -151,6 +158,25 @@ export class CavernSet {
       bars: shot.bars, barsLight: 0.45, barsDrop: shot.fx.gate?.unfold ?? 0, cadence: cadence || 80, atmos, post: { shimmer: shot.fx.shimmer } });
     this.rig.update(shot.rod ? snap.fishing : null, t, shot.place ?? { waterY: LAVA_Y });
     return shot;
+  }
+
+  /** A little of the gate each frame at the fan, so riding on to it has nothing left to build. */
+  private gateAhead(): void {
+    if (this.nextGate === null) return;
+    const g = (this.nextGate ??= new GateSet(this.view, true)), until = performance.now() + SLICE_MS;
+    try {
+      do if (g.work.next().done) { g.send.next(); return; } while (performance.now() < until);
+    } catch (e) {
+      console.warn('Seaside: the gate could not be built ahead', e);
+      g.dispose(); this.nextGate = null; // `openGate` starts over
+    }
+  }
+
+  /** The gate, whole: what `gateAhead` made of it, and the rest at once. */
+  private openGate(): void {
+    const g = this.nextGate ?? new GateSet(this.view, true);
+    this.nextGate = null;
+    finish(g.work); this.gate = g;
   }
 
   private props(snap: SeasideSnapshot, shot: CavernShot, pose: Pose, t: number, dt: number, cadence: number) {
@@ -266,7 +292,7 @@ export class CavernSet {
   }
 
   dispose(): void {
-    this.gate?.dispose(); this.gate = null; this.view.terrain.root.visible = true;
+    (this.gate ?? this.nextGate)?.dispose(); this.gate = this.nextGate = null; this.view.terrain.root.visible = true;
     this.rig.dispose();
     disposeTree(this.fanRoot, this.stick, this.root);
   }

@@ -7,13 +7,15 @@ import { ease } from '../voxel/noise';
 import * as THREE from 'three';
 import { GATE_LAYERS, layerAt } from '../sim/belly';
 import type { SeasideSnapshot } from '../sim/types';
-import { addGlow, addLit, L, Particles, rnd, wob } from '../stills/later/kit';
+import { addGlowWork, addLitWork, L, Particles, rnd, wob } from '../stills/later/kit';
 import { PIGMENTS, runeDecal, runeTexture } from './runes';
-import { buildBit, buildDrillRig, CHUCK } from '../world/bellyProps';
+import { bitWork, CHUCK, drillRigWork } from '../world/bellyProps';
 import { BRIDGE_Y, cx, GATE, GATE_TUNNEL_R, GATE_U, gateAxis, glyphPanel, GLYPH_STONES } from '../world/cavernLayout';
-import { buildGateCracks, buildGateFace, buildGateTunnel, FLOOR_HOLE } from '../world/gateProps';
+import { buildGateCracks, FLOOR_HOLE, gateFaceWork, gateTunnelWork } from '../world/gateProps';
 import type { CavernShot } from './cavernShots';
+import { drawAhead } from './drawAhead';
 import { disposeTree } from '../../kit/dispose';
+import { finish, type Work } from '../../kit/sliced';
 import type { V3 } from './morningShots';
 import type { WorldView } from './worldView';
 import { clamp01 } from '../voxel/noise';
@@ -23,7 +25,9 @@ const CHIPS = 90, SPARKS = 160, RUBBLE = 60;
 export const GATE_SCENES = new Set(['toGate', 'drill2', 'fall']);
 
 /** A painted Earth (equirectangular canvas: oceans, land, desert, ice caps) and its clouds. */
-export function earthTextures(): { ground: THREE.CanvasTexture; clouds: THREE.CanvasTexture } {
+export const earthTextures = () => finish(earthWork());
+/** `earthTextures` in pieces (see kit/sliced): a row of pixels a piece. */
+function* earthWork(): Work<{ ground: THREE.CanvasTexture; clouds: THREE.CanvasTexture }> {
   const W = 512, H = 256, mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
   const g0 = mk(), c0 = mk(), g = g0.getContext('2d')!, c = c0.getContext('2d')!;
   const img = g.createImageData(W, H), cl = c.createImageData(W, H);
@@ -37,7 +41,7 @@ export function earthTextures(): { ground: THREE.CanvasTexture; clouds: THREE.Ca
     }
     return v / 0.9375;
   };
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  for (let y = 0; y < H; y++, yield) for (let x = 0; x < W; x++) {
     const u = x / W, v = y / H, lat = Math.abs(v - 0.5) * 2, h = n(u, v, 300), i = (y * W + x) * 4;
     const col = lat > 0.86 ? [242, 246, 250] : h > 0.56 ? (n(u * 2, v * 2, 301) > 0.55 && lat < 0.5 ? [216, 184, 120] : h > 0.64 ? [122, 166, 74] : [79, 154, 58]) : h > 0.53 ? [63, 166, 214] : [31 + 12 * h, 95 + 20 * h, 184 + 20 * h];
     img.data.set([col[0], col[1], col[2], 255], i);
@@ -50,6 +54,12 @@ export function earthTextures(): { ground: THREE.CanvasTexture; clouds: THREE.Ca
 }
 
 export class GateSet {
+  /** The set's build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. All of
+   *  it is on the stage hidden until `update` shows it. */
+  readonly work: Work;
+  /** Once it's built: sends it to the graphics chip, a piece a frame. First what the gate needs to come in sight, then
+   *  (some seconds before) what the drill needs to unfold. */
+  readonly send: Work = this.sendWork();
   private root = new THREE.Group();
   private decals: Array<{ m: THREE.Mesh; u: number; base: number }> = [];
   private rig = new THREE.Group(); private bit = new THREE.Group(); private spin = new THREE.Group();
@@ -58,24 +68,36 @@ export class GateSet {
   private crackLight = new THREE.PointLight(0xff5a10, 0, 6, 1.5);
   private tunnel = new THREE.Group(); private floor = new THREE.Group();
   private faces: THREE.Group[] = []; private cracks: THREE.Group[] = [];
-  private sparks: Particles; private chips: Particles; private rubble: Particles;
-  private earth = new THREE.Group(); private dot: THREE.Mesh;
-  private spinA = 0;
+  private sparks!: Particles; private chips!: Particles; private rubble!: Particles;
+  private earth = new THREE.Group(); private dot!: THREE.Mesh;
+  private spinA = 0; private near = false;
   private cam = new THREE.PerspectiveCamera();
   private v = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1);
 
-  constructor(private view: WorldView) {
-    const st = view.stage;
+  constructor(private view: WorldView, defer = false) {
+    this.work = this.build();
+    if (!defer) finish(this.work);
+  }
+
+  private *sendWork(): Work {
+    yield* drawAhead(this.view.stage, this.root);
+    while (!this.near) yield; // the land near the wall is in sight by then
+    yield* drawAhead(this.view.stage, this.rig); // it has a lamp
+  }
+
+  private *build(): Work {
+    const st = this.view.stage;
     // painted glyphs: a few shared inscriptions (each in its own paint set), one material per stone so they
     // can brighten on their own
-    const strips = PIGMENTS.map((pg, i) => runeTexture(1, 6, 11 + i, pg, 70)), patches = PIGMENTS.map((pg, i) => runeTexture(2, 2, 31 + i, pg, 64));
+    const strips: THREE.Texture[] = [], patches: THREE.Texture[] = [];
+    for (const [i, pg] of PIGMENTS.entries()) { strips.push(yield* runeTexture(1, 6, 11 + i, pg, 70)); patches.push(yield* runeTexture(2, 2, 31 + i, pg, 64)); }
     GLYPH_STONES.forEach((s, i) => {
       const p = glyphPanel(s), m = runeDecal((s.kind === 'column' ? strips : patches)[(i * 7) % PIGMENTS.length], p.w, p.h);
       m.position.set(p.x, p.y, p.z); m.rotation.y = p.facing * Math.PI / 2;
       this.decals.push({ m, u: s.u, base: s.kind === 'column' ? 1.6 : 2.2 }); this.root.add(m);
     });
     // the gate's inscription, with the bore's mouth cut out of it (the face being drilled shows through)
-    const gw = GATE.half * 2 - 1.6, gh = GATE.h + GATE.arch - 1.2, gate = runeDecal(runeTexture(12, 10, 7), gw, gh), gy = BRIDGE_Y + 0.2 + gh / 2;
+    const gw = GATE.half * 2 - 1.6, gh = GATE.h + GATE.arch - 1.2, gate = runeDecal(yield* runeTexture(12, 10, 7), gw, gh), gy = BRIDGE_Y + 0.2 + gh / 2;
     const shape = new THREE.Shape().moveTo(-gw / 2, -gh / 2).lineTo(gw / 2, -gh / 2).lineTo(gw / 2, gh / 2).lineTo(-gw / 2, gh / 2).closePath();
     shape.holes.push(new THREE.Path().absarc(0, gateAxis().y - gy, GATE_TUNNEL_R + 0.5, 0, Math.PI * 2, true));
     const geo = new THREE.ShapeGeometry(shape, 24), uv = geo.attributes.uv, pos = geo.attributes.position;
@@ -84,30 +106,30 @@ export class GateSet {
     gate.position.set(cx(GATE_U), gy, -GATE_U + 0.03);
     this.decals.push({ m: gate, u: GATE_U, base: 1.25 }); this.root.add(gate); // dimmer than the stones: packed, it adds up
     // the drill: rig on the camera (in place of the bars), bit aimed at the face every frame
-    addLit(st, 'gate drill', buildDrillRig(), 0.04, NONE, this.rig);
-    addLit(st, 'gate bit', buildBit(), 0.03, NONE, this.spin);
+    yield* addLitWork(st, 'gate drill', yield* drillRigWork(), 0.04, NONE, this.rig);
+    yield* addLitWork(st, 'gate bit', yield* bitWork(), 0.03, NONE, this.spin);
     this.bit.add(this.spin); this.bit.position.set(...CHUCK); this.rig.add(this.bit);
     this.lamp.position.set(0, 0.02, -0.2); this.rig.add(this.lamp, this.lamp.target);
     this.rig.visible = false; st.camera.add(this.rig);
     // the bore through the gate
     const A = gateAxis();
     this.tunnel.position.set(A.x, A.y, A.z);
-    const walls = buildGateTunnel('walls'), floor = buildGateTunnel('floor');
-    addLit(st, 'gate tunnel', walls.lit, 0.06, NONE, this.tunnel); addGlow(st, 'geode crystals', walls.glow, 2.2, this.tunnel);
-    addLit(st, 'gate tunnel floor', floor.lit, 0.06, NONE, this.floor); this.tunnel.add(this.floor);
-    GATE_LAYERS.forEach((l, i) => {
-      const g = new THREE.Group(), f = buildGateFace(i);
-      addLit(st, `${l.id} face`, f.lit, 0.06, NONE, g); if (l.id === 'geode') addGlow(st, `${l.id} face crystals`, f.glow, 2.2, g);
+    const walls = yield* gateTunnelWork('walls'), floor = yield* gateTunnelWork('floor');
+    yield* addLitWork(st, 'gate tunnel', walls.lit, 0.06, NONE, this.tunnel); yield* addGlowWork(st, 'geode crystals', walls.glow, 2.2, this.tunnel);
+    yield* addLitWork(st, 'gate tunnel floor', floor.lit, 0.06, NONE, this.floor); this.tunnel.add(this.floor);
+    for (const [i, l] of GATE_LAYERS.entries()) {
+      const g = new THREE.Group(), f = yield* gateFaceWork(i);
+      yield* addLitWork(st, `${l.id} face`, f.lit, 0.06, NONE, g); if (l.id === 'geode') yield* addGlowWork(st, `${l.id} face crystals`, f.glow, 2.2, g);
       this.faces.push(g); this.tunnel.add(g);
-    });
-    for (let k = 0; k < 3; k++) { const g = new THREE.Group(); addGlow(st, `gate cracks ${k}`, buildGateCracks(k), 2.4, g); g.visible = false; this.cracks.push(g); this.tunnel.add(g); }
+    }
+    for (let k = 0; k < 3; k++) { const g = new THREE.Group(); yield* addGlowWork(st, `gate cracks ${k}`, buildGateCracks(k), 2.4, g); g.visible = false; this.cracks.push(g); this.tunnel.add(g); }
     this.tunnel.add(this.hot, this.crackLight);
     this.root.add(this.tunnel);
     this.sparks = new Particles(st, SPARKS, { intensity: 2.6, parent: this.root });
     this.chips = new Particles(st, CHIPS, { lit: true, parent: this.root });
     this.rubble = new Particles(st, RUBBLE, { intensity: 0.5, parent: this.root });
     // the Earth, in camera space straight ahead: a point of white light first, then the planet
-    const tex = earthTextures(), mat = (o: THREE.MeshBasicMaterialParameters) => new THREE.MeshBasicMaterial({ fog: false, depthTest: false, depthWrite: false, ...o });
+    const tex = yield* earthWork(), mat = (o: THREE.MeshBasicMaterialParameters) => new THREE.MeshBasicMaterial({ fog: false, depthTest: false, depthWrite: false, ...o });
     const ground = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat({ map: tex.ground }));
     const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.012, 48, 32), mat({ map: tex.clouds, transparent: true }));
     const air = new THREE.Mesh(new THREE.SphereGeometry(1.06, 48, 32), mat({ color: 0x5ab8ff, transparent: true, opacity: 0.35, side: THREE.BackSide, blending: THREE.AdditiveBlending }));
@@ -125,7 +147,7 @@ export class GateSet {
   update(snap: SeasideSnapshot, shot: CavernShot, pose: { eye: V3; target: V3 }, t: number, dt: number, cadence: number): V3 {
     const fx = shot.fx.gate, eye = pose.eye, uEye = -eye.z;
     const on = GATE_SCENES.has(snap.sceneId);
-    this.root.visible = on || uEye > GATE_U - 500;
+    this.root.visible = on || uEye > GATE_U - 500; this.near ||= snap.sceneId === 'toGate' && snap.scene.progress > 0.9;
     // glyphs: dim far off, bright as you come up on them, a slow fade once behind; only once the causeway starts
     for (const d of this.decals) {
       const ahead = d.u - uEye, k = ahead > 0 ? 1 - ease(clamp01((ahead - 15) / 160)) : 1 - 0.6 * ease(clamp01(-ahead / 60));
@@ -205,5 +227,8 @@ export class GateSet {
     return { x: wob(t * 9.1, 4) * q, y: wob(t * 11.3, 5) * q, z: 0 };
   }
 
-  dispose(): void { disposeTree(this.rig, this.earth, this.dot, this.root); }
+  dispose(): void {
+    this.send.return();
+    disposeTree(this.rig, this.earth, ...(this.dot ? [this.dot] : []), this.root); // (no dot when the build never finished)
+  }
 }

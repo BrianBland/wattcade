@@ -26,7 +26,7 @@ import { pixelSetting } from './perf';
 import { WorldView } from './worldView';
 import { drawShop, type ShopTarget } from './shop';
 import { shopLayout } from './shopLayout';
-import { ShopDiorama } from './shopView';
+import { ShopDiorama, shopNear } from './shopView';
 import { drawFishing } from './fishing2d';
 import { bellyHud, endCredits, END_TITLE, endTitle, inside, layout, type Box } from './layout';
 import { musicCredits } from './musicScore';
@@ -51,7 +51,6 @@ export class SeasideRenderer implements GameRenderer {
   private spotBoxes: Box[] = [];
   private shopTargets: ShopTarget[] = [];
   private diorama: ShopDiorama | null = null;
-  private shopCanvas: HTMLCanvasElement | null = null;
   private send?: (a: unknown) => void;
   private offTap: (() => void) | null = null;
   private worldCanvas: HTMLCanvasElement | null = null;
@@ -82,7 +81,7 @@ export class SeasideRenderer implements GameRenderer {
       container.appendChild(o); this.overlayEl = o;
     }
     const background = document.createElement('canvas'); container.appendChild(background);
-    this.shopCanvas = background; this.diorama = new ShopDiorama(background); this.diorama.hide();
+    this.diorama = new ShopDiorama(background); this.diorama.hide();
     const c = document.createElement('canvas');
     c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
     container.appendChild(c);
@@ -213,6 +212,7 @@ export class SeasideRenderer implements GameRenderer {
     const dt = this.tickClock(s);
     this.sound.update(s, bike, dt, this.clock);
     if (s.sceneId !== 'title') this.setBlur(0);
+    if (!s.menu) this.diorama?.tend(shopNear(s));
     if (!s.menu && ENDING_WORLD.has(s.sceneId)) {
       const shot = this.ensureEnding().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
       if (shot) { this.drawEndingHud(g, s, shot); return; }
@@ -508,7 +508,7 @@ export class SeasideRenderer implements GameRenderer {
     this.offTap?.();
     this.dropSets(); this.view?.dispose(); this.view = null;
     this.worldCanvas?.remove(); this.worldCanvas = null; this.overlayEl?.remove(); this.overlayEl = null;
-    this.diorama?.dispose(); this.diorama = null; this.shopCanvas?.remove(); this.shopCanvas = null;
+    this.diorama?.remove(); this.diorama = null;
     this.canvas?.remove(); this.canvas = null; this.g = null;
   }
 }

@@ -4,6 +4,7 @@ import { scoreAnalysis } from '../synth/truth';
 import { synthItem } from '../synth/queue';
 import type { MixItem } from '../mix/plan';
 import { readTags } from './tags';
+import { diedOver, reading } from './crash';
 import { paletteFromKey, paletteFromPixels } from './palette';
 import type { MediaStorage, SongMeta } from './store';
 import { SAMPLE_TRACKS, sampleCredit, sampleId, sampleUrl } from './samples';
@@ -22,6 +23,8 @@ interface LibraryOpts {
   /** Cover-art palette (browser: decode the image). */
   artPalette?: (blob: Blob) => Promise<string[]>;
   now?: () => number;
+  /** While true no other song is begun; the one being analysed is finished. Call `goOn()` when it ends. */
+  hold?: () => boolean;
   /** Downloads sample tracks (default: global fetch). */
   fetch?: (url: string) => Promise<ArrayBuffer>;
 }
@@ -60,6 +63,8 @@ export class MediaLibrary {
   private demos: SongMeta[];
   private demoScores = new Map<string, SynthScore>();
 
+  private died = diedOver(); private risky: string[] = [];
+
   constructor(private o: LibraryOpts) {
     this.demos = DEMO_SONGS.map(([style, seed]) => {
       const s = makeScore(style, seed); this.demoScores.set(s.id, s);
@@ -77,11 +82,18 @@ export class MediaLibrary {
 
   /** Re-queue anything that was mid-analysis when the app closed, or was analysed before ANALYSIS_VERSION changed. Call once at startup. */
   async resume(): Promise<void> {
-    for (const m of await this.o.storage.listMeta()) {
+    const place = (m: SongMeta) => (this.wanted.includes(m.id) ? this.wanted.indexOf(m.id) : this.wanted.length); // the queued songs first
+    for (const m of (await this.o.storage.listMeta()).sort((a, b) => place(a) - place(b))) {
       const stale = m.status === 'ready' && !isOnline(m.id) && !await this.analysis(m.id);
       if (stale) await this.o.storage.putMeta({ ...m, status: 'pending' }); // not playable until its turn comes
-      if (stale || m.status === 'pending' || m.status === 'analyzing') this.enqueue(m.id);
+      if (m.status === 'analyzing' && m.id === this.died) {
+        m.crashes = (m.crashes ?? 0) + 1; const over = m.crashes > 1; // or every visit would end the same way
+        await this.o.storage.putMeta(over ? { ...m, status: 'error', error: 'The app stopped twice while it was reading this song.' } : m);
+        if (over) continue;
+      }
+      if (stale || m.status === 'pending' || m.status === 'analyzing') { if (m.crashes) this.risky.push(m.id); else this.enqueue(m.id); }
     }
+    for (const id of this.risky) this.enqueue(id); // when the other songs are ready: this one may take the page down again
     this.changed();
   }
 
@@ -162,7 +174,12 @@ export class MediaLibrary {
     this.changed();
   }
 
-  retry(id: string): void { this.enqueue(id); }
+  /** The rider asked for this one by hand, so it goes before the songs nobody is waiting for. */
+  retry(id: string): void { this.queue = [id, ...this.queue.filter((x) => x !== id)]; void this.pump(); }
+
+  private wanted: readonly string[] = [];
+  /** The songs queued for the ride, in order: they are analysed before the rest of the library. Each call replaces the last list. */
+  prefer(ids: readonly string[]): void { this.wanted = [...ids]; }
 
   async analysis(id: string): Promise<SongAnalysis | undefined> {
     const s = this.demoScores.get(id);
@@ -203,21 +220,25 @@ export class MediaLibrary {
     if (!this.queue.includes(id)) this.queue.push(id);
     void this.pump();
   }
+  /** The hold is over: carry on with the songs that waited. */
+  goOn(): void { void this.pump(); }
   /** Wait until the background queue is empty (tests). */
   async idle(): Promise<void> { while (this.busy || this.queue.length) await new Promise((r) => setTimeout(r, 5)); }
 
   private async pump() {
-    if (this.busy) return;
+    if (this.busy || this.o.hold?.()) return;
     this.busy = true;
     try {
       while (this.queue.length) {
-        const id = this.queue.shift()!;
+        const id = this.wanted.find((x) => this.queue.includes(x)) ?? this.queue[0];
+        this.queue = this.queue.filter((x) => x !== id);
         const m = await this.o.storage.getMeta(id); if (!m) continue;
         try {
           await this.o.storage.putMeta({ ...m, status: 'analyzing', error: undefined }); this.changed();
           const blob = await this.o.storage.getBlob(`audio:${id}`);
           if (!blob) throw new Error('Song file is missing');
-          const a = await this.o.analyze(blob, (p, stage) => { this.progress.set(id, { p, stage }); this.changed(); });
+          reading(id);
+          const a = await this.o.analyze(blob, (p, stage) => { this.progress.set(id, { p, stage }); this.changed(); }).finally(() => reading(null));
           let palette: string[] = [];
           const art = m.hasArt ? await this.o.storage.getBlob(`art:${id}`) : undefined;
           if (art && this.o.artPalette) palette = await this.o.artPalette(art).catch(() => []);
@@ -226,7 +247,7 @@ export class MediaLibrary {
           await this.o.storage.putAnalysis(id, a);
           const cur = (await this.o.storage.getMeta(id)) ?? m; // the rider may have removed it meanwhile
           if (await this.o.storage.getMeta(id)) await this.o.storage.putMeta({
-            ...cur, status: 'ready', durationS: a.durationS, bpm: a.bpm, key: a.key.camelot, energy: avg(a.intensity),
+            ...cur, status: 'ready', crashes: undefined, durationS: a.durationS, bpm: a.bpm, key: a.key.camelot, energy: avg(a.intensity),
             drops: a.sections.filter((s) => s.kind === 'drop').length, palette,
           });
         } catch (e) {
@@ -234,6 +255,7 @@ export class MediaLibrary {
         }
         this.progress.delete(id);
         this.changed();
+        if (this.o.hold?.()) break;
       }
     } finally { this.busy = false; }
   }

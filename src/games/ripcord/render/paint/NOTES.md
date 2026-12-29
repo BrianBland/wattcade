@@ -28,8 +28,11 @@ stage.present(ctx, 0, 0, frame.camera, { under: (g) => painter.under(g) });
 - The stage covers the HUD inset (backgrounds full-bleed); the camera centre is the middle of the play area above it.
 - Chunks bake once (bounded LRU of 10 canvases) and release on dispose. Rooms up to 2.5 view widths ahead bake in the
   background as small steps (`bakeSteps`: one solid, window or prop pass each) under 1.5 ms per frame; a zoom step
-  shows the old bake scaled while the new one bakes at 3 ms per frame. Only a room that scrolls in unbaked (a seek,
-  the first frame) bakes all at once.
+  shows the old bake scaled while the new one bakes at 3 ms per frame. Only a room that scrolls in unbaked (a seek, a
+  start from a checkpoint) bakes all at once.
+- What every ride opens on (rooms, lights, fog, plates, the far Temple) is made in the lobby, a piece per frame
+  (`render/opening.ts`, `painter.ahead`). It assumes today's layout and the Bell yard; `test/opening.test.ts` says so
+  if either changes.
 
 ## Towers (`tower.ts`, 2026-12-21)
 - A room with `LevelChunk.tower` is a building cut open: back wall, bays and doors behind him (`towerBack`), slab edges, rails and posts before him (`towerFront`), the stairs from `flights`. Five bays a floor (`run/tower.BAY`): a window on the district's plates, a lived-in bay in its look, or a lift door (`doorBays` keeps them off the stairs and the well). The roof has a stairhead with its own door, a tank and a neon board.

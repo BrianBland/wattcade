@@ -1,11 +1,22 @@
 // Drive-In state shared by the lobby menu button, the channel keys and the screen component. Persisted per rider.
 import type { Button } from '../../contracts';
-import { clearBad, DEFAULT_SAVED, flip, initialDial, markBad, parseSaved, storageKey, type Dial } from './channels';
+import { allBad, clearBad, DEFAULT_SAVED, flip, initialDial, markBad, parseSaved, storageKey, tryAlone, type Dial } from './channels';
 
-interface DriveInState { profileId: string | null; on: boolean; sound: boolean; dial: Dial; /** bumps on every flip so the screen can play its effects */ flips: number }
+interface DriveInState { profileId: string | null; on: boolean; sound: boolean; dial: Dial; /** bumps on every flip so the screen can play its effects */ flips: number;
+  /** bumps when a channel is tried again while none works: no flip, so no effects */ tries: number }
 
-let st: DriveInState = { profileId: null, on: false, sound: false, dial: initialDial(), flips: 0 };
+let st: DriveInState = { profileId: null, on: false, sound: false, dial: initialDial(), flips: 0, tries: 0 };
 let visible = false;
+/**
+ * No connection: every channel has failed. Then one channel at a time is tried, `waitMs` apart, until one plays, and the
+ * dial goes back to `home`, the rider's channel. Those that had failed before (`dead`, while others played) stay skipped;
+ * the others are back on the dial.
+ */
+let dead: readonly string[] = [], home = st.dial.id, waits = 0, wait: ReturnType<typeof setTimeout> | undefined;
+const waitMs = (n: number) => Math.min(15_000, 5000 * n);
+/** No channel works for now (then a failure is no news). */
+export const waiting = (): boolean => waits > 0;
+const connected = () => { waits = 0; clearTimeout(wait); };
 const subs = new Set<() => void>();
 const emit = () => { for (const f of [...subs]) f(); };
 const save = () => {
@@ -21,15 +32,30 @@ export function subscribeDriveIn(cb: () => void): () => void { subs.add(cb); ret
 export function loadDriveIn(profileId: string | null): void {
   let saved = DEFAULT_SAVED;
   if (profileId) { try { saved = parseSaved(localStorage.getItem(storageKey(profileId))); } catch { /* ignore */ } }
-  st = { profileId, on: saved.on, sound: saved.sound, dial: initialDial(saved.ch), flips: st.flips };
+  connected(); dead = [];
+  st = { ...st, profileId, on: saved.on, sound: saved.sound, dial: initialDial(saved.ch) }; home = st.dial.id;
   emit();
 }
-export function toggleDriveIn(): boolean { set({ on: !st.on, dial: clearBad(st.dial) }); return st.on; }
+export function toggleDriveIn(): boolean { connected(); dead = []; set({ on: !st.on, dial: clearBad(st.dial) }); return st.on; }
 export function setDriveInSound(sound: boolean): void { if (sound !== st.sound) set({ sound }); }
 /** Next (+1) / previous (-1) channel. */
-export function flipChannel(dir: 1 | -1): void { set({ dial: flip(st.dial, dir), flips: st.flips + 1 }); }
+export function flipChannel(dir: 1 | -1): void {
+  const dial = waits ? tryAlone(st.dial, dead, dir) : flip(st.dial, dir);
+  clearTimeout(wait); home = dial.id;
+  set({ dial, flips: st.flips + 1, tries: st.tries + (waits ? 1 : 0) });
+}
 /** The channel keeps failing: mark it unavailable and move on. */
-export function skipBadChannel(): void { set({ dial: flip(markBad(st.dial, st.dial.id), 1), flips: st.flips + 1 }); }
+export function skipBadChannel(): void {
+  const dial = markBad(st.dial, st.dial.id);
+  if (!allBad(dial)) { set({ dial: flip(dial, 1), flips: st.flips + 1 }); return; }
+  set({ dial });
+  clearTimeout(wait);
+  wait = setTimeout(() => set({ dial: tryAlone(st.dial, dead), tries: st.tries + 1 }), waitMs(++waits));
+}
+/** A channel plays: the connection is there, so whatever fails from now on is the channel's fault. */
+export function channelPlays(): void {
+  if (waits) { connected(); set({ dial: { id: home, bad: dead } }); } else { dead = st.dial.bad; home = st.dial.id; }
+}
 
 /** The screen is showing (the lobby menu screen is up). Set by the App. */
 export function setDriveInVisible(v: boolean): void { if (v !== visible) { visible = v; emit(); } }

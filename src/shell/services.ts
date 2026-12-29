@@ -1,23 +1,27 @@
 import { measureMedia, measureMediaSync, type MediaTimings } from '../media/online/timing';
 /** The only shell file that imports runtime singletons from core / input / progression / devices (src/shell/AGENTS.md). */
 import type { SongAnalysis, SongMeta } from '../media';
+import { MixOpening } from '../media/online/opening';
 import { unitsFor, measurementText } from '../units';
+import { keepAwake, wakeOnPress } from '../audio/sfx';
 import type { Button, GameModule, InputState, MediaTimeline, Profile, Seconds, SessionRecord, TrainerCommand, ResistanceEffect } from '../contracts';
 import { ANALYSIS_SR, analyzeInWorker, analyzeWindowInWorker, decodeMono, estimatedAnalysis, IdbStorage, loadAudioRange, MediaLibrary, mediaServerConfig, MixEngine, paletteFromImageBlob, renderSynthWav, RollingQueue } from '../media';
 import { createGameSession, DataHub, SCRIPTS, type GameSession } from '../core';
 import { InputHub } from '../input';
 import { ProfileStore, SessionStore, awardSession, updatePowerProfile, defaultProfile, levelForXp, xpForLevel, ACHIEVEMENTS, ACHIEVEMENT_GAME, achievementProgress, MIN_AWARD_ACTIVE_S } from '../progression';
 import { activeSeconds } from '../progression/rideStats';
+import { songsWait, whenRideEnds } from './media/rideFirst';
 import { lobbyBiomeOf, startBiomeFor, type LobbyExit } from './lobbyHandoff';
 import { getGame, lobbyGame } from '../games/registry';
 import { choosePick, equip, newUnlocks, pendingPicks, unlockHint } from '../cosmetics/unlocks';
 import type { Item, Slot } from '../cosmetics/types';
 import { readSavedSetup, rememberDevices, resolveSavedSetup } from './savedSetup';
 import { withTimeout } from '../devices/ftms/steps';
-import { discoverSavedDevice, notSeen } from './savedDiscovery';
+import { awaitSavedDevice, canHear, discoverSavedDevice, notSeen } from './savedDiscovery';
 import { bluetoothLog, bluetoothLogText, bluetoothError, ConnectionCancelled, type ConnectionOptions } from '../devices/bluetooth/lifecycle';
 import { getDriveIn } from './drivein/store';
 import { ridesByGame, type GameRides } from './arcade';
+import { analyzeLong } from '../media/analysis/long';
 import { BIOMES } from '../games/warmup/sim/terrain';
 import { FtmsTrainer } from '../devices/ftms';
 import { HeartRateMonitor } from '../devices/hr';
@@ -152,8 +156,7 @@ export async function connectDevice(kind: DeviceKind): Promise<void> {
   return openDevice(kind);
 }
 
-async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automatic = false, look?: { ms: number; missed: BluetoothDevice[] }): Promise<void> {
-  if (!automatic) restorationCanceled.add(kind);
+async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automatic = false, look?: { ms?: number; missed: BluetoothDevice[] }): Promise<void> {
   if (typeof navigator === 'undefined' || !navigator.bluetooth) {
     status[kind] = { connected: false, error: 'Web Bluetooth unavailable — use Bluefy on iPad or Chrome on desktop (HTTPS or localhost).' }; notify(); return;
   }
@@ -164,7 +167,7 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
   const owns = () => connectionScopes[kind] === scope && !scope.signal.aborted;
   const check = () => { if (!owns()) throw new ConnectionCancelled(); };
   let picking = !granted;
-  const replace = async () => { check(); picking = false; previousScope?.abort(); await retireDevice(kind); check(); };
+  const replace = async () => { check(); picking = false; if (!automatic) restorationCanceled.add(kind); previousScope?.abort(); await retireDevice(kind); check(); };
   const options: ConnectionOptions = { signal: scope.signal, beforeConnect: replace };
   const onLog = (s: string) => bluetoothLog(`${kind}: ${s}`);
   const hrAction = automatic ? 'Automatic watch connection' : granted ? 'Saved watch retry' : 'Watch selection';
@@ -235,7 +238,7 @@ async function restoreSetup(): Promise<void> {
     for (const device of granted.controller ?? []) authorizedSides.set(device.id, device);
     for (const kind of kinds) if (status[kind].queued) status[kind].detail = 'Queued for setup';
     for (const device of granted.hr ?? []) authorizedHrDevices.set(device.id, device);
-    const missed: BluetoothDevice[] = [];
+    let missed: BluetoothDevice[] = [];
     // Serialize GATT setup to avoid overloading the iPad's Bluetooth bridge.
     for (const kind of kinds) {
       if (restorationCanceled.has(kind)) continue;
@@ -243,7 +246,7 @@ async function restoreSetup(): Promise<void> {
         status[kind] = { connected: false, error: 'Choose your device to reconnect; saved permission is unavailable.' };
       } else {
         const first = kind === 'hr' && kinds.length > 1;
-        await openDevice(kind, granted[kind], true, first ? { ms: FIRST_LOOK_MS, missed } : undefined);
+        await openDevice(kind, granted[kind], true, { ms: first ? FIRST_LOOK_MS : undefined, missed });
         if (first && missed.length && !status.hr.connected && !restorationCanceled.has('hr')) status.hr = { connected: false, busy: true, queued: true, detail: 'Not seen yet · looking again after the others' };
         if (kind === 'controller' && status[kind].connected && granted[kind]!.length < saved[kind]!.length) {
           status[kind].error = 'Select the other controller again to restore Bluetooth permission.';
@@ -251,10 +254,40 @@ async function restoreSetup(): Promise<void> {
       }
       notify();
     }
-    if (status.hr.queued) await openDevice('hr', missed, true);
+    if (status.hr.queued) { const again = missed; missed = []; await openDevice('hr', again, true, { missed }); }
+    lastPress = Date.now();
+    if (typeof document !== 'undefined') for (const e of ['pointerdown', 'keydown', 'visibilitychange']) document.addEventListener(e, () => { lastPress = Date.now(); }, { capture: true, passive: true });
+    // A watch that was heard but gave no pulse is left alone.
+    for (const kind of kinds) for (const device of granted[kind] ?? []) if (kind !== 'hr' || !canHear(device) || missed.includes(device)) void keepLooking(kind, device);
   } catch (e) {
     for (const kind of kinds) if (!restorationCanceled.has(kind)) status[kind] = { connected: false, error: e instanceof Error ? e.message : String(e) };
     notify();
+  }
+}
+/** The rider's last tap, key or menu press. */
+let lastPress = 0;
+/**
+ * When to look for a device that was off at start-up: for ten minutes after the last press, so a page left open somewhere does
+ * not take the trainer, and not in a game, where a strap must not disturb a trainer in use and a trainer must not end a demo
+ * ride that is long enough to be saved.
+ */
+const mayLook = (): boolean => !fakeMode && Date.now() - lastPress < 600_000
+  && (!active || (active.fakeBike ? active.recorder.samples.length < MIN_AWARD_ACTIVE_S : !status.trainer.connected));
+/** A saved device that was off (or failed) at start-up connects by itself once it is on, until the rider chooses one or disconnects. */
+async function keepLooking(kind: DeviceKind, device: BluetoothDevice): Promise<void> {
+  const group = () => kind === 'controller' ? rideGroup() : undefined;
+  const wanted = () => !restorationCanceled.has(kind)
+    && (kind === 'controller' ? (group()?.count ?? 0) < 2 && !group()?.ids.includes(device.id) && authorizedSides.has(device.id) : !devices[kind]);
+  // Without adverts a look is a try to connect. A saved strap is often just not worn today: no such tries beside a trainer in use.
+  const may = () => mayLook() && (kind !== 'hr' || canHear(device) || !status.trainer.connected);
+  // Setting a device up holds the rider's buttons, so one that keeps failing is not tried forever.
+  for (let tries = kind === 'hr' ? 1 : 3; tries > 0 && wanted();) {
+    const scope = new AbortController();
+    const off = subscribeDevices(() => { if (!wanted()) scope.abort(); });
+    try { await awaitSavedDevice(device, may, scope.signal); } catch { return; } finally { off(); }
+    while (setupBusy() && wanted()) await new Promise(r => setTimeout(r, 1000));
+    if (wanted() && may()) { tries--; await openDevice(kind, [device], true); }
+    else if (devices[kind]?.id !== device.id && !group()?.ids.includes(device.id)) device.gatt?.disconnect();
   }
 }
 
@@ -386,6 +419,8 @@ export async function disconnectDevice(kind: DeviceKind): Promise<void> {
   await retireDevice(kind); status[kind] = { connected: false }; notify();
 }
 const anyReal = () => Object.keys(devices).length > 0;
+/** A ride started now would be on the demo bike. A device that dropped still counts: it is being looked for. */
+export const onDemoBike = (): boolean => fakeMode || !anyReal();
 
 // ---------- sessions ----------
 let active: GameSession | null = null;
@@ -395,6 +430,7 @@ export const activeSession = (): SessionLike | null => active;
 const current = (): GameSession | null => active ?? lobby;
 
 export function startSession(game: GameModule, profile: Profile, onSave: (d: unknown) => void, media?: { timeline: MediaTimeline; announce?(id: string, t: number): void }): SessionLike {
+  if (!media) opening.clear(); // the rider has moved on from the mix
   input.applySettings(profile.settings); debugState.timeScale = 1;
   const useFake = fakeMode || !anyReal();
   activeGameId = game.id;
@@ -423,6 +459,10 @@ function keepGame(): void {
   stopKeeping = () => { clearInterval(timer); globalThis.document?.removeEventListener('visibilitychange', onVis); globalThis.window?.removeEventListener('pagehide', keep); };
 }
 
+/** The game rides the demo bike only because nothing was connected when it started, and a trainer that can play it now sends data. */
+export const trainerTakesOver = (game: GameModule): boolean =>
+  !!active?.fakeBike && !fakeMode && status.trainer.connected && devices.trainer?.stats().packets > 0 && !missingRequirement(game);
+
 // ---------- media (music library + player; SPEC §5.6) ----------
 let library: MediaLibrary | null = null;
 let engine: MixEngine | null = null;
@@ -433,19 +473,25 @@ export function mediaLibrary(): MediaLibrary {
       storage: new IdbStorage(),
       analyze: async (blob, progress) => {
         progress(0, 'decoding');
-        const { pcm } = await decodeMono(await blob.arrayBuffer(), ANALYSIS_SR);
+        const file = await blob.arrayBuffer(), long = await analyzeLong(file, progress); if (long) return long;
+        const { pcm } = await decodeMono(file, ANALYSIS_SR);
         return analyzeInWorker(pcm, ANALYSIS_SR, progress);
       },
       renderSynth: async (score) => new Blob([await renderSynthWav(score) as BlobPart], { type: 'audio/wav' }),
       artPalette: paletteFromImageBlob,
+      hold: songsWait,
     });
+    whenRideEnds(() => library?.goOn());
     void library.resume();
   }
   return library;
 }
 /** One shared music player (one AudioContext for the app). */
 export function mediaEngine(): MixEngine {
-  if (!engine) engine = new MixEngine({ resolveUrl: (id) => mediaLibrary().audioUrl(id), latencyS: () => Number(localStorage.getItem('wattcade.media.latencyMs') ?? 0) / 1000 });
+  if (!engine) {
+    engine = new MixEngine({ resolveUrl: (id) => mediaLibrary().audioUrl(id), latencyS: () => Number(localStorage.getItem('wattcade.media.latencyMs') ?? 0) / 1000 });
+    keepAwake(engine.ctx, () => !!active?.media, true); // a music ride stands still while its sound is interrupted
+  }
   return engine;
 }
 /** Mono PCM at ANALYSIS_SR from a decoded buffer (linear resample). */
@@ -458,13 +504,19 @@ function downmix(buffer: AudioBuffer): Float32Array {
   }
   return pcm;
 }
+const opening = new MixOpening();
+/** The picker's queue: the downloads of its opening are kept for a restart, in place of the last mix's. */
+export function keepOpening(songs: readonly SongMeta[]): void { if (songs.length) opening.mix(songs, mediaServerConfig().bufferS); }
+/** One decoded piece of a streamed song. */
+const streamPiece = (song: SongMeta, startS: number, durationS: number, config: ReturnType<typeof mediaServerConfig>, signal: AbortSignal, timings?: MediaTimings): Promise<AudioBuffer> =>
+  opening.piece(song, startS, durationS, (data) => measureMedia(timings, 'decode', () => mediaEngine().ctx.decodeAudioData(data)),
+    async (decode) => decode(await measureMedia(timings, 'fetch', () => loadAudioRange(song, startS, durationS, config, signal))));
 /**
  * Picker preview: fetch one range of a streamed song and analyze it the way the ride does (window analysis + beat
  * features, tempo hint), so the ride can reuse it. Retain decoded audio within the picker budget for playback at Start.
  */
 export async function prepareStreamWindow(song: SongMeta, startS: number, durationS: number, signal: AbortSignal, timings?: MediaTimings) {
-  const data = await measureMedia(timings, 'fetch', () => loadAudioRange(song, startS, durationS, mediaServerConfig(), signal));
-  const buffer = await measureMedia(timings, 'decode', () => mediaEngine().ctx.decodeAudioData(data));
+  const buffer = await streamPiece(song, startS, durationS, mediaServerConfig(), signal, timings);
   if (signal.aborted) throw new Error('Preview was cancelled.');
   return async (hint?: { bpm: number }) => {
     if (signal.aborted) throw new Error('Preview was cancelled.');
@@ -489,10 +541,10 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
   const rolling = new RollingQueue(items, mode, config.bufferS, async (index, startS, durationS, signal) => {
     const meta = metas[index]!;
     if (meta.sourceUrl) {
-      const data = await measureMedia(timings, 'fetch', () => loadAudioRange(meta, startS, durationS, config, signal));
-      const buffer = await measureMedia(timings, 'decode', () => ctx.decodeAudioData(data));
-      return async (hint?: { bpm: number }) => {
+      const buffer = await streamPiece(meta, startS, durationS, config, signal, timings);
+      return async (hint?: { bpm: number }, known?: boolean) => {
         if (signal.aborted) throw new Error('Media queue was closed.');
+        if (known) return { buffer }; // after a restart: the ride keeps what it learned the first time
         const key = `${meta.id}:${startS}`, seeded = seedAnalysis.get(key);
         seedAnalysis.delete(key);
         if (seeded) return { buffer, ...seeded };
@@ -521,10 +573,16 @@ export async function rollingMediaRun(ids: string[], mode: import('../media').Qu
     };
   }, 2, timings);
   if (seeds) metas.forEach((m, i) => { const w = m?.sourceUrl ? seeds.get(m.id) : undefined; if (w) measureMediaSync(timings, 'commit', () => rolling.seed(i, w)); });
+  seeds?.clear(); // the loader above can still see it: left full, it holds up to 128 MB of the picker's decoded audio all ride
   return { ids, mode, items, plan: rolling.plan, timeline: rolling.timeline, rolling, timings };
 }
+/** Start pressed on an online mix: its opening downloads while the game loads. GameHost takes over the same downloads. */
+export function readyMusic(m: MediaRun): void { const e = mediaEngine(); e.load(m.plan, m.rolling); e.preload(); }
+/** The rider left: stop the downloads and let the audio go. */
+export function dropMusic(): void { engine?.stop(); }
 /** Call from user gestures (iOS only lets audio start from one). Cheap after the first time. */
 export function unlockMedia(): void { try { mediaEngine().unlock(); } catch { /* no Web Audio */ } }
+input.onPress(wakeOnPress);
 export async function finishSession(profile: Profile): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {
   const session = active!;
   try { adoptLobbyBiome(session.sim.snapshot()); } catch { /* best effort */ }
@@ -636,7 +694,7 @@ function lobbyDebugStart(): { startDistance: number; startBiome?: number } {
 const menuPressed = new Set<Button>();
 /** Lobby input: ticks the shared InputHub and keeps every press for the menus (several sim steps may run per frame). */
 const lobbyInput = {
-  beginTick(dt: Seconds) { input.beginTick(dt); for (const b of input.state().pressed) menuPressed.add(b); },
+  beginTick(dt: Seconds) { input.beginTick(dt); for (const b of input.state().pressed) { menuPressed.add(b); lastPress = Date.now(); } },
   state: (): Readonly<InputState> => input.state(),
 };
 export const lobbySession = (): SessionLike | null => lobby;
@@ -651,7 +709,7 @@ export function startLobby(profile: Profile | null): SessionLike {
   if (lobby) stopLobby();
   const p = profile ?? { ...defaultProfile('Guest'), id: 'guest', color: '#00f0ff' };
   input.applySettings(p.settings);
-  const useFake = fakeMode || !anyReal();
+  const useFake = onDemoBike();
   const startedAt = Date.now();
   lobby = createGameSession({
     game: lobbyGame, profile: p, input: lobbyInput, dataHub: useFake ? undefined : dataHub,

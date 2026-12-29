@@ -404,6 +404,10 @@ export function startSession(game: GameModule, profile: Profile, onSave: (d: unk
   return active;
 }
 
+/** The game rides the demo bike only because nothing was connected when it started, and a trainer that can play it now sends data. */
+export const trainerTakesOver = (game: GameModule): boolean =>
+  !!active?.fakeBike && !fakeMode && status.trainer.connected && devices.trainer?.stats().packets > 0 && !missingRequirement(game);
+
 // ---------- media (music library + player; SPEC §5.6) ----------
 let library: MediaLibrary | null = null;
 let engine: MixEngine | null = null;

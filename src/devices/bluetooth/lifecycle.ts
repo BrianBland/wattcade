@@ -61,8 +61,14 @@ export class Attempt {
   readonly id = ++nextAttempt;
   private pending = new Set<Promise<unknown>>();
   valid = true;
+  private endWait: (() => void) | undefined;
   constructor(readonly device: BluetoothDevice, readonly signal: AbortSignal, private report: (s: string) => void, private quiet = false) {}
   check(): void { if (!this.valid || this.signal.aborted) throw new ConnectionCancelled(); }
+  /**
+   * The device is gone. Native calls are left alone: the browser ends them itself, and until it has, they hold the radio and so
+   * the queue. A wait for the device's own data has nothing behind it, so it ends now instead of sitting out its time.
+   */
+  drop(): void { this.valid = false; if (this.endWait) { this.log('dropped while waiting'); this.endWait(); } }
   log(s: string): void { if (!this.quiet) bluetoothLog(`${this.device.name ?? 'BLE'} [${this.device.id}] attempt ${this.id}: ${s}`); }
   async step<T>(name: string, operation: () => Promise<T>, ms = 8000, nativeOperation = true): Promise<T> {
     this.check(); this.report(name); this.log(`${name}: start`);
@@ -82,11 +88,12 @@ export class Attempt {
       const result = await Promise.race([native, new Promise<never>((_, reject) => {
         cancel = () => reject(new ConnectionCancelled());
         this.signal.addEventListener('abort', cancel, { once: true });
-        timer = setTimeout(() => reject(new Error(`${name} timed out after ${ms / 1000}s`)), ms);
+        const late = () => reject(new Error(`${name} timed out after ${ms / 1000}s`));
+        timer = setTimeout(late, ms); if (!nativeOperation) this.endWait = late;
       })]);
       this.check(); this.log(`${name}: complete`); return result;
     } catch (e) { this.log(`${name}: ${bluetoothError(e)}`); throw e; }
-    finally { finished = true; clearTimeout(timer); this.signal.removeEventListener('abort', cancel); }
+    finally { finished = true; this.endWait = undefined; clearTimeout(timer); this.signal.removeEventListener('abort', cancel); }
   }
   async drain(): Promise<void> {
     if (!this.pending.size) return;
@@ -113,7 +120,7 @@ export class ConnectionLifecycle {
     if (options.signal?.aborted) void this.close();
   }
   /** True if the rider has already been told that the device is lost: a look that fails is not worth a word. */
-  disconnected(): boolean { if (this.attempt) this.attempt.valid = false; return this.lost; }
+  disconnected(): boolean { this.attempt?.drop(); return this.lost; }
   get isClosed(): boolean { return this.closed; }
   get isReady(): boolean { return this.ready && !this.closed && !this.active && !this.lost; }
   check(): void { if (this.closed) throw new ConnectionCancelled(); }
@@ -139,27 +146,36 @@ export class ConnectionLifecycle {
       if (!this.closed) { this.looks = 0; giveUp(); }
     });
   }
+  /**
+   * The same looks for a device that has not answered since the page opened: `heard` is the try, `may` says whether now is a
+   * good time. Resolves once the device is there. Aborting leaves its connection alone, since someone else may have made it.
+   */
+  find(heard: (a: Attempt) => Promise<void>, may: () => boolean, signal: AbortSignal): Promise<void> {
+    signal.addEventListener('abort', () => { this.closed = true; this.abort.abort(); }, { once: true });
+    return this.look(heard, may);
+  }
   /** One ordinary try now and then, for as long as the device stays away. Silent, so the rider's buttons stay as they are. */
-  private async look(setup: (a: Attempt) => Promise<void>): Promise<void> {
+  private async look(setup: (a: Attempt) => Promise<void>, may: () => boolean = () => true): Promise<void> {
     const name = `${this.device.name ?? 'BLE'} [${this.device.id}]`;
     let last = '';
     for (;;) {
       const n = this.looks++;
       await pause(n < 20 ? 15000 : n < 40 ? 30000 : 60000, this.abort.signal);
-      const turn = lookTail.then(() => this.lookOnce(setup)); // lost devices take turns
+      const turn = lookTail.then(() => this.lookOnce(setup, may)); // lost devices take turns
       lookTail = turn.catch(() => {});
       try { await turn; bluetoothLog(`${name}: back after ${n + 1} looks`); return; }
       catch (e) { this.check(); const why = bluetoothError(e); if (why !== last) bluetoothLog(`${name}: still away: ${last = why}`); }
     }
   }
-  private async lookOnce(setup: (a: Attempt) => Promise<void>): Promise<void> {
-    while (goingFirst || pageHidden()) await pause(1000, this.abort.signal);
+  private async lookOnce(setup: (a: Attempt) => Promise<void>, may: () => boolean): Promise<void> {
+    while (goingFirst || pageHidden() || !may()) await pause(1000, this.abort.signal);
     this.check();
     if (pendingGatt.has(this.device.id)) throw new Error('Previous GATT connection is still settling');
     const look = new AbortController(), stop = () => look.abort(); looking = look;
     this.abort.signal.addEventListener('abort', stop, { once: true });
+    const watch = setInterval(() => { if (!may()) stop(); }, 1000);
     const work = tail.then(() => this.setupOnce(setup, () => {}, look.signal, true)); tail = work.catch(() => {});
-    try { await work; } finally { looking = undefined; this.abort.signal.removeEventListener('abort', stop); }
+    try { await work; } finally { looking = undefined; clearInterval(watch); this.abort.signal.removeEventListener('abort', stop); }
   }
   private async setupOnce(setup: (a: Attempt) => Promise<void>, progress: (s: string) => void, signal: AbortSignal, quiet = false): Promise<void> {
     this.check(); const a = new Attempt(this.device, signal, progress, quiet); this.attempt = a;

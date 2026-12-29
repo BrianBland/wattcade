@@ -25,6 +25,9 @@ CONTRACT-REQUEST: (#64) add optional `MediaCoverage {t0,t1,rhythm,structure}` an
   `library/samples.ts`: 9 curated Creative Commons tracks on archive.org (CORS-open), `sampleSongs()` / `downloadSample(id)` → stored
   and analysed like local files, with `credit` (shown in the picker, Music Lab and `MediaSongSpan.credit`).
 - `analysis/worker.ts` + `client.ts`: analysis and synth→WAV off the main thread. `player/decode.ts`: 22.05 kHz mono decode for analysis.
+- `analysis/long.ts`: an MP3 or WAV of 15 minutes or more is decoded and analysed a minute at a time (whole, an hour is 1.4 GB of raw sound), with the
+  result of the whole song. `player/cut.ts` copies whole frames and gives up on any file it does not fully understand; the parts must sound like the file's
+  own opening and like each other where they meet. In any doubt the song is decoded whole, as every shorter one is.
 - `player/engine.ts` `MixEngine`: decoded AudioBuffers (current + next, ~85 MB each) on AudioBufferSourceNodes → low/mid/high EQ →
   gain (echo send). `player/schedule.ts` (pure, tested) turns a plan entry into sample-accurate start/offset, playbackRate ramps (pitch
   follows tempo, turntable-style), gain/EQ automation and echo. Program clock = AudioContext clock. Not <audio>: Safari is choppy at

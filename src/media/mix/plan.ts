@@ -30,7 +30,7 @@ type TransitionKind = 'gapless' | 'beatmix' | 'echo' | 'crossfade';
 export interface Transition { kind: TransitionKind; from: number; to: number; p0: number; p1: number }
 export interface MixPlan { entries: PlanEntry[]; transitions: Transition[]; durationS: number }
 
-const CROSSFADE_S = 6;
+export const CROSSFADE_S = 6;
 const MIX_BARS = 16;       // automix overlap
 const MAX_STRETCH = 0.08;  // max tempo change for beat matching
 const RAMP_BARS = 16;      // ease the incoming tempo back to native

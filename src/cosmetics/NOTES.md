@@ -21,6 +21,7 @@ Shared cosmetic wardrobe; ships are selected inside Cadenza. Spec: SPEC §5.4b.
 - `draw/outfit.ts`: parameterized bottoms, hands, feet, eyewear and back art anchored to live joints;
   isolated shelf drawings reuse the worn drawers. Includes the tutu and featureless bare censor body.
 - `draw/censor.ts`: post-composite pixelation samples body, bike and scene; follows zoom, tilt and clips.
+  Large scenes are sampled on a canvas just large enough for the graphics chip: a tiny one is slow in WebKit.
 - `draw/jersey.ts`: jersey, tank, crop, bikini, hoodie, vest, mesh, knotted, coat, jacket and robe cuts.
 - `draw/items.ts`: isolated art. `RiderAvatar` shows the full outfit; lazy shelf allocation remains.
 - Source art remains for historical render studies. Light Cycle/trail stay independent.

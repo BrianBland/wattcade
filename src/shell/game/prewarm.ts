@@ -1,16 +1,25 @@
 // Load a game while the rider rides toward its entrance: import the renderer, mount it in a hidden layer, wait for its
 // assets, and draw one frame from a throwaway sim so shaders and caches are built. GameHost adopts the mounted renderer
-// (the layer moves into its mount), so riding through the portal starts the game with no load at all.
+// (the layer moves into its mount), so riding through the portal starts the game with no load at all. A rider who took a
+// live update of the game's art or logic gets that version loaded here, not the built-in one.
 import type { GameModule, GameRenderer, Insets, MediaTimeline, MusicFx, Profile } from '../../contracts';
 import { readHudInsets } from '../hud/insets';
 import { createGameSession, NullInput } from '../../core';
 import { hasConnectedController, input } from '../services';
 import { rememberedInsets } from './gameInsets';
 import { barOptional, loadPowerBar } from '../hud/barPref';
+import { live, resolveLiveRun, type LiveRun } from '../../live/client';
+import { LiveStore } from '../../live/store';
 
 interface WarmGame {
   gameId: string; profileId: string;
   renderer: GameRenderer;
+  /** The module the renderer came from: GameHost adopts it only when it is about to use that one. */
+  from: GameModule;
+  /** The rider's pinned versions, already resolved (null: nothing to resolve, or it took too long). */
+  liveRun: LiveRun | null;
+  /** Time spent resolving them, which says nothing about how long the game takes to load. */
+  resolveMs: number;
   /** The layer the renderer is mounted in (GameHost moves it into its own mount). */
   host: HTMLDivElement;
   /** Connect the renderer's `send` and `musicFx` to the real session and music. Actions the warm-up frame sent (a
@@ -30,11 +39,28 @@ let pending: { gameId: string; profileId: string; promise: Promise<WarmGame | nu
 
 const HIDDEN = 'position:fixed;inset:0;opacity:0;pointer-events:none;z-index:-1;overflow:hidden';
 
+/** Resolving pinned versions gives up after this long; the built-in game is loaded instead and GameHost tries again. */
+const RESOLVE_MS = 8000;
+/** The rider took an update of this game's art or logic, so its code has to be resolved before it can load. */
+export function hasPinnedCode(gameId: string, profileId: string): boolean {
+  if (!live.isEnabled()) return false;
+  const { pins } = new LiveStore(profileId).game(gameId);
+  return !!(pins.sim || pins.render);
+}
+
 /** Start loading `game` in the background (replacing any other); resolves once it is ready to show (null on failure). */
 export function prewarmGame(game: GameModule, profile: Profile, media?: { timeline: MediaTimeline }): Promise<WarmGame | null> {
   cancelPrewarm();
   const job = { gameId: game.id, profileId: profile.id, cancelled: false, promise: null as unknown as Promise<WarmGame | null> };
   job.promise = (async () => {
+    let liveRun: LiveRun | null = null, resolveMs = 0;
+    if (hasPinnedCode(game.id, profile.id)) { // everyone else starts loading at once
+      const t0 = performance.now();
+      liveRun = await Promise.race([resolveLiveRun(game, profile).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), RESOLVE_MS))]);
+      resolveMs = performance.now() - t0;
+      if (job.cancelled) return null;
+    }
+    const from = liveRun?.render ?? game;
     const host = document.createElement('div');
     host.className = 'prewarm';
     host.style.cssText = HIDDEN;
@@ -42,7 +68,7 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
     document.body.appendChild(host);
     let renderer: GameRenderer | null = null;
     try {
-      renderer = await game.loadRenderer();
+      renderer = await from.loadRenderer();
       if (job.cancelled) throw new Error('cancelled');
       let send: ((a: unknown) => void) | null = null, fxOut: ((fx: MusicFx) => void) | undefined;
       const queued: unknown[] = [];
@@ -58,7 +84,8 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
       await renderer.ready?.();
       if (job.cancelled) throw new Error('cancelled');
       try { // one frame from a stand-in sim: builds the scene, compiles shaders and fills caches while the real ride still runs
-        const s = createGameSession({ game, profile, input: new NullInput(), fake: {}, ...(media ? { media: { timeline: media.timeline } } : {}) });
+        const s = createGameSession({ game: liveRun?.sim ?? game, profile, input: new NullInput(), fake: {}, ...(media ? { media: { timeline: media.timeline } } : {}) });
+        if (liveRun?.tuning) s.tuning.applyDefaults(game.id, liveRun.tuning);
         const snap = s.sim.snapshot();
         await nextFrame();
         await renderer.prepare?.(snap);
@@ -66,7 +93,7 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
         await nextFrame();
         renderer.render(snap, s.ctx.bike(), input.state());
       } catch (e) { if (job.cancelled) throw e; /* best effort: the game still starts warm */ }
-      return { gameId: game.id, profileId: profile.id, renderer, host, attach };
+      return { gameId: game.id, profileId: profile.id, renderer, from, liveRun, resolveMs, host, attach };
     } catch {
       try { renderer?.unmount(); } catch { /* ignore */ }
       host.remove();

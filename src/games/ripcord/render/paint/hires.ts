@@ -370,7 +370,9 @@ export function depthPlan(mp: { H: number; bottom: number }, end: number): Depth
 }
 
 /** The whole full-resolution backdrop of one scene. `sky` is the pixel layer Rite's Afterimage draws between the far
- *  plate and the mid skyline (stage-sized, drawn nearest-neighbour). Returns false when the scene's plates have not decoded (the stage then paints its fallback sky). */
+ *  plate and the mid skyline (stage-sized, drawn nearest-neighbour). Returns false when the scene's plates have not
+ *  decoded (the stage then paints its fallback sky). `layers`: only that many of the plates, back to front (far, mid,
+ *  then each lower level), so they can be scaled ahead one at a time. */
 export function drawHi(
   g: G,
   s: Stage,
@@ -383,6 +385,7 @@ export function drawHi(
   sky: Canvas | null,
   hz: Horizon = horizonOf(ph),
   skyBox: { x: number; y: number; w: number; h: number } | null = null,
+  layers = Infinity,
 ): boolean {
   const pair = hiOf(scene.set, scene.district);
   const k = pairKey(scene.set, scene.district);
@@ -434,6 +437,11 @@ export function drawHi(
     }
   }
 
+  if (layers < 2) {
+    g.restore();
+    return true;
+  }
+
   // Rite's Afterimage sky (pixel art, nearest-neighbour)
   if (sky) {
     g.imageSmoothingEnabled = false;
@@ -473,7 +481,7 @@ export function drawHi(
       }
     };
     walk(mp.y0, (mm.top ?? 0) / mm.h, 1, 0);
-    if (mp.bottom < s.h) {
+    if (mp.bottom < s.h && layers > 2) {
       // the city's lower levels, down into the dark (no flat band under the plate's foot)
       // Each band is baked once, opaque, at its device size (the rows over the plate's base colour, faded toward
       // the district's dark), so a frame only copies it 1:1 like the plates themselves.
@@ -483,7 +491,7 @@ export function drawHi(
       const crop = cropOf(k, pair.mid, DEPTH_ROW);
       const bandH = (1 - DEPTH_ROW) * mp.H;
       const end = depthEnd(s.h, ph, hz);
-      for (const d of depthPlan(mp, end)) {
+      for (const d of depthPlan(mp, end).slice(0, layers - 2)) {
         const be = scaledOf(`depth-${d.a0}-${k}`, crop, mp.W, bandH, dev, d.a0 + '|' + d.a1, (cg) => {
           cg.globalCompositeOperation = 'destination-over';
           cg.fillStyle = mm.base ?? dark;

@@ -1,6 +1,6 @@
 // Purgatour 32 px art: PNG atlases exported by tools/purgatour-art/export.py, cut into cached canvases on demand.
 // Nothing here generates art; it only crops frames, flips/rotates them with nearest-neighbour pixels, and makes hit flashes.
-import { CanvasCache, makeCanvas as canvas } from '../../../kit/canvas';
+import { CanvasCache, makeCanvas as canvas, release } from '../../../kit/canvas';
 import atlasJson from './atlas.json';
 import charsUrl from './chars.png';
 import arsenalUrl from './arsenal.png';
@@ -44,8 +44,8 @@ const artReady = () => loaded;
 const baseCache = new Map<string, HTMLCanvasElement>();
 /** Rotations, hit flashes and mirrors, capped so long iPad/Bluefy rides never leak unbounded VRAM/RAM. */
 const derivedCache = new CanvasCache(512);
-/** Drop derived canvases (called on renderer unmount). */
-export function clearDerivedArtCache(): void { derivedCache.clear(); }
+/** Frees every sprite; the next one drawn is cut from its sheet again. */
+export function clearArtCache(): void { derivedCache.clear(); for (const c of baseCache.values()) release(c); baseCache.clear(); }
 
 /** A frame from a sheet as its own canvas (cached). */
 export function cut(sheet: string, name: string): HTMLCanvasElement | null {

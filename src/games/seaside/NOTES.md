@@ -23,6 +23,9 @@
   `bellyProps.ts` junk, boat, parts, drill rig, tunnel + a face per layer + cracks. Belly rails 2.5 / 1.5 m/s.
 - `streaming.ts` picks tiles from up to six places a frame. Squares, road and prop stretches are made once and kept (key, job,
   route distance: they depend only on the world, about 6 MB for the whole coast road) until the scene's world is dropped.
+- First land (`TileStreamer.first`, only with tile workers; also after a change of world): the whole view in big tiles before any
+  other, then the full set in one swap as soon as it is all built, as ever. On screen is always one whole set or the other.
+  `whenReady()` (captures) skips it. `lod.firstPath`: how near the island's cut road needs finer ones from the start.
 - #191 `islandLayout.ts`: road spirals up (grades integrated), ground = f(radius); `islandBuild.ts` head + hall massif.
 - #192 `cavernLayout.ts` in u = −z: stone passage → winding cave (floor = cavern grade integrated, rock warming with
   depth) → mouth → hall, bridge level 20 m over lava to the gate (#193 rides on along it). `cavern.ts` fills only the
@@ -35,14 +38,23 @@
 - `renderer.ts`: one WorldView, `setWorld` coast / belly / island / cavern; dioramas; `FlightSet` (coast) for re-entry
   and the wings. `cavern.ts` torch flames/lights, eels (`LEAPS`), embers, line smoke, fan + eel; `gate.ts`: glowing
   glyph decals (`runes.ts`: ragged mixed-size lines, gaps packed with small glyphs), drill rig, tunnel, the Earth.
+- The gate is made while the rider stands at the fan (`CavernSet.gateAhead`, about 2 ms a frame), and `drawAhead.ts` then
+  draws it, and one of each kind in sight, in the light it brings, a thing a frame: more lights mean new shaders for all.
+  New props go in `GateSet.build`, with a `yield` between pieces of a few ms. Arriving early finishes the rest at once.
 - `morningShots.ts` (pure): `rideSpan` rails; `rideCam.ts` camera + bike heading (bars follow), `Leg`s into/out of stops; title rolls 200 m. #194 `flightShots.ts`: glide over the sea → cypress
   (`CYPRESS.clear`) → `rideCam(LAND_S)` = Sunset start; Sunset ends at `LIFT_S` (the hard right). #195 `endingShots.ts`:
   cliff path off the bend → over the road at `CLIFF.passS` (Lou's car under) → angel climb `SUNWARD`; `ending.ts` set.
 - Land on the graphics chip holds no arrays (`uploadOnlyGeometry`): a lost context has them merged again from the cluster's
   tiles, for one frame. Don't read `attribute.array` on terrain: it merges every time (development builds warn).
+- Shops: `ShopDiorama.tend` builds the next one in slices over its last 20 planned seconds of approach and sends it to the
+  graphics chip mesh by mesh; `show` finishes at once whatever is missing. New props go in the `furnish*` generators, with a
+  `yield` between pieces of a few ms. A shop is freed when the rider moves on.
 - `worldView.ts`: eye / atmos / calm / roll / post (+ `shimmer` heat haze) per frame; streaming + dissolves on a wall
   clock; bar pitch from the view direction. `fishingRig.ts` shared rod; `traffic.ts`/`cars.ts`, `birds.ts`; HUD kit `pixelHud.ts` (bitmap font, pixel panels; the shop counter uses it too); `barsLight` dims the bars in dark sets; `shopView.ts` dioramas (+ seeds); `perf.ts` governor.
 - Sound (#197, `docs/seaside/AUDIO.md`): pure `soundMix.ts` (beds, voices, `SoundTicker`, `musicFor`); `sound.ts`, `music.ts` play it.
+- Shaders: one per kind of voxel material (its cache key names what changes the shader's text; cube size is a uniform).
+  `TerrainLOD` keeps the newest finished dissolve material of each: the last one disposed would take its shader along.
+  Never use a material again for another patch: three.js draws in the order materials were made, and the picture changes.
 ## Verification (no media committed): typecheck, test, `npm run sim -- --game seaside --script z2 --minutes 150`
 - `scripts/seaside-tour.ts` (3 stills per scene, rollers → angel), `scripts/seaside-{morning,belly,island,cavern,flight,ending,shop,sound}-review.ts`, `seaside-{bench,hitch,pops}.ts`, `/dev/seaside-play.html`. Frames are
   fill-bound (view capped at 1.5 px/CSS px). Swiftshader ms/frame: coast ≈ 250, belly ≈ 100, island 110–1100, cave ≈ 430, hall ≈ 290. iPad fps unmeasured.

@@ -6,7 +6,8 @@ import { GATE_LAYERS, layerAt } from '../sim/belly';
 import { VoxelGrid } from '../voxel/grid';
 import { hash2 as rnd, noise2 } from '../voxel/noise';
 import { GATE_DEPTH, GATE_TUNNEL_R } from './cavernLayout';
-import { fill } from './bellyProps';
+import { finish, type Work } from '../../kit/sliced';
+import { fillWork } from './bellyProps';
 import { L } from './laterPalette';
 
 const R = GATE_TUNNEL_R, D = GATE_DEPTH;
@@ -25,9 +26,11 @@ const crystalAt = (i: number, j: number) => rnd(i, j, 64);
 /** The bored tunnel's walls over the whole depth (`part` 'walls' everything but the floor that drops, 'floor' just that
  *  patch). Each band shows the layer it was cut through, with spiral gouges; the geode's band is lined with crystals
  *  (in `glow`). */
-export function buildGateTunnel(part: 'walls' | 'floor' = 'walls'): { lit: VoxelGrid; glow: VoxelGrid } {
+export const buildGateTunnel = (part: 'walls' | 'floor' = 'walls') => finish(gateTunnelWork(part));
+/** `buildGateTunnel` in pieces (see kit/sliced). */
+export function* gateTunnelWork(part: 'walls' | 'floor'): Work<{ lit: VoxelGrid; glow: VoxelGrid }> {
   const s = 0.05, lit = new VoxelGrid(s), glow = new VoxelGrid(0.025), R1 = R + 0.45;
-  fill(lit, [-R1, -R1, -(D + 0.5)], [R1, R1, 0.05], (x, y, z) => {
+  yield* fillWork(lit, [-R1, -R1, -(D + 0.5)], [R1, R1, 0.05], (x, y, z) => {
     const r = Math.hypot(x, y), th = Math.atan2(y, x), Rw = wallR(th, z);
     if (r < Rw || r > Rw + 0.38 || inHole(x, y, z) !== (part === 'floor')) return 0;
     const n = rnd(Math.round(x / s), Math.round(y / s), Math.round(z / s)), L0 = layerAt(GATE_LAYERS, -z);
@@ -49,9 +52,11 @@ export function buildGateTunnel(part: 'walls' | 'floor' = 'walls'): { lit: Voxel
 
 /** The end face for a layer, cut into stepped rings round the bit (obsidian in glassy conchoidal shells, the geode a
  *  cave of crystals inside its rind). Face at z = 0, material behind it; the previous layer still shows at the rim. */
-export function buildGateFace(layer: number): { lit: VoxelGrid; glow: VoxelGrid } {
+export const buildGateFace = (layer: number) => finish(gateFaceWork(layer));
+/** `buildGateFace` in pieces (see kit/sliced). */
+export function* gateFaceWork(layer: number): Work<{ lit: VoxelGrid; glow: VoxelGrid }> {
   const s = 0.04, lit = new VoxelGrid(s), glow = new VoxelGrid(0.025), R1 = R + 0.5, id = GATE_LAYERS[layer].id;
-  fill(lit, [-R1, -R1, -0.5], [R1, R1, 0.05], (x, y, z) => {
+  yield* fillWork(lit, [-R1, -R1, -0.5], [R1, R1, 0.05], (x, y, z) => {
     const r = Math.hypot(x, y), n = rnd(Math.round(x / s), Math.round(y / s), Math.round(z / s));
     if (r > R1) return 0;
     const ring = Math.floor(r / 0.22);

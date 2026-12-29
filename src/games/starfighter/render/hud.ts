@@ -171,26 +171,30 @@ export class SquadronHud {
     this.menu.classList.toggle('wide', wide); this.menu.classList.toggle('tall', !wide);
   }
 
+  private written = new Map<HTMLElement, string>();
+  /** Writes a part's markup if it changed. The panel updates every frame, most of its text a few times a second. */
+  private write(el: HTMLElement, html: string) { if (this.written.get(el) !== html) { this.written.set(el, html); el.innerHTML = html; } }
+
   /** `pedalling`: the cranks are turning (from the live bike), so an `under` status asks for power, not pedalling. */
   update(s: SfSnapshot, pedalling = false) {
     // No title during play: just the arsenal tier (and a tester tag), small, on a legible chip.
-    this.title.innerHTML = `<span class="sq-chip"><b>Arsenal ${s.gunLevel}</b><span>${TIER_NAMES[s.gunLevel]}${s.tester ? ' · Tester' : ''}</span></span>`
+    this.write(this.title, `<span class="sq-chip"><b>Arsenal ${s.gunLevel}</b><span>${TIER_NAMES[s.gunLevel]}${s.tester ? ' · Tester' : ''}</span></span>`
       + `<div class="sq-chip" style="display:flex;margin-top:4px"><span>Amp</span><span class="sq-amp"><i style="width:${Math.round((0.15 + s.amp * 0.85) * (0.9 + s.beat * 0.1) * 100)}%"></i></span></div>`
       // Drive chip: only when the music pushes past cruising.
-      + (s.drive.level !== 'cruise' ? `<div class="sq-chip" style="display:flex;margin-top:4px;--acc:${s.drive.level === 'burn' ? '#ff8a3c' : '#fff36b'}"><b>${s.drive.level === 'burn' ? 'Burn' : 'Push'}</b><span>${s.drive.met ? 'full speed' : s.drive.rpm ? `spin ${s.drive.rpm}` : 'hold it'}</span></div>` : '');
+      + (s.drive.level !== 'cruise' ? `<div class="sq-chip" style="display:flex;margin-top:4px;--acc:${s.drive.level === 'burn' ? '#ff8a3c' : '#fff36b'}"><b>${s.drive.level === 'burn' ? 'Burn' : 'Push'}</b><span>${s.drive.met ? 'full speed' : s.drive.rpm ? `spin ${s.drive.rpm}` : 'hold it'}</span></div>` : ''));
     this.renderScore(s);
     const pips = Array.from({ length: s.lockCapacity }, (_, i) => `<i class="${i < s.locks.length ? 'on' : ''}"></i>`).join('');
-    this.stats.innerHTML = `<div class="sq-stat"><b>${s.score.toLocaleString()}</b><span>Score</span></div>`
+    this.write(this.stats, `<div class="sq-stat"><b>${s.score.toLocaleString()}</b><span>Score</span></div>`
       + `<div class="sq-stat" style="--acc:#b6ff3b"><b><em>${Math.round(s.clear.rate * 100)}%</em></b><span>Cleared</span></div>`
       + `<div class="sq-stat sq-locks" style="--acc:#fff36b">${s.weapon === 'missiles' ? `<b><em>${s.locks.length}</em>/${s.lockCapacity}</b><span>Locks</span><div>${pips}</div>`
         : `<b><em>${WEAPON_LABEL[s.weapon]}</em></b><span>On the beat</span>`}`
-      + `<em class="sq-pop${s.fullLock > 0 ? ' on' : ''}">Full lock</em><em class="sq-pop${s.clear.streak > 1 && s.clear.last?.perfect && s.t - s.clear.last.at < 3 ? ' on' : ''}">Perfect ×${s.clear.streak}</em></div>`;
+      + `<em class="sq-pop${s.fullLock > 0 ? ' on' : ''}">Full lock</em><em class="sq-pop${s.clear.streak > 1 && s.clear.last?.perfect && s.t - s.clear.last.at < 3 ? ' on' : ''}">Perfect ×${s.clear.streak}</em></div>`);
     const st = statusPresentation(s, pedalling);
     this.status.classList.toggle('warn', st.warn);
-    this.status.innerHTML = s.boss
+    this.write(this.status, (s.boss
       ? `<span>${st.text}</span><div class="sq-bar"><i style="width:${Math.max(0, s.boss.hp / s.boss.maxHp * 100)}%"></i></div>${st.bossSubWarn ? `<div class="sq-subwarn">${st.bossSubWarn}</div>` : ''}`
-      : st.text ? `<span>${st.text}</span>` : '';
-    if (s.eliteHint) this.status.insertAdjacentHTML('beforeend', `<div class="sq-elite" style="--b:${s.beat.toFixed(2)}">${s.eliteHint < 0 ? '◀ Elite wing' : 'Elite wing ▶'}</div>`);
+      : st.text ? `<span>${st.text}</span>` : '')
+      + (s.eliteHint ? `<div class="sq-elite" style="--b:${s.beat.toFixed(2)}">${s.eliteHint < 0 ? '◀ Elite wing' : 'Elite wing ▶'}</div>` : ''));
     // Callouts: perfect formations take priority over banners.
     const last = s.clear.last;
     if (last && last.at !== this.lastClearAt) {
@@ -205,7 +209,7 @@ export class SquadronHud {
     this.callout.classList.toggle('on', s.t < this.callUntil);
     this.shield.classList.toggle('low', s.shield < 35);
     this.shield.querySelector<HTMLElement>('i')!.style.width = `${Math.max(0, s.shield)}%`;
-    this.song.innerHTML = `<span><small>${s.section === 'drop' ? 'Full spectrum' : s.sectorName}</small>${escapeHtml(s.song)}</span>`;
+    this.write(this.song, `<span><small>${s.section === 'drop' ? 'Full spectrum' : s.sectorName}</small>${escapeHtml(s.song)}</span>`);
     const ready = s.charge >= 100 && s.coverLeft <= 0 && s.rejoinLeft <= 0;
     const nova = s.coverLeft > 0 ? `Cover ${Math.ceil(s.coverLeft)}s` : ready ? 'Nova · take a breather' : `Nova ${Math.floor(s.charge)}%`;
     if (this.nova.getAttribute('aria-label') !== nova) {

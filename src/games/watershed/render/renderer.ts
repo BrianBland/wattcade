@@ -204,14 +204,14 @@ export class WatershedRenderer implements GameRenderer {
     this.fields = new CropFields(s, this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y), this.forest.wind); yield;
     this.geo = new EventsLayer(this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y)); yield;
     this.clouds = new Clouds(ny + 60); yield;
-    this.salmon = new SalmonLayer(this.color, this.wx, this.wz); yield;
+    this.salmon = new SalmonLayer(this.color, this.wx, this.wz); yield* this.salmon.work;
     this.current = new CurrentLayer(this.color, this.wx, this.wz); yield;
 
     this.scene.add(this.terrainView.mesh, this.water.mesh, this.outer.group, this.sea.mesh, this.drops, this.spring, this.forest.group, this.bank.group, this.skyLayer.group, this.jobs.group, this.fields.group, this.geo.group, this.clouds.group, this.salmon.group, this.current.group);
     // Seat terrain, water surface, and valley forest immediately so frame 0 (including the pre-game menu) never renders a bald valley.
     this.water.absorb(s); yield;
     this.terrainView.update(s, this.water.depth); yield;
-    this.water.update(this.terrainView.fh); yield;
+    this.water.update(this.terrainView.fh, this.terrainView.draws); yield;
     this.forest.update(s, 0, (x, y) => this.terrainView!.heightAt(x, y));
     // this snapshot's land and water are seated: the first frame needn't redo them
     this.lastVersion = s.version; this.versionAt = now(); this.dropsDirty = true; this.landTick = 1;
@@ -612,9 +612,9 @@ export class WatershedRenderer implements GameRenderer {
     if (s.version !== this.lastVersion) {
       this.lastVersion = s.version; this.versionAt = tNow; this.dropsDirty = true;
       this.water!.absorb(s);
-      // the land changes slowly: rebuild it ~10×/s; the water surface ~15×/s
+      // the land changes slowly: rebuild it ~10×/s; the water surface ~15×/s (neither if nothing has moved)
       if (this.landTick++ % 3 === 0) this.terrainView!.update(s, this.water!.depth);
-      if (this.landTick % 2 === 0) this.water!.update(this.terrainView!.fh);
+      if (this.landTick % 2 === 0) this.water!.update(this.terrainView!.fh, this.terrainView!.draws);
       this.treeAcc += dt;
       if (this.treeAcc > 0.25) { this.forest!.update(s, this.treeAcc, (x, y) => this.terrainView!.heightAt(x, y)); this.treeAcc = 0; }
     }

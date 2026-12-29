@@ -1,9 +1,12 @@
 import { MAX_STREAM_DURATION_S } from '../../src/media/online/limits';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SavedLookups } from './savedLookups';
 
 export type Provider = 'youtube' | 'soundcloud';
 interface OnlineTrack { id: string; source: Provider; title: string; artist: string; durationS: number; pageUrl: string }
@@ -68,13 +71,19 @@ const runExtractor: RunExtractor = async (args, timeout, signal) => {
 };
 
 const COMMON = ['--js-runtimes', 'node', '--no-plugin-dirs', '--ignore-config', '--no-warnings', '--no-playlist', '--socket-timeout', '20', '--retries', '1', '--no-progress'];
+/**
+ * Without this, yt-dlp fetches the covers of all ten tracks it finds on SoundCloud, one after the other. Our own folder is the only one
+ * plugins come from (COMMON turns the others off). yt-dlp refuses to start if it is missing; the search then does without.
+ */
+export const searchPlugin = (dir = fileURLToPath(new URL('./yt-dlp', import.meta.url))) => existsSync(dir) ? ['--plugin-dirs', dir] : [];
 export async function search(provider: Provider, query: string, run = runExtractor): Promise<OnlineTrack[]> {
   if (!['youtube', 'soundcloud'].includes(provider)) throw new Error('Unknown music source.');
   if (!query.trim() || query.length > 300) throw new Error('Enter a search or track URL (up to 300 characters).');
   const direct = /^https?:\/\//i.test(query.trim()) ? trackUrl(query.trim()) : null;
   if (direct && direct.provider !== provider) throw new Error('Select the source matching that track link.');
   const target = direct?.url ?? `${provider === 'youtube' ? 'ytsearch' : 'scsearch'}10:${query.trim()}`;
-  const json = await run([...COMMON, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000);
+  const plugin = provider === 'soundcloud' && !direct ? searchPlugin() : [];
+  const json = await run([...COMMON, ...plugin, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000);
   const result = JSON.parse(json);
   const tracks: unknown[] = direct ? [result] : result?.entries ?? [];
   if (!Array.isArray(tracks)) throw new Error('The source returned an invalid search response.');
@@ -93,17 +102,25 @@ export async function search(provider: Provider, query: string, run = runExtract
   return playable;
 }
 
-/** Download only the requested window; yt-dlp delegates range cutting to native ffmpeg. */
-export async function extractRange(value: string, startS: number, durationS: number, run = runExtractor, signal?: AbortSignal): Promise<Buffer> {
+const lookups = new SavedLookups((url, timeoutMs, signal) =>
+  runExtractor([...COMMON, '-f', 'bestaudio/best', '--dump-single-json', '--skip-download', '--', url], timeoutMs, signal));
+
+/**
+ * Download only the requested window: cut from the song's saved lookup, or else by yt-dlp, which looks the song up again and
+ * hands the cutting to ffmpeg. A caller with its own `run` (tests) gets the yt-dlp way unless it brings its own lookups too.
+ */
+export async function extractRange(value: string, startS: number, durationS: number, run = runExtractor, signal?: AbortSignal, saved = run === runExtractor ? lookups : undefined): Promise<Buffer> {
   const { url } = trackUrl(value);
   if (!Number.isFinite(startS) || !Number.isFinite(durationS) || startS < 0 || startS >= MAX_STREAM_DURATION_S || durationS <= 0 || durationS > 40 || startS + durationS > MAX_STREAM_DURATION_S + 4)
     throw new Error('Audio ranges must be between 0 and 12 hours and at most 40 seconds long.');
   const dir = await mkdtemp(join(tmpdir(), 'cadenza-range-'));
+  const deadline = Date.now() + 90000, left = () => Math.max(1, deadline - Date.now());
   try {
-    await run([...COMMON, '--match-filters', `duration <= ${MAX_STREAM_DURATION_S} & !is_live`,
+    const cut = await saved?.cut(url, startS, durationS, dir, left, signal);
+    if (!cut) await run([...COMMON, '--match-filters', `duration <= ${MAX_STREAM_DURATION_S} & !is_live`,
       '-f', 'bestaudio/best', '--force-keyframes-at-cuts', '--download-sections', `*${startS}-${startS + durationS}`,
       '-x', '--audio-format', 'wav', '--postprocessor-args', 'ExtractAudio+ffmpeg_o:-ar 44100 -ac 2',
-      '-o', join(dir, 'track.%(ext)s'), '--', url], 90000, signal);
+      '-o', join(dir, 'track.%(ext)s'), '--', url], left(), signal);
     const audio = await readFile(join(dir, 'track.wav')).catch(() => { throw new Error('The source did not produce this audio range.'); });
     if (!audio.length || audio.length > MAX_BYTES) throw new Error('Audio range exceeds the output limit.');
     return audio;

@@ -36,6 +36,7 @@ export function voxelMaterial(opts: { size: number; jitter: number; origin?: rea
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const o = opts.origin ?? [0, 0, 0];
   mat.onBeforeCompile = (sh) => {
+    mat.userData.compiled = true; // it holds a shader now
     sh.uniforms.uVox = { value: opts.size };
     sh.uniforms.uJit = { value: opts.jitter };
     sh.uniforms.uOrigin = { value: new THREE.Vector3(o[0], o[1], o[2]) };
@@ -84,7 +85,8 @@ export function voxelMaterial(opts: { size: number; jitter: number; origin?: rea
         }
         diffuseColor.rgb *= 1.0 + (hj * 2.0 - 1.0) * uJit + 0.09 * vWave + uBevel * bev + uDetail * sub;`);
   };
-  mat.customProgramCacheKey = () => `vox-${opts.size}-${opts.jitter}-${opts.wave ? 'w' : ''}-${opts.baked ? 'b' : ''}-${opts.fade ? 'f' : ''}-${opts.detail === false ? 'plain' : ''}-${opts.frame ? 'frame' : ''}`;
+  // what changes the shader's text, and nothing else: cube size, jitter and origin are uniforms, so all sizes share one shader
+  mat.customProgramCacheKey = () => `vox-${opts.wave ? `w${opts.wave.amp.toFixed(3)}` : ''}-${opts.baked ? 'b' : ''}-${opts.fade ? 'f' : ''}-${opts.frame ? 'frame' : ''}`;
   return mat;
 }
 

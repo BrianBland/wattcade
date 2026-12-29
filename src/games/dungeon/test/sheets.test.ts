@@ -63,11 +63,11 @@ it('copies the sheet again when the graphics process restarted and wiped it', as
 });
 
 it('gives the sheets back when the rider leaves, and copies them again next time', async () => {
-  const { loadArt, sheetImage, clearDerivedArtCache } = await art();
+  const { loadArt, sheetImage, clearArtCache } = await art();
   await loadArt();
   const zones = ['keep', 'deep'].map((z) => sheetImage(z)! as unknown as Canvas);
   expect(zones.every((c) => c.width > 0)).toBe(true);
-  clearDerivedArtCache();
+  clearArtCache();
   expect(zones.map((c) => c.width * c.height)).toEqual([0, 0]);
   const again = sheetImage('deep')! as unknown as Canvas;
   expect(zones).not.toContain(again);

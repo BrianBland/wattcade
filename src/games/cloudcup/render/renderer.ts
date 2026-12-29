@@ -83,6 +83,7 @@ export class Renderer implements GameRenderer {
   private gl!: T.WebGLRenderer;
   private assets?: Promise<void>;
   private disposed = false;
+  private inPicker = true;
   private bikes: ReturnType<typeof buildBike>[] = [];
   private courseWork: { id: number; work: Work } | null = null;
   private world: Work = (function* () { /* built in mount */ })();
@@ -113,6 +114,10 @@ export class Renderer implements GameRenderer {
   private menu!: HTMLElement;
   private map!: HTMLCanvasElement;
   private routeMap!: HTMLCanvasElement;
+  /** The race moves with race time alone, so a paused one stands still; the course picker's yard moves by the wall clock. */
+  get still(): 'paused' | undefined {
+    return this.inPicker ? undefined : 'paused';
+  }
   mount(host: HTMLElement, ctx: Parameters<GameRenderer['mount']>[1]) {
     this.insets = ctx.insets ?? NO_INSETS;
     this.root = document.createElement('div');
@@ -403,6 +408,7 @@ export class Renderer implements GameRenderer {
   render(snapshot: RaceView, _bike?: unknown, _input?: unknown, frameFraction = 1) {
     finish(this.world);
     const s = displayRace(snapshot, frameFraction);
+    this.inPicker = s.menu;
     this.setCourse(s.course);
     const { track, world } = s.course === 4 && s.cut ? winchCut : courses[s.course];
     const f = track(s.at);

@@ -3,7 +3,11 @@ import * as THREE from 'three';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
 import { hash2 } from '../voxel/noise';
-import { makeStage, aimSun, addGrid, type Stage } from './stage';
+import { meshChunk, type MeshData, type MeshOpts } from '../voxel/mesh';
+import { mergeMeshData } from '../voxel/merge';
+import { geometryFrom, voxelMaterial } from '../voxel/three';
+import type { Work } from '../../kit/sliced';
+import { makeStage, aimSun, addGridWork, type Stage } from './stage';
 import { buildLou, LOU } from '../world/lou';
 
 const SHOP = definePalette({
@@ -23,28 +27,37 @@ const SHOP = definePalette({
 });
 const S = SHOP.idx;
 
-function room(g: VoxelGrid) {
+function* room(g: VoxelGrid): Work {
   const X0 = -2.8, X1 = 2.8, Z0 = -3.4, Z1 = 1.6, Y1 = 3.0;
   // floor planks run front-to-back
   g.wbox([X0, -0.08, Z0], [X1, 0, Z1], S.floor);
-  for (let x = g.vi(X0, 0); x <= g.vi(X1, 0); x++) for (let z = g.vi(Z0, 2); z <= g.vi(Z1, 2); z++) {
-    const plank = Math.floor((x * g.size + 10) / 0.18), seam = Math.floor((z * g.size + plank * 0.7 + 10) / 1.6);
-    const edge = (x * g.size + 10) % 0.18 < g.size;
-    const r = hash2(plank, seam, 3);
-    g.set(x, g.vi(-0.02, 1), z, edge ? S.gap : r < 0.33 ? S.floor : r < 0.66 ? S.floor2 : S.floor3);
+  for (let x = g.vi(X0, 0); x <= g.vi(X1, 0); x++) {
+    yield;
+    for (let z = g.vi(Z0, 2); z <= g.vi(Z1, 2); z++) {
+      const plank = Math.floor((x * g.size + 10) / 0.18), seam = Math.floor((z * g.size + plank * 0.7 + 10) / 1.6);
+      const edge = (x * g.size + 10) % 0.18 < g.size;
+      const r = hash2(plank, seam, 3);
+      g.set(x, g.vi(-0.02, 1), z, edge ? S.gap : r < 0.33 ? S.floor : r < 0.66 ? S.floor2 : S.floor3);
+    }
   }
   // back + side walls: wainscot below 1.0 m, painted teal planks above
   const wallC = (u: number, y: number) => (y < 0.96 ? (Math.floor(u / 0.14) % 2 ? S.wains : S.wains2) : y < 1.02 ? S.wallTrim : Math.floor(u / 0.2) % 2 ? S.wall : S.wall2);
-  for (let x = g.vi(X0, 0); x <= g.vi(X1, 0); x++) for (let y = 0; y <= g.vi(Y1, 1); y++) {
-    const wx = x * g.size, wy = y * g.size;
-    for (let t = 0; t < 2; t++) g.set(x, y, g.vi(Z0, 2) - t, wallC(wx + 10, wy));
+  for (let x = g.vi(X0, 0); x <= g.vi(X1, 0); x++) {
+    yield;
+    for (let y = 0; y <= g.vi(Y1, 1); y++) {
+      const wx = x * g.size, wy = y * g.size;
+      for (let t = 0; t < 2; t++) g.set(x, y, g.vi(Z0, 2) - t, wallC(wx + 10, wy));
+    }
   }
-  for (let z = g.vi(Z0, 2); z <= g.vi(Z1, 2); z++) for (let y = 0; y <= g.vi(Y1, 1); y++) {
-    const wz = z * g.size, wy = y * g.size;
-    const win = wz > -2.7 && wz < -1.0 && wy > 1.15 && wy < 2.25;
-    for (let t = 0; t < 2; t++) {
-      if (!win) g.set(g.vi(X0, 0) - t, y, z, wallC(wz + 10, wy));
-      g.set(g.vi(X1, 0) + t, y, z, wallC(wz + 10, wy));
+  for (let z = g.vi(Z0, 2); z <= g.vi(Z1, 2); z++) {
+    yield;
+    for (let y = 0; y <= g.vi(Y1, 1); y++) {
+      const wz = z * g.size, wy = y * g.size;
+      const win = wz > -2.7 && wz < -1.0 && wy > 1.15 && wy < 2.25;
+      for (let t = 0; t < 2; t++) {
+        if (!win) g.set(g.vi(X0, 0) - t, y, z, wallC(wz + 10, wy));
+        g.set(g.vi(X1, 0) + t, y, z, wallC(wz + 10, wy));
+      }
     }
   }
   // window frame + cross bars
@@ -52,6 +65,7 @@ function room(g: VoxelGrid) {
   g.wbox([X0 - 0.06, 1.1, -2.75], [X0 + 0.06, 2.3, -2.69], S.frame); g.wbox([X0 - 0.06, 1.1, -1.01], [X0 + 0.06, 2.3, -0.95], S.frame);
   g.wbox([X0 - 0.04, 1.1, -1.88], [X0 + 0.02, 2.3, -1.83], S.frame); g.wbox([X0 - 0.04, 1.68, -2.75], [X0 + 0.02, 1.72, -0.95], S.frame);
   g.wbox([X0 + 0.0, 1.06, -2.8], [X0 + 0.2, 1.1, -0.9], S.wallTrim); // sill
+  yield;
   // ceiling + beams
   g.wbox([X0, Y1, Z0], [X1, Y1 + 0.06, Z1], S.ceiling);
   for (const z of [-2.6, -1.4, -0.2, 1.0]) g.wbox([X0, Y1 - 0.16, z - 0.08], [X1, Y1, z + 0.08], S.beam);
@@ -175,18 +189,55 @@ function ceilingStuff(g: VoxelGrid) {
   for (let a = 0; a < 4; a++) { const t = a * Math.PI / 2 + 0.3; g.wsegment([-1.3, 2.68, -2.0], [-1.3 + Math.cos(t) * 0.55, 2.66, -2.0 + Math.sin(t) * 0.55], 0.05, S.fan); }
 }
 
-export function stillShop(canvas: HTMLCanvasElement, w: number, h: number): Stage {
+/** A shop: its empty stage, and the work that furnishes it, in pieces of a few ms (kit/sliced). However the pieces are
+ *  spread over time, the picture is the same. */
+export interface ShopStill { stage: Stage; work: Work }
+
+/** Faces in one mesh (about 2 MB): few enough to merge, and to send to the graphics chip, within a frame. */
+const MESH_FACES = 12_000;
+
+/** `addGrid` with a mesh per few chunks instead of one of 45 MB. The faces are drawn in the same order (that of
+ *  `clusteredMeshesWork`: one quarter of the plan after another), so the picture is the same. */
+export function* shopGrid(scene: THREE.Object3D, grid: VoxelGrid, opts: MeshOpts): Work {
+  const material = voxelMaterial({ size: grid.size, jitter: 0, origin: grid.origin });
+  const quarters = new Map<string, number[]>();
+  for (const k of grid.chunks.keys()) {
+    const [cx, , cz] = VoxelGrid.unkey(k), q = `${cx < 0},${cz < 0}`;
+    (quarters.get(q) ?? quarters.set(q, []).get(q)!).push(k);
+  }
+  let parts: MeshData[] = [], faces = 0;
+  const flush = () => {
+    const m = mergeMeshData(parts);
+    parts = []; faces = 0;
+    if (!m) return;
+    const mesh = new THREE.Mesh(geometryFrom(m), material);
+    mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+  };
+  for (const k of [...quarters.values()].flat()) {
+    const part = meshChunk(grid, k, opts);
+    yield;
+    if (faces + part.faces > MESH_FACES) { flush(); yield; }
+    parts.push(part); faces += part.faces;
+  }
+  flush(); yield;
+}
+
+export function stillShop(canvas: HTMLCanvasElement): ShopStill {
   const sunDir = new THREE.Vector3(-1, 0.55, 0.25);
-  const st = makeStage(canvas, w, h, {
+  const stage = makeStage(canvas, 1, 1, {
     zenith: 0x6fb6e6, horizon: 0xf1e7d2, fog: 0xffffff, fogDensity: 0, sunDir, sunColor: 0xffe2b0, sunI: 3.2,
     hemiSky: 0xf4dcb8, hemiGround: 0x7a5a3a, hemiI: 0.95,
   }, { shadowMap: 1024, preserve: false });
-  st.scene.fog = null;
+  stage.scene.fog = null;
+  return { stage, work: furnishShop(stage, sunDir) };
+}
+
+function* furnishShop(st: Stage, sunDir: THREE.Vector3): Work {
   const g = new VoxelGrid(0.03);
-  room(g); rods(g); corkboard(g); mask(g); pegboard(g); fridge(g); counter(g); counterProps(g); ceilingStuff(g);
-  addGrid(st, 'shop 3 cm', g, { palette: SHOP.linear, jitter: 0.035 });
-  const louG = new THREE.Group(); louG.position.set(0.12, 0, -1.55); st.scene.add(louG);
-  addGrid(st, 'lou', buildLou({ voxel: 0.03 }), { palette: LOU.linear, jitter: 0.03 }, louG);
+  yield* room(g); yield;
+  for (const put of [rods, corkboard, mask, pegboard, fridge, counter, counterProps, ceilingStuff]) { put(g); yield; }
+  yield* shopGrid(st.scene, g, { palette: SHOP.linear, jitter: 0.035 });
+  yield* lou(st);
   st.scene.add(lavaEelSticker());
   // the ocean outside the window
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), new THREE.MeshBasicMaterial({ color: 0x2a9cc0 }));
@@ -199,7 +250,14 @@ export function stillShop(canvas: HTMLCanvasElement, w: number, h: number): Stag
   st.camera.fov = 58; st.camera.updateProjectionMatrix();
   st.camera.position.set(0.05, 1.62, 1.15);
   st.camera.lookAt(-0.05, 1.42, -2.6);
-  return st;
+}
+
+function* lou(st: Stage): Work {
+  const at = new THREE.Group(); at.position.set(0.12, 0, -1.55); st.scene.add(at);
+  const g = buildLou({ voxel: 0.03 });
+  yield;
+  yield* addGridWork(st, 'lou', g, { palette: LOU.linear, jitter: 0.03 }, at);
+  yield;
 }
 
 /** A bumper sticker on the corkboard by the Earth postcard (a seed for the magma eel; nobody mentions it). */
@@ -221,21 +279,25 @@ function lavaEelSticker(): THREE.Mesh {
 }
 
 /** The outdoor counter reuses Lou and the tackle props; the Deep carries a painted reel decal. */
-export function stillPierStand(canvas: HTMLCanvasElement, w: number, h: number): Stage {
+export function stillPierStand(canvas: HTMLCanvasElement): ShopStill {
   const sunDir = new THREE.Vector3(-1, 0.6, 0.4);
-  const st = makeStage(canvas, w, h, { zenith: 0x78b9d4, horizon: 0xe1e8d3, fog: 0xc9ddd9, fogDensity: 0.001, sunDir, sunColor: 0xffe8b8, sunI: 2.5, hemiSky: 0xe5f0df, hemiGround: 0x577b76, hemiI: 1.2 }, { shadowMap: 1024, preserve: false });
+  const stage = makeStage(canvas, 1, 1, { zenith: 0x78b9d4, horizon: 0xe1e8d3, fog: 0xc9ddd9, fogDensity: 0.001, sunDir, sunColor: 0xffe8b8, sunI: 2.5, hemiSky: 0xe5f0df, hemiGround: 0x577b76, hemiI: 1.2 }, { shadowMap: 1024, preserve: false });
+  return { stage, work: furnishPierStand(stage, sunDir) };
+}
+
+function* furnishPierStand(st: Stage, sunDir: THREE.Vector3): Work {
   const g = new VoxelGrid(0.03);
-  g.wbox([-3, -0.15, -4], [3, 0, 2], S.floor);
+  g.wbox([-3, -0.15, -4], [3, 0, 2], S.floor); yield;
   for (let x = -2.9; x < 3; x += 0.24) g.wbox([x, 0, -4], [x + 0.015, 0.015, 2], S.gap);
   g.wbox([-3, 0.85, -3], [3, 0.94, -2.94], S.wallTrim);
   for (const x of [-2.8, -1.8, 1.8, 2.8]) g.wbox([x, 0, -3], [x + 0.09, 1.02, -2.9], S.wallTrim);
-  counter(g); counterProps(g);
+  yield; counter(g); yield; counterProps(g);
   g.wsegment([-0.9, 0.65, -1.8], [-1.1, 2.6, -1.9], 0.024, S.rodK);
   g.wsegment([-0.9, 0.65, -1.8], [-0.94, 1.25, -1.82], 0.035, S.corkH);
   g.wellipsoid([-0.94, 1.45, -1.7], [0.12, 0.12, 0.06], S.lamp);
-  addGrid(st, 'pier counter', g, { palette: SHOP.linear, jitter: 0.025 });
-  const lou = new THREE.Group(); lou.position.set(0.12, 0, -1.55); st.scene.add(lou);
-  addGrid(st, 'lou', buildLou({ voxel: 0.03 }), { palette: LOU.linear, jitter: 0.03 }, lou);
+  yield;
+  yield* shopGrid(st.scene, g, { palette: SHOP.linear, jitter: 0.025 });
+  yield* lou(st);
   const decal = document.createElement('canvas'); decal.width = 256; decal.height = 256;
   const ink = decal.getContext('2d')!;
   ink.fillStyle = '#cfab52'; ink.fillRect(0, 0, 256, 256); ink.strokeStyle = '#302d24'; ink.lineWidth = 12;
@@ -251,5 +313,4 @@ export function stillPierStand(canvas: HTMLCanvasElement, w: number, h: number):
   aimSun(st, new THREE.Vector3(0, 1, -1.2), sunDir, 4.5);
   st.camera.fov = 58; st.camera.updateProjectionMatrix();
   st.camera.position.set(0.05, 1.62, 1.15); st.camera.lookAt(-0.05, 1.42, -2.6);
-  return st;
 }

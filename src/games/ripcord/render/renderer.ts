@@ -10,6 +10,7 @@ import { disposeLean, leanOverlay } from './leanHud';
 import { drawV8Debug } from './v8Debug';
 import { v8Of } from './v8View';
 import { createCoach, type Coach } from './coach';
+import { Ahead, paintOpening } from './opening';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
@@ -78,6 +79,8 @@ export class Renderer implements GameRenderer {
    *  on through the freeze, and its heart filled in on frozen frames at 1520 s). */
   private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
+  /** What the ride opens on, painted while the rider is in the lobby. */
+  private ahead = new Ahead();
   /** Which way he ran last frame, in a boss room or a tower (its middle, and whether it was mirrored). */
   private turned: { cx: number; flip: boolean } | null = null;
   private silhouette = new Silhouette();
@@ -166,6 +169,7 @@ export class Renderer implements GameRenderer {
   }
   unmount() {
     this.audio.dispose();
+    this.ahead.stop();
     this.painter?.dispose();
     this.stage?.dispose();
     this.painter = undefined;
@@ -443,8 +447,10 @@ export class Renderer implements GameRenderer {
       const g = c.getContext('2d', { alpha: false })!;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.lobby = drawLobby(g, raw as LobbyView, w, h, this.insets, this.motion);
+      this.ahead.step([w, h, dpr, ...Object.values(this.insets)].join(), () => paintOpening(this.stage!, this.painter!, this.camView(layout(w, h, this.insets), w, h), dpr, this.motion));
       return;
     }
+    if (this.lobby) this.ahead.stop();
     this.lobby = undefined;
     this.v8 = !!v8Of(state);
     const lean = this.v8 ? leanLayout(w, h, this.insets) : null;

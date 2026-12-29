@@ -4,6 +4,7 @@ import { scoreAnalysis } from '../synth/truth';
 import { synthItem } from '../synth/queue';
 import type { MixItem } from '../mix/plan';
 import { readTags } from './tags';
+import { diedOver, reading } from './crash';
 import { paletteFromKey, paletteFromPixels } from './palette';
 import type { MediaStorage, SongMeta } from './store';
 import { SAMPLE_TRACKS, sampleCredit, sampleId, sampleUrl } from './samples';
@@ -62,6 +63,8 @@ export class MediaLibrary {
   private demos: SongMeta[];
   private demoScores = new Map<string, SynthScore>();
 
+  private died = diedOver(); private risky: string[] = [];
+
   constructor(private o: LibraryOpts) {
     this.demos = DEMO_SONGS.map(([style, seed]) => {
       const s = makeScore(style, seed); this.demoScores.set(s.id, s);
@@ -83,8 +86,14 @@ export class MediaLibrary {
     for (const m of (await this.o.storage.listMeta()).sort((a, b) => place(a) - place(b))) {
       const stale = m.status === 'ready' && !isOnline(m.id) && !await this.analysis(m.id);
       if (stale) await this.o.storage.putMeta({ ...m, status: 'pending' }); // not playable until its turn comes
-      if (stale || m.status === 'pending' || m.status === 'analyzing') this.enqueue(m.id);
+      if (m.status === 'analyzing' && m.id === this.died) {
+        m.crashes = (m.crashes ?? 0) + 1; const over = m.crashes > 1; // or every visit would end the same way
+        await this.o.storage.putMeta(over ? { ...m, status: 'error', error: 'The app stopped twice while it was reading this song.' } : m);
+        if (over) continue;
+      }
+      if (stale || m.status === 'pending' || m.status === 'analyzing') { if (m.crashes) this.risky.push(m.id); else this.enqueue(m.id); }
     }
+    for (const id of this.risky) this.enqueue(id); // when the other songs are ready: this one may take the page down again
     this.changed();
   }
 
@@ -228,7 +237,8 @@ export class MediaLibrary {
           await this.o.storage.putMeta({ ...m, status: 'analyzing', error: undefined }); this.changed();
           const blob = await this.o.storage.getBlob(`audio:${id}`);
           if (!blob) throw new Error('Song file is missing');
-          const a = await this.o.analyze(blob, (p, stage) => { this.progress.set(id, { p, stage }); this.changed(); });
+          reading(id);
+          const a = await this.o.analyze(blob, (p, stage) => { this.progress.set(id, { p, stage }); this.changed(); }).finally(() => reading(null));
           let palette: string[] = [];
           const art = m.hasArt ? await this.o.storage.getBlob(`art:${id}`) : undefined;
           if (art && this.o.artPalette) palette = await this.o.artPalette(art).catch(() => []);
@@ -237,7 +247,7 @@ export class MediaLibrary {
           await this.o.storage.putAnalysis(id, a);
           const cur = (await this.o.storage.getMeta(id)) ?? m; // the rider may have removed it meanwhile
           if (await this.o.storage.getMeta(id)) await this.o.storage.putMeta({
-            ...cur, status: 'ready', durationS: a.durationS, bpm: a.bpm, key: a.key.camelot, energy: avg(a.intensity),
+            ...cur, status: 'ready', crashes: undefined, durationS: a.durationS, bpm: a.bpm, key: a.key.camelot, energy: avg(a.intensity),
             drops: a.sections.filter((s) => s.kind === 'drop').length, palette,
           });
         } catch (e) {

@@ -93,6 +93,8 @@ export class WaterView {
   private fd: Float32Array; private cflow: Float32Array;
   private t1: Float32Array; private t2: Float32Array;
   readonly uniforms: Record<string, THREE.IUniform>;
+  /** No water has come yet: every field is still 0 (the warm-up). */
+  protected dry = true; private landDraws = -1;
 
   constructor(private nx: number, private ny: number, wx: (j: number) => number, wz: (i: number) => number, sunDir: THREE.Vector3) {
     const n = nx * ny, FX = fine(nx), FY = fine(ny), F = FX * FY;
@@ -118,6 +120,9 @@ export class WaterView {
   /** Re-derive the smoothed coarse fields from the particles (call on every sim tick). */
   absorb(s: WatershedSnapshot): void {
     const { nx, ny, w } = s, E = this.depth;
+    for (let k = 0; this.dry && k < w.length; k++) this.dry = w[k] === 0;
+    this.dry &&= s.n === 0;
+    if (this.dry) return;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       let a = 0, m = 0;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
@@ -150,8 +155,10 @@ export class WaterView {
     }
   }
 
-  /** Rebuild the surface mesh on top of the drawn terrain heights (fine grid). */
-  update(fh: Float32Array): void {
+  /** Rebuild the surface mesh on top of the drawn terrain heights (fine grid), the land's `landDraws`th drawing. */
+  update(fh: Float32Array, landDraws: number): void {
+    if (this.dry && landDraws === this.landDraws) return;
+    this.landDraws = landDraws;
     const { nx, ny } = this, FX = fine(nx), FY = fine(ny);
     upsample2(this.depth, nx, ny, this.fd, this.t1, false);
     const cf = this.cflow;

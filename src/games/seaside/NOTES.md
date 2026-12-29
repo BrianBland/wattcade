@@ -51,6 +51,8 @@
   `yield` between pieces of a few ms. A shop is freed when the rider moves on.
 - `worldView.ts`: eye / atmos / calm / roll / post (+ `shimmer` heat haze) per frame; streaming + dissolves on a wall
   clock; bar pitch from the view direction. `fishingRig.ts` shared rod; `traffic.ts`/`cars.ts`, `birds.ts`; HUD kit `pixelHud.ts` (bitmap font, pixel panels; the shop counter uses it too); `barsLight` dims the bars in dark sets; `shopView.ts` dioramas (+ seeds); `perf.ts` governor.
+- The lobby's background load draws the saved place (`simOpts.skipMenu` in `prewarm.ts`), so its world is built behind the
+  menu; a rider who picks another line there starts from nothing (`leaveMenu`). Called off, it stops at its next step (`stopLoading`).
 - Sound (#197, `docs/seaside/AUDIO.md`): pure `soundMix.ts` (beds, voices, `SoundTicker`, `musicFor`); `sound.ts`, `music.ts` play it.
 - Shaders: one per kind of voxel material (its cache key names what changes the shader's text; cube size is a uniform).
   `TerrainLOD` keeps the newest finished dissolve material of each: the last one disposed would take its shader along.

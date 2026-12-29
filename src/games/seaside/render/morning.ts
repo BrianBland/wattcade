@@ -339,7 +339,7 @@ export class MorningSet {
   }
 
   dispose(): void {
-    this.rig.dispose();
+    this.rig?.dispose(); // unset when the build never started
     disposeTree(this.mouth, this.root, ...this.carTemplates.values());
   }
 }

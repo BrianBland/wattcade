@@ -17,7 +17,7 @@ import { DynamoSound } from './dynamoSound';
 import { shimmerBands, stepBlend } from './overdrive';
 import { HitFeedback, type Callout, type HitEvent } from './hitFeedback';
 import { ALARM_EVERY_S, FALL_S, HEAD_DELAY_S, damageState, pipFlash } from './structureFx';
-import { prefetchLevel } from './levelPool';
+import { mapsAfter, prefetchLevel, prefetchSpare, type MapSpec } from './levelPool';
 import { BAKED_LEVELS, specKey } from '../sim/baked';
 import { knownLevel } from '../sim/levelCache';
 import { battlefieldKey, LevelArt } from './levelArt';
@@ -45,6 +45,8 @@ export class TdRenderer implements GameRenderer {
   private mounted = false;
   /** The next Quick Ride and Endless maps last handed to the background pool. */
   private prefetched = '';
+  /** The maps after the next ones, still to make (prefetchMaps). */
+  private ahead: MapSpec[] = [];
   private g!: CanvasRenderingContext2D;
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private W = 800; private H = 600; private dpr = 1;
@@ -197,6 +199,8 @@ export class TdRenderer implements GameRenderer {
     this.canvas?.removeEventListener('pointermove', this.onMove);
     this.canvas?.remove();
     this.worldToken++; this.world?.dispose(); this.stack?.remove();
+    // the shell can hold on to a renderer it loaded ahead for the rest of the ride: leave nothing big in it
+    this.world = undefined!; if (this.canvas) this.canvas.width = this.canvas.height = 1;
     this.hud?.root.remove();
     stopAmbient(); this.dynamo.stop();
   }
@@ -252,11 +256,12 @@ export class TdRenderer implements GameRenderer {
     g.fillStyle = 'rgba(6,8,14,0.55)'; g.fillRect(0, 0, this.canvas.width, this.canvas.height);
   }
   private prefetchMaps(s: TdSnapshot) {
-    if (s.garage?.page !== 'modes' || !s.garage.rows.some(r => r.kind === 'quick') || !s.nextMaps) return;
-    const key = s.nextMaps.map(specKey).join(',');
+    if (s.garage?.page !== 'modes' || !s.nextMaps) return;
+    const key = [s.garage.open, ...s.nextMaps.map(specKey)].join(',');
     if (key === this.prefetched) return;
     this.prefetched = key;
     for (const spec of s.nextMaps) void prefetchLevel(spec);
+    this.ahead = mapsAfter(s.nextMaps, s.garage.open);
   }
 
   private menuLevel(s: TdSnapshot): TdLevel | null {
@@ -581,6 +586,7 @@ export class TdRenderer implements GameRenderer {
     if (s.garage?.page === 'modes' && s.garage.rows.some(r => r.kind === 'quick')) {
       this.art.want((s.nextMaps ?? []).map(knownLevel).filter((l): l is TdLevel => !!l));
     } else this.art.pause();
+    if (s.garage) prefetchSpare(this.ahead); // none is begun while a level is starting or being ridden
     if (target) {
       if (this.geo.level !== target) this.setLevel(target);
       void this.ensureWorld(target);

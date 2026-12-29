@@ -11,14 +11,16 @@ interface AnalyzeOpts {
   tempoHint?: number;
   /** Rolling windows: receive compact per-beat features (the audio itself is not kept). */
   onBeatFeatures?: (b: BeatFeature[]) => void;
+  /** A long song that came in parts: its frames and length, instead of its sound. */
+  parts?: { frames: Frames; durationS: number };
 }
 
 /** Full analysis of mono PCM (any rate; ANALYSIS_SR recommended). Pure and deterministic. */
 export function analyzePcm(pcm: Float32Array, sr: number, opts: AnalyzeOpts = {}): SongAnalysis {
   const say = opts.progress ?? (() => {});
-  const durationS = pcm.length / sr;
+  const durationS = opts.parts?.durationS ?? pcm.length / sr;
   say(0, 'spectrum');
-  const f = computeFrames(pcm, sr);
+  const f = opts.parts?.frames ?? computeFrames(pcm, sr);
   say(0.55, 'rhythm');
   const env = onsetEnvelope(f);
   const bpm = opts.tempoHint ? foldTempo(estimateTempo(env, f.rate), opts.tempoHint) : estimateTempo(env, f.rate);

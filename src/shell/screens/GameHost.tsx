@@ -16,7 +16,7 @@ import { controlsSignature, needsControls, playControls } from '../game/controls
 import { PauseMenu, pauseTailStart } from './PauseMenu';
 import { GameIntro, IntroHelp } from '../game/GameIntro';
 import { endingStep, MAX_RECAP_S } from '../game/ending';
-import { adoptWarm, disposeWarm, takeWarmGame } from '../game/prewarm';
+import { adoptWarm, disposeWarm, hasPinnedCode, takeWarmGame } from '../game/prewarm';
 import { rememberInsets } from '../game/gameInsets';
 import { StillFrames } from '../game/stillFrames';
 import { activeChrome, barOptional, loadPowerBar, savePowerBar, topRightTaken } from '../hud/barPref';
@@ -24,14 +24,20 @@ import { achievementToast, toast } from '../components/Toasts';
 import { Coach, type CoachShow } from '../coach/coach';
 import { duckAmbient, play, unlockAudio } from '../../audio/sfx';
 import { keepScreenAwake } from '../wakeLock';
+import { useScreenEffect } from '../screenEffect';
 import { live, resolveLiveRun } from '../../live/client';
 import { LiveHost } from '../../live/host';
 import { LiveStore } from '../../live/store';
+import { emptyCanvases, holdPicture } from '../game/heldPicture';
 import { LiveChip, LiveVersions } from '../../live/ui';
 import type { TuneDefault } from '../../live/types';
+import { loadWhenOnline } from '../../live/client';
 
 /** Ride milestone toast every this many pedalling seconds. */
 const MILESTONE_S = 600;
+/** A live update's renderer that isn't ready after this long is given up for the built-in one, which gets all the time it needs.
+ *  Far more than any needs: Dynamo's takes half a minute on a desktop. */
+const BUILD_LIMIT_MS = 300_000;
 
 type Phase = 'intro' | 'menu' | 'play' | 'ending';
 const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
@@ -41,8 +47,10 @@ const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
  * (trainer held neutral) -> GO: resistance ramps in at once, no countdown -> play (pause menu, mid-ride toasts) ->
  * optional recap -> onQuit (the rider rides out onto the overworld, then the summary).
  */
-export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach, onTips }: {
+export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onTrainer, onSave, onControlsSeen, onCoach, onTips }: {
   game: GameModule; profile: Profile; media?: MediaRun; onQuit: () => void; onAbandon: () => void; onRestart: () => void; onSave: (d: unknown) => void;
+  /** Asked while the game may start over: if the trainer has just connected to a game on the demo bike, does so with `save` (from before this game) and says true. */
+  onTrainer?: (save: unknown) => boolean;
   /** The rider started from the full controls card: remember this signature so it isn't shown again. */
   onControlsSeen?: (signature: string) => void;
   /** The Coach showed a cue or saw it learned: persist this record under `profile.settings.coach[key]`. */
@@ -67,6 +75,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const tail = pauseTailStart(!!onTips, barOptional(game)); // Controls' focus index: Help/History/Versions return focus to their own button
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false); // loading waits for the connection
   // The overworld's last frame stays up while the game loads; the "Preparing" card only appears if loading is slow.
   const backdrop = useRef<HTMLDivElement>(null);
   const [frame] = useState(takeLobbyFrame);
@@ -92,7 +101,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const rendererRef = useRef<GameRenderer | null>(null);
   const left = useRef(false); // leaving (quit/abandon) happens once
   const leave = (fn: () => void) => { if (left.current) return; left.current = true; fn(); };
-  const cb = useRef({ onQuit, onAbandon, onCoach }); cb.current = { onQuit, onAbandon, onCoach };
+  const cb = useRef({ onQuit, onAbandon, onTrainer, onCoach }); cb.current = { onQuit, onAbandon, onTrainer, onCoach };
   const profileNow = useRef(profile); profileNow.current = profile; // the Tips setting can change mid-ride
   // The Coach (src/shell/coach): reads the sim's cues ~10 times a second during play and shows at most one
   const [coachShow, setCoachShow] = useState<CoachShow | null>(null);
@@ -136,9 +145,9 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     if (hold === 0) play(over ? 'gameOver' : 'reward');
   };
 
-  useEffect(() => {
+  useScreenEffect(() => {
     loadingRef.current = true; setLoading(true); setError('');
-    const warmJob = takeWarmGame(game.id, profile.id);
+    let warmJob = takeWarmGame(game.id, profile.id); // cleared once its game is adopted or disposed; else leaving disposes it
     let raf = 0, disposed = false, ro: ResizeObserver | null = null, renderer: GameRenderer | null = null, warmHost: HTMLElement | null = null;
     const readInsets = (): Insets => readHudInsets(mount.current, probe.current);
     const remember = (i: Insets) => { const el = mount.current; if (el) rememberInsets(game.id, el.clientWidth, el.clientHeight, hasConnectedController(), i, noBarRef.current); return i; };
@@ -160,10 +169,18 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       const m = Math.floor(pv.activeS / MILESTONE_S);
       if (m > seen.milestone) { seen.milestone = m; toast(`⏱ ${(m * MILESTONE_S) / 60} min ridden · ${Math.round(pv.kj)} kJ`); play('milestone'); }
     };
+    let letGo = () => {}; // takes away the picture held up while a live update's renderer is built
+    let building: GameRenderer | null = null; // that renderer, until it can draw
+    const stopBuilding = () => {
+      const b = building, done = warmHost?.querySelectorAll('canvas') ?? []; building = null; if (!b) return;
+      try { b.unmount(); } catch { /* best effort */ } emptyCanvases(done);
+    };
     (async () => {
       try {
         // Live updates (src/live): start from this game's pinned versions; back up the save when the logic changes
-        const liveRun = live.isEnabled() ? await resolveLiveRun(game, profile).catch(() => null) : null; // no await when off
+        // (usually resolved with the warm game already; no await when live updates are off)
+        const resolved = warmJob && hasPinnedCode(game.id, profile.id) ? (await warmJob)?.liveRun : null;
+        const liveRun = live.isEnabled() ? resolved ?? await resolveLiveRun(game, profile).catch(() => null) : null;
         if (disposed) return;
         liveRun?.notes.forEach((n) => toast(n));
         let startProfile = profile;
@@ -197,16 +214,17 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         debugActions.panic(true); // trainer neutral through the controls card and the game's menu, until GO
         const musicFx = music.current ? (fx: MusicFx) => music.current?.engine.setFx(fx) : undefined;
         let warm = warmJob ? await warmJob : null; // loaded while the rider rode to the portal
-        if (warm && renderGame !== game) { disposeWarm(warm); warm = null; } // a live-updated renderer: the warm one is the built-in
+        if (disposed) return;
+        warmJob = null;
+        if (warm && warm.from !== renderGame) { disposeWarm(warm); warm = null; } // another version's renderer: load the right one
         const mountCtx = { profile, send: (a: unknown) => session.sim.receive?.(a), insets: readInsets(), musicFx, hudControls: true };
         if (warm) {
-          if (disposed) { disposeWarm(warm); return; }
           warm.attach((a) => session.sim.receive?.(a), musicFx);
           adoptWarm(warm, mount.current!); warmHost = warm.host;
           renderer = warm.renderer; rendererRef.current = renderer;
           renderer.resize?.(mount.current!.clientWidth, mount.current!.clientHeight);
         } else {
-          renderer = await renderGame.loadRenderer(); rendererRef.current = renderer;
+          renderer = await loadWhenOnline(renderGame, () => disposed, () => setOffline(true)); rendererRef.current = renderer;
           if (disposed) { renderer.unmount(); return; }
           renderer.mount(mount.current!, mountCtx);
         }
@@ -230,20 +248,28 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
           if (dropNow) dropRenderer(); // the sim's snapshots just changed shape: stop drawing them with the old renderer
           const next = await mod.loadRenderer();
           if (disposed) { next.unmount(); return; }
-          dropRenderer();
-          warmHost?.remove(); warmHost = null;
-          next.mount(mount.current!, { ...mountCtx, insets: readInsets() });
-          next.setInsets?.(readInsets());
-          try { await next.ready?.(); } catch (e) { next.unmount(); throw e; } // its art didn't load: leave the mount clear for the built-in one
-          if (next.prepare) { try { await next.prepare(session.sim.snapshot()); } catch { /* best effort */ } }
-          if (disposed) { next.unmount(); return; }
+          const old = renderer, done = el.querySelectorAll('canvas');
+          if (old) letGo = holdPicture(el, () => old.render(session.sim.snapshot(), session.ctx.bike(), input.state()));
+          dropRenderer(); stopBuilding(); // one renderer at a time: a second one doesn't fit in memory on every iPad
+          if (old) emptyCanvases(done);
+          warmHost?.remove(); warmHost = document.createElement('div'); warmHost.style.cssText = 'position:absolute;inset:0;overflow:hidden'; el.appendChild(warmHost);
+          building = next;
+          let limit: ReturnType<typeof setTimeout> | undefined;
+          try {
+            next.mount(warmHost, { ...mountCtx, insets: readInsets() });
+            next.setInsets?.(readInsets());
+            const get = async () => { await next.ready?.(); if (next.prepare && building === next) { try { await next.prepare(session.sim.snapshot()); } catch { /* best effort */ } } };
+            await Promise.race([get(), new Promise((_, no) => { if (mod !== game) limit = setTimeout(() => no(new Error('it took too long to load')), BUILD_LIMIT_MS); })]);
+          } catch (e) { if (building !== next) return; stopBuilding(); warmHost.remove(); throw e; } finally { clearTimeout(limit); }
+          if (building !== next) return; // the rider left, or a newer change came: it is unmounted already
+          building = null;
           next.resize?.(el.clientWidth, el.clientHeight); next.setInsets?.(readInsets()); // the size may have changed while it loaded
-          renderer = next; rendererRef.current = next;
+          renderer = next; rendererRef.current = next; letGo();
         };
         // a logic change waiting for the sim's next checkpoint (GameSim.checkpoint); the loop hands over
         let queuedSim: { mod: GameModule; sha: string | null } | null = null;
         const host = live.isEnabled() ? new LiveHost(game, profile.id, liveRun?.layers ?? null, {
-          swapRenderer: (mod, dropNow) => swapRenderer(mod, dropNow).catch(async (e) => { if (!renderer && !disposed) await swapRenderer(game); throw e; }),
+          swapRenderer: (mod, dropNow) => swapRenderer(mod, dropNow).catch(async (e) => { if (!renderer && !disposed) await swapRenderer(game).catch(() => letGo()); throw e; }), // it broke: back to the built-in one
           applyTuning: (d) => { still.wake(); session.tuning?.applyDefaults(game.id, d ?? builtInTuning); },
           queueSim: (q) => { if (q && typeof session.sim.checkpoint !== 'function') return false; queuedSim = q; return true; },
         }) : null;
@@ -280,6 +306,8 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
           if (disposed) return;
           const dt = Math.min(0.25, (now - last) / 1000); last = now;
           const ph = phaseRef.current;
+          // never behind the pause menu, a panic stop or the ending
+          if (!pausedRef.current && !left.current && ph !== 'ending' && !(ph === 'play' && session.mixer?.stopped) && cb.current.onTrainer?.(startProfile.gameData[game.id])) { disposed = left.current = true; return; }
           const audioEngine = music.current?.engine;
           const waiting = ph === 'play' && !pausedRef.current && audioEngine && ['starting', 'buffering'].includes(audioEngine.getState());
           const wait = waiting ? audioEngine.lastError ? `Music is waiting · ${audioEngine.lastError}` : 'Buffering music…' : '';
@@ -328,8 +356,10 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     })();
     return () => {
       disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachStill(); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
+      void warmJob?.then((w) => { if (w) disposeWarm(w); });
       renderer?.unmount(); rendererRef.current = null; releaseWake(); setLiveHost(null);
       music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(); music.current = null; duckAmbient('music', false);
+      stopBuilding(); letGo();
     };
   }, [game]);
 
@@ -341,7 +371,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         onTransitionEnd={() => backdrop.current?.remove()} />}
       <div class="mount" ref={mount} />
       <div class="hud-probe" ref={probe} />
-      {loading && slow && !error && <div class="game-loading chrome-ui"><UiMessage title={`Preparing ${game.title}`} busy action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>Your ride starts when the scene is ready.</UiMessage></div>}
+      {loading && slow && !error && <div class="game-loading chrome-ui"><UiMessage title={`Preparing ${game.title}`} busy action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>{offline ? 'No connection. Your ride starts when it is back.' : 'Your ride starts when the scene is ready.'}</UiMessage></div>}
       {(musicWait || (profile.settings?.debugStats && media?.timings)) && <div class="game-message chrome-ui">
         {musicWait ? <UiMessage title="Preparing music" busy>
           {musicWait}<BufferProgress read={() => music.current?.engine.bufferProgress() ?? null} />

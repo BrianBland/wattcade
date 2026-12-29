@@ -23,6 +23,8 @@ export interface SongAnalysis {
   /** Coarse spectrogram for previews: `bands` mel bands per column at `hz` columns/s, bytes 0..255 (low band first), base64. */
   spec: { hz: number; bands: number; data: string };
   confidence: 'full' | 'metadata';
+  /** A long song that was decoded in parts, and they fitted together: it can be played from pieces too. */
+  cut?: true;
 }
 
 export interface SongRef {

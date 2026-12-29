@@ -2,21 +2,26 @@
 import * as THREE from 'three';
 import { VoxelGrid } from '../../voxel/grid';
 import { hash2 as rnd } from '../../voxel/noise';
-import { buildClusteredMeshes, voxelMaterial } from '../../voxel/three';
+import { clusteredMeshesWork, voxelMaterial } from '../../voxel/three';
+import { finish, type Work } from '../../../kit/sliced';
 import { LATER, L } from '../../world/laterPalette';
-import { addGrid, type Stage } from '../stage';
+import { addGridWork, type Stage } from '../stage';
 
 export { L };
 
 /** Lit voxels: greedy-merged, per-cube noise in the shader. */
-export function addLit(st: Stage, name: string, g: VoxelGrid, jitter = 0.08, shadows = { cast: true, receive: true }, parent: THREE.Object3D = st.scene) {
-  return addGrid(st, name, g, { palette: LATER.linear, greedy: true }, parent, shadows, voxelMaterial({ size: g.size, jitter, origin: g.origin }));
+export function addLit(...a: Parameters<typeof addLitWork>) { return finish(addLitWork(...a)); }
+/** `addLit` in pieces (see kit/sliced). */
+export function addLitWork(st: Stage, name: string, g: VoxelGrid, jitter = 0.08, shadows = { cast: true, receive: true }, parent: THREE.Object3D = st.scene) {
+  return addGridWork(st, name, g, { palette: LATER.linear, greedy: true }, parent, shadows, voxelMaterial({ size: g.size, jitter, origin: g.origin }));
 }
 
 /** Glowing voxels: unlit and brighter than white (the post bloom turns them into light). */
-export function addGlow(st: Stage, name: string, g: VoxelGrid, intensity = 2.2, parent: THREE.Object3D = st.scene) {
+export function addGlow(...a: Parameters<typeof addGlowWork>) { return finish(addGlowWork(...a)); }
+/** `addGlow` in pieces (see kit/sliced). */
+export function* addGlowWork(st: Stage, name: string, g: VoxelGrid, intensity = 2.2, parent: THREE.Object3D = st.scene): Work<THREE.Group> {
   const pal = LATER.linear.map((v) => v * intensity);
-  const built = buildClusteredMeshes(g, { palette: pal, greedy: true }, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  const built = yield* clusteredMeshesWork(g, { palette: pal, greedy: true }, new THREE.MeshBasicMaterial({ vertexColors: true }));
   const grp = new THREE.Group(); built.meshes.forEach((m) => grp.add(m)); parent.add(grp);
   st.stats.push(`${name}: ${built.faces.toLocaleString()} glow faces`);
   return grp;

@@ -71,17 +71,20 @@ export class Atmosphere {
     const air = mix(AIR[scene.district].mid, scene.look.fog, 0.35);
     const blobs: Array<[number, number, number]> = [];
     for (let i = 0; i < 22; i++) blobs.push([r() * W, h * (0.35 + r() * 0.5), 20 + r() * 50]);
-    // banks of mist (wrapping at the strip's ends) over a base that thickens to the floor, in two dithered bands
-    const cv = steppedCanvas(W, h, air, 0.2, 2, (x, y) => {
-      let a = y > h * 0.55 ? (0.16 * (y - h * 0.55)) / (h * 0.45) : 0;
-      for (const [bx, by, rad] of blobs) {
-        let dx = Math.abs(x - bx);
-        if (dx > W / 2) dx = W - dx;
-        const d = Math.hypot(dx, y - by) / rad;
-        if (d < 1) a += 0.16 * (1 - d);
-      }
-      return Math.min(1, a / 0.3);
-    });
+    // banks of mist (wrapping at the strip's ends) over a base that thickens to the floor, in two dithered bands;
+    // each bank only visits the pixels around it
+    const mist = new Float64Array(W * h);
+    for (let y = 0; y < h; y++) mist.fill(y > h * 0.55 ? (0.16 * (y - h * 0.55)) / (h * 0.45) : 0, y * W, (y + 1) * W);
+    for (const [bx, by, rad] of blobs)
+      for (let y = Math.max(0, Math.floor(by - rad)); y < Math.min(h, by + rad); y++)
+        for (let i = Math.floor(bx - rad); i < bx + rad; i++) {
+          const x = (i + W) % W;
+          let dx = Math.abs(x - bx);
+          if (dx > W / 2) dx = W - dx;
+          const d = Math.hypot(dx, y - by) / rad;
+          if (d < 1) mist[y * W + x] += 0.16 * (1 - d);
+        }
+    const cv = steppedCanvas(W, h, air, 0.2, 2, (x, y) => Math.min(1, mist[y * W + x] / 0.3));
     return this.misc.set(key, cv);
   }
 

@@ -44,6 +44,7 @@ export const landMacro = (X: number, Z: number) => fbm(X * 0.02, Z * 0.02, 4242,
  * Without maps (other meshes reuse it) it falls back to vertex colours and normals.
  * Per pixel on top: macro/micro mottling, rock on steep faces (strata, lichen), drifting cloud shadows, and under the
  * river (normal-map alpha = water depth) a darker wet bed with dancing caustics.
+ * Noise is the shader's main cost, so each part works out its own only where its weight is above zero.
  */
 export function terrainMaterial(maps?: { color: THREE.Texture; normal: THREE.Texture; rock: THREE.Texture }, time: { value: number } = { value: 0 }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: !maps, roughness: 0.93, metalness: 0 });
@@ -65,14 +66,16 @@ export function terrainMaterial(maps?: { color: THREE.Texture; normal: THREE.Tex
       {
         float n1 = wsFbm(vWPos.xz * 0.32);
         float n2 = wsNoise(vWPos.xz * 3.1);
-        float n3 = wsFbm(vWPos.xz * 0.05 + 3.0);
         float slope = 1.0 - clamp(tn.y, 0.0, 1.0);
         vec3 c = diffuseColor.rgb;
         float lum = dot(c, vec3(0.3, 0.55, 0.15));
         float green = clamp((c.g - max(c.r, c.b)) * 6.0, 0.0, 1.0);
         // big soft patches: warmer/drier and cooler/lusher grass, so meadows don't read as one flat green
-        c = mix(c, c * vec3(1.16, 1.04, 0.78), green * smoothstep(0.45, 0.8, n3) * 0.7);
-        c = mix(c, c * vec3(0.82, 0.95, 0.9), green * smoothstep(0.45, 0.2, n3) * 0.6);
+        if (green > 0.0) {
+          float n3 = wsFbm(vWPos.xz * 0.05 + 3.0);
+          c = mix(c, c * vec3(1.16, 1.04, 0.78), green * smoothstep(0.45, 0.8, n3) * 0.7);
+          c = mix(c, c * vec3(0.82, 0.95, 0.9), green * smoothstep(0.45, 0.2, n3) * 0.6);
+        }
         c *= 0.82 + 0.32 * n1;
         c *= 0.91 + 0.18 * n2;
         // close up (chase and landmark cams) the ground gets grain and pebbles; faded out with distance so the
@@ -94,26 +97,32 @@ export function terrainMaterial(maps?: { color: THREE.Texture; normal: THREE.Tex
         cliff = max(cliff, smoothstep(0.42, 0.5, rockM * 0.85 + (n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.18 + slope * 0.25));
         cliff *= 1.0 - smoothstep(0.0, 0.3, wdep);
         wsCliff = cliff;
-        float strata = 0.5 + 0.5 * sin(vWPos.y * 2.6 + n1 * 4.0);
-        vec3 rock = mix(vec3(0.30, 0.26, 0.22), vec3(0.47, 0.41, 0.34), strata) * (0.85 + 0.3 * n2);
-        rock = mix(rock, vec3(0.36, 0.42, 0.26), smoothstep(0.62, 0.8, n1) * 0.35);
-        // ledges: thin dark lines under each rock step, light lips on top
-        float ledge = fract(vWPos.y * 0.9 + n1 * 1.6 + wsNoise(vWPos.xz * 0.6) * 0.5);
-        rock *= 1.0 - 0.38 * smoothstep(0.82, 0.97, ledge) + 0.14 * (1.0 - smoothstep(0.0, 0.08, ledge));
         // a grassy lip where rock meets meadow
         c = mix(c, c * 0.78, smoothstep(0.38, 0.47, slope + (n1 - 0.5) * 0.38) * (1.0 - cliff) * green);
-        c = mix(c, mix(rock, c, 0.25 * smoothstep(0.85, 0.4, lum)), cliff * ${M ? '0.85' : '0.7'});
+        if (cliff > 0.0) {
+          float strata = 0.5 + 0.5 * sin(vWPos.y * 2.6 + n1 * 4.0);
+          vec3 rock = mix(vec3(0.30, 0.26, 0.22), vec3(0.47, 0.41, 0.34), strata) * (0.85 + 0.3 * n2);
+          rock = mix(rock, vec3(0.36, 0.42, 0.26), smoothstep(0.62, 0.8, n1) * 0.35);
+          // ledges: thin dark lines under each rock step, light lips on top
+          float ledge = fract(vWPos.y * 0.9 + n1 * 1.6 + wsNoise(vWPos.xz * 0.6) * 0.5);
+          rock *= 1.0 - 0.38 * smoothstep(0.82, 0.97, ledge) + 0.14 * (1.0 - smoothstep(0.0, 0.08, ledge));
+          c = mix(c, mix(rock, c, 0.25 * smoothstep(0.85, 0.4, lum)), cliff * ${M ? '0.85' : '0.7'});
+        }
         // freshly cut ground (alpha of the colour map): dark, wet, glistening earth with crumbs that trickle downhill
-        ${M ? `float crumb = wsNoise(vWPos.xz * 4.0 + vec2(0.0, uTime * 0.9)) * wsNoise(vWPos.xz * 7.3 - vec2(uTime * 0.6, 0.0));
-        c = mix(c, vec3(0.20, 0.12, 0.07) + 0.18 * vec3(crumb), fresh * 0.75);
+        ${M ? `if (fresh > 0.0) {
+          float crumb = wsNoise(vWPos.xz * 4.0 + vec2(0.0, uTime * 0.9)) * wsNoise(vWPos.xz * 7.3 - vec2(uTime * 0.6, 0.0));
+          c = mix(c, vec3(0.20, 0.12, 0.07) + 0.18 * vec3(crumb), fresh * 0.75);
+        }
         // the river bed: darker and cooler with depth, with caustics dancing in the shallows
         float under = smoothstep(0.02, 0.25, wdep);
-        c *= mix(1.0, 0.55, under * smoothstep(0.0, 2.5, wdep));
-        c = mix(c, c * vec3(0.78, 0.95, 1.0), under);
-        vec2 cp = vWPos.xz * 1.15;
-        float k1 = wsNoise(cp + vec2(uTime * 0.35, uTime * 0.22)), k2 = wsNoise(cp * 1.37 - vec2(uTime * 0.27, -uTime * 0.31));
-        float caus = pow(1.0 - abs(k1 - k2), 9.0);
-        c += vec3(0.75, 0.95, 0.9) * caus * 0.55 * under * (1.0 - smoothstep(0.6, 2.2, wdep));` : ''}
+        if (under > 0.0) {
+          c *= mix(1.0, 0.55, under * smoothstep(0.0, 2.5, wdep));
+          c = mix(c, c * vec3(0.78, 0.95, 1.0), under);
+          vec2 cp = vWPos.xz * 1.15;
+          float k1 = wsNoise(cp + vec2(uTime * 0.35, uTime * 0.22)), k2 = wsNoise(cp * 1.37 - vec2(uTime * 0.27, -uTime * 0.31));
+          float caus = pow(1.0 - abs(k1 - k2), 9.0);
+          c += vec3(0.75, 0.95, 0.9) * caus * 0.55 * under * (1.0 - smoothstep(0.6, 2.2, wdep));
+        }` : ''}
         diffuseColor.rgb = c;
         wsShade = wsCloudShadow(vWPos, uTime);
       }`)
@@ -126,9 +135,12 @@ export function terrainMaterial(maps?: { color: THREE.Texture; normal: THREE.Tex
         vec2 g = vec2(wsNoise(p + vec2(e, 0.0)) - wsNoise(p - vec2(e, 0.0)), wsNoise(p + vec2(0.0, e)) - wsNoise(p - vec2(0.0, e))) / (2.0 * e);
         vec3 dn = vec3(-g.x, 0.0, -g.y) * (0.08 + 0.3 * wsCliff);
         // rock faces: chunky facets; meadows close up: small tussock bumps
-        vec2 q = vWPos.xz * 2.4; float qe = 0.05;
-        vec2 gq = vec2(wsNoise(q + vec2(qe, 0.0)) - wsNoise(q - vec2(qe, 0.0)), wsNoise(q + vec2(0.0, qe)) - wsNoise(q - vec2(0.0, qe))) / (2.0 * qe);
-        dn += vec3(-gq.x, 0.0, -gq.y) * (0.22 * wsCliff + 0.07 * wsNear * (1.0 - wsCliff));
+        float facet = 0.22 * wsCliff + 0.07 * wsNear * (1.0 - wsCliff);
+        if (facet > 0.0) {
+          vec2 q = vWPos.xz * 2.4; float qe = 0.05;
+          vec2 gq = vec2(wsNoise(q + vec2(qe, 0.0)) - wsNoise(q - vec2(qe, 0.0)), wsNoise(q + vec2(0.0, qe)) - wsNoise(q - vec2(0.0, qe))) / (2.0 * qe);
+          dn += vec3(-gq.x, 0.0, -gq.y) * facet;
+        }
         normal = normalize(normal + (viewMatrix * vec4(dn, 0.0)).xyz);
       }`)
       // cloud shadows dim the direct sun only (the sky fill stays), so shade reads as weather, not dirt

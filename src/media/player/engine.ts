@@ -122,7 +122,8 @@ export class MixEngine {
     s.buffer = b; s.connect(this.ctx.destination); s.start();
   }
 
-  load(plan: MixPlan, ranges?: RangeSource): void { this.stop(); if (this.ranges !== ranges) this.ranges?.dispose(); this.ranges = ranges; this.plan = plan; this.state = 'idle'; }
+  /** Loading the same mix again before it plays keeps what is already downloaded (App loads it at Start, GameHost when the game is up). */
+  load(plan: MixPlan, ranges?: RangeSource): void { if (this.state === 'idle' && ranges && ranges === this.ranges && plan === this.plan) return; this.stop(); if (this.ranges !== ranges) this.ranges?.dispose(); this.ranges = ranges; this.plan = plan; this.state = 'idle'; }
   /** Decode the first song now (e.g. during a countdown) so start() is instant. */
   preload(): void { if (this.ranges) { void this.ranges.prepare(0, STREAM_RESUME_LEAD_S).catch((e) => { this.lastError = String(e.message ?? e); }); return; } const e = this.plan?.entries[0]; if (e) void this.ensureBuffer(e).catch((err) => { this.lastError = String(err?.message ?? err); }); }
   /** Real contiguous audio + analysis, relative to the start/resume threshold (not an ETA). */

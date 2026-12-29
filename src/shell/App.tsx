@@ -141,7 +141,7 @@ export function App() {
     }, 200);
     const warm = await prewarmGame(g, p, media);
     clearInterval(timer);
-    if (warm) recordLoadS(g.id, (performance.now() - t0) / 1000);
+    if (warm) recordLoadS(g.id, (performance.now() - t0 - warm.resolveMs) / 1000);
     if (!live()) return; // cancelled or moved on
     setEntryReady(true);
     if (!spawned) spawn(false);

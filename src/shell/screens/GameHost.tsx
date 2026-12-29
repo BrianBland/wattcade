@@ -24,6 +24,7 @@ import { achievementToast, toast } from '../components/Toasts';
 import { Coach, type CoachShow } from '../coach/coach';
 import { duckAmbient, play, unlockAudio } from '../../audio/sfx';
 import { keepScreenAwake } from '../wakeLock';
+import { useScreenEffect } from '../screenEffect';
 import { live, resolveLiveRun } from '../../live/client';
 import { LiveHost } from '../../live/host';
 import { LiveStore } from '../../live/store';
@@ -142,7 +143,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     if (hold === 0) play(over ? 'gameOver' : 'reward');
   };
 
-  useEffect(() => {
+  useScreenEffect(() => {
     loadingRef.current = true; setLoading(true); setError('');
     let warmJob = takeWarmGame(game.id, profile.id); // cleared once its game is adopted or disposed; else leaving disposes it
     let raf = 0, disposed = false, ro: ResizeObserver | null = null, renderer: GameRenderer | null = null, warmHost: HTMLElement | null = null;

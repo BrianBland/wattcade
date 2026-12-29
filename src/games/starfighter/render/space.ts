@@ -687,6 +687,8 @@ export function createSpace(scene: THREE.Scene) {
     auditBuildings(on:boolean){const out=audit;audit=on?[]:null;return out;},
     /** Blizzard strength 0..1: drifting snow on the ice, and the fog closes in toward a whiteout. */
     setWeather(snow:number){uniforms.uSnow.value=snow;const f=scene.fog as THREE.Fog;f.near=380-snow*220;f.far=1150-snow*480;},
+    /** The fog is still on its way to the colour of the biome under the ship. It gets a little nearer with every picture. */
+    get fogMoving(){const c=(scene.fog as THREE.Fog).color;return Math.max(Math.abs(c.r-fogTarget.r),Math.abs(c.g-fogTarget.g),Math.abs(c.b-fogTarget.b))>0.001;},
     /** Raise the whole terrain by `y` (the ship flies lower). */
     setLift(y:number){root.position.y=y;},
     dispose(){for(const pool of pools)pool.dispose();},

@@ -41,13 +41,15 @@ export class SfRenderer implements GameRenderer {
   private lastFxId = 0;
   private last?: SfSnapshot;
   private cameraBase = new THREE.Vector3(); private showPos = new THREE.Vector3();
-  private camFeel = createCameraFeel(); private lastFrameT = -1;
+  private camFeel = createCameraFeel(); private lastFrameT = -1; private lastBikeT = -1;
   private groundPool: Array<{ x: number; z: number }> = []; private groundPts: Array<{ x: number; z: number }> = [];
   private lift = 0; private fovAdd = 0; private blizzard = 0; private turnRoll = 0; private post?: SquadronPost;
   private lastScoreAt = -1; private tierSeen = 0; private tierAt = new Map<number, number>(); private liveryKey = '';
   private heavy?: THREE.Group;
   private hurtSpring = createSpring(); private lastShield = -1; private live = new Set<number>();
   private hud!: SquadronHud; private lastEvadeAt = -99; private lastPerfectAt = -1;
+  /** A paused ride stands still, but for the fog after a change of biome. The hangar turns the craft by the wall clock. */
+  get still() { return this.last?.phase === 'run' && !this.space?.fogMoving ? 'paused' as const : undefined; }
   private controls = (event: Event) => {
     const el = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
     if (el?.dataset.action === 'flank') this.send?.({ type: 'flank', direction: Number(el.dataset.direction) });
@@ -284,7 +286,7 @@ export class SfRenderer implements GameRenderer {
       this.cameraBase.z * (1 + cf.tilt * 0.35) - cf.barBobZ,
     );
     this.camera.up.set(Math.sin(this.turnRoll), Math.cos(this.turnRoll), 0); this.camera.lookAt(cf.shakeX * 0.35, cf.shakeY * 0.35, -6);
-    this.webgl.setViewport(0, 0, this.w, this.h); this.post!.grade(s.section, s.intensity, dt); this.post!.render(cf.bloomPulse, performance.now());
+    this.webgl.setViewport(0, 0, this.w, this.h); this.post!.grade(s.section, s.intensity, dt); this.post!.render(cf.bloomPulse, performance.now(), _bike.t === this.lastBikeT); this.lastBikeT = _bike.t;
     this.hud?.update(s, _bike.raw.cadence >= 5);
   }
   /** Dev only: toggles the per-frame building audit and returns the last frame's list. */

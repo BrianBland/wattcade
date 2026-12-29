@@ -1,6 +1,8 @@
 import { MAX_STREAM_DURATION_S } from '../../src/media/online/limits';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,13 +71,19 @@ const runExtractor: RunExtractor = async (args, timeout, signal) => {
 };
 
 const COMMON = ['--js-runtimes', 'node', '--no-plugin-dirs', '--ignore-config', '--no-warnings', '--no-playlist', '--socket-timeout', '20', '--retries', '1', '--no-progress'];
+/**
+ * Without this, yt-dlp fetches the covers of all ten tracks it finds on SoundCloud, one after the other. Our own folder is the only one
+ * plugins come from (COMMON turns the others off). yt-dlp refuses to start if it is missing; the search then does without.
+ */
+export const searchPlugin = (dir = fileURLToPath(new URL('./yt-dlp', import.meta.url))) => existsSync(dir) ? ['--plugin-dirs', dir] : [];
 export async function search(provider: Provider, query: string, run = runExtractor): Promise<OnlineTrack[]> {
   if (!['youtube', 'soundcloud'].includes(provider)) throw new Error('Unknown music source.');
   if (!query.trim() || query.length > 300) throw new Error('Enter a search or track URL (up to 300 characters).');
   const direct = /^https?:\/\//i.test(query.trim()) ? trackUrl(query.trim()) : null;
   if (direct && direct.provider !== provider) throw new Error('Select the source matching that track link.');
   const target = direct?.url ?? `${provider === 'youtube' ? 'ytsearch' : 'scsearch'}10:${query.trim()}`;
-  const json = await run([...COMMON, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000);
+  const plugin = provider === 'soundcloud' && !direct ? searchPlugin() : [];
+  const json = await run([...COMMON, ...plugin, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000);
   const result = JSON.parse(json);
   const tracks: unknown[] = direct ? [result] : result?.entries ?? [];
   if (!Array.isArray(tracks)) throw new Error('The source returned an invalid search response.');

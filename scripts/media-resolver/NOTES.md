@@ -4,6 +4,8 @@
   external executables because extraction/transcoding cannot run in the static site.
 - Only individual HTTPS YouTube/SoundCloud track pages; no arbitrary URL proxy, cookies,
   credentials or DRM support. No playlists. Public search uses ytsearch/scsearch.
+- SoundCloud text searches load our own yt-dlp plugin (`yt-dlp/`, no other plugin folder is read): it skips the cover lookups, 10 of a search's 11 requests.
+  Song lookups and pieces run without it. A missing folder or a plugin that fails only makes the search slow again.
 - API v2 health/search/chunk; WAV windows ≤40 s (90 s timeout).
 - Temporary-file cleanup, 64 MB output limit, 12-hour streamed tracks; exact section cuts via ffmpeg.
 - Node JS runtime enabled for yt-dlp-ejs; install yt-dlp[default].

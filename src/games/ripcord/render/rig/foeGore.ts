@@ -640,7 +640,7 @@ export class Gore {
     this.decals.push({ solid, x, y, w: big ? 3 : 1 + Math.floor(rnd() * 2), c, drip: big && rnd() < 0.3 ? 1 : 0, ...(vert ? { vert: true } : {}) });
   }
 
-  /** Step the world to `frame.t` (frozen during hitstop). Call once per frame. */
+  /** Step the world to `frame.t`. Call once per frame. */
   advance(frame: RunFrame) {
     if (!(frame.t >= this.lastT) || frame.t - this.lastT > 2) {
       this.lastT = frame.t;
@@ -648,7 +648,6 @@ export class Gore {
     }
     let dt = Math.min(0.05, frame.t - this.lastT);
     this.lastT = frame.t;
-    if (frame.freeze > 0) dt = 0;
     const room = this.room;
     const level = room ? withDoors(frame.level, room) : frame.level;
     // bodies that finished flashing and recoiling come apart (frame time: the flash is the victim's own hold)

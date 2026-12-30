@@ -204,15 +204,14 @@ export class Litter {
     return e ? e.w / e.ref : 0.5;
   }
 
-  /** Step to the frame (wisps and rays freeze in hitstop; deaths resolve on frame time, like the gore world). */
+  /** Step to the frame (deaths resolve on frame time, like the gore world). */
   advance(frame: RunFrame) {
     if (!(frame.t >= this.lastT) || frame.t - this.lastT > 2) {
       this.lastT = frame.t;
       this.dying = this.dying.filter((d) => d.start <= frame.t + 0.05 && frame.t - d.start < 2);
     }
-    let dt = Math.min(0.05, frame.t - this.lastT);
+    const dt = Math.min(0.05, frame.t - this.lastT);
     this.lastT = frame.t;
-    if (frame.freeze > 0) dt = 0;
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const d = this.dying[i];
       if (frame.t >= d.breakAt) {

@@ -92,7 +92,7 @@ describe('RIPCORD rite: the kill chain', () => {
     const chain = new KillChain();
     // one long flat floor at y = 0
     const level = { span: () => [{ solids: [{ id: 1, x0: -100, x1: 1000, top: 0 }] }] };
-    const frame = { t: 0, freeze: 0, level, hero: { x: 0, y: 0, vx: 8 } } as unknown as RiteFrame;
+    const frame = { t: 0, level, hero: { x: 0, y: 0, vx: 8 } } as unknown as RiteFrame;
     const L = chainLength(12);
     for (let i = 0; i < 240; i++) {
       const t = i / 60;
@@ -124,7 +124,7 @@ describe('RIPCORD rite: the Afterimage flash-step', () => {
   const hero = { x: 0, y: 0, vx: 8, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 };
   const foe = (id: number, kind: string, x: number) => ({ id, kind, x, y: 0, solidId: 1, facing: -1, reaction: 'advance', reactionS: 0 });
   const foes = [foe(1, 'monk', 3), foe(2, 'brute', 6.5), foe(4, 'hound', -4), foe(3, 'monk', 40)];
-  const frame = { t: 10, hero, level, strikes: [], freeze: 0, foes, camera: { x: 2, y: 1, zoom: 90, shakeX: 0, shakeY: 0 } } as unknown as RiteFrame;
+  const frame = { t: 10, hero, level, strikes: [], foes, camera: { x: 2, y: 1, zoom: 90, shakeX: 0, shakeY: 0 } } as unknown as RiteFrame;
   const a = new Afterimage();
   const cuts = new Map<number, string>();
   a.start(10, 'Blood', 4, [1, 2, 3, 4].map((id, r) => ({ id, at: cutDeath(10, r) })), (id, kind) => cuts.set(id, kind));
@@ -275,34 +275,6 @@ describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {
   });
   it('stays well inside the frame budget (JS cost on a recording context)', () => {
     expect(stats.ms).toBeLessThan(2); // median frame
-  });
-});
-
-describe('RIPCORD rite: hitstop', () => {
-  it('holds every layer on its frame while the world is frozen on a contact', () => {
-    // consecutive render frames frozen on the same contact (same camera) draw exactly the same calls
-    let prev: { sig: string; cam: string; fx: number } | null = null;
-    let pairs = 0,
-      moved = 0,
-      live = 0;
-    ride(30, 60, 1, (rite, f, st, calls, t) => {
-      const sig = JSON.stringify(calls.map((c) => [c.fn, c.args.filter((x) => typeof x !== 'object'), c.style, c.op]));
-      const cam = JSON.stringify(f.camera);
-      const fx = st.fx.length ? st.fx[st.fx.length - 1].id : -1;
-      if (f.freeze > 0 && !rite.holding(t)) {
-        if (prev && prev.cam === cam && prev.fx === fx) {
-          pairs++;
-          if (prev.sig !== sig) moved++;
-        }
-        prev = { sig, cam, fx };
-      } else {
-        if (prev && prev.sig !== sig) live++;
-        prev = null;
-      }
-    });
-    expect(pairs).toBeGreaterThan(10);
-    expect(moved).toBe(0);
-    expect(live).toBeGreaterThan(0); // (and it does move when not frozen)
   });
 });
 

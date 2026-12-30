@@ -30,8 +30,7 @@ export type CrashView = {
   dress?: GateDress;
 };
 
-/** World hold (s) and camera kick (CSS px) at the smash, at full motion. */
-const CRASH_HOLD = 0.09;
+/** Camera kick (CSS px) at the smash, at full motion. */
 const CRASH_KICK = 7;
 /** Seconds the debris flies. */
 const CRASH_S = 1.3;
@@ -84,7 +83,7 @@ export function gateAt(level: RunLevel, x: number, toll: number, on?: number): C
   return { kind: 'gate', x, y0: base - 0.4, y1: on !== undefined ? base + 2.7 : Math.max(base + 2.7, high + 2.2), at: -1, hitY: base + 0.6, seed: Math.floor(x), blind: 'open', toll };
 }
 
-/** Tracks the armed barrier; `step` breaks it when the hero reaches it and returns the hold to add (s). */
+/** Tracks the armed barrier; `step` breaks it when the hero reaches it. */
 export function createCrash() {
   let view: CrashView | null = null;
   return {
@@ -105,16 +104,15 @@ export function createCrash() {
     clear() {
       view = null;
     },
-    step(hero: { x: number; y: number }, show: number, motion: number): number {
-      if (!view) return 0;
+    step(hero: { x: number; y: number }, show: number) {
+      if (!view) return;
       if (view.at < 0 && view.blind !== 'failed' && view.blind !== 'open' && hero.x + 0.35 >= view.x - (view.kind === 'gate' ? 0.75 : 0)) {
         const y1 = Math.max(view.y1, hero.y + 1.7);
         view = { ...view, y1, at: show, hitY: Math.max(view.y0 + 0.4, Math.min(y1 - 0.4, hero.y + 0.55)) };
-        return CRASH_HOLD * Math.max(0, Math.min(1, motion));
+        return;
       }
       // Gone once it is well behind the hero.
       if ((view.at >= 0 || view.blind === 'failed') && hero.x - view.x > 14) view = null;
-      return 0;
     },
   };
 }

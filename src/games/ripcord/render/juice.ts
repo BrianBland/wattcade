@@ -26,7 +26,7 @@ export const HOLD = [0, 1 / 60, 0.045, 0.09] as const;
 /** Trauma added per weight (shake is trauma², so small hits stay subtle). */
 const TRAUMA = [0, 0, 0.25, 0.6] as const;
 /** Peak shake in design units at trauma 1. */
-const SHAKE = 24;
+const SHAKE = 14;
 const DECAY = 1.8;
 const WINDOW = 2.6;
 const NONE: Juice = { dx: 0, dy: 0, hold: 0 };

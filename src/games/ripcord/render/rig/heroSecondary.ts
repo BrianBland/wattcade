@@ -79,7 +79,7 @@ export class HeroSecondary {
   hoodV = 0;
   sword = 0;
   swordV = 0;
-  /** Shown time: advances with the frame clock except in hitstop, so the blade's glow and FX stand still in a freeze. */
+  /** Shown time: the frame clock without its jumps. */
   shown = 0;
   sparks: Spark[] = [];
   private acc = 0;
@@ -123,9 +123,9 @@ export class HeroSecondary {
 
   /**
    * Advance to time `t`. `sk` is this frame's skeleton (rig space), `face` +1/-1, `billow` 0..1 lifts the cape,
-   * `frozen` holds everything (hitstop). `strikeW` 0..1 hands the sword from inertia to the authored swing.
+   * `strikeW` 0..1 hands the sword from inertia to the authored swing.
    */
-  step(t: number, hero: HeroPose, sk: Skeleton, face: number, frozen: boolean, strikeW: number) {
+  step(t: number, hero: HeroPose, sk: Skeleton, face: number, strikeW: number) {
     const capeA = HeroSecondary.world(hero, face, sk.capeRoot);
     const chainA = HeroSecondary.world(hero, face, sk.chainRoot);
     // Re-hang everything on a fresh start, a clock jump, or a teleport (respawn, a new room: the anchor jumps).
@@ -146,7 +146,7 @@ export class HeroSecondary {
     }
     const dt = Math.min(0.1, t - this.last);
     this.last = t;
-    if (frozen || dt <= 0) return;
+    if (dt <= 0) return;
     this.shown += dt;
     // Accelerations that drive the springs (finite differences at frame rate).
     const hipY = -hero.y + sk.hip[1];

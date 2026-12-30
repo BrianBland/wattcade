@@ -5,7 +5,7 @@ import { fodderArt, isFodder, Litter, type FodderBody } from './foeFodder';
 
 const solids: Solid[] = [{ id: 1, kind: 'floor', x0: -5, x1: 5, top: 0, bottom: -2, variant: 0 }];
 const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }] };
-const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
+const frame = (t: number, strikes: Strike[] = []): RunFrame => ({
   t,
   level,
   hero: { x: -1, y: 0, vx: 6, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 },
@@ -13,7 +13,6 @@ const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
   foes: [],
   camera: { x: 0, y: 1, zoom: 100, shakeX: 0, shakeY: 0 },
   speed: 0,
-  freeze,
 });
 const body = (id: number, extra: Partial<FodderBody>, reaction: FoePlace['reaction'] = 'dead', reactionS = 0): FodderBody =>
   ({ id, kind: 'monk', x: 0.5, y: 0, solidId: 1, facing: -1, reaction, reactionS, vx: 6, vy: 3, ...extra }) as FodderBody;
@@ -92,16 +91,4 @@ describe('fodder and breakables', () => {
     run(gore, litter, 0.05 + 1 / 60, 4);
     for (const p of gore.pieces) expect(p.y).toBeGreaterThanOrEqual(-1e-6);
   });
-
-  it('freezes smoke and the relic rays in hitstop', () => {
-    const gore = new Gore();
-    const litter = new Litter(gore);
-    litter.kill(body(-3, { prop: 'reliquary' }), frame(0));
-    run(gore, litter, 0, 0.1);
-    const age = litter.rays[0].age;
-    expect(age).toBeGreaterThan(0);
-    for (let t = 0.1 + 1 / 60; t < 0.2; t += 1 / 60) litter.advance(frame(t, [], 0.1));
-    expect(litter.rays[0].age).toBe(age);
-  });
-
 });

@@ -17,20 +17,12 @@ export const nominalX = (travel: number) => worldX(travel, HERO_Q);
 /** Vertical scale of every arc (v5b): gravity and the take-off impulses both × LIFT, so each leap rises LIFT× higher
  *  in the same air time (the wider camera has the room; no more float). */
 export const LIFT = 1.3;
-/** Gravity (u/s²). Every air move uses it; dives and double jumps are impulses, never a second gravity. Heavy, so
- *  arcs rise fast and drop fast (34 read as drifting); the impulses keep the same apex heights. */
+/** Gravity (u/s²) in a boss's room and for what is thrown about. */
 export const GRAV = 46 * LIFT;
-/** Strongest single jump take-off (u/s): apex ≈ 2.1 × LIFT u in 0.3 s. */
-export const JUMP_V = 13.9 * LIFT;
-/** Double-jump impulse (u/s): ≈ +1.6 × LIFT u. */
-export const DOUBLE_V = 12.2 * LIFT;
-/** Running take-off speed range (u/s) the planner may use for a jump. */
-export const JUMP_VX_MIN = 5;
-export const JUMP_VX_MAX = 13.5;
-/** Wall-run: initial climb speed and the wall's own deceleration. */
-export const WALL_V = 10.5 * LIFT;
-export const WALL_G = 17 * LIFT;
-
+/** His leaps on the road: he rises on the lighter one and falls on the heavier (u/s²), so a leap hangs for a moment at
+ *  its top and lands hard. */
+export const GRAV_UP = 38,
+  GRAV_DOWN = 60;
 /** The drawn hero is this many world units tall, so he reads at 2–3 m. Foes, props and the level keep their
  *  sizes: he out-scales the rank and file. The blade's reach (`bladeReach`) and every rig coordinate scale with it. */
 export const HERO_DRAW = 1.25;
@@ -61,12 +53,6 @@ export const BODY = 0.88;
 /** Height under a beam a slide fits through. */
 export const SLIDE_H = 0.5;
 
-/** Seconds of planned motion kept ahead of the clock. */
-export const HORIZON = 1.4;
-/** Longest flat run (s) the planner allows before a flourish, by intensity: easy → work. */
-export const MAX_RUN_EASY = 3.2;
-export const MAX_RUN_WORK = 0.85;
-
 /** Camera (v5b, zoomed out): world units of play-area height at rest, at least VIEW_W units of width (portrait).
  *  VIEW_H 7.5 puts the 1.25 u hero at 1/6 of the band and shows ~14 u across a 1180×820 landscape (v4: 4.5 → 8.4 u,
  *  the hero a third of the screen, mostly sky and haze). At px 2 that is u ≈ 41 art px per unit, the hero ≈ 52. It never
@@ -80,11 +66,6 @@ export const LEAN = { viewH: 8, viewW: 10.8, focus: 0.7 } as const;
 /** Camera ↔ Paint seam (v5b): the far city's horizon sits this many units above a grounded hero's feet at rest, so the
  *  city band shows above the level's dark strip (the play band core is 2.1 u over platform tops). See `framingOf`. */
 export const HORIZON_RISE = 2.4;
-/** Seconds ahead the camera frames the hero's plan. */
-export const LOOK_S = 0.5;
-/** A boss stands this far (u) past the hero's sim position, beyond its half width: close enough that the hero
- *  fights at its feet and both fit the frame (the sim's 0.81 screen fraction would be 12 u off, past the edge). */
-export const BOSS_GAP = 2.4;
 /** Screen pixels per art pixel of the low-resolution pixel stage. Fine pixels, close to the painted plates'
  *  1–2 px look. */
 export const PX = 2;

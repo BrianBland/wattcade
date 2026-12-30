@@ -1,6 +1,6 @@
 // The run director (owner: Run): turns one sim snapshot + a render time into a RunFrame. It owns the level, the
-// choreographer, foe placement and the camera, asks Blade's planner for the swings (strikes.ts), bends the hero's
-// plan to meet victims on other tiers, and freezes the hero's clock on hitstop. Pure (no DOM): the renderer passes
+// runner, foe placement and the camera, and asks Blade's planner for the swings (strikes.ts). A blow holds the two
+// bodies in it (their poses, strikes.ts and foeGore.ts); the world never stops for one. Pure (no DOM): the renderer passes
 // the clock, the motion scale and the play band. A jump in the clock (cold start, seek, resume) starts over.
 import type { GateWard } from '../paint/gate';
 import type { Kind, Pace, SetPieceId } from '../../sim/types';
@@ -10,16 +10,16 @@ import { barrierFor, crashKick, createCrash, gateAt, gateShut, type CrashView } 
 import { createFodder, FODDER_HORIZON, type Fodder, type PathPt } from './fodder';
 import { createLevel, type LevelStage, type RunLevel } from './level';
 import { createPlacer, SOUL_REACH, standable, type Placed, type SimFoe } from './place';
-import { freezeAt, planStrikes, deathAt, strikeOf, type Hew, type PlannedStrike, type StrikeFx } from './strikes';
+import { planStrikes, deathAt, strikeOf, type Hew, type PlannedStrike, type StrikeFx } from './strikes';
 import type { Level, RunFrame, Strike } from './types';
-import { bladeReach, BOSS_GAP, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
+import { bladeReach, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
 import { topAt } from './physics';
 import { DEATH, deathView, type DeathView, type Dying } from './death';
 import { DODGE, DODGE_LEAD, slamKick, slamView, type Attack, type SlamView } from './slam';
 import type { HeroPose } from './types';
 import { finaleDrift, finaleHolds, finaleOf, type Ending } from './finale';
 import { createStand, type StandSim, type StandView } from './stand';
-import { bigBox, createArenaStage, roadBox, roomView, type ArenaBoss, type ArenaStage } from './arena';
+import { bigBox, createArenaStage, roomView, type ArenaBoss, type ArenaStage } from './arena';
 import type { ArenaView } from '../../sim/arena';
 import { DOOR_S, doorOpen, FLOOR_W, hallAt, localLevel, localOf, offTurn, seat, sectionAt, stageLevel, storeyAt, viewX, type Door, type Section } from './tower';
 
@@ -73,7 +73,7 @@ export type DirFrame = RunFrame & {
   /** A boss room's change of zoom, easing out through the final blit (1 = none). */
   pull: number;
   /** Where the boss stands (boss stages), and `hit`: show-clock seconds since its last presented blow (-1 = none
-   *  within 0.8 s). Its rig's shake, kneel and chips age on it, so a hitstop holds them with the rest of the stage. */
+   *  within 0.8 s). Its rig's shake, kneel and chips age on it. */
   boss?: { x: number; y: number; hit: number } & Partial<ArenaBoss>;
   /** The boss room. Hero, foes, boss and camera are in its local space; `room.flip` mirrors them on screen. */
   room?: ArenaStage & { shield: StandView | null };
@@ -95,8 +95,7 @@ export type DirFrame = RunFrame & {
   slam?: SlamView;
   /** The heavy standing in the road, for its shield (`run/standDraw.ts`); its body is in `foes`. */
   stand?: StandView & { turned?: boolean };
-  /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
-   *  the whole world holds on a heavy contact). */
+  /** The show clock: render time with the Afterimage's hold taken out and the reel tease's slow in it. */
   show: number;
   /** The strikes the hero actually performs: each has a body at the blade when it connects (a sim victim delivered
    *  to the blade, the boss, fodder or a breakable). `strikes` keeps the full plan (soul casts with nobody in reach,
@@ -129,12 +128,6 @@ export function juiceBeats<
   return out;
 }
 
-/** The boss's sim view to draw: the sim runs on through a hitstop (its heart, armour and slump change), so a frozen
- *  frame keeps the view from the last moving frame (the same boss only). */
-export function heldBoss<B extends { id: string }>(held: B | undefined, cur: B | null | undefined, frozen: boolean): B | undefined {
-  return frozen && cur && held?.id === cur.id ? held : (cur ?? undefined);
-}
-
 /** How wild the traversal gets for each pace: recovery flows, work blocks fly. */
 export const INTENSITY: Record<Pace, number> = {
   easy: 0.15,
@@ -152,15 +145,14 @@ export const INTENSITY: Record<Pace, number> = {
   vo2on: 1,
   sprint: 1,
 };
-/** It shuffles to keep that gap at most this fast (u/s) beyond the run's own speed: a giant does not glide. */
-const BOSS_V = 2.2;
-/** What the camera keeps of a boss: its body plus what it swings out (the Archbishop's bell trails ~1 u on its right
- *  through a rear and rings on the toll: the telegraph has to be on screen). */
-const bossFrame = (b: { x: number; y: number }, id: string) => {
-  const box = roadBox(id),
-    out = id === 'archbishop' ? 1 : 0;
-  return { x: b.x + out / 2, y: b.y, w: box.w + out, h: box.h };
-};
+/** The shot follows the rider's place on the road, and lets him stray this far from it (u). */
+const STRAY = 3.6;
+/** The shot turns to a heavy once he is this close to it (u). */
+const FIGHT_AT = 4.5;
+/** How far a blow of weight 2 throws the shot (CSS px; weight 3 twice that). */
+const KICK_PX = 7;
+/** The road eases to a stop in front of what holds him (u/s²). */
+const HALT_G = 22;
 /** Option C: off the cue (moving, not settling) the speedrun degrades. Slop starts after `SLOP_DELAY` s off and is full
  *  `SLOP_RAMP` s later (inside a second); back on the cue it drains at `SLOP_DRAIN` per second. */
 export const SLOP_DELAY = 0.2,
@@ -198,10 +190,6 @@ const UNSEEN = 0.8;
  *  them lands heavy (it staggers). */
 const BOSS_ID = 2_000_000,
   HEAVY_EVERY = 5;
-/** Heavy contacts plant the hero: his run slows to this share of its speed around the contact. */
-const PLANT = 0.3;
-const PLANT_IN = 0.07,
-  PLANT_OUT = 0.2;
 /** A strike is judged (swing or not) this long before its wind-up shows; a dropped one may still be taken up while
  *  this much of its wind-up is left (a kill joined it). */
 const JUDGE_LEAD = 0.02,
@@ -235,6 +223,8 @@ export function createDirector(seed = SEED): Director {
   let heroRate = 1;
   let pt = 0;
   let drift = 0;
+  /** The ground the shot last held. */
+  let camGround = 0;
   let stageIndex = -1;
   let lastFx = -1;
   let foes: Placed[] = [];
@@ -243,14 +233,10 @@ export function createDirector(seed = SEED): Director {
   const verdicts = new Map<number, Verdict>();
   /** Render time of the cold start: hits from before it have no bodies on stage to present. */
   let startT = 0;
-  let bossY = NaN,
-    bossX = NaN;
   let cold = true;
   let show = 0;
   /** Show-clock time each heavy swing landed (the zoom punch ages on the show clock, so a freeze holds it). */
   const punchAt = new Map<number, number>();
-  /** Show-clock time of each blow the boss took, keyed by sim fx id, presented when its swing connects. */
-  const bossHits = new Map<number, number>();
   const crash = createCrash();
   /** The heavy in the road, and the ground (u) the run did not cover while it was held: the sim's travel scrolls
    *  on, the stage stands still, and the mob closes on him at the speed the ground would have. */
@@ -275,8 +261,7 @@ export function createDirector(seed = SEED): Director {
   /** v6: each foe's coming blow (sim hit time), and foes whose blow landed on him (id → until): never cut after it. */
   const atkHit = new Map<number, number>();
   const landed = new Map<number, number>();
-  let crashHold = 0,
-    armFor: LevelStage | null = null;
+  let armFor: LevelStage | null = null;
   /** The district whose blind gate was armed (one gate per blind). */
   let gateFor = -1;
   let gateBounce = -Infinity;
@@ -311,13 +296,9 @@ export function createDirector(seed = SEED): Director {
     lastSwings = [];
     verdicts.clear();
     startT = t;
-    bossY = NaN;
-    bossX = NaN;
     show = t;
     punchAt.clear();
-    bossHits.clear();
     crash.clear();
-    crashHold = 0;
     armFor = null;
     slopS = { off: 0, slop: 0 };
     dying = null;
@@ -338,6 +319,7 @@ export function createDirector(seed = SEED): Director {
     back = 0;
     sec = ROAD;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
+    camGround = choreo.pose().y;
     cold = false;
   }
 
@@ -378,15 +360,11 @@ export function createDirector(seed = SEED): Director {
       slopS = slopStep(slopS, s.cue, dt);
       const slop = slopS.slop;
       surgeS = s.cue.push && s.cue.on && s.cue.moving ? surgeS + dt : 0;
-      // Hitstop: on a contact the whole presentation holds for the attacker's hold (camera, parallax, hero, foes, the
-      // painter's clock, the gore world: frame.freeze); the victim's own flash holds longer. The sim never pauses;
-      // the choreographer's clock just runs behind it by the holds so far.
-      crashHold = Math.max(0, crashHold - dt);
-      const frozen = freezeAt(lastSwings, t, o.motion).world > 0 || crashHold > 0 || !!o.hold;
+      // (only the Afterimage stops the world: camera, parallax, foes and hero hold until its cut)
+      const frozen = !!o.hold;
       // The reel tease: while the deciding reel crawls the world runs at TEASE_SLOW (the hero, the foes, the fodder,
-      // the painter's clock), a partial hold the speed spring makes up afterwards, like any hitstop.
+      // the painter's clock); his run makes it up afterwards.
       const want = Math.max(0, Math.min(1, o.tease ?? 0)) * Math.max(0, Math.min(1, o.motion));
-      // (held through a hitstop freeze: the push must not creep on a frozen frame)
       if (!frozen) tease += (want - tease) * (1 - Math.exp(-14 * dt));
       if (tease < 1e-3 && want === 0) tease = 0;
       const slow = 1 - (1 - TEASE_SLOW) * tease;
@@ -449,8 +427,7 @@ export function createDirector(seed = SEED): Director {
           boss: s.v8?.arena ? s.stage.boss || null : bossOn,
           slain: (s.boss as { phase?: string } | null | undefined)?.phase === 'slain',
           fate: holds && fin && !s.v8?.arena ? { gone: finaleDrift(fin.ending, fin.e), falls: fin.ending === 'fallen' } : null,
-          // (a cold start has no pose yet: he stands where the run put him)
-          hero: fresh ? { ...choreo.pose(), ...choreo.footing(Infinity) } : body().pose(),
+          hero: body().pose(),
           view: o.view,
           seat: cut,
           cold: fresh,
@@ -493,35 +470,26 @@ export function createDirector(seed = SEED): Director {
         speed = 0;
       }
       const halt = stand.halt ?? arena.halt;
-      if (halt && nominal > halt.x) {
-        back += nominal - halt.x;
-        nominal = halt.x;
-        // (still on his way to it he keeps his pace)
-        const h = choreo.pose();
-        if (h.x > halt.x - 0.6 && Math.abs(h.y - halt.y) < 0.3) speed = 0;
-      }
-      // Heavy contacts plant the stance: the run slows into the blow and picks up after it.
-      let plant = 1;
-      for (const st of lastSwings) {
-        if (st.weight < 2) continue;
-        const since = t - st.contactAt;
-        if (since < -PLANT_IN || since > PLANT_OUT) continue;
-        const k = since < 0 ? 1 + since / PLANT_IN : 1 - since / PLANT_OUT;
-        plant = Math.min(plant, 1 - (1 - PLANT) * Math.max(0, Math.min(1, k)));
-      }
-      // A clang checks the run: the blade bounced and his arms took it.
-      if (t - clangAt < CLANG_S) plant = Math.min(plant, 0.35 + 0.65 * ((t - clangAt) / CLANG_S));
-      // A breakable stands still: he checks his run short of one about to take the blade (sim foes and scurrying or
-      // swooping fodder come to the blade on their own).
-      let cap = Infinity;
-      const hp = body().pose();
-      for (const st of lastSwings) {
-        if (st.contactAt < t || st.contactAt > t + 0.6) continue;
-        for (const id of st.victims) {
-          const b = id < 0 ? fodder.body(id) : undefined;
-          if (b?.prop && b.reaction !== 'dead' && Math.abs(b.y - hp.y) < 1 && b.x > hp.x - 0.2) cap = Math.min(cap, b.x - 0.45);
+      if (halt) {
+        // The road slows to a stop in front of it (he may still be on his way there: he keeps his own pace).
+        const v = Math.sqrt(2 * HALT_G * Math.max(0, halt.x - nominal));
+        if (v < speed) {
+          const lost = Math.min((speed - v) * dt, Math.max(0, nominal - (halt.x - (speed * speed) / (2 * HALT_G))));
+          back += lost;
+          nominal -= lost;
+          speed = v;
+        }
+        if (nominal > halt.x) {
+          back += nominal - halt.x;
+          nominal = halt.x;
+          speed = 0;
         }
       }
+      // A clang checks the run: the blade bounced and his arms took it.
+      let plant = 1;
+      if (t - clangAt < CLANG_S) plant = Math.min(plant, 0.35 + 0.65 * ((t - clangAt) / CLANG_S));
+      let cap = Infinity;
+      const hp = body().pose();
       const gc = duel ? null : crash.view;
       if (gateShut(gc, show) && gc!.x > hp.x - 0.4) cap = Math.min(cap, gc!.x - GATE_W_HALF - 0.35);
       // A blind gate still shut when he reaches it stops him at its face (he hacks at it) until the toll resolves (a
@@ -551,7 +519,6 @@ export function createDirector(seed = SEED): Director {
         nominal,
         speed: atGate ? 0 : speed,
         intensity,
-        foes: live.map((f) => ({ x: f.x, y: f.y })),
         plant: atGate ? 0 : plant,
         cap: cap < Infinity ? cap : undefined,
         slop,
@@ -640,10 +607,11 @@ export function createDirector(seed = SEED): Director {
           armFor = null;
         }
       }
-      if (!duel) crashHold = Math.max(crashHold, crash.step(death ? death.hero : hero, show, o.motion));
+      if (!duel) crash.step(death ? death.hero : hero, show);
       // Clipped by a foe that got through (Stakes' `hurt`), or the blade turned on armour (`clang`).
       // (in a boss room every cut the sim makes at nobody else is one on the boss; the blow that breaks a plate is huge)
       const cutsNow: Hew[] = [];
+      const hurt = s.fx.some((f) => f.id > lastFx && f.kind === 'hurt'); // (one blow, one reaction)
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
         if (duel && big && ((f.kind === 'slash' && f.power < 2) || (f.kind === 'break' && f.power >= 3 && !f.foe)))
@@ -653,7 +621,7 @@ export function createDirector(seed = SEED): Director {
           let by: Placed | undefined;
           for (const q of foes) if (q.id > 0 && q.reaction === 'attack' && (!by || Math.abs(q.x - hero.x) < Math.abs(by.x - hero.x))) by = q;
           body().knock('hurt', by && by.x < hero.x ? 1 : -1);
-        } else if (f.kind === 'knock' && !dying) body().knock();
+        } else if (f.kind === 'knock' && !dying && !hurt) body().knock();
         else if (f.kind === 'clang' || f.kind === 'block') clangAt = t; // (a parried blow jars him like a clang)
       }
       if (s.fx.length) lastFx = Math.max(lastFx, s.fx[s.fx.length - 1].id);
@@ -839,86 +807,31 @@ export function createDirector(seed = SEED): Director {
       const standing = stand.view(t, show);
       let boss: DirFrame['boss'];
       if (arena.active) {
-        bossY = bossX = NaN;
         if (big) boss = { ...big, hit: show - bossCut < 0.8 ? show - bossCut : -1 };
-      } else if (bossOn) {
-        // The boss is a giant a few strides ahead of the hero, never on top of him; it stands on the lowest ground
-        // near its x that is not far below the hero's tier.
-        const half = roadBox(bossOn).w / 2;
-        const leave = fin && bossOn === 'archbishop' ? finaleDrift(fin.ending, fin.e) : 0;
-        const want = Math.max(nominal + drift + half + BOSS_GAP, hero.x + half + 1.1) + leave;
-        // It strides along with the run (the sim keeps it level with the rider) and shuffles to hold the gap, on the
-        // world's clock: it holds through a hitstop and slows with the reel tease like everything else on stage.
-        const wdt = frozen ? 0 : dt * slow;
-        if (Number.isFinite(bossX)) {
-          bossX += speed * wdt;
-          // (walking off it moves at its own pace: the shuffle's clamp would hold it back)
-          if (leave) bossX = Math.max(bossX, want - BOSS_GAP * 0.5);
-          bossX += Math.max(-BOSS_V * wdt, Math.min(BOSS_V * wdt, want - bossX));
-        } else bossX = fin ? want : Math.max(want, camX + viewW / 2 + half); // it walks on from the right
-        const bx = bossX;
-        let ty = -Infinity;
-        for (const dx of [-3, -1.5, 0, 1.5, 3])
-          for (const q of standable(level, bx + dx)) {
-            const y = topAt(q, bx + dx);
-            if (y >= hero.y - 3.6 && (ty === -Infinity || y < ty)) ty = y;
-          }
-        if (ty === -Infinity) ty = hero.y;
-        bossY = Number.isFinite(bossY) ? bossY + (ty - bossY) * (1 - Math.exp(-3 * wdt)) : ty;
-        // Its blows (the sim's hits on it, spells reaching it at the far side): presented when the swing that carries
-        // them connects (not at the sim's time, up to 0.35 s earlier), and aged on the show clock.
-        let lastHit = -Infinity;
-        // The newest 8 blow-like fx (boss blows, kills and spells): other fx (the reels' burns and fusions, heals)
-        // must not push a blow out of the window.
-        for (let i = s.fx.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
-          const f = s.fx[i];
-          if (!(f.kind === 'boss' || f.kind === 'kill' || f.kind === 'spell')) continue;
-          seen++;
-          if (f.x < 0.6 && f.kind !== 'boss') continue;
-          if (!bossHits.has(f.id)) {
-            const due = f.kind === 'boss' ? f.at + 1.2 : f.at;
-            const sw = swings.find((st) => (st.hits ?? []).some((h) => Math.abs(h - f.at) < 1e-6 || Math.abs(h - due) < 1e-6));
-            // A blow its own swing carries lands at contact; a lone far kill waits out a running freeze.
-            if (f.at >= startT - 1e-6 && t >= (sw ? sw.contactAt : due) && (sw || !frozen)) bossHits.set(f.id, show);
-          }
-          lastHit = Math.max(lastHit, bossHits.get(f.id) ?? -Infinity);
-        }
-        if (bossHits.size > 16) for (const [id, at] of bossHits) if (show - at > 2) bossHits.delete(id);
-        boss = { x: bx, y: bossY, hit: show - lastHit < 0.8 ? show - lastHit : -1 };
-      } else bossY = bossX = NaN;
+      }
       // (a volley's marks go on the ground he will be over at the slam: his feet, or his landing if he is in the air)
       const ph = atk ? body().predict(Math.max(pt, atk.hit - holdAcc)) : null;
       const slam =
         atk && boss && bossOn && ph
-          ? slamView(atk, t, boss.x - (big ? bigBox(bossOn) : roadBox(bossOn)).w / 2, boss.y, hero.x, { x: ph.x, y: ph.grounded ? ph.y : (body().landing()?.y ?? boss.y) })
+          ? slamView(atk, t, boss.x - bigBox(bossOn).w / 2, boss.y, hero.x, { x: ph.x, y: ph.grounded ? ph.y : (body().landing()?.y ?? boss.y) })
           : null;
-      const land = hero.grounded ? null : body().landing();
-      // The next swing's victim (still alive) and where the plan puts the hero in half a second, for the framing.
-      let target: { x: number; y: number } | undefined;
-      for (const st of swings) {
-        if (st.contactAt < t) continue;
-        const v =
-          foes.find((f) => st.victims.includes(f.id) && f.reaction !== 'dead') ??
-          extras.find((f) => st.victims.includes(f.id) && f.reaction !== 'dead');
-        if (v) {
-          target = { x: v.x, y: v.y };
-          break;
-        }
-      }
-      const ahead = body().predict(pt + LOOK_S);
-      // The zoom punch peaks at contact and ages on the show clock, so it holds through the whole freeze (a frozen
-      // frame must not keep scaling, whichever hit froze it) and decays once the world moves again.
-      let punch = 0;
+      // The zoom punch peaks at contact and decays on the show clock.
+      // A heavy one also throws the shot the way the blade went, and it swings back.
+      let punch = 0,
+        kick = 0;
       for (const st of swings) {
         if (st.weight < 2 || t < st.contactAt) continue;
         if (!punchAt.has(st.id) && t - st.contactAt < 0.2) punchAt.set(st.id, show);
         const at = punchAt.get(st.id);
         if (at === undefined) continue;
         const since = Math.max(0, show - at);
-        if (since < 0.45) punch = Math.max(punch, 0.035 * (st.weight - 1) * Math.exp(-9 * since));
+        if (since >= 0.45) continue;
+        punch = Math.max(punch, 0.035 * (st.weight - 1) * Math.exp(-9 * since));
+        kick -= KICK_PX * (st.weight - 1) * Math.exp(-11 * since) * Math.cos(20 * since);
       }
       for (const [id, at] of punchAt) if (show - at > 1) punchAt.delete(id);
       punch *= Math.max(0, Math.min(1, o.motion));
+      kick *= Math.max(0, Math.min(1, o.motion));
       // Through the beat the shot holds where he died (he leaves out of the top); the respawn frames the run again.
       const held = death && death.phase !== 'respawn' && deathPose;
       // Towers: from here on x is local to his stretch of the run (run/tower.ts); at a turn the shot stays put.
@@ -928,32 +841,30 @@ export function createDirector(seed = SEED): Director {
       sec = h;
       const flat = !level.folds.length;
       const L = (x: number) => (flat ? x : localOf(level.folds, h, x).x);
+      const land = body().landing();
       const spot = <P extends { x: number; y: number }>(p: P | null | undefined): P | undefined => (p ? (flat ? p : { ...p, x: L(p.x) }) : undefined);
       const hall = flat ? null : hallAt(level.folds, shot.x);
       const camera_ = camera.update(
         {
           dt,
           hero: spot(shot)!,
-          landing: held ? null : (spot(land) ?? null),
-          ahead: held ? undefined : spot(ahead),
-          target: held ? undefined : spot(target),
-          speed,
-          // (a tower's other floors keep their own mob: the shot follows his)
-          foes: flat ? foes : foes.filter((f) => sectionAt(level.folds, f.x).off === h.off).map((f) => spot(f)!),
-          shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion) + 0.4 * slamKick(slam, o.motion),
+          at: held ? L(shot.x) : L(shot.x + Math.max(-STRAY, Math.min(STRAY, nominal - shot.x))),
+          speed: held ? 0 : speed,
+          ...(stand.halt && heavy && !held && heavy.x - hero.x < FIGHT_AT ? { foe: L(heavy.x) } : {}),
+          ground: !held && land ? land.y : shot.grounded ? shot.y : camGround,
+          shakeX: (o.shakeX ?? 0) + (h.odd ? -kick : kick) + crashKick(crash.view, show, o.motion) + 0.4 * slamKick(slam, o.motion),
           shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)) + slamKick(slam, o.motion),
           frozen,
-          // (walking off after its fate, the camera lets it go)
           motion: o.motion,
           ...(hall ? { hall: { cx: hall.cx, half: FLOOR_W / 2 + 0.9, k: hall.k } } : {}),
           ...(duel && room ? { room: { x0: room.x0 - h.off, x1: room.x1 - h.off, y: room.y, ...roomView(arena.id) }, ...(boss ? { boss: { x: boss.x - h.off, y: boss.y, ...bigBox(arena.id) } } : {}) } : {}),
-          ...(boss && bossOn && !big && !(fin && fin.e > 0 && fin.ending !== 'fallen') ? { boss: spot(bossFrame(boss, bossOn)) } : {}),
         },
         o.view,
       );
       // Keep the level's cache bounded.
       level.prune(hero.x - 40);
-      const { pull, ...cam } = camera_;
+      camGround = !held && land ? land.y : shot.grounded ? shot.y : camGround;
+      const { pull, lean, ...cam } = camera_;
       const all = extras.length && !duel ? [...foes, ...extras] : foes;
       const own = <P extends { x: number }>(p: P): P => (h.off ? { ...p, x: p.x - h.off } : p);
       const facing = (f: Placed): Placed => {
@@ -986,11 +897,10 @@ export function createDirector(seed = SEED): Director {
         foes: flat ? all : all.map(facing),
         camera: cam,
         speed: Math.max(0, Math.min(1, speed / 14)),
-        freeze: Math.max(freezeAt(swings, t, o.motion).world, crashHold),
         framing: framingOf(o.view),
         swings,
         punch,
-        push: TEASE_PUSH * tease,
+        push: TEASE_PUSH * tease + lean,
         pull,
         show,
         ...(turn ? { turn } : {}),

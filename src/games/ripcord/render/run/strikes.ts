@@ -37,8 +37,8 @@ export const RECOVER = [0, 0.16, 0.24, 0.34] as const;
  *  holds its hurt pose this long before it recoils and comes apart. */
 const HITSTOP = [0, 0.1, 0.2, 0.28] as const;
 /** Attacker hitstop seconds per weight (shorter: the blade bites, then tears on while the victim is still stuck).
- *  The whole world (camera, parallax, particles) freezes with the attacker: `freezeAt(...).world`. A light cut holds
- *  two 30 fps frames, a heavy one 4–5, a huge one 6–7 (heavy hits freeze the whole frame). */
+ *  Only the two bodies hold: the road, the camera, sparks and blood run on, so a blow has weight and the world never
+ *  stutters. */
 export const HERO_HITSTOP = [0, 0.066, 0.15, 0.22] as const;
 /** A victim's death never lags its sim hit by more than this (seconds). */
 export const BUFFER = 0.5;
@@ -182,29 +182,6 @@ export function heroPhase(strikes: readonly Strike[], now: number, motion = 1): 
     return { strike: s, part: 'recover', k: Math.min(1, (clock - a - f) / r), clock };
   }
   return null;
-}
-
-/**
- * Hitstop left at `now` (seconds): the attacker's (`hero`), the victims' (`foe`, longer), the weight of the hit holding
- * them, and `world` = how long the whole presentation should stay frozen (camera, parallax, weather, particles, the
- * hero's clock): the attacker's hold. Victims keep their flash `foe - world` longer. Everything × motionScale.
- */
-export function freezeAt(strikes: readonly Strike[], now: number, motion = 1): { hero: number; foe: number; weight: number; world: number } {
-  let hero = 0,
-    foe = 0,
-    weight = 0;
-  for (const s of strikes) {
-    const since = now - s.contactAt;
-    if (since < 0) continue;
-    const h = heroHold(s, motion) - since,
-      v = foeHold(s, motion) - since;
-    if (v > foe) {
-      foe = v;
-      weight = s.weight;
-    }
-    if (h > hero) hero = h;
-  }
-  return { hero, foe, weight, world: hero };
 }
 
 interface StrikePlanner {

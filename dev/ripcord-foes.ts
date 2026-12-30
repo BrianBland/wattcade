@@ -146,7 +146,6 @@ function frameAt(t: number, foes: FoePlace[], strikes: Strike[]): RunFrame {
     foes,
     camera: { x: cam.x, y: cam.y, zoom: U * PX, shakeX: 0, shakeY: 0 },
     speed: 0.5,
-    freeze: 0,
   };
 }
 

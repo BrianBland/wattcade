@@ -53,13 +53,13 @@ function rideProgress(s: { stage: { index: number; count?: number } }) {
 }
 
 /** Evidence probe (off unless a capture script sets `globalThis.__ripcordProbe = []`): each painted frame appends
- *  [freeze, painter clock, shakeX, shakeY, zoom] and `__ripcordStage` holds the unshaken pixel stage, so frame
- *  diffs can be lined up against hitstop and told apart from the present-time camera shake. */
+ *  [painter clock, shakeX, shakeY, zoom] and `__ripcordStage` holds the unshaken pixel stage, so frame
+ *  diffs can be told apart from the present-time camera shake. */
 function probe(g: G, frame: RunFrame, clock: number) {
   const w = globalThis as { __ripcordProbe?: number[][]; __ripcordStage?: unknown };
   if (!w.__ripcordProbe) return;
   const c = frame.camera;
-  w.__ripcordProbe.push([frame.freeze, clock, c.shakeX, c.shakeY, c.zoom]);
+  w.__ripcordProbe.push([clock, c.shakeX, c.shakeY, c.zoom]);
   w.__ripcordStage = g.canvas;
   (w as Record<string, unknown>).__ripcordFrame = frame; // the RunFrame itself (level solids, foes) for diagnosis
 }
@@ -220,16 +220,8 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   let visible: ChunkArt[] = [];
   let artGen = 0;
   let clock = 0,
-    lastT = 0,
-    held = 0;
-  /** (frame.t, total hitstop held so far) samples over the last 2 s: a contact's flash ages in shown time, so it
-   *  holds at its peak through the freeze instead of fading under a still frame. */
-  const holds: number[] = [];
-  const shownSince = (at: number) => {
-    let h = holds.length ? holds[1] : held;
-    for (let i = 0; i < holds.length; i += 2) if (holds[i] <= at) h = holds[i + 1];
-    return lastT - at - (held - h);
-  };
+    lastT = 0;
+  const shownSince = (at: number) => lastT - at;
   let disposed = false;
   /** The near strip still has to be built for this stage size (a frame that has bake budget left does it). */
   let warming = false;
@@ -472,15 +464,10 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       learn(s, frame.level);
       const here = frame.level.span(frame.camera.x, frame.camera.x)[0];
       const next = sceneFor(here, s);
-      // the painter's own clock stops during hitstop (Run freezes the camera; flames, sways, weather and drifting
-      // light freeze with it), and never runs backwards or leaps on a seek
+      // (the painter's own clock never runs backwards or leaps on a seek)
       const dt = frame.t - lastT;
       lastT = frame.t;
-      if (frame.freeze <= 0 && dt > 0) clock += Math.min(dt, 0.1);
-      else if (dt > 0 && dt < 0.5) held += dt;
-      if (dt < 0 || dt >= 0.5) holds.length = 0;
-      holds.push(frame.t, held);
-      while (holds.length > 2 && frame.t - holds[0] > 2) holds.splice(0, 2);
+      if (dt > 0) clock += Math.min(dt, 0.1);
       probe(g, frame, clock);
       const t = clock;
       if (!scene) scene = next;

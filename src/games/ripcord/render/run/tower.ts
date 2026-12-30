@@ -151,7 +151,7 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
   const fold: Fold = { i, cells, s0, s1, n, shift, y, climb, yL, yR, doors, down, open };
   // ---- the run: floors end to end, cut at the room boundaries ----
   const rooms: LevelChunk[] = Array.from({ length: cells }, (_, k) => ({ x0: x0 + k * CHUNK, x1: x0 + (k + 1) * CHUNK, solids: [], features: [], district: kit.district, seed: i + k }));
-  const add = (kind: SolidKind, a: number, b: number, top: number, bottom: number, variant: number, topR?: number) => {
+  const add = (kind: SolidKind, a: number, b: number, top: number, bottom: number, variant: number, topR?: number, main = true) => {
     const at = (x: number) => (topR === undefined ? top : top + ((topR - top) * (x - a)) / (b - a));
     for (const c of rooms) {
       const u = Math.max(a, c.x0),
@@ -159,6 +159,7 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
       if (v - u < 0.01) continue;
       const s: Solid = { id: c.seed * 1000 + c.solids.length, kind, x0: u, x1: v, top: at(u), bottom, variant };
       if (topR !== undefined) s.topR = at(v);
+      if (main) s.main = true;
       c.solids.push(s);
     }
   };
@@ -193,7 +194,7 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
       add('stair', t1, lip, y[k], base, k, y[k + 1]);
       add('slab', lip, e + LANDING, y[k + 1], base, k);
       // (the stairwell, seen from the floor above: nothing to stand on but the stairs far below)
-      add('slab', e + LANDING, e + WELL, y[k], base, k);
+      add('slab', e + LANDING, e + WELL, y[k], base, k, undefined, false);
     }
     // The floor above is his ceiling, open where the way up comes through.
     if (down ? k > 0 : k < n - 1) {
@@ -220,8 +221,12 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
     }
   }
   // Off the roof: the street, and a balcony on the way when it is far below.
-  if (!down && y[n - 1] - yR > 9) add('ledge', s1 + 1.4, s1 + 4.8, (y[n - 1] + yR) / 2, (y[n - 1] + yR) / 2 - 0.5, 3);
-  add(road, s1, end, yR, kit.ground, looks[1]);
+  const balcony = !down && y[n - 1] - yR > 9 ? s1 + 4.8 : s1;
+  if (balcony > s1) {
+    add('ledge', s1 + 1.4, balcony, (y[n - 1] + yR) / 2, (y[n - 1] + yR) / 2 - 0.5, 3);
+    add(road, s1, balcony, yR, kit.ground, looks[1], undefined, false);
+  }
+  add(road, balcony, end, yR, kit.ground, looks[1]);
   for (const c of rooms) c.solids.sort((p, q) => p.x0 - q.x0);
 
   // ---- the view: one room, the floors stacked ----

@@ -1,11 +1,13 @@
-// The run camera (owner: Run): a wide follow (v5b: ~14 u across a landscape iPad, the hero 1/6 of the band), leads
-// along his travel (the faster he goes, the further left he sits), frames vertically toward where he is going (his
-// landing, his next victim, the foes ahead), holds
-// still through hitstop and keeps a boss's whole body under the HUD panels. Every offset is × motionScale by the
-// caller. Pure: the caller passes the play band.
+// The run camera (owner: Run). It rides along with the RIDER, not the hero: sideways it holds the place the sim says he
+// is at, with the road ahead open, so his leaps, blows and stumbles move him about the frame while the world rolls by at
+// the pace of the legs. Up and down it keeps the ground he stands on in its place and moves only when he has new ground
+// to come down to; a jump on the spot never moves it. Both ways are critically damped springs with a
+// top speed (Sonic's camera has one): thrown a long way he outruns the shot, and it catches up. The faster the ride, the
+// more road it shows ahead. A heavy that holds him gets the shot between the two of them. A boss's room and a tower
+// hold it themselves. Every offset is × motionScale by the caller. Pure: the caller passes the play band.
 import { damp } from '../../../../core/feel';
-import type { Camera, FoePlace, Framing, HeroPose } from './types';
-import { BOSS_GAP, HERO_DRAW, HORIZON_RISE, VIEW_H, VIEW_W } from './tune';
+import type { Camera, Framing, HeroPose } from './types';
+import { HERO_DRAW, HORIZON_RISE, VIEW_H, VIEW_W } from './tune';
 
 /** The render surface in CSS px: the play band runs from `top` (under the timeline strip) to `bottom` (above the
  *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`.
@@ -31,21 +33,19 @@ const focusOf = (v: CamView) => v.top + (footOf(v) - v.top) * (v.focus ?? FOCUS_
 type CamInput = {
   dt: number;
   hero: HeroPose;
-  /** Where the current air move comes down, if airborne. */
-  landing: { x: number; y: number } | null;
-  /** Where the hero will be ~0.5 s from now (the plan). */
-  ahead?: { x: number; y: number };
-  /** The next victim the blade is heading for (world feet), if any. */
-  target?: { x: number; y: number };
-  /** Hero speed (u/s). */
+  /** Where the rider's pace has the shot (world x), and how fast that moves (u/s). */
+  at: number;
   speed: number;
-  foes: readonly FoePlace[];
+  /** The height of the ground under him, or of the ground he is about to come down on. */
+  ground: number;
+  /** The heavy he stands and fights (view x). */
+  foe?: number;
   /** Juice shake in CSS px (already × motion). */
   shakeX: number;
   shakeY: number;
-  /** A boss to keep framed (boss stages): its feet, height and width (u). */
+  /** The boss of the room (its feet, height and width, u): a screen too narrow for the room pans between them. */
   boss?: { x: number; y: number; h: number; w: number };
-  /** Hitstop: the whole presentation holds (the camera and its shake offset stay where the hit froze them). */
+  /** The Afterimage: the whole presentation holds (the shot and its shake stay where they were). */
   frozen?: boolean;
   /** A boss room (run/arena.ts): the shot holds the whole room, its deck where the road was, and only pans when
    *  the screen is too narrow for it. `viewH`/`viewW`: the units it has to show. */
@@ -59,17 +59,23 @@ type CamInput = {
 /** Margins (u) the hero keeps from the band's bottom and top edges. */
 const FOOT_M = 0.32,
   HEAD_M = 0.3;
-/** Screen fraction the hero sits at, at rest and at full speed: the left-centre third, with the road ahead open. The
- *  follow leads by his smoothed speed (the spring's lag), so he really sits there. */
-const HERO_AT = 0.36,
-  HERO_AT_FAST = 0.3;
-/** The follow spring's rate (1/s); its steady lag at speed v is v / FOLLOW_K. */
-const FOLLOW_K = 6;
+/** Screen fraction the hero sits at, at rest and at full speed (u/s), and how fast the shot glides between them (1/s). */
+const HERO_AT = 0.42,
+  HERO_AT_FAST = 0.27,
+  FAST = [3, 13] as const,
+  GLIDE_K = 1.3;
+/** The springs' rates (1/s): along the road and up and down (on new ground in about half a second). */
+const ALONG_K = 5,
+  UP_K = 6.5;
+/** The shot's top speed (u/s): along the road over (or under) the rider's own, and up and down. */
+const ALONG_CAP = 5,
+  UP_CAP = 13;
+/** A fight on the spot: how fast the shot turns to it (1/s), and how far it leans in (× motion). */
+const FIGHT_K = 3,
+  FIGHT_LEAN = 0.06;
 /** Where the middle of the shot sits in the band (0 top, 1 bottom): a little low, so the hero plays in the darker
  *  stage band under the far plate's bright sky (Paint's play band, NOTES.md). */
 const FOCUS_AT = 0.6;
-/** The least screen fraction the hero keeps on his left when a boss pulls the frame forward. */
-const HERO_MIN = 0.14;
 /** Boss rooms: how fast the shot settles on the room (1/s), and how long its change of zoom takes (s). */
 const ROOM_K = 3.2,
   PULL_S = 0.9;
@@ -83,15 +89,6 @@ export function baseU(v: CamView) {
     byW = v.w / (v.viewW ?? VIEW_W) / v.px;
   return Math.max(4, Math.round(Math.min(byH, byW)));
 }
-/** Art px per unit for a boss stage: the boss's whole body, plus a margin, fits between the HUD panels and the
- *  band's bottom, and the hero (14 % in from the left) plus the boss (BOSS_GAP past him, `w` wide) fit across
- *  (never closer than the base zoom). */
-export function bossU(v: CamView, h: number, w = 0) {
-  const top = Math.max(v.top, v.clearTop ?? v.top);
-  const across = w > 0 ? Math.floor(v.w / ((w + BOSS_GAP + 1.6) / (1 - HERO_MIN)) / v.px) : Infinity;
-  return Math.max(4, Math.min(baseU(v), across, Math.floor((footOf(v) - top) / (h + 0.75) / v.px)));
-}
-
 /** CSS y of a grounded hero's feet once the shot has settled: feet..head centred on the shot's focus. */
 const groundOf = (v: CamView, zoom: number) => focusOf(v) + (HEAD / 2) * zoom;
 
@@ -142,10 +139,14 @@ export class RunCamera {
   private stepS = 0;
   private cold = true;
   private last: Camera | null = null;
-  /** The shake offset the hitstop froze on (the whole frame holds, the jolt included). */
   private held: { x: number; y: number } | null = null;
-  /** The hero's speed, smoothed (dashes and knocks are spikes), for the follow's lead. */
+  /** The shot's own speed, both ways (u/s), and the rider's pace, smoothed. */
+  private vx = 0;
+  private vy = 0;
   private vs = 0;
+  /** 0..1 of the way into a fight's framing, and the heavy it frames (view x). */
+  private fight = 0;
+  private foe = 0;
   /** A room's change of zoom: the stage takes its new scale at once (its art is baked per scale) and the final blit
    *  makes up the difference, easing it out. `pull`: that extra scale (1 = none), from `pull0`, `pullS` seconds in. */
   private pull = 1;
@@ -158,12 +159,13 @@ export class RunCamera {
   /** A boss room turned round about world x `c`: the shot stays put. */
   mirror(c: number) {
     this.x = 2 * c - this.x;
-    this.vs = -this.vs;
+    this.vx = -this.vx;
+    this.foe = 2 * c - this.foe;
     if (this.last) this.last = { ...this.last, x: this.x };
   }
 
   reset() {
-    this.vs = 0;
+    this.vs = this.vx = this.vy = this.fight = 0;
     this.pull = 1;
     this.pullS = Infinity;
     this.inRoom = false;
@@ -173,41 +175,16 @@ export class RunCamera {
     this.held = null;
   }
 
-  update(p: CamInput, v: CamView): Camera & { pull: number } {
-    let base = p.room ? baseU({ ...v, viewH: p.room.viewH, viewW: p.room.viewW }) : p.boss ? bossU(v, p.boss.h, p.boss.w) : baseU(v);
+  update(p: CamInput, v: CamView): Camera & { pull: number; lean: number } {
+    let base = p.room ? baseU({ ...v, viewH: p.room.viewH, viewW: p.room.viewW }) : baseU(v);
     if (this.cold || !this.u) this.u = base;
     if (p.frozen && this.last && !this.cold) {
       this.held ??= { x: p.shakeX, y: p.shakeY };
-      return { ...this.last, shakeX: this.held.x, shakeY: this.held.y, pull: this.pull };
+      return { ...this.last, shakeX: this.held.x, shakeY: this.held.y, pull: this.pull, lean: this.fight * FIGHT_LEAN * (p.motion ?? 1) };
     }
     this.held = null;
     base = this.roomPull(!!p.room, base, p.dt, p.motion ?? 1);
     const h = p.hero;
-    const band = footOf(v) - v.top;
-    // What the shot must hold vertically: the hero, and where he is going (landing, victim, the plan ahead).
-    let lo = h.y,
-      hi = h.y + HEAD;
-    const goal = !h.grounded && p.landing ? p.landing : p.ahead;
-    if (goal) {
-      lo = Math.min(lo, goal.y);
-      hi = Math.max(hi, goal.y + HEAD);
-    }
-    if (p.target && Math.abs(p.target.x - h.x) < 6) {
-      lo = Math.min(lo, p.target.y);
-      hi = Math.max(hi, p.target.y + 1);
-    }
-    // The next foes ahead stay in the shot too, as long as the hero and his goal still fit.
-    const fit = (band - 6) / (base * v.px) - FOOT_M - HEAD_M;
-    const reach = (v.w / (base * v.px)) * (1 - HERO_AT_FAST) - 0.8;
-    const ahead = p.foes.filter((f) => f.reaction !== 'dead' && f.x > h.x - 0.5 && f.x < h.x + reach).sort((a, b) => a.x - b.x);
-    for (const f of ahead.slice(0, 3)) {
-      const l2 = Math.min(lo, f.y),
-        h2 = Math.max(hi, f.y + 1);
-      if (h2 - l2 <= fit) {
-        lo = l2;
-        hi = h2;
-      }
-    }
     this.stepS -= p.dt;
     if (this.u !== base && this.stepS <= 0) {
       this.u += this.u < base ? 1 : -1;
@@ -216,37 +193,28 @@ export class RunCamera {
     if (Math.abs(this.u - base) > 1) this.u = base;
     const zoom = this.u * v.px;
     const viewW = v.w / zoom;
-    // Horizontal: the hero left of centre, further left (more of the road ahead) the faster he goes.
-    const fast = Math.max(0, Math.min(1, (p.speed - 4) / 9));
-    const at = HERO_AT + (HERO_AT_FAST - HERO_AT) * fast;
-    this.vs = this.cold ? Math.max(0, h.vx) : damp(this.vs, Math.max(-4, Math.min(14, h.vx)), 3, p.dt);
-    let tx = h.x + (0.5 - at) * viewW + this.vs / FOLLOW_K;
+    const first = this.cold;
+    this.cold = false;
+    // Along: the rider's place left of centre, further left (more of the road ahead) the faster they go.
+    this.vs = first ? p.speed : damp(this.vs, p.speed, GLIDE_K, p.dt);
+    const fast = Math.max(0, Math.min(1, (this.vs - FAST[0]) / (FAST[1] - FAST[0])));
+    let tx = p.at + (0.5 - (HERO_AT + (HERO_AT_FAST - HERO_AT) * fast)) * viewW,
+      along = p.speed;
+    if (p.foe !== undefined) this.foe = p.foe;
+    this.fight = first ? 0 : damp(this.fight, p.foe !== undefined && !p.room ? 1 : 0, FIGHT_K, p.dt);
+    if (this.fight > 1e-3) tx += ((h.x + this.foe) / 2 - tx) * this.fight;
     if (p.hall) {
       const slack = Math.max(0, p.hall.half - viewW / 2);
       tx += (Math.max(p.hall.cx - slack, Math.min(p.hall.cx + slack, tx)) - tx) * p.hall.k;
+      along *= 1 - p.hall.k;
     }
-    // A boss stays framed (its bulk fits on the right), as long as the hero keeps 14 % on his left. A floor as well as
-    // a target: the follow spring lags ~1 u at a run, which left the Archbishop's right side (and the bell it swings
-    // out there) off screen half the time.
-    const bossFloor = p.boss ? Math.min(p.boss.x + p.boss.w / 2 + 0.4 - viewW * 0.5, h.x + viewW * (0.5 - HERO_MIN)) : -Infinity;
-    tx = Math.max(tx, bossFloor);
-    // Vertical: the middle of what must be held, nudged so the hero sits a little below centre.
-    const mid = (lo + hi) / 2;
-    const focusAt = focusOf(v);
-    let ty = mid + (focusAt - v.bottom / 2) / zoom;
-    // Keep the hero and his goal inside, the hero first.
-    const [a0, a1] = yRange(zoom, v, lo, hi);
-    if (a0 <= a1) ty = Math.max(a0, Math.min(a1, ty));
-    if (p.boss) {
-      // The boss's feet above the band's bottom and its head under the HUD panels.
-      const [b0, b1] = yRange(zoom, v, Math.min(p.boss.y, h.y), p.boss.y + p.boss.h, Math.max(v.top, v.clearTop ?? v.top));
-      if (b0 <= b1) ty = Math.max(b0, Math.min(b1, ty));
-    }
-    const first = this.cold;
-    if (this.cold) {
+    // Up and down: the ground under him stays where a grounded hero's feet belong.
+    const ty = p.ground + (groundOf(v, zoom) - v.bottom / 2) / zoom;
+    if (first) {
       this.x = tx;
       this.y = ty;
-      this.cold = false;
+      this.vx = along;
+      this.vy = 0;
     }
     if (p.room) {
       const r = p.room;
@@ -258,20 +226,32 @@ export class RunCamera {
         deck = r.y + (deckOf(v, zoom, r.viewH) - v.bottom / 2) / zoom;
       this.x = first ? at : damp(this.x, at, ROOM_K, p.dt);
       this.y = first ? deck : damp(this.y, deck, ROOM_K, p.dt);
+      this.vx = this.vy = 0;
       this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY };
-      return { ...this.last, pull: this.pull };
+      return { ...this.last, pull: this.pull, lean: this.fight * FIGHT_LEAN * (p.motion ?? 1) };
     }
+    // (out of a room the shot picks him up gently: he can be half a screen from his place)
     this.outS += p.dt;
-    this.x = Math.max(damp(this.x, tx, FOLLOW_K * Math.min(1, (this.outS + 0.1) / PULL_S), p.dt), bossFloor);
-    this.y = damp(this.y, ty, h.grounded ? 4 : 3, p.dt);
+    const kx = ALONG_K * Math.min(1, (this.outS + 0.1) / PULL_S);
+    for (let left = p.dt; left > 1e-9; left -= 1 / 60) {
+      const q = Math.min(left, 1 / 60);
+      this.vx += (kx * kx * (tx - this.x) + 2 * kx * (along - this.vx)) * q;
+      this.vx = Math.max(along - ALONG_CAP, Math.min(along + ALONG_CAP, this.vx));
+      this.x += this.vx * q;
+      this.vy += (UP_K * UP_K * (ty - this.y) - 2 * UP_K * this.vy) * q;
+      this.vy = Math.max(-UP_CAP, Math.min(UP_CAP, this.vy));
+      this.y += this.vy * q;
+    }
     // Hard limits: the hero never leaves the band, nor the screen sideways.
     this.y = clampY(this.y, zoom, v, h.y, h.y + HEAD);
+    const cx0 = this.x;
     const minX = h.x - viewW * 0.5 + 1.0,
       // (at a tower's wall he has no road ahead to show: the shot does not jump as he turns)
       maxX = h.x + viewW * 0.5 - 2.2 + 1.2 * (p.hall?.k ?? 0);
     this.x = Math.max(minX, Math.min(maxX, this.x));
+    if (this.x !== cx0) this.vx = along;
     this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY };
-    return { ...this.last, pull: this.pull };
+    return { ...this.last, pull: this.pull, lean: this.fight * FIGHT_LEAN * (p.motion ?? 1) };
   }
 
   /** The zoom between the road and a room, eased by the final blit. Returns the art scale to draw at: widening takes it

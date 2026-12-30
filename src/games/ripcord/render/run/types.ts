@@ -21,6 +21,8 @@ export type Solid = {
   variant: number;
   /** The top slopes linearly from `top` at x0 to `topR` at x1 when set (ramps, stairs, collapsing roofs). */
   topR?: number;
+  /** On his way: he runs along these, end to end, one at every x. Everything else is scenery or in his way. */
+  main?: boolean;
 };
 
 /** Things the hero interacts with or the painter dresses with: anchors, hazards, breakables. */
@@ -234,8 +236,6 @@ export type RunFrame = {
   camera: Camera;
   /** 0..1 speed feel for speed lines/parallax blur. */
   speed: number;
-  /** Hitstop: >0 while the presentation is frozen on an impact (seconds left). */
-  freeze: number;
   /** The camera's framing at the road's own zoom (Paint's horizon and backdrop scale: a wider shot for a boss shows more
    *  street, but the city behind it neither moves nor changes size). */
   framing?: Framing;

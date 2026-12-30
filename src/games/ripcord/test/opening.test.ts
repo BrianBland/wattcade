@@ -38,6 +38,9 @@ beforeEach(() => {
   };
   vi.stubGlobal('document', { createElement: canvas });
   vi.stubGlobal('window', { devicePixelRatio: 1 });
+  vi.stubGlobal('ImageData', class {
+    constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
+  });
   clock = 0;
   // (every look at the clock costs 5 ms: one piece per lobby frame)
   vi.spyOn(performance, 'now').mockImplementation(() => (clock += 5));

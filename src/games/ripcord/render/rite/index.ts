@@ -12,9 +12,6 @@
 // strikes (kind + weight) for those deaths, so Bestiary's gore splits them along the cut that killed them. During a
 // sacrifice `holding(t)` asks the run director to hold the world; `override(frame)` (right after the director) puts the
 // hero (and the swing the rig poses him in) where the Afterimage needs him.
-// Hitstop: every rite layer runs on its own clock (`clock`), which stops while the director's frame is frozen
-// (`frame.freeze`) and catches up at twice speed after, so jaws, arcs, the saw, the chain and the light hold with the
-// world on a heavy contact instead of running through it.
 import { drawFx, fxAtlas } from '../rig/fxAtlas';
 import { heroChainTip } from '../rig/heroDraw';
 import { setBladeFrom, type Rune, type Soul as RigSoul } from '../rig/heroBlade';
@@ -108,22 +105,8 @@ export function createRite(): Rite {
   /** The last foe Maw devoured (the heal streams out of it). */
   let devoured: { id: number; at: number; x: number; y: number } | null = null;
   let warm: { soul: string; quad: boolean } | null = null;
-  /** The rite's clock (render time with hitstops held, then caught up) and the frame time it was last stepped at. */
+  /** The frame time the rite was last stepped at. */
   let rt = -Infinity;
-  let rtAt = -Infinity;
-  const CATCH_UP = 2;
-
-  /** Step the rite's clock to this frame (once per frame time): held while frozen, then twice speed back to `t`. */
-  function clock(frame: Pick<RiteFrame, 't' | 'freeze'>): number {
-    const t = frame.t;
-    if (t === rtAt) return rt;
-    const dt = t - rtAt;
-    if (!Number.isFinite(rt) || dt < 0 || dt > 1 || rt > t) rt = t;
-    // (the Afterimage holds the world itself and plays on through any hitstop inside it)
-    else if (!(frame.freeze > 0) || after.held(rt)) rt = Math.min(t, rt + dt * CATCH_UP);
-    rtAt = t;
-    return rt;
-  }
 
   const kick = (x: number, y: number, t: number) => {
     let k = after.kick(x, y, t);
@@ -148,7 +131,7 @@ export function createRite(): Rite {
     prevChain = 0;
     heroAt = null;
     devoured = null;
-    rt = rtAt = -Infinity;
+    rt = -Infinity;
   }
 
   function claim(kind: string | undefined, x: number): number | undefined {
@@ -344,12 +327,11 @@ export function createRite(): Rite {
       return deaths.get(id)?.at;
     },
     holding(t) {
-      // (the frame clock or the rite's, if a hitstop left it behind)
       return after.holding(t) || (Number.isFinite(rt) && after.holding(rt));
     },
     override(frame) {
       let out = frame;
-      const t = clock(frame);
+      const t = (rt = frame.t);
       const o = after.heroOverride(frame, t, m);
       // Blade's swings stay for the foes' gore (not the ones landing while the world is held: those victims are the
       // rite's); the rite's swing goes last, so the rig poses the hero from it.
@@ -372,9 +354,8 @@ export function createRite(): Rite {
       return add.length ? { ...frame, strikes: [...frame.strikes, ...add] } : frame;
     },
     begin(g, v, stage, frame, t) {
-      // every layer draws on the rite's clock: `t` less whatever the hitstops have held it back
-      const lag = frame.t - clock(frame);
-      c = { g, v, W: stage.w, H: stage.h, ph: playH(stage as Parameters<typeof playH>[0]), frame, t: t - lag, m };
+      rt = frame.t;
+      c = { g, v, W: stage.w, H: stage.h, ph: playH(stage as Parameters<typeof playH>[0]), frame, t, m };
     },
     plate(g, depth = 'sky', openSky = true) {
       if (!c || (depth === 'sky') !== openSky) return;

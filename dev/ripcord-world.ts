@@ -177,7 +177,6 @@ function frame(dt: number) {
     foes,
     camera: { x: x + 1.2, y: camY, zoom: U * PX, shakeX: 0, shakeY: 0 },
     speed: Math.min(1, speed / 12),
-    freeze: frozen ? 0.1 : 0,
   };
   const g = stage.begin();
   const v = stage.view(rf.camera);

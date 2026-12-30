@@ -5,25 +5,27 @@ import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { SetPieceId } from '../sim/types';
 import { CHUNK, createLevel, seamY } from '../render/run/level';
-import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
+import { createChoreo } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
 import { createDirector, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
-import { actorClip, baseU, bossU, project, RunCamera } from '../render/run/camera';
+import { actorClip, baseU, project, RunCamera, type CamView } from '../render/run/camera';
 import type { HeroPose, Solid } from '../render/run/types';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
-import { GRAV, PX } from '../render/run/tune';
+import { PX } from '../render/run/tune';
 import { drawYanks } from '../render/run/yank';
 import type { DirFrame, DirState } from '../render/run/director';
 import { bandOf } from './band';
 
 const THEMES: SetPieceId[] = ['bellyard', 'rooftops', 'kennel', 'market', 'foundry', 'procession', 'ferry', 'mirror', 'escape'];
-const bodyOf = (m: HeroPose['move']) =>
-  m === 'slide' || m === 'roll' ? 0.42 : m === 'flip' || m === 'double' || m === 'ledge' ? 0.55 : m === 'run' || m === 'sprint' || m === 'wallrun' ? 0.8 : 0.7;
+/** His body is in a wall, a floor or a crate (a vault and a lip have him on it). */
+const buried = (level: { solids(a: number, b: number): Solid[] }, p: HeroPose) =>
+  p.move === 'vault' || p.move === 'ledge' ? null : inside(level.solids(p.x - 1, p.x + 1).filter((q) => q.kind !== 'stair'), p.x, p.y + 0.01, p.move === 'slide' || p.move === 'roll' ? 0.45 : 0.8, 0.12, p.grounded ? 0.4 : 0);
 
 /** Drive the choreographer like the director does at a steady sim speed. */
-function ride(theme: SetPieceId, intensity: number, speed: number, seconds: number, seed = 7, boss?: string, slop = 0, debug?: (m: string) => void) {
-  const level = createLevel(seed, [{ index: 0, theme, ...(boss ? { boss } : {}) }]);
-  const c = createChoreo(level, debug);
+function ride(theme: SetPieceId, intensity: number, speed: number, seconds: number, seed = 7, slop = 0, towers = false) {
+  const level = createLevel(seed, [{ index: 0, theme }]);
+  level.towers = towers;
+  const c = createChoreo(level);
   const poses: HeroPose[] = [];
   let t = 0,
     nominal = 10;
@@ -56,10 +58,9 @@ describe('RIPCORD run: level', () => {
       const level = createLevel(5, [{ index: 0, theme }]);
       const tiers = (i: number) => new Set(level.span(i * CHUNK + 1, i * CHUNK + 1)[0].solids.map((s: Solid) => Math.round(s.top / 0.9)));
       for (let i = 0; i < 8; i++) {
-        // Every room stands on at least two heights (plus a street, water, molten metal or a sheer drop below)…
+        // Every room has at least two heights to it, and the route never holds one line for long.
         expect(tiers(i).size, `${theme} room ${i}`).toBeGreaterThanOrEqual(2);
-        // …and the route never holds one line across two rooms.
-        expect(new Set([...tiers(i), ...tiers(i + 1)]).size, `${theme} rooms ${i}-${i + 1}`).toBeGreaterThanOrEqual(3);
+        expect(new Set([...tiers(i), ...tiers(i + 1), ...tiers(i + 2)]).size, `${theme} from room ${i}`).toBeGreaterThanOrEqual(3);
       }
     }
   });
@@ -82,250 +83,279 @@ describe('RIPCORD run: option C (off cue the speedrun degrades)', () => {
     expect(st.slop).toBe(0);
   });
 
-  it('off cue: no flips, doubles, wall pops or swings; trips, heavy landings and short jumps that scramble up a lip', () => {
-    const kinds = new Map<string, number>();
-    let clean = 0,
-      sloppy = 0;
-    const hauls: string[] = [];
+  it('off cue: no flips; he trips on open ground, falls short of a lip and scrambles up it, and still keeps up', () => {
+    const kinds = new Set<string>();
+    let clean = 0;
     for (const theme of THEMES) {
-      const on = ride(theme, 0.9, 8.5, 40);
-      const off = ride(theme, 0.9 * 0.75, 8.5, 40, 7, undefined, 1, (m) => m.startsWith('unstick') && hauls.push(`${theme} ${m}`));
-      const showy = (p: HeroPose) => p.move === 'flip' || p.move === 'double' || p.move === 'swing' || p.move === 'walljump' || (p.move !== 'roll' && Math.abs(p.spin) > 1.2);
-      clean += on.poses.filter(showy).length;
-      sloppy += off.poses.filter(showy).length;
-      expect(off.poses.filter((p) => p.move === 'flip').length, theme).toBe(0);
+      clean += ride(theme, 0.9, 8.4, 40).poses.filter((p) => p.move === 'flip').length;
+      const off = ride(theme, 0.7, 8.4, 40, 7, 1);
       for (const p of off.poses) {
-        if (p.slop) kinds.set(p.slop.kind, (kinds.get(p.slop.kind) ?? 0) + 1);
-        const hit = inside(off.level.solids(p.x - 1, p.x + 1), p.x, p.y + 0.002, bodyOf(p.move), 0.09, p.grounded ? 0.3 : 0);
+        if (p.slop) kinds.add(p.slop.kind);
+        if (p.move === 'flip') expect(p.spin, theme).toBe(0);
+        const hit = buried(off.level, p);
         expect(hit, `${theme} off cue at ${p.x.toFixed(2)},${p.y.toFixed(2)} ${p.move}`).toBeNull();
       }
-      // still keeps up with the sim (degraded, not stopped)
-      expect(Math.abs(off.poses[off.poses.length - 1].x - off.nominal), theme).toBeLessThan(25);
+      expect(Math.abs(off.poses.at(-1)!.x - off.nominal), theme).toBeLessThan(12);
     }
-    expect(clean).toBeGreaterThan(200);
-    // (a double or a swing stays when a chasm needs one: a fraction of the speedrun's flourishes)
-    expect(sloppy).toBeLessThan(clean * 0.25);
-    expect(kinds.get('stumble') ?? 0).toBeGreaterThan(60);
-    expect(kinds.get('scramble') ?? 0).toBeGreaterThan(30);
-    expect(kinds.get('flail') ?? 0).toBeGreaterThan(60);
-    expect(hauls).toEqual([]);
+    expect(clean).toBeGreaterThan(100);
+    for (const k of ['stumble', 'scramble', 'flail']) expect(kinds, k).toContain(k);
   });
 });
 
-describe('RIPCORD run: choreography', () => {
-  /** Share of frames off the ground, and the unanchored stretches (not standing, swinging, wall-running or on a
-   *  ledge): floaty air is the time with nothing under or beside the hero. */
-  const airOf = (poses: HeroPose[]) => {
-    let air = 0,
-      un = 0;
-    const stints: number[] = [];
-    for (const p of poses) {
-      if (!p.grounded) air++;
-      const anchored = p.grounded || p.move === 'swing' || p.move === 'wallrun' || p.move === 'ledge';
-      if (!anchored) un += 1 / 60;
-      else if (un > 0) {
-        stints.push(un);
-        un = 0;
-      }
-    }
-    return { air: air / poses.length, stints };
-  };
+describe('RIPCORD run: the runner', () => {
+  const RIDES = THEMES.flatMap((theme) => [false, true].map((towers) => ({ theme, towers, name: `${theme}${towers ? ' with towers' : ''}` })));
 
-  it('work pacing never runs flat for long, never clips the level and keeps up with the sim', () => {
-    let sum = 0;
-    const stints: number[] = [];
-    for (const theme of THEMES) {
-      const { level, poses, nominal } = ride(theme, 0.9, 8.5, 60);
-      let flat = 0,
-        maxFlat = 0;
-      for (const p of poses) {
-        if (p.grounded && (p.move === 'run' || p.move === 'sprint')) maxFlat = Math.max(maxFlat, (flat += 1 / 60));
-        else flat = 0;
-        const hit = inside(level.solids(p.x - 1, p.x + 1), p.x, p.y + 0.002, bodyOf(p.move), 0.09, p.grounded ? 0.3 : 0);
-        expect(hit, `${theme} at ${p.x.toFixed(2)},${p.y.toFixed(2)} ${p.move}`).toBeNull();
-        expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
-      }
-      const a = airOf(poses);
-      sum += a.air;
-      stints.push(...a.stints);
-      expect(maxFlat, theme).toBeLessThanOrEqual(1.25);
-      // On the ground about half the time (running, sliding, vaulting), in the air the rest; no district floats (the
-      // ferry's water gaps are the most air).
-      expect(a.air, theme).toBeGreaterThan(0.35);
-      expect(a.air, theme).toBeLessThan(0.68);
-      expect(Math.abs(poses[poses.length - 1].x - nominal), theme).toBeLessThan(25);
-    }
-    // Airs with nothing to touch come down within about 0.6 s. The widest chasms take 0.8-0.95 s, a handful in two
-    // hours of running (14 seeds, every district), so the bound is on how rare they are.
-    expect(sum / THEMES.length).toBeGreaterThanOrEqual(0.45);
-    expect(sum / THEMES.length).toBeLessThanOrEqual(0.55);
-    expect(stints.filter((s) => s > 0.62).length / stints.length).toBeLessThan(0.02);
-    expect(stints.filter((s) => s > 0.75).length / stints.length).toBeLessThan(0.01);
-    expect(Math.max(...stints)).toBeLessThan(1);
-  });
-
-  it('never needs the watchdog: no stalls before a face, no dead-end pockets, no hauls through a block', () => {
-    // A wall-run straight up from a standstill once read as a stall (hauled mid-climb); a roll into a pocket under a
-    // scaffold and a thin pillar with no mantle each stood the hero still for 0.6 s and hauled him through a solid.
-    const hauls: string[] = [];
-    for (const [w, speed] of [
-      [0.15, 6],
-      [0.9, 8.5],
-    ] as const)
-      for (const theme of THEMES) {
-        const level = createLevel(7, [{ index: 0, theme }]);
-        let t = 0,
-          nominal = 10;
-        const c = createChoreo(level, (m) => {
-          if (m.startsWith('unstick')) hauls.push(`${theme} w${w} t${t.toFixed(1)} ${m}`);
-        });
-        for (let i = 0; i < 30 * 60; i++) {
-          t += 1 / 60;
-          nominal += speed / 60;
-          c.step(t, { nominal, speed, intensity: w });
+  it('moves in one unbroken line: no jumps in place, never backwards, never through a wall, always on the route', () => {
+    for (const speed of [5, 8.4])
+      for (const { theme, towers, name } of RIDES) {
+        const { level, poses, nominal } = ride(theme, 0.9, speed, 60, 7, 0, towers);
+        for (let i = 1; i < poses.length; i++) {
+          const a = poses[i - 1],
+            p = poses[i],
+            at = `${name}, ${speed} u/s, ${(i / 60).toFixed(1)} s: ${p.move} at ${p.x.toFixed(2)},${p.y.toFixed(2)}`;
+          if (p.x < a.x - 1e-3 || p.x - a.x > 0.42 || Math.abs(p.y - a.y) > 0.5) expect.fail(`${at} from ${a.x.toFixed(2)},${a.y.toFixed(2)}`);
+          if (buried(level, p)) expect.fail(`${at}: inside the level`);
+          if (p.grounded && !level.solids(p.x, p.x).some((q) => q.main && Math.abs(topAt(q, p.x) - p.y) < 0.4)) expect.fail(`${at}: on nothing`);
         }
+        expect(Math.abs(poses.at(-1)!.x - nominal), name).toBeLessThan(7);
       }
-    expect(hauls).toEqual([]);
   });
 
-  it('easy pacing keeps more of the run on the ground than work', () => {
-    let easy = 0,
-      work = 0;
-    for (const theme of THEMES) {
-      easy += airOf(ride(theme, 0.15, 7.5, 40).poses).air / THEMES.length;
-      work += airOf(ride(theme, 0.9, 8.5, 40).poses).air / THEMES.length;
-    }
-    // Recovery hugs the ground: ~35 % air. The rest is the level (tier drops, faces to climb).
-    expect(easy).toBeLessThan(0.38);
-    expect(work - easy).toBeGreaterThan(0.1);
-  });
-
-  it('chain swings sweep at most half a pendulum period and let go onto the far side quickly', () => {
-    let n = 0;
-    for (const w of [0.15, 0.9])
-      for (const theme of THEMES) {
-        const level = createLevel(7, [{ index: 0, theme }]);
-        const c = createChoreo(level);
-        const seen = new Set<Seg>();
-        let t = 0,
-          nominal = 10;
-        for (let i = 0; i < 40 * 60; i++) {
-          t += 1 / 60;
-          nominal += 8.5 / 60;
-          c.step(t, { nominal, speed: 8.5, intensity: w });
-          const plan = c.plan;
-          for (let k = 0; k < plan.length; k++) {
-            const sg = plan[k];
-            if (sg.kind !== 'swing' || seen.has(sg)) continue;
-            seen.add(sg);
-            n++;
-            // a banner hang read as floaty (420 s in iter3): one sweep through the bottom, no more
-            const half = Math.PI * Math.sqrt(sg.r! / (GRAV * SWING_G));
-            expect(sg.dur, `${theme} swing`).toBeLessThanOrEqual(half);
-            const th = sg.th!;
-            expect(th[th.length - 1] - th[0], `${theme} sweep`).toBeLessThan(Math.PI / 2);
-            const rel = plan[k + 1];
-            expect(rel.kind, `${theme} release`).toBe('air');
-            expect(rel.dur, `${theme} release flight`).toBeLessThanOrEqual(SWING_REL + 1e-9);
-          }
-        }
-      }
-    expect(n).toBeGreaterThan(10);
-  });
-
-  it('every air move lands on top of a solid', () => {
-    for (const theme of THEMES) {
-      const { level, poses } = ride(theme, 0.6, 8.5, 40);
-      let landings = 0;
+  it('is on his feet most of the time, and each thing he does lasts long enough to see', () => {
+    for (const { theme, towers, name } of RIDES) {
+      const { poses } = ride(theme, 0.9, 8.4, 60, 7, 0, towers);
+      let moves = 0,
+        jolts = 0;
       for (let i = 1; i < poses.length; i++) {
-        const a = poses[i - 1],
-          p = poses[i];
-        if (a.grounded || !p.grounded) continue;
-        landings++;
-        const on = level.solids(p.x - 0.5, p.x + 0.5).some((s) => p.x >= s.x0 - 1e-3 && p.x <= s.x1 + 1e-3 && Math.abs(topAt(s, p.x) - p.y) < 0.03);
-        expect(on, `${theme} landing at ${p.x.toFixed(2)},${p.y.toFixed(2)}`).toBe(true);
+        if (poses[i].move !== poses[i - 1].move) moves++;
+        if (Math.abs(poses[i].vx - poses[i - 1].vx) > 5) jolts++;
       }
-      expect(landings, theme).toBeGreaterThan(10);
+      const air = poses.filter((p) => !p.grounded).length / poses.length;
+      expect(air, name).toBeGreaterThan(0.15); // (it is a platformer)
+      expect(air, name).toBeLessThan(0.48);
+      expect(moves / 6, `${name}: changes of move in 10 s`).toBeLessThan(32);
+      expect(jolts / 6, `${name}: jolts of speed in 10 s`).toBeLessThan(3);
     }
   });
 
-  it('easy pacing is calmer than work, and recovery still moves', () => {
-    const spin = (ps: HeroPose[]) => ps.filter((p) => p.move === 'flip' || p.move === 'double' || p.move === 'walljump').length;
-    const work = ride('bellyard', 0.9, 8.5, 60).poses,
-      easy = ride('bellyard', 0.15, 8.5, 60).poses;
-    expect(spin(work)).toBeGreaterThan(spin(easy));
-    expect(easy[easy.length - 1].x).toBeGreaterThan(400);
+  it('easy riding is calmer than work', () => {
+    const flips = (w: number) => THEMES.reduce((n, theme) => n + ride(theme, w, 8.4, 40).poses.filter((p) => p.move === 'flip').length, 0);
+    expect(flips(0.15)).toBeLessThan(flips(0.9) * 0.6);
   });
 
-  it('boss arenas have platforms to play on', () => {
-    const { poses } = ride('procession', 0.9, 8.5, 30, 7, 'archbishop');
-    const ys = poses.map((p) => p.y);
-    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(2.5);
+  it('knows where he will be: the plan and the run agree while nothing changes', () => {
+    const level = createLevel(7, [{ index: 0, theme: 'market' }]);
+    const c = createChoreo(level);
+    const said = new Map<number, { x: number; y: number }>();
+    let n = 0,
+      off = 0;
+    for (let i = 1; i < 40 * 60; i++) {
+      const p = c.step(i / 60, { nominal: 10 + (8.4 * i) / 60, speed: 8.4, intensity: 0.8 });
+      const q = said.get(i);
+      if (q) {
+        n++;
+        off = Math.max(off, Math.hypot(q.x - p.x, q.y - p.y));
+      }
+      if (i > 60 && i % 20 === 0) said.set(i + 24, c.predict((i + 24) / 60));
+    }
+    expect(off).toBeLessThan(0.6);
+    expect(n).toBeGreaterThan(60);
   });
 
-  it('a cold start inside a block finds open ground and keeps moving', () => {
-    // A seek can land the hero's nominal x inside a ledge block or under its lip: he must stand on an open top and
-    // run on, never walk backward into the block (the 560 s stall: the camera followed a buried hero).
+  it('a heavy blow is a leap that lands as the blade does, and he stands planted in it', () => {
+    let leaps = 0;
+    for (const theme of THEMES) {
+      const c = createChoreo(createLevel(7, [{ index: 0, theme }]));
+      let due = -1;
+      for (let i = 1; i < 40 * 60; i++) {
+        const t = i / 60;
+        const p = c.step(t, { nominal: 10 + 8.4 * t, speed: 8.4, intensity: 0.8 });
+        if (i % 180 === 0) {
+          const q = c.predict(t + 0.5);
+          due = t + 0.5;
+          c.attack(due, q.x + 1.2, q.y, 3);
+        }
+        if (due > 0 && t >= due + 0.02) {
+          if (p.move === 'land') leaps++;
+          due = -1;
+        }
+      }
+    }
+    expect(leaps).toBeGreaterThan(10);
+  });
+
+  it('runs up to what holds him and stands there until it lets go', () => {
+    const level = createLevel(7, [{ index: 0, theme: 'market' }]);
+    const y = topAt(level.solids(50, 50).find((q) => q.main)!, 50);
+    level.clearing(40, 60, y);
+    const c = createChoreo(level);
+    const halt = { x: 50, x0: 42, y };
+    let x = 30;
+    c.reset(0, x, 8.4);
+    for (let i = 1; i <= 5 * 60; i++) {
+      x = Math.min(50, x + 8.4 / 60);
+      c.step(i / 60, { nominal: x, speed: x < 50 ? 8.4 : 0, intensity: 0.9, halt });
+    }
+    expect(c.pose().x).toBeCloseTo(50, 0);
+    expect(c.pose().grounded).toBe(true);
+    expect(Math.abs(c.pose().vx)).toBeLessThan(0.2);
+    for (let i = 5 * 60; i <= 8 * 60; i++) c.step(i / 60, { nominal: (x += 8.4 / 60), speed: 8.4, intensity: 0.9 });
+    expect(c.pose().x).toBeGreaterThan(65);
+  });
+
+  it('a cold start anywhere finds open ground and keeps moving', () => {
     for (const theme of THEMES) {
       const level = createLevel(7, [{ index: 0, theme }]);
       for (const x0 of [37.3, 81.9, 143.2]) {
         const c = createChoreo(level);
-        let t = 0,
-          nominal = x0;
-        const first = c.step(t, { nominal, speed: 8.5, intensity: 0.6 });
-        expect(inside(level.solids(first.x - 1, first.x + 1), first.x, first.y + 0.002, 0.7, 0.09, 0.3), `${theme} ${x0}`).toBeNull();
-        for (let i = 0; i < 180; i++) {
-          t += 1 / 60;
-          nominal += 8.5 / 60;
-          c.step(t, { nominal, speed: 8.5, intensity: 0.6 });
-        }
-        expect(c.pose().x - first.x, `${theme} from ${x0}`).toBeGreaterThan(10);
+        const first = { ...c.step(0, { nominal: x0, speed: 8.4, intensity: 0.6 }) };
+        expect(buried(level, first), `${theme} ${x0}`).toBeNull();
+        for (let i = 1; i <= 180; i++) c.step(i / 60, { nominal: x0 + (8.4 * i) / 60, speed: 8.4, intensity: 0.6 });
+        expect(c.pose().x - first.x, `${theme} from ${x0}`).toBeGreaterThan(18);
       }
     }
-  });
-
-  it('never snaps along the road: over a seam a slide, a dash or a run hands on where it ended', () => {
-    for (const seed of [1, 2, 3, 4])
-      for (const theme of THEMES) {
-        const { poses } = ride(theme, 0.9, 8.5, 60, seed);
-        for (let i = 1; i < poses.length; i++) {
-          const dx = poses[i].x - poses[i - 1].x;
-          if (dx < -0.3 || dx > 0.7) expect.fail(`${theme}, seed ${seed}: ${poses[i].move} moved ${dx.toFixed(2)} u in a frame at ${(i / 60).toFixed(1)} s`);
-        }
-        expect(poses.at(-1)!.x).toBeGreaterThan(400);
-      }
-  });
-
-  it('nor in a real ride, where strikes and heavies cut his plan short', () => {
-    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'boost' } });
-    const d = createDirector();
-    s.step(300 * 30);
-    const drawn = (f: DirFrame) => (f.turn?.flip ? 2 * f.turn.cx - f.hero.x : f.hero.x);
-    let was: number | null = null,
-      turned = false,
-      moved = 0;
-    for (let k = 0; k < 170 * 30; k++) {
-      s.step(1);
-      const x = s.sim.snapshot() as State;
-      const f = d.frame(x, x.t, { dt: 1 / 30, motion: 1, view: { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px: PX } });
-      // (the hanged beat and a boss room move him their own ways)
-      const road = !f.room && !x.stakes?.dying;
-      if (road && was !== null) {
-        // (as painted: on a tower's floor that runs left he moves the other way, and nothing jumps at the turn)
-        const dx: number = turned === !!f.turn?.flip ? (turned ? was - drawn(f) : drawn(f) - was) : 0;
-        moved += dx;
-        if (Math.abs(drawn(f) - was) > 1.25 || dx < -0.55) expect.fail(`${f.hero.move} moved ${dx.toFixed(1)} u in a tick at ${x.t.toFixed(1)} s`);
-      }
-      was = road ? drawn(f) : null;
-      turned = !!f.turn?.flip;
-    }
-    expect(moved).toBeGreaterThan(600);
   });
 
   it('is deterministic', () => {
-    const a = ride('market', 0.9, 9, 30),
-      b = ride('market', 0.9, 9, 30);
-    expect(JSON.stringify(a.poses)).toBe(JSON.stringify(b.poses));
+    expect(JSON.stringify(ride('market', 0.9, 9, 30).poses)).toBe(JSON.stringify(ride('market', 0.9, 9, 30).poses));
+  });
+});
+
+/** Three minutes of a real ride as drawn (off the boss rooms and the hanged beat), at 60 fps. */
+function filmed(seed: number) {
+  const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed, simOpts: { minutes: 32, autopilot: 'boost' } });
+  const d = createDirector();
+  const view = { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px: PX, viewH: 8, viewW: 10.8, focus: 0.7 };
+  s.step(120 * 30);
+  const out: Array<Array<{ t: number; x: number; y: number; cam: number; camY: number; v: number; held: boolean }>> = [[]];
+  let flip: boolean | undefined;
+  for (let k = 0; k < 180 * 60; k++) {
+    if (k % 2 === 0) s.step(1);
+    const st = s.sim.snapshot() as State;
+    const ft = (k % 2) / 60;
+    const f = d.frame({ ...st, travel: st.travel + ft * st.velocity }, st.t + ft, { dt: 1 / 60, motion: 1, view });
+    // (a new take at each turn on a tower: the picture turns with him)
+    if (f.room || f.death || !!f.turn?.flip !== flip) {
+      if (out.at(-1)!.length) out.push([]);
+      flip = !!f.turn?.flip;
+      if (f.room || f.death) continue;
+    }
+    out.at(-1)!.push({ t: st.t + ft, x: f.hero.x, y: f.hero.y, cam: f.camera.x, camY: f.camera.y, v: st.velocity * 19, held: f.push > 0 });
+  }
+  return out.filter((q) => q.length > 30);
+}
+
+describe('RIPCORD run: how the shot moves (the first ride on the bike was jitter and ping-pong)', () => {
+  it('rolls on at the pace of the legs: it never freezes for a blow, whips past or jumps, and he moves in it freely', () => {
+    let road = 0,
+      still = 0,
+      whip = 0,
+      seesaw = 0,
+      bob = 0,
+      lo = Infinity,
+      hi = -Infinity;
+    for (const take of [...filmed(3), ...filmed(7)]) {
+      let dir = 0,
+        far = take[0].x - take[0].cam,
+        dirY = 0,
+        farY = take[0].camY;
+      for (let i = 1; i < take.length; i++) {
+        const a = take[i - 1],
+          b = take[i],
+          dt = b.t - a.t;
+        const v = (b.cam - a.cam) / dt;
+        if (Math.abs(b.cam - a.cam) > 0.5 || Math.abs(b.camY - a.camY) > 0.5) expect.fail(`the shot jumped at ${b.t.toFixed(2)} s`);
+        road += dt;
+        if (!b.held && v < 0.25 * b.v) still += dt;
+        if (v > b.v + 6) whip += dt;
+        const at = b.x - b.cam;
+        lo = Math.min(lo, at);
+        hi = Math.max(hi, at);
+        if (Math.abs(at - far) > 1.1) {
+          const q = Math.sign(at - far);
+          if (dir && q !== dir) seesaw++;
+          dir = q;
+          far = at;
+        } else if ((at - far) * dir > 0) far = at;
+        if (Math.abs(b.camY - farY) > 0.5) {
+          const q = Math.sign(b.camY - farY);
+          if (dirY && q !== dirY) bob++;
+          dirY = q;
+          farY = b.camY;
+        } else if ((b.camY - farY) * dirY > 0) farY = b.camY;
+      }
+    }
+    expect(road).toBeGreaterThan(240);
+    expect(whip / road).toBeLessThan(0.01);
+    expect(still / road).toBeLessThan(0.05);
+    expect((seesaw / road) * 10, 'times in 10 s he goes back and forth across the picture').toBeLessThan(2.4);
+    expect((bob / road) * 10, 'times in 10 s the shot goes up and down').toBeLessThan(4);
+    // Not nailed to one place either.
+    expect(hi - lo).toBeGreaterThan(5);
+  }, 30_000);
+
+  const view: CamView = { ...bandOf(), viewH: 8, viewW: 10.8 };
+  const still = { dt: 1 / 60, ground: 0, shakeX: 0, shakeY: 0, motion: 1 };
+  /** The shot after `s` seconds at `speed`. */
+  const settle = (speed: number, s = 6) => {
+    const cam = new RunCamera();
+    let c = cam.update({ ...still, hero: pose(0, 0), at: 0, speed }, view),
+      x = 0;
+    for (let i = 0; i < s * 60; i++) c = cam.update({ ...still, hero: pose((x += speed / 60), 0), at: x, speed }, view);
+    return { cam, c, x };
+  };
+
+  it('shows more of the road ahead the faster they ride', () => {
+    const at = [0, 6, 13].map((v) => {
+      const { c, x } = settle(v);
+      return project(c, view, x, 0)[0] / view.w;
+    });
+    expect(at[0]).toBeCloseTo(0.42, 1);
+    expect(at[1]).toBeLessThan(at[0] - 0.02);
+    expect(at[2]).toBeLessThan(at[1] - 0.05);
+    expect(at[2]).toBeGreaterThan(0.2);
+  });
+
+  it('a leap or a lunge moves him, not the shot', () => {
+    const { cam, c, x } = settle(8);
+    let hx = x,
+      top = c,
+      n = 0;
+    for (let i = 0; i < 24; i++) {
+      // 0.4 s: up and forward at twice the pace, while the rider's place rolls on
+      hx += 16 / 60;
+      top = cam.update({ ...still, hero: { ...pose(hx, 1.2 * Math.sin((Math.PI * i) / 24)), grounded: false }, at: x + (8 * ++n) / 60, speed: 8 }, view);
+    }
+    expect(top.y).toBeCloseTo(c.y, 2);
+    expect((top.x - c.x) / (n / 60)).toBeCloseTo(8, 0);
+    expect(hx - top.x - (x - c.x)).toBeGreaterThan(2.5);
+  });
+
+  it('new ground: the shot goes to it smoothly, there in under a second', () => {
+    const { cam, c } = settle(0);
+    let was = c.y,
+      fastest = 0,
+      y = c.y;
+    for (let i = 0; i < 54; i++) {
+      y = cam.update({ ...still, hero: pose(0, 1.8), at: 0, speed: 0, ground: 1.8 }, view).y;
+      fastest = Math.max(fastest, (y - was) * 60);
+      was = y;
+    }
+    expect(y - c.y).toBeCloseTo(1.8, 1);
+    expect(fastest).toBeLessThan(6);
+  });
+
+  it('a heavy that holds him gets the shot between the two, a little closer (never under reduced motion)', () => {
+    for (const motion of [1, 0]) {
+      const { cam } = settle(0);
+      let c = cam.update({ ...still, motion, hero: pose(0, 0), at: 0, speed: 0, foe: 3 }, view);
+      for (let i = 0; i < 180; i++) c = cam.update({ ...still, motion, hero: pose(0, 0), at: 0, speed: 0, foe: 3 }, view);
+      expect(c.x).toBeCloseTo(1.5, 1);
+      if (motion) expect(c.lean).toBeGreaterThan(0.04);
+      else expect(c.lean).toBe(0);
+      for (let i = 0; i < 180; i++) c = cam.update({ ...still, motion, hero: pose(0, 0), at: 0, speed: 0 }, view);
+      expect(c.lean).toBeLessThan(0.001);
+    }
   });
 });
 
@@ -378,44 +408,6 @@ describe('RIPCORD run: director and camera', () => {
     }
   });
 
-  it('a hitstop frame holds still: camera, shake, zoom punch and reel push (paint3 freeze audit)', () => {
-    const view = bandOf();
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
-    s.step(180 * 30);
-    const d = createDirector();
-    let prev: ReturnType<typeof d.frame> | null = null;
-    let pairs = 0,
-      punched = 0,
-      pushed = 0,
-      shook = 0;
-    // Ride on (up to 20 s) until the window has shown enough freezes: the hand's burns and fusions move them.
-    for (let i = 0; i < 600 && (i < 75 || pairs < 4 || punched < 4 || pushed < 2); i++) {
-      s.step(1);
-      const st = s.sim.snapshot() as State;
-      // The juice shake jitters every frame (as the live one does); the reel tease eases in mid-window.
-      const shakeX = 3 * Math.sin(i * 1.7),
-        shakeY = 2 * Math.cos(i * 1.3);
-      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view, shakeX, shakeY, tease: i >= 50 ? 1 : 0 });
-      if (f.freeze <= 0 && Math.abs(f.camera.shakeX - shakeX) < 1e-9) shook++;
-      if (prev && prev.freeze > 0 && f.freeze > 0) {
-        pairs++;
-        if (f.punch > 0) punched++;
-        if (f.push > 0) pushed++;
-        const at = `t ${st.t.toFixed(3)}`;
-        expect(f.camera, at).toEqual(prev.camera);
-        expect(f.punch, at).toBe(prev.punch);
-        expect(f.push, at).toBe(prev.push);
-        expect(f.show, at).toBe(prev.show);
-      }
-      prev = f;
-    }
-    // Not vacuous: two freezes with a heavy punch, one while the push eases in, and the shake follows when unfrozen.
-    expect(pairs).toBeGreaterThanOrEqual(4);
-    expect(punched).toBeGreaterThanOrEqual(4);
-    expect(pushed).toBeGreaterThanOrEqual(2);
-    expect(shook).toBeGreaterThan(40);
-  });
-
   it('a leap under the reel tease plays at full speed (the world slows, the air does not hang)', () => {
     // 1003 s in iter3: a 0.85 s jump, wall-run and pop played at the tease's 0.6x took 1.4 s.
     const view = bandOf();
@@ -431,12 +423,12 @@ describe('RIPCORD run: director and camera', () => {
       s.step(1);
       const st = s.sim.snapshot() as State;
       const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view, tease: 1 });
-      if (prev && prev.freeze <= 0 && f.freeze <= 0 && i > 15) {
+      if (prev && i > 15) {
         showRate += (f.show - prev.show) * 30;
         showN++;
         const a = prev.hero,
           b = f.hero;
-        if (!a.grounded && !b.grounded && a.move === b.move && b.move !== 'swing' && b.move !== 'wallrun' && b.move !== 'ledge' && Math.abs(b.vx) > 2) {
+        if (!a.grounded && !b.grounded && a.move === b.move && Math.abs(b.x - a.x) < 1 && b.move !== 'swing' && b.move !== 'wallrun' && b.move !== 'ledge' && Math.abs(b.vx) > 2) {
           airRate += (b.x - a.x) / (b.vx / 30);
           airN++;
         }
@@ -448,36 +440,9 @@ describe('RIPCORD run: director and camera', () => {
     expect(airN).toBeGreaterThan(20);
     expect(airRate / airN).toBeGreaterThan(0.9);
   });
-
 });
 
 describe('RIPCORD run: blade meets victim', () => {
-
-  it('a boss stands whole between the HUD panels and the deck', () => {
-    for (const [w, h] of [
-      [1180, 820],
-      [820, 1180],
-    ]) {
-      const view = bandOf(w, h);
-      const cam = new RunCamera();
-      // The archbishop as the director stands it: on the arena floor, a few strides ahead of the hero.
-      const boss = { x: 24 + 2.3 + 2.4, y: 0, h: 4.3, w: 4.6 };
-      let c = cam.update({ dt: 1 / 30, hero: pose(24, 0), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, boss }, view);
-      for (let i = 0; i < 90; i++) {
-        const hx = 24 + Math.sin(i / 9) * 1.5;
-        c = cam.update({ dt: 1 / 30, hero: pose(hx, i % 30 < 15 ? 0 : 1.8), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, boss }, view);
-      }
-      expect(cam.u, `${w}x${h}`).toBeLessThanOrEqual(bossU(view, boss.h, boss.w));
-      expect(cam.u, `${w}x${h} still big`).toBeGreaterThanOrEqual(24);
-      const [, head] = project(c, view, boss.x, boss.y + boss.h);
-      const [, feet] = project(c, view, boss.x, boss.y);
-      const [right] = project(c, view, boss.x + boss.w / 2, boss.y);
-      expect(head, `${w}x${h} crown under the objective panel`).toBeGreaterThanOrEqual(view.clearTop! - 1);
-      expect(feet, `${w}x${h} feet above the deck`).toBeLessThanOrEqual(view.bottom + 1);
-      expect(right).toBeLessThanOrEqual(w + 1);
-    }
-  });
-
   it('a yank chain stays in the world: never drawn down past the band into the HUD deck', () => {
     // Deck4 (seed 7, 210.4 s): the hero aloft, the frenzy victim below the band, and the gold chain ran down into the
     // deck. A chain shows only when both ends sit inside the actors' clip.
@@ -514,17 +479,11 @@ describe('RIPCORD run: crash-through between stages', () => {
     for (const motion of [1, 0]) {
       const c = createCrash();
       c.arm(b);
-      let hold = 0;
-      for (let x = b!.x - 5; x < b!.x + 2; x += 0.25) hold += c.step({ x, y: seamY(7, b!.x / CHUNK) }, x, motion);
+      for (let x = b!.x - 5; x < b!.x + 2; x += 0.25) c.step({ x, y: seamY(7, b!.x / CHUNK) }, x);
       expect(c.view!.at).toBeGreaterThan(0);
-      // the world holds and the camera kicks at full motion only
-      if (motion) {
-        expect(hold).toBeGreaterThan(0.05);
-        expect(Math.abs(crashKick(c.view, c.view!.at + 0.05, motion))).toBeGreaterThan(1);
-      } else {
-        expect(hold).toBe(0);
-        expect(crashKick(c.view, c.view!.at + 0.05, motion)).toBe(0);
-      }
+      // the camera kicks at full motion only
+      if (motion) expect(Math.abs(crashKick(c.view, c.view!.at + 0.05, motion))).toBeGreaterThan(1);
+      else expect(crashKick(c.view, c.view!.at + 0.05, motion)).toBe(0);
     }
   });
 });

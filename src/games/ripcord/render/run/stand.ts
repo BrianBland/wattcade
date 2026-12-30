@@ -111,12 +111,13 @@ export function deckAt(level: RunLevel, x0: number, x1: number, from: { y: numbe
   let best: Solid | undefined,
     score = -Infinity;
   for (const s of level.solids(x0, x1)) {
+    if (!s.main) continue;
     const x = Math.max(s.x0, Math.min(s.x1, (x0 + x1) / 2));
     const y = topAt(s, x);
     const over = Math.min(s.x1, x1) - Math.max(s.x0, x0);
     if (over < 1 || Math.abs(y - from.y) > reach) continue;
     // Broad ground near his tier; a step down is easier than a climb.
-    const k = Math.min(over, x1 - x0) * 0.35 - Math.abs(y - from.y) * (y > from.y ? 0.9 : 0.6) - (s.kind === 'ledge' || s.kind === 'pillar' ? 1.2 : 0);
+    const k = Math.min(over, x1 - x0) * 0.35 - Math.abs(y - from.y) * (y > from.y ? 0.9 : 0.6);
     if (k > score) {
       score = k;
       best = s;

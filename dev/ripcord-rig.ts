@@ -14,7 +14,7 @@
 import { everyFrame } from './loop';
 import { drawHero, heroReady, rigOptions } from '../src/games/ripcord/render/rig';
 import { bladeInput, isRune, isSoul, soulsOf, type Rune } from '../src/games/ripcord/render/rig/heroBlade';
-import { ANTICIPATION, DIR, FOLLOW, REACH, RECOVER, createStrikePlanner, foeHold, freezeAt, heroHold } from '../src/games/ripcord/render/run/strikes';
+import { ANTICIPATION, DIR, FOLLOW, REACH, RECOVER, createStrikePlanner, foeHold, heroHold } from '../src/games/ripcord/render/run/strikes';
 import type { FoePlace, HeroPose, Level, Move, RunFrame, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
 
 const q = new URLSearchParams(location.search);
@@ -268,7 +268,6 @@ function frame(t: number) {
   // Follow jumps vertically (lagging, like a game camera) so airborne moves stay in frame.
   camY += (Math.max(0, hero.y - 0.6) - camY) * 0.2;
   const FLOOR = baseFloor + Math.round(camY * U);
-  const fz = freezeAt(strikes, t, rigOptions.motion);
   // &halo=r,g,b: the deck's soul tease on the halo teeth, a notch per 0.3 s.
   if (q.get('halo')) {
     const c = q.get('halo')!.split(',').map(Number) as [number, number, number];
@@ -282,7 +281,7 @@ function frame(t: number) {
     bladeInput.glow = q.get('glow') ? q.get('glow')!.split(',').filter(isSoul) : r ? soulsOf(r) : [];
   }
   const rf: RunFrame = {
-    t, level, hero, strikes, foes: [] as FoePlace[], camera: { x: camX, y: 0, zoom: U * PX, shakeX: 0, shakeY: 0 }, speed: Math.min(1, Math.abs(hero.vx) / 12), freeze: fz.hero,
+    t, level, hero, strikes, foes: [] as FoePlace[], camera: { x: camX, y: 0, zoom: U * PX, shakeX: 0, shakeY: 0 }, speed: Math.min(1, Math.abs(hero.vx) / 12),
   };
   // backdrop (&bg=pink: the bell yard's mid-value pink sky, the hardest one to read him against)
   if (q.get('bg') === 'pink') {
@@ -347,7 +346,7 @@ function frame(t: number) {
   sg.font = '600 18px ui-monospace, monospace';
   sg.fillStyle = '#fff1ce';
   sg.fillText(label, 16, 28);
-  const ph = strikes.length ? `t=${t.toFixed(2)}  freeze ${(fz.hero * 1000).toFixed(0)}/${(fz.foe * 1000).toFixed(0)} ms` : `t=${t.toFixed(2)}`;
+  const ph = `t=${t.toFixed(2)}`;
   sg.fillStyle = '#b9a6d8';
   sg.fillText(ph, 16, 52);
 }

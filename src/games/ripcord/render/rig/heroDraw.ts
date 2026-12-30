@@ -197,7 +197,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   // (a landed blow throws him back without turning him round)
   const face = (hero.slop?.kind === 'hurt' ? 1 : heroFace(hero)) * sk.face;
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
-  sec.step(t, hero, sk, face, frame.freeze > 0, striking);
+  sec.step(t, hero, sk, face, striking);
   st.lastT = t;
   const hanged = hero.slop?.kind === 'hanged' ? hero.slop.k : 0;
   if (hanged > 0) {

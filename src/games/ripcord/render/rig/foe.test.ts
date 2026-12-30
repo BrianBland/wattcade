@@ -15,7 +15,7 @@ const solids: Solid[] = [
   { id: 3, kind: 'wall', x0: 5, x1: 6, top: 6, bottom: -2, variant: 0 },
 ];
 const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }] };
-const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
+const frame = (t: number, strikes: Strike[] = []): RunFrame => ({
   t,
   level,
   hero: { x: -2, y: 0, vx: 0, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 },
@@ -23,7 +23,6 @@ const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
   foes: [],
   camera: { x: 0, y: 1, zoom: 100, shakeX: 0, shakeY: 0 },
   speed: 0,
-  freeze,
 });
 const foe = (id: number, kind: FoePlace['kind'], reaction: FoePlace['reaction'] = 'dead'): FoePlace => ({ id, kind, x: 0, y: 0, solidId: 1, facing: -1, reaction, reactionS: 0 });
 
@@ -193,11 +192,11 @@ describe('gore world', () => {
   it('flashes through the hold, recoils, then cleaves halves that fly, land and splatter decals', () => {
     const g = new Gore();
     const st: Strike = { id: 1, kind: 'sweep', startAt: 0, contactAt: 0, endAt: 0.3, weight: 3, victims: [7] };
-    g.kill(foe(7, 'monk'), frame(0, [st], 0.21), false, 32);
+    g.kill(foe(7, 'monk'), frame(0, [st]), false, 32);
     // the body is still whole: the white flash holds through the victim's hitstop, then the recoil
     expect(g.count().bodies).toBe(0);
     expect(g.isDying(7)).toBe(true);
-    g.advance(frame(0.1, [st], 0.11));
+    g.advance(frame(0.1, [st]));
     expect(g.count().bodies).toBe(0);
     g.advance(frame(0.25, [st]));
     expect(g.isDying(7)).toBe(true); // the hurt pose holds through the victim's hitstop
@@ -244,14 +243,8 @@ describe('gore world', () => {
     heavy.kill(foe(2, 'monk'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 3, victims: [2] }]), false, 32);
     expect(heavy.count().drops).toBeGreaterThan(light.count().drops);
   });
-  it('freezes during hitstop and stays bounded under a massacre', () => {
+  it('stays bounded under a massacre', () => {
     const g = new Gore();
-    g.kill(foe(3, 'knight'), frame(0), true, 32);
-    g.advance(frame(0.04));
-    g.advance(frame(0.06));
-    const x0 = g.bodies[0].x;
-    g.advance(frame(0.1, [], 0.1));
-    expect(g.bodies[0].x).toBe(x0);
     for (let i = 0; i < 400; i++) {
       g.kill(foe(100 + i, (['monk', 'hound', 'brute', 'knight'] as const)[i % 4]), frame(i * 0.02), i % 2 === 0, 32);
       g.advance(frame(i * 0.02 + 0.01));

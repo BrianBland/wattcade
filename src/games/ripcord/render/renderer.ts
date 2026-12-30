@@ -16,7 +16,7 @@ import { buildName } from '../sim/meta';
 import { drawBuildCard } from './buildCard';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
 import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, heroRimFor, loadFoeArt, mirrorFoes, mirrorHero, releaseFoes, resetHero, roomFoes, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
-import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } from './run/director';
+import { createDirector, juiceBeats, type DirFrame, type Director } from './run/director';
 import { actorClip, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawGrapple } from './run/grapple';
@@ -72,8 +72,7 @@ export class Renderer implements GameRenderer {
   private painter?: Painter;
   private director: Director = createDirector();
   private lastFrame?: DirFrame;
-  /** The boss's sim view as of the last moving frame: a hitstop holds its heart, armour and slump too (the sim runs
-   *  on through the freeze, and its heart filled in on frozen frames at 1520 s). */
+  /** The boss's sim view as last seen: one that falls or gets away in its room outlives the sim's fight. */
   private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
   /** What the ride opens on, painted while the rider is in the lobby. */
@@ -258,7 +257,7 @@ export class Renderer implements GameRenderer {
       ag.clip();
       // (a boss that falls or gets away in its room outlives the sim's fight: its last view plays the end)
       const gone = !state.boss && frame.boss?.scale !== undefined;
-      const boss = gone ? this.bossHeld : (this.bossHeld = heldBoss(this.bossHeld, state.boss, frame.freeze > 0));
+      const boss = gone ? this.bossHeld : (this.bossHeld = state.boss ?? undefined);
       const dying = state.fx.some((f) => f.kind === 'boss' && state.t - f.at < 2.6);
       if (frame.boss && boss && (!state.dead || dying || gone || finaleHolds(state, frame.t))) {
         const b = frame.boss;

@@ -6,7 +6,7 @@ import { floorUnder } from '../rig/foeGore';
 
 export type G = CanvasRenderingContext2D;
 /** The run frame fields the rite reads (`DirFrame` satisfies it). */
-export type RiteFrame = Pick<RunFrame, 't' | 'hero' | 'level' | 'strikes' | 'freeze'> & {
+export type RiteFrame = Pick<RunFrame, 't' | 'hero' | 'level' | 'strikes'> & {
   foes: readonly (FoePlace & { ally?: boolean; armor?: boolean })[];
   camera: RunFrame['camera'];
   boss?: { x: number; y: number };

@@ -9,7 +9,6 @@ import {
   MIN_GAP,
   createStrikePlanner,
   foeHold,
-  freezeAt,
   heroHold,
   heroPhase,
   strikeClock,
@@ -213,11 +212,8 @@ describe('ripcord strike planner', () => {
 
   it('holds both bodies on contact, the victim longest, and only with motion', () => {
     const s = { id: 1, kind: 'cleave' as const, startAt: 0, contactAt: 0.22, endAt: 0.8, weight: 2 as const, victims: [] };
-    const f = freezeAt([s], 0.23, 1);
-    expect(f.foe).toBeGreaterThan(f.hero);
-    expect(f.world).toBe(f.hero);
-    // Review floor: a light hit holds >= 2 frames at 30 fps; the WORLD freezes 4–6 frames on a heavy hit and 6–8 on a
-    // huge one (review iter 2, #5); the victim holds its hurt pose a little longer.
+    // Review floor: a light hit holds >= 2 frames at 30 fps; his follow-through waits 4–6 frames on a heavy hit and
+    // 6–8 on a huge one; the victim holds its hurt pose a little longer.
     expect(foeHold({ weight: 1 })).toBeGreaterThanOrEqual(0.066);
     expect(heroHold({ weight: 1 })).toBeGreaterThanOrEqual(0.066);
     expect(heroHold({ weight: 2 })).toBeGreaterThanOrEqual(4 / 30);
@@ -226,7 +222,7 @@ describe('ripcord strike planner', () => {
     expect(heroHold({ weight: 3 })).toBeLessThanOrEqual(8 / 30);
     for (const w of [1, 2, 3] as const) expect(heroHold({ weight: w })).toBeLessThan(foeHold({ weight: w }));
     expect(foeHold({ weight: 3 }, 0.5)).toBeCloseTo(foeHold({ weight: 3 }) / 2, 6);
-    expect(freezeAt([s], 0.23, 0)).toEqual({ hero: 0, foe: 0, weight: 0, world: 0 });
+    expect(heroHold(s, 0) + foeHold(s, 0)).toBe(0);
     // The attacker's clock stops at contact for its share of the hold, then follow-through plays.
     expect(strikeClock(s, 0.25, 1)).toBeCloseTo(0.22, 6);
     expect(strikeClock(s, 0.4, 1)).toBeGreaterThan(0.22);

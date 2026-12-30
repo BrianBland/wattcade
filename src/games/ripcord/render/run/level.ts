@@ -1,9 +1,8 @@
-// The speedrun level (owner: Run): an endless, deterministic multi-tier platform world. The x axis is cut into
-// CHUNK-wide rooms; each room is a pure function of (seed, chunk index, the stage whose district builds it).
-// Rooms agree at their seams: both sides put a platform at seamY(i) against the boundary. Inside, a district
-// grammar strings modules along a main route that wanders between tiers 1 and 3 above the room's floor
-// (tier 0: a street, a nave, a track bed, water, molten metal or nothing at all), with alternative high
-// routes, walls to run, chains to swing, beams to slide under and doors to crash.
+// The level (owner: Run): an endless, deterministic road through the districts. The x axis is cut into CHUNK-wide
+// rooms; each is a pure function of (seed, chunk index, the stage whose district builds it). A room is one route from
+// its left seam to its right one: three or four broad platforms (`Solid.main`) and the ways between them, a gap, a step,
+// stairs, a wall or a chasm he crosses on his cord. Every way is one clean move for the runner (run/choreo.ts), so
+// there is nothing to fall into. High lines, crates, pipes and lights dress it.
 import type { SetPieceId } from '../../sim/types';
 import type { Feature, FeatureKind, Level, LevelChunk, Solid, SolidKind } from './types';
 import { makeRng } from '../../../../core/rng';
@@ -13,8 +12,6 @@ import { buildFold, FLOOR_H, FLOOR_W, shiftRoom, type Fold, type FoldRooms } fro
 import { CHUNK, TIER } from './tune';
 
 export { CHUNK, TIER };
-/** A route top longer than this (u) gets a high line over it (v5b's wide camera would show it as bare floor). */
-const WIDE_RUN = 7.5;
 
 export type LevelStage = { index: number; theme: SetPieceId; boss?: string };
 export type Grammar = 'yard' | 'roofs' | 'train' | 'market' | 'foundry' | 'cathedral' | 'ferry' | 'ossuary' | 'viaduct' | 'arena';
@@ -74,19 +71,23 @@ export interface RunLevel extends Level {
 
 const smooth = (q: number) => q * q * (3 - 2 * q);
 
-/** Room floor height: a smooth walk of whole tiers so the world climbs and falls over minutes. */
-export function floorY(seed: number, i: number) {
-  const p = i / 2.6,
+/** Height of the route at the boundary x = i·CHUNK, agreed by both neighbours: whole tiers, at most two from one
+ *  boundary to the next, so the world climbs and falls over minutes. */
+export function seamY(seed: number, i: number) {
+  const p = i / 3,
     k = Math.floor(p);
   const v = h01(k, seed) + (h01(k + 1, seed) - h01(k, seed)) * smooth(p - k);
-  return TIER * Math.round(5 * (v - 0.5));
+  return TIER * Math.round(4 * (v - 0.5));
 }
-/** Main-route height at the boundary x = i·CHUNK, agreed by both neighbours. */
-export function seamY(seed: number, i: number) {
-  return Math.max(floorY(seed, i - 1), floorY(seed, i)) + TIER * (h01(i, seed, 9) < 0.5 ? 1 : 2);
+/** Room floor height (tier 0: a street, a nave, a track bed, water, molten metal or nothing at all): a tier or two
+ *  under the route. */
+export function floorY(seed: number, i: number) {
+  return Math.min(seamY(seed, i), seamY(seed, i + 1)) - TIER * (h01(i, seed, 9) < 0.5 ? 1 : 2);
 }
 
 type Floor = 'solid' | 'void' | 'water' | 'molten';
+/** The way from one platform to the next. */
+type Way = 'gap' | 'step' | 'stairs' | 'cord' | 'wall';
 type Kit = {
   floor: Floor;
   main: SolidKind;
@@ -95,592 +96,224 @@ type Kit = {
   alt: SolidKind;
   tall: SolidKind;
   obstacle: SolidKind;
-  mods: Array<[number, Mod]>;
+  /** How often the route takes each way (a wall only where it has to climb two tiers). */
+  ways: Record<Exclude<Way, 'wall'>, number>;
+  /** Gap widths (u). */
+  gap: readonly [number, number];
+  /** Share of what stands in his way that hangs at chest height (he slides under it). */
+  beams: number;
   /** Room dressing: lights, windows, banners. */
   deco: Array<[number, FeatureKind]>;
-};
-type Mod = (b: Room) => void;
-
-/** One room under construction: the open main surface runs from sx0 to the cursor x at height y. */
-class Room {
-  solids: Solid[] = [];
-  features: Feature[] = [];
-  private n = 0;
-  kind: SolidKind;
-  thick: number;
-  sx0: number;
-  x: number;
-  y: number;
-  /** Chasm spans on the main route (x0, x1), to dress the floor below. */
-  gaps: Array<[number, number]> = [];
-  constructor(
-    readonly i: number,
-    readonly x0: number,
-    readonly x1: number,
-    readonly F: number,
-    readonly kit: Kit,
-    readonly rng: () => number,
-    y: number,
-    /** He has his cord (wider chasms, with a hook over them). */
-    readonly cords = false,
-  ) {
-    this.kind = kit.main;
-    this.thick = kit.thick;
-    this.sx0 = x0;
-    this.x = x0;
-    this.y = y;
-  }
-  r(a: number, b: number) {
-    return a + (b - a) * this.rng();
-  }
-  chance(p: number) {
-    return this.rng() < p;
-  }
-  pick<T>(list: readonly T[]): T {
-    return list[Math.floor(this.rng() * list.length) % list.length];
-  }
-  get lo() {
-    return this.F + TIER;
-  }
-  get hi() {
-    return this.F + 3 * TIER;
-  }
-  /** Bottom of something standing on the floor. */
-  get ground() {
-    return this.kit.floor === 'solid' ? this.F : this.kit.floor === 'void' ? this.F - 30 : this.F - 0.4;
-  }
-  /** Room left on the route before the exit platform. */
-  get room() {
-    return this.x1 - 3 - this.x;
-  }
-  add(kind: SolidKind, x0: number, x1: number, top: number, bottom: number, variant = Math.floor(this.rng() * 8), topR?: number) {
-    const s: Solid = { id: this.i * 1000 + this.n++, kind, x0, x1, top, bottom, variant };
-    if (topR !== undefined && Math.abs(topR - top) > 1e-6) s.topR = topR;
-    this.solids.push(s);
-    return s;
-  }
-  feat(kind: FeatureKind, x: number, y: number, w: number, h: number, variant = Math.floor(this.rng() * 8)) {
-    this.features.push({ id: this.i * 1000 + 500 + this.features.length, kind, x, y, w, h, variant });
-  }
-  /** Close the open surface at the cursor and emit it. */
-  close() {
-    if (this.x - this.sx0 > 0.05) {
-      const bottom = this.thick > 0 ? this.y - this.thick : this.ground;
-      this.add(this.kind, this.sx0, this.x, this.y, bottom);
-    }
-  }
-  /** Start a new main surface at (x, y). */
-  open(x: number, y: number, kind = this.kit.main, thick = this.kit.thick) {
-    this.sx0 = x;
-    this.x = x;
-    this.y = y;
-    this.kind = kind;
-    this.thick = thick;
-  }
-  run(len: number) {
-    this.x += Math.max(0, Math.min(len, this.room));
-  }
-  /** Close, leave a chasm of width w and open the next surface dy higher. */
-  gap(w: number, dy: number, kind?: SolidKind, thick?: number) {
-    this.close();
-    this.gaps.push([this.x, this.x + w]);
-    this.open(this.x + w, this.y + dy, kind, thick);
-  }
-  /** A tier step the route may take from y (stays between tiers 1 and 3). */
-  tierStep(maxUp = 1, maxDown = 1) {
-    const ups = Math.max(0, Math.min(maxUp, Math.round((this.hi - this.y) / TIER)));
-    const downs = Math.max(0, Math.min(maxDown, Math.round((this.y - this.lo) / TIER)));
-    const opts: number[] = [];
-    for (let k = -downs; k <= ups; k++) opts.push(k);
-    return this.pick(opts) * TIER;
-  }
-}
-
-// ---------- modules (shared, dressed by each kit) ----------
-
-const run: Mod = (b) => b.run(b.r(3, 7));
-/** A chasm to the same tier or one tier away (widths a running jump clears). */
-const gap: Mod = (b) => {
-  b.run(b.r(1.5, 3));
-  const dy = b.tierStep(1, 1);
-  const w = dy > 0 ? b.r(1.4, 2.6) : dy < 0 ? b.r(2, 4.6) : b.r(1.8, 4.2);
-  if (b.room < w + 3) return;
-  b.gap(w, dy);
-  b.run(b.r(2.5, 4.5));
-};
-/** A tall block two tiers up: the hero runs up its face. */
-const wall: Mod = (b) => {
-  if (b.y + 2 * TIER > b.hi + 0.01 || b.room < 9) return;
-  b.run(b.r(1.5, 3));
-  const w = b.r(0, 1.8);
-  b.gap(w, 2 * TIER, b.kit.tall, 0);
-  if (b.chance(0.7)) b.feat('window', b.x + 0.2, b.y - 1.6, 1.2, 2.2);
-  b.run(b.r(3.5, 6));
-};
-/** Drop one or two tiers, sometimes straight off a ledge. */
-const drop: Mod = (b) => {
-  const downs = Math.round((b.y - b.lo) / TIER);
-  if (downs < 1) return gap(b);
-  b.run(b.r(1.5, 3.5));
-  const k = Math.min(downs, b.chance(0.5) ? 2 : 1);
-  b.gap(b.chance(0.35) ? 0 : b.r(1.5, 4.5), -k * TIER);
-  b.run(b.r(3, 5));
-};
-/** A chasm too wide to jump, with a chain hanging over its middle. */
-const chain: Mod = (b) => {
-  if (b.room < 14) return gap(b);
-  if (b.cords && b.room > 17) return cord(b);
-  b.run(b.r(1.5, 3));
-  const w = b.r(6.4, 8.4),
-    dy = b.y > b.lo + 0.1 && b.chance(0.4) ? -TIER : 0;
-  const ax = b.x + w * b.r(0.42, 0.52);
-  b.feat('chain', ax, b.y + 4.7, 0.2, 3.1);
-  b.gap(w, dy);
-  b.run(b.r(3, 4.5));
-};
-/** A chasm wider yet and only a hook high over it: he throws his cord, swings across and lets go. */
-const cord: Mod = (b) => {
-  b.run(b.r(2.4, 3.4));
-  const w = b.r(8, 10),
-    up = b.y + TIER <= b.hi + 0.01 && b.chance(0.35),
-    dy = up ? TIER : b.y > b.lo + 0.1 && b.chance(0.35) ? -TIER : 0;
-  b.feat('hook', b.x + w * 0.46, b.y + 6.5, 0.2, 5.6, 1);
-  b.gap(w, dy);
-  b.run(b.r(3.4, 4.6));
-};
-/** Something low on the route to vault over. */
-const vault: Mod = (b) => {
-  if (b.room < 7) return run(b);
-  b.run(b.r(1.5, 2.5));
-  const w = b.r(0.8, 1.4),
-    h = b.r(0.5, 0.85);
-  b.add(b.kit.obstacle, b.x, b.x + w, b.y + h, b.y, Math.floor(b.r(0, 8)));
-  b.run(w + b.r(2.5, 4));
-};
-/** A beam at chest height: slide under, or hop on top of it. */
-const beam: Mod = (b) => {
-  if (b.room < 7) return run(b);
-  b.run(b.r(2, 3));
-  const w = b.r(1.4, 2.6),
-    bot = b.y + b.r(0.56, 0.66);
-  b.add('bridge', b.x, b.x + w, bot + 0.38, bot, 7);
-  b.feat('pipe', b.x, bot + 0.19, w, 0.38);
-  b.run(w + b.r(2, 3.5));
-};
-/** A door across the route: the hero crashes through it. */
-const door: Mod = (b) => {
-  if (b.room < 6) return run(b);
-  b.run(b.r(2, 3.5));
-  b.feat('door', b.x, b.y, 0.35, 1.45);
-  b.run(b.r(2.5, 4));
-};
-/** Stairs or a ramp to the next tier, touching both landings (no jump needed). */
-const stairs: Mod = (b) => {
-  const dy = b.tierStep(1, 1) || (b.y < b.hi ? TIER : -TIER);
-  if (b.room < 9) return run(b);
-  b.run(b.r(1.5, 2.5));
-  b.close();
-  const len = b.r(3, 4.2);
-  b.add('stair', b.x, b.x + len, b.y, b.thick > 0 ? Math.min(b.y, b.y + dy) - 0.6 : b.ground, Math.floor(b.r(0, 8)), b.y + dy);
-  b.open(b.x + len, b.y + dy);
-  b.run(b.r(2.5, 4));
-};
-/** A high ledge over the route: the speedrunner's line, with the low road under it. */
-const upper: Mod = (b) => {
-  if (b.room < 11 || b.y + TIER > b.hi + TIER + 0.01) return run(b);
-  b.run(b.r(1, 2));
-  const len = b.r(5, 8),
-    up = TIER * b.r(1.05, 1.3);
-  b.add(b.kit.alt, b.x + b.r(0.5, 1.5), b.x + len, b.y + up, b.y + up - 0.55);
-  if (b.chance(0.5)) b.feat('banner', b.x + len * 0.5, b.y + up - 0.55, 0.6, 1.3);
-  b.run(len + b.r(1, 2.5));
-};
-/** Narrow tops with gaps between: chimney/pillar hopping. */
-const pillars: Mod = (b) => {
-  if (b.room < 13) return gap(b);
-  b.run(b.r(1, 2));
-  const n = 2 + Math.floor(b.r(0, 2.2));
-  for (let k = 0; k < n && b.room > 6; k++) {
-    const dy = b.chance(0.5) ? 0 : b.y + TIER * 0.5 <= b.hi ? TIER * 0.5 : -TIER * 0.5;
-    b.gap(b.r(1.6, 3), dy, b.kit.tall, 0);
-    b.run(b.r(1.4, 2.4));
-  }
-  const back = Math.round((b.y - b.F) / TIER) * TIER + b.F - b.y;
-  b.gap(b.r(1.8, 3), Math.max(b.lo, Math.min(b.hi, b.y + back)) - b.y);
-  b.run(b.r(2.5, 4));
-};
-/** A sloped roof up or down half a tier to a tier. */
-const slope: Mod = (b) => {
-  if (b.room < 8) return run(b);
-  const dy = (b.chance(0.5) ? 1 : -1) * TIER * b.r(0.4, 0.8);
-  const to = Math.max(b.lo - 0.4, Math.min(b.hi + 0.4, b.y + dy));
-  b.run(b.r(1, 2));
-  b.close();
-  const len = b.r(3, 5);
-  b.add(b.kit.main, b.x, b.x + len, b.y, b.thick > 0 ? Math.min(b.y, to) - b.thick : b.ground, Math.floor(b.r(0, 8)), to);
-  b.open(b.x + len, to);
-  b.run(b.r(1.5, 3));
-};
-
-// ---------- district specials ----------
-
-/** Kennel line: car roofs with couplings, tall boxcars, flatbeds with cages, signal gantries overhead. */
-const cars: Mod = (b) => {
-  const roof = b.F + TIER;
-  if (Math.abs(b.y - roof) > 0.1) {
-    b.run(b.r(1, 2));
-    b.gap(b.r(1.5, 2.5), roof - b.y, 'car', 1.6);
-  }
-  const n = 1 + Math.floor(b.r(0, 2));
-  for (let k = 0; k < n && b.room > 9; k++) {
-    const len = b.r(6.5, 9.5);
-    const sx = b.x;
-    b.run(len);
-    if (b.chance(0.3)) b.add('car', sx + len * 0.3, sx + len * 0.3 + b.r(1.8, 2.8), b.y + b.r(0.7, 0.95), b.y, 1);
-    else if (b.chance(0.35)) {
-      const gx = sx + len * b.r(0.3, 0.6);
-      b.add('bridge', gx, gx + b.r(1.6, 2.4), b.y + 1.0, b.y + 0.62, 7);
-    }
-    if (b.chance(0.35)) b.add('ledge', sx + b.r(1, 2), sx + len - b.r(0.5, 1.5), b.y + TIER * 1.15, b.y + TIER * 1.15 - 0.45, 3);
-    if (b.room > 9) {
-      const tall = b.chance(0.3) ? b.r(0.7, 0.95) : b.chance(0.2) ? -0.5 : 0;
-      b.gap(b.r(1.3, 2.2), roof + tall - b.y, 'car', 1.6 + tall);
-    }
-  }
-};
-/** Red market: awnings stepping down a street, carts below, balconies above. */
-const awnings: Mod = (b) => {
-  if (b.room < 12) return gap(b);
-  b.run(b.r(1, 2));
-  const n = 2 + Math.floor(b.r(0, 2));
-  for (let k = 0; k < n && b.room > 5; k++) {
-    const len = b.r(2.2, 3.4);
-    const dy = b.y - 0.5 * TIER >= b.lo ? -0.5 * TIER * Math.round(b.r(0, 1)) : 0.5 * TIER;
-    b.close();
-    const x0 = b.x + b.r(1.2, 2.4);
-    b.gaps.push([b.x, x0]);
-    b.add('bridge', x0, x0 + len, b.y + dy + 0.3, b.y + dy - 0.2, 2 + k, b.y + dy);
-    b.add('car', x0 + 0.4, x0 + 1.5, b.F + 0.8, b.F, 2); // the cart under the awning
-    b.open(x0 + len, b.y + dy);
-    b.x = b.sx0;
-  }
-  b.gap(b.r(1.4, 2.4), 0);
-  b.run(b.r(2.5, 4));
-};
-/** Foundry: scaffolds stacked over the pour; the route threads the middle deck. */
-const scaffold: Mod = (b) => {
-  if (b.room < 12) return gap(b);
-  b.run(b.r(1, 2));
-  const dy = b.tierStep(0, 1);
-  b.gap(b.r(1.6, 3), dy, 'scaffold', 0.35);
-  const sx = b.x,
-    len = b.r(7, 10);
-  b.run(len);
-  if (b.y + TIER * 1.1 <= b.hi + TIER) b.add('scaffold', sx + b.r(1, 2.5), sx + len - b.r(0, 1.5), b.y + TIER * 1.1, b.y + TIER * 1.1 - 0.35, 4);
-  if (b.y - TIER * 1.0 >= b.F + 0.6) b.add('scaffold', sx - b.r(0, 1), sx + len * 0.6, b.y - TIER, b.y - TIER - 0.35, 5);
-  b.feat('pipe', sx, b.y + TIER * 2.2, len, 0.3);
-  if (b.chance(0.5)) b.feat('bell', sx + len * 0.6, b.y + TIER * 1.9, 1.1, 1.2); // a hanging ladle
-  b.gap(b.r(1.6, 2.8), 0, b.kit.main, b.kit.thick);
-  b.run(b.r(2, 3.5));
-};
-/** Bone ferry: decks low over the water, masts with ropes between the boats. */
-const boats: Mod = (b) => {
-  if (b.room < 10) return gap(b);
-  const deck = b.F + TIER * (b.chance(0.5) ? 1 : 1.5);
-  b.run(b.r(1, 2));
-  b.gap(b.r(1.8, 3.4), deck - b.y, 'bridge', 1.0);
-  const sx = b.x,
-    len = b.r(6, 9);
-  b.run(len);
-  if (b.chance(0.6)) b.add('pillar', sx + len * b.r(0.4, 0.6), sx + len * 0.6 + 1.2, b.y + TIER * b.r(0.9, 1.2), b.y, 2); // the cabin
-  if (b.chance(0.5)) b.add(b.kit.obstacle, sx + b.r(0.8, 1.6), sx + b.r(2, 2.6), b.y + 0.7, b.y, 4); // crates
-};
-/** Arena: a long floor with floating platforms for aerial play. */
-const arena: Mod = (b) => {
-  if (Math.abs(b.y - b.lo) > 0.1) {
-    b.run(b.r(1, 2));
-    b.gap(b.r(1.5, 3), b.lo - b.y, 'floor', 0);
-  }
-  const sx = b.x,
-    len = Math.min(b.room, b.r(9, 14));
-  b.run(len);
-  for (let px = sx + b.r(1, 2.5), k = 0; px < sx + len - 3.5; px += b.r(4.5, 6.5), k++) {
-    const t = k % 2 ? 2 : 1;
-    b.add('ledge', px, px + b.r(2.4, 3.6), b.y + TIER * t * 1.05, b.y + TIER * t * 1.05 - 0.45, 2 + k);
-    if (k % 2 === 0 && b.chance(0.5)) b.feat('chain', px + 4.2, b.y + TIER * 3.2, 0.2, 2.3);
-  }
-};
-/** Viaduct coming apart: tilted broken spans. */
-const broken: Mod = (b) => {
-  if (b.room < 9) return gap(b);
-  b.run(b.r(1, 2));
-  const len = b.r(3, 5),
-    tilt = b.r(0.35, 0.8) * (b.chance(0.5) ? 1 : -1);
-  b.close();
-  const gx = b.x + b.r(1.4, 2.6);
-  b.gaps.push([b.x, gx]);
-  b.add('bridge', gx, gx + len, b.y, b.y - 1.2, 6, b.y + tilt);
-  b.open(gx + len + b.r(1.4, 2.4), b.y);
-  b.gaps.push([gx + len, b.sx0]);
-  b.run(b.r(2.5, 4));
 };
 
 const KITS: Record<Grammar, Kit> = {
   yard: {
-    floor: 'solid',
-    main: 'roof',
-    thick: 0,
-    alt: 'bridge',
-    tall: 'wall',
-    obstacle: 'pillar',
-    mods: [[3, gap], [2, slope], [2, chain], [2, wall], [2, drop], [2, upper], [1, vault], [1, stairs], [1, run]],
+    floor: 'solid', main: 'roof', thick: 0, alt: 'bridge', tall: 'wall', obstacle: 'pillar',
+    ways: { gap: 3, step: 2, stairs: 1, cord: 2 }, gap: [2.2, 3.6], beams: 0.2,
     deco: [[3, 'torch'], [2, 'bell'], [1, 'banner']],
   },
   roofs: {
-    floor: 'void',
-    main: 'roof',
-    thick: 0,
-    alt: 'bridge',
-    tall: 'pillar',
-    obstacle: 'pillar',
-    mods: [[3, gap], [3, pillars], [2, slope], [2, wall], [2, drop], [1, chain], [1, vault], [1, upper]],
+    floor: 'void', main: 'roof', thick: 0, alt: 'bridge', tall: 'pillar', obstacle: 'pillar',
+    ways: { gap: 5, step: 1, stairs: 0, cord: 3 }, gap: [2.4, 4], beams: 0.2,
     deco: [[2, 'torch'], [2, 'banner'], [1, 'pipe']],
   },
   train: {
-    floor: 'solid',
-    main: 'car',
-    thick: 1.6,
-    alt: 'bridge',
-    tall: 'car',
-    obstacle: 'car',
-    mods: [[6, cars], [1, beam], [1, chain]],
+    floor: 'solid', main: 'car', thick: 1.6, alt: 'bridge', tall: 'car', obstacle: 'car',
+    ways: { gap: 6, step: 0, stairs: 0, cord: 1 }, gap: [1.6, 2.4], beams: 0.6,
     deco: [[2, 'torch'], [1, 'pipe']],
   },
   market: {
-    floor: 'solid',
-    main: 'roof',
-    thick: 0,
-    alt: 'ledge',
-    tall: 'wall',
-    obstacle: 'car',
-    mods: [[3, awnings], [2, gap], [2, upper], [2, drop], [1, wall], [1, door], [1, vault], [1, slope]],
+    floor: 'solid', main: 'roof', thick: 0, alt: 'ledge', tall: 'wall', obstacle: 'car',
+    ways: { gap: 2, step: 4, stairs: 2, cord: 1 }, gap: [2, 3.2], beams: 0.2,
     deco: [[3, 'banner'], [2, 'torch'], [1, 'window']],
   },
   foundry: {
-    floor: 'molten',
-    main: 'scaffold',
-    thick: 0.35,
-    alt: 'scaffold',
-    tall: 'pillar',
-    obstacle: 'pillar',
-    mods: [[4, scaffold], [2, chain], [2, gap], [1, beam], [1, wall], [1, stairs]],
+    floor: 'molten', main: 'scaffold', thick: 0.35, alt: 'scaffold', tall: 'pillar', obstacle: 'pillar',
+    ways: { gap: 4, step: 0, stairs: 1, cord: 3 }, gap: [2.2, 3.6], beams: 0.5,
     deco: [[2, 'torch'], [2, 'pipe'], [1, 'bell']],
   },
   cathedral: {
-    floor: 'solid',
-    main: 'ledge',
-    thick: 0,
-    alt: 'bridge',
-    tall: 'pillar',
-    obstacle: 'pillar',
-    mods: [[3, pillars], [2, chain], [2, stairs], [2, upper], [2, wall], [2, gap], [1, door], [1, drop], [1, beam]],
+    floor: 'solid', main: 'ledge', thick: 0, alt: 'bridge', tall: 'pillar', obstacle: 'pillar',
+    ways: { gap: 2, step: 2, stairs: 3, cord: 2 }, gap: [2, 3.4], beams: 0.3,
     deco: [[3, 'window'], [2, 'torch'], [2, 'banner']],
   },
   ferry: {
-    floor: 'water',
-    main: 'bridge',
-    thick: 1.0,
-    alt: 'bridge',
-    tall: 'pillar',
-    obstacle: 'pillar',
-    mods: [[5, boats], [2, chain], [1, gap]],
+    floor: 'water', main: 'bridge', thick: 1, alt: 'bridge', tall: 'pillar', obstacle: 'pillar',
+    ways: { gap: 5, step: 0, stairs: 0, cord: 2 }, gap: [2.2, 3.6], beams: 0.2,
     deco: [[2, 'torch'], [1, 'banner']],
   },
   ossuary: {
-    floor: 'solid',
-    main: 'ledge',
-    thick: 0,
-    alt: 'ledge',
-    tall: 'wall',
-    obstacle: 'pillar',
-    mods: [[3, gap], [2, chain], [2, pillars], [2, upper], [2, wall], [1, stairs], [1, drop], [1, beam]],
+    floor: 'solid', main: 'ledge', thick: 0, alt: 'ledge', tall: 'wall', obstacle: 'pillar',
+    ways: { gap: 3, step: 2, stairs: 1, cord: 2 }, gap: [2.2, 3.6], beams: 0.4,
     deco: [[3, 'window'], [2, 'torch']],
   },
   viaduct: {
-    floor: 'void',
-    main: 'bridge',
-    thick: 1.4,
-    alt: 'bridge',
-    tall: 'pillar',
-    obstacle: 'pillar',
-    mods: [[3, broken], [3, gap], [1, drop], [1, chain], [1, pillars]],
+    floor: 'void', main: 'bridge', thick: 1.4, alt: 'bridge', tall: 'pillar', obstacle: 'pillar',
+    ways: { gap: 5, step: 0, stairs: 0, cord: 2 }, gap: [2.4, 4], beams: 0.2,
     deco: [[2, 'torch'], [1, 'banner']],
   },
   arena: {
-    floor: 'solid',
-    main: 'floor',
-    thick: 0,
-    alt: 'ledge',
-    tall: 'pillar',
-    obstacle: 'pillar',
-    mods: [[5, arena], [1, chain]],
+    floor: 'solid', main: 'floor', thick: 0, alt: 'ledge', tall: 'pillar', obstacle: 'pillar',
+    ways: { gap: 2, step: 3, stairs: 1, cord: 0 }, gap: [2, 3], beams: 0,
     deco: [[3, 'torch'], [2, 'banner'], [1, 'window']],
   },
 };
 
-function pickMod<T>(b: Room, mods: ReadonlyArray<readonly [number, T]>): T {
-  let total = 0;
-  for (const [w] of mods) total += w;
-  let r = b.rng() * total;
-  for (const [w, m] of mods) if ((r -= w) <= 0) return m;
-  return mods[0][1];
-}
+/** Ground (u) a platform inside a room has at least, and one at a seam (its other half is next door). */
+const PLATFORM = 5.2,
+  SEAM = 3.4;
+/** A chasm he swings over (u), and how far over its lip the cord takes him: he grabs it `up` over the edge and passes
+ *  `low` over the edge's height at the bottom of the swing. */
+const CHASM: readonly [number, number] = [7, 8.6];
+const CORD = { up: 1.2, low: 0.1, in: 0.6 } as const;
+/** High lines hang at least this far (u) over the route: clear over his highest leap. */
+const OVERHEAD = 3.7;
 
 /** Build room i for a stage. Pure: the same arguments give the same room. */
-function buildRoom(seed: number, i: number, stage: LevelStage, cords = false): LevelChunk {
+function buildRoom(seed: number, i: number, stage: LevelStage): LevelChunk {
   const kit = KITS[grammarOf(stage)];
   const x0 = i * CHUNK,
     x1 = x0 + CHUNK;
   const rng = makeRng(((seed * 7919) ^ (i * 104729) ^ (stage.index * 1299709)) >>> 0);
-  const F = floorY(seed, i);
-  const yL = seamY(seed, i),
+  const r = (a: number, b: number) => a + (b - a) * rng();
+  const v8 = () => Math.floor(rng() * 8);
+  const pick = <T>(list: ReadonlyArray<readonly [number, T]>): T => {
+    let q = rng() * list.reduce((n, [w]) => n + w, 0);
+    for (const [w, m] of list) if ((q -= w) <= 0) return m;
+    return list[0][1];
+  };
+  const F = floorY(seed, i),
+    yL = seamY(seed, i),
     yR = seamY(seed, i + 1);
-  const b = new Room(i, x0, x1, F, kit, rng, yL, cords);
-  // (twice as many chasms, now that he can take the wide ones)
-  const mods = cords ? kit.mods.map(([w, m]): [number, Mod] => [m === chain ? w * 2 : w, m]) : kit.mods;
-  // Entry platform (the left seam), built up from the floor so neighbours meet flush.
-  b.open(x0, yL, kit.main === 'floor' ? 'roof' : kit.main, 0);
-  b.run(b.r(2.2, 3.2));
-  if (kit.thick > 0) {
-    b.close();
-    b.open(b.x, b.y, kit.main, kit.thick);
-  }
-  let guard = 0;
-  while (b.room > 9 && guard++ < 24) {
-    const before = b.x;
-    pickMod(b, mods)(b);
-    if (b.x - before < 0.5) b.run(1.5);
-  }
-  // Exit connector to the right seam: a run, then a jump, a wall or a drop onto the exit platform at xs.
-  const ex = b.r(2.2, 3.2);
-  let dy = yR - b.y;
-  if (dy > 2.2 * TIER) {
-    // Too high for one wall: an intermediate step first.
-    b.x = Math.max(b.sx0 + 1, Math.min(b.x, x1 - ex - 8));
-    b.gap(b.r(1.4, 2), TIER);
-    b.run(1.5);
-    dy = yR - b.y;
-  }
-  const want = dy > 1.2 * TIER ? 1.2 : dy > 0.05 ? 2 : dy < -0.05 ? 2.8 : 2.4;
-  const xs = Math.min(x1 - 1, Math.max(x1 - ex, b.x + (Math.abs(dy) < 0.05 && kit.thick === 0 ? 0 : 1.0)));
-  if (Math.abs(dy) < 0.05 && kit.thick === 0) {
-    b.x = Math.max(b.x, xs);
-    b.close();
-  } else {
-    b.x = Math.max(b.x, Math.min(xs - 0.6, xs - want));
-    b.close();
-    if (xs > b.x) b.gaps.push([b.x, xs]);
-  }
-  const exitKind: SolidKind = dy > 1.2 * TIER ? kit.tall : kit.main === 'floor' || kit.thick > 0 ? 'roof' : kit.main;
-  b.add(exitKind, Math.max(xs, b.x), x1, yR, b.ground);
-  // Tier 0: the floor under the room, with pits.
-  if (kit.floor === 'solid') {
-    let fx = x0;
-    const pits = Math.floor(b.r(0, 2.2));
-    for (let k = 0; k < pits; k++) {
-      const px = x0 + CHUNK * (0.25 + 0.5 * k) + b.r(-2, 2),
-        pw = b.r(2.2, 3.6);
-      if (px - fx > 2) {
-        b.add('floor', fx, px, F, F - 40, 0);
-        b.feat('gap', px, F, pw, 0, 0);
-        if (b.chance(0.3)) b.feat('spikes', px, F - 1.5, pw, 0.5);
-        fx = px + pw;
-      }
+  /** Bottom of something standing on the floor. */
+  const ground = kit.floor === 'solid' ? F : kit.floor === 'void' ? F - 30 : F - 0.4;
+  const solids: Solid[] = [];
+  const features: Feature[] = [];
+  const add = (kind: SolidKind, a: number, b: number, top: number, bottom: number, o: { variant?: number; topR?: number; main?: boolean } = {}) => {
+    const s: Solid = { id: i * 1000 + solids.length, kind, x0: a, x1: b, top, bottom, variant: o.variant ?? v8() };
+    if (o.topR !== undefined) s.topR = o.topR;
+    if (o.main) s.main = true;
+    solids.push(s);
+    return s;
+  };
+  const feat = (kind: FeatureKind, x: number, y: number, w: number, h: number, variant = v8()) => features.push({ id: i * 1000 + 500 + features.length, kind, x, y, w, h, variant });
+
+  // ---- the route: how its height goes, and the way over each change ----
+  const climb = Math.round((yR - yL) / TIER);
+  type Leg = { way: Way; dy: number; w: number };
+  let legs: Leg[] = [];
+  for (let guard = 0; guard < 40; guard++) {
+    const n = rng() < (Math.abs(climb) > 1 ? 0.6 : 0.3) ? 3 : 2;
+    const dys: number[] = [];
+    let at = 0;
+    for (let k = 0; k < n; k++) {
+      const dy = k === n - 1 ? climb - at : pick([[3, 1], [2, 0], [1, 0.5], [1, -0.5], [2, -1], [1, -2], [0.6, 2]]);
+      dys.push(dy);
+      at += dy;
     }
-    b.add('floor', fx, x1, F, F - 40, 0);
-  } else {
-    // Water, molten metal or a sheer drop: one chasm under the whole room.
-    b.feat('gap', x0, F, CHUNK, 0, kit.floor === 'water' ? 1 : kit.floor === 'molten' ? 2 : 0);
-  }
-  // Never a flat room: if the route kept to one or two heights, raise a high line over its longest stretch
-  // and stand a chimney or crate on it.
-  const heights = new Set(b.solids.map((s) => Math.round(s.top / (TIER / 2))));
-  if (heights.size < 3) {
-    const long = b.solids
-      .filter((s) => s.topR === undefined && s.x1 - s.x0 > 4.2 && s.top > F + 0.5)
-      .sort((p, q) => q.x1 - q.x0 - (p.x1 - p.x0))[0];
-    // Only over open stretches: nothing else may stand on or hang over the span (or the hero gets boxed in).
-    const clear = (a: number, z: number, lo: number, skip?: Solid | null, under = Infinity) => !b.solids.some((q) => q !== long && q !== skip && q.bottom < under && q.x1 > a && q.x0 < z && Math.max(q.top, q.topR ?? q.top) > lo);
-    if (long) {
-      const up = TIER * b.r(1.05, 1.25);
-      const ux0 = long.x0 + b.r(1, 2),
-        ux1 = Math.min(long.x1 - 1, ux0 + b.r(3.5, 6));
-      const high = ux1 - ux0 > 2 && clear(ux0 - 1.5, ux1 + 1.5, long.top + 0.05) ? b.add(kit.alt, ux0, ux1, long.top + up, long.top + up - 0.5) : null;
-      const cw = b.r(0.8, 1.2),
-        ch = b.r(0.55, 0.85);
-      for (const cx of [ux1 + b.r(2, 2.6), long.x0 + 2.4, (long.x0 + long.x1) / 2]) {
-        if (cx < long.x0 + 2.2 || cx + cw > long.x1 - 2.5) continue;
-        if (high && cx + cw > high.x0 - 1.8 && cx < high.x1 + 1.8) continue;
-        if (!clear(cx - 2, cx + cw + 2.5, long.top + 0.05, high, long.top + 1.6)) continue;
-        b.add(kit.obstacle, cx, cx + cw, long.top + ch, long.top, Math.floor(b.r(0, 8)));
-        break;
-      }
+    let h = yL,
+      low = 0,
+      flat = 0;
+    for (const dy of dys) {
+      h += dy * TIER;
+      if (h < F + TIER - 0.01 || h > Math.max(yL, yR) + 2 * TIER + 0.01) low++;
+      if (!dy) flat++;
     }
-    // Still one line (islands over a chasm): lift alternate islands half a tier into stepping stones.
-    if (new Set(b.solids.map((s) => Math.round(s.top / (TIER / 2)))).size < 3) {
-      let flip = false;
-      for (const s of b.solids) {
-        if (s.topR !== undefined || s.x0 < x0 + 3 || s.x1 > x1 - 3 || s.top < F + 0.5) continue;
-        const touching = b.solids.some((q) => q !== s && q.x1 > s.x0 - 1.2 && q.x0 < s.x1 + 1.2 && q.top > F + 0.5);
-        if (touching || (flip = !flip) === false) continue;
-        const dy = s.top + TIER / 2 <= b.hi ? TIER / 2 : -TIER / 2;
-        s.top += dy;
-        if (s.bottom > F + 0.01) s.bottom += dy;
-      }
+    // (never one level all the way, never a climb of more than a wall)
+    if (low || flat === n || dys.some((q) => q > 2 || q < -2)) continue;
+    const next = dys.map((dy): Leg => {
+      const { gap, step, stairs, cord } = kit.ways;
+      const way: Way =
+        dy > 1 ? 'wall' : pick<Way>([[gap, 'gap'], [dy ? step : 0, 'step'], [Math.abs(dy) === 1 ? stairs : 0, 'stairs'], [dy === 0 || dy === -1 ? cord : 0, 'cord']]);
+      const w = way === 'cord' ? r(...CHASM) : way === 'stairs' ? r(3.6, 4.4) : way === 'gap' ? (dy > 0 ? r(1.4, 2.2) : r(...kit.gap)) : 0;
+      return { way, dy: dy * TIER, w };
+    });
+    if (next.filter((q) => q.way === 'cord').length > 1) continue;
+    if (CHUNK - next.reduce((m, q) => m + q.w, 0) < 2 * SEAM + (n - 1) * PLATFORM) continue;
+    legs = next;
+    break;
+  }
+  if (!legs.length) {
+    // (a room too tight for any of it: an even walk)
+    const n = Math.max(1, Math.abs(climb));
+    legs = Array.from({ length: n }, () => ({ way: 'step' as const, dy: (climb / n) * TIER, w: 0 }));
+  }
+  let spare = CHUNK - legs.reduce((m, q) => m + q.w, 0) - 2 * SEAM - (legs.length - 1) * PLATFORM;
+  const share = Array.from({ length: legs.length + 1 }, () => 0.35 + rng());
+  const all = share.reduce((m, q) => m + q, 0);
+  let x = x0,
+    y = yL;
+  const platforms: Solid[] = [];
+  for (let k = 0; k <= legs.length; k++) {
+    const seam = k === 0 || k === legs.length;
+    const end = k === legs.length ? x1 : x + (seam ? SEAM : PLATFORM) + (spare * share[k]) / all;
+    // (at a seam it is built up from the floor, so neighbours meet flush)
+    const wall = k > 0 && legs[k - 1].way === 'wall';
+    const kind = seam ? (kit.main === 'floor' || kit.thick ? 'roof' : kit.main) : wall ? kit.tall : kit.main;
+    platforms.push(add(kind, x, end, y, seam || wall || !kit.thick ? ground : y - kit.thick, { main: true }));
+    const leg = legs[k];
+    if (!leg) break;
+    const to = y + leg.dy;
+    if (leg.way === 'stairs') add('stair', end, end + leg.w, y, kit.thick ? Math.min(y, to) - 0.6 : ground, { topR: to, main: true });
+    if (leg.way === 'cord') {
+      const ax = end + leg.w * 0.5,
+        reach = ax - end - CORD.in,
+        up = CORD.up - CORD.low;
+      const len = (reach * reach + up * up) / (2 * up);
+      feat('hook', ax, y + CORD.low + len, 0.2, len, 1);
     }
+    if (leg.way === 'wall' && rng() < 0.7) feat('window', end + 1.4, to - 1.6, 1.2, 2.2);
+    x = end + leg.w;
+    y = to;
   }
-  // v5b (the camera shows ~16 u): no long bare stretch in view. A route top over WIDE_RUN u with open air over it
-  // gets a high line over part of it (the speedrunner's line, a climb and a leap down), longest first.
-  const open = (a: number, z: number, lo: number, self: Solid) =>
-    !b.solids.some((q) => q !== self && q.x1 > a && q.x0 < z && Math.max(q.top, q.topR ?? q.top) > lo && q.bottom < lo + TIER * 2.6);
-  // (not in a boss arena: its floating ledges are the fight's stage)
-  const bare = kit === KITS.arena ? [] : b.solids
-    .filter((q) => q.topR === undefined && q.x1 - q.x0 > WIDE_RUN && q.top > F + 0.5)
-    .sort((p, q) => q.x1 - q.x0 - (p.x1 - p.x0));
-  for (const q of bare.slice(0, 2)) {
-    const len = b.r(3.2, 5),
-      up = TIER * b.r(1.1, 1.35);
-    // (wherever along it the air is open: crates, pillars and other lines keep their room, and the first 3 u stay
-    // clear for landings off a leap into the top)
-    const fits: number[] = [];
-    for (let x = q.x0 + 3.2; x + len <= q.x1 - 1.6; x += 0.8) if (open(x - 1.6, x + len + 1.6, q.top + 0.05, q)) fits.push(x);
-    const pick = b.r(0, 1);
-    if (!fits.length) continue;
-    const lx0 = fits[Math.min(fits.length - 1, Math.floor(pick * fits.length))];
-    b.add(kit.alt, lx0, lx0 + len, q.top + up, q.top + up - 0.5);
+
+  // ---- tier 0 ----
+  if (kit.floor === 'solid') add('floor', x0, x1, F, F - 40, { variant: 0 });
+  else feat('gap', x0, F, CHUNK, 0, kit.floor === 'water' ? 1 : kit.floor === 'molten' ? 2 : 0);
+
+  // ---- what stands in his way and what hangs over him ----
+  for (const s of platforms) {
+    const len = s.x1 - s.x0;
+    let busy: [number, number] | null = null;
+    if (len > 9 && rng() < 0.5) {
+      const beam = rng() < kit.beams;
+      const w = beam ? r(1.4, 2.4) : r(0.8, 1.3);
+      const at = r(s.x0 + 4.4, s.x1 - 3.8 - w);
+      if (beam) {
+        const bottom = s.top + r(0.56, 0.66);
+        add('bridge', at, at + w, bottom + 0.38, bottom, { variant: 7 });
+        feat('pipe', at, bottom + 0.19, w, 0.38);
+      } else add(kit.obstacle, at, at + w, s.top + r(0.5, 0.8), s.top);
+      busy = [at - 1, at + w + 1];
+    }
+    // (over the middle of a long one: a leap from either end clears it)
+    if (len > 8 && rng() < 0.6) {
+      const w = Math.min(len - 5.4, r(3, 5.5)),
+        at = r(s.x0 + 2.4, s.x1 - 3 - w),
+        up = s.top + OVERHEAD + r(0, 0.5);
+      add(kit.alt, at, at + w, up + 0.5, up);
+    }
+    // Lights and banners.
+    if (len < 3) continue;
+    const kind = pick(kit.deco);
+    let fx = s.x0 + len * r(0.25, 0.75);
+    if (busy && fx > busy[0] && fx < busy[1]) fx = busy[0] - 0.4;
+    const ty = s.top;
+    if (kind === 'torch') feat('torch', fx, ty + 1.3, 0.3, 0.5);
+    else if (kind === 'banner') feat('banner', fx, ty + 2.6, 0.7, 1.4);
+    else if (kind === 'window') feat('window', fx, ty + 1.6, 1.1, 2);
+    else if (kind === 'bell') feat('bell', fx, ty + 3, 1, 1.1);
+    else if (kind === 'pipe') feat('pipe', s.x0, ty + 2.8, len, 0.3);
   }
-  // Dressing: lights and banners on the route; chains over chasms get a light.
-  const route = b.solids.filter((s) => s.top > F + 0.5);
-  for (const s of route) {
-    if (s.x1 - s.x0 < 2.5) continue;
-    const kind = pickMod(b, kit.deco);
-    const fx = s.x0 + (s.x1 - s.x0) * b.r(0.25, 0.75);
-    const ty = topAt(s, fx);
-    if (kind === 'torch') b.feat('torch', fx, ty + 1.3, 0.3, 0.5);
-    else if (kind === 'banner') b.feat('banner', fx, ty + 2.6, 0.7, 1.4);
-    else if (kind === 'window') b.feat('window', fx, ty + 1.6, 1.1, 2.0);
-    else if (kind === 'bell') b.feat('bell', fx, ty + 3.0, 1.0, 1.1);
-    else if (kind === 'pipe') b.feat('pipe', s.x0, ty + 2.8, s.x1 - s.x0, 0.3);
-  }
-  b.solids.sort((p, q) => p.x0 - q.x0);
-  b.features.sort((p, q) => p.x - q.x);
-  return { x0, x1, solids: b.solids, features: b.features, district: grammarOf(stage), seed: i };
+  solids.sort((p, q) => p.x0 - q.x0);
+  features.sort((p, q) => p.x - q.x);
+  return { x0, x1, solids, features, district: grammarOf(stage), seed: i };
 }
 
 /** Open air a clearing leaves over its deck (u): a heavy, the hero's biggest swing and a hop over a charge. */
 export const CLEAR_HEAD = 4.4;
 /** Features that stand in the way of a fight (or hang into it), and lights, which keep lighting it. */
-const IN_THE_WAY = new Set<FeatureKind>(['chain', 'hook', 'spikes', 'door', 'bell', 'pipe', 'banner']);
+const IN_THE_WAY = new Set<FeatureKind>(['hook', 'bell', 'pipe', 'banner']);
 /** The part of `s` left of x (or right of it), slopes kept. */
 function part(s: Solid, a: number, b: number, id: number): Solid {
   const out: Solid = { ...s, id, x0: a, x1: b, top: topAt(s, a) };
@@ -697,16 +330,18 @@ function clearRoom(c: LevelChunk, a: number, b: number, y: number, head: number,
   const solids: Solid[] = [];
   for (const s of c.solids) {
     const hi = Math.max(s.top, s.topR ?? s.top);
-    if (s.x1 <= x0 || s.x0 >= x1 || hi < y - 0.6 || s.bottom >= y + head) {
+    if (s.x1 <= x0 || s.x0 >= x1 || ((hi < y - 0.6 || s.bottom >= y + head) && !s.main)) {
       solids.push(s);
       continue;
     }
+    // (the route runs over the deck now: what is left of it below is scenery)
+    if (hi < y - 0.6) solids.push({ ...part(s, Math.max(s.x0, x0), Math.min(s.x1, x1), id()), main: undefined });
     // (the left end keeps its id: the hero may be standing on it)
     if (x0 - s.x0 > 0.3) solids.push(part(s, s.x0, x0, s.id));
-    // (and no sliver of a wall at the other: too thin to climb, it held him up)
-    if (s.x1 - x1 > (hi > y + 0.8 ? 1 : 0.3)) solids.push(part(s, x1, s.x1, id()));
+    // (and no sliver of a wall at the other: too thin to stand on)
+    if (s.x1 - x1 > (hi > y + 0.8 ? 1.2 : 0.3)) solids.push(part(s, x1, s.x1, id()));
   }
-  const deck: Solid = { id: id(), kind: like?.kind ?? 'floor', x0, x1, top: y, bottom: Math.min(like?.bottom ?? y - 40, y - 0.5), variant: like?.variant ?? 0 };
+  const deck: Solid = { id: id(), kind: like?.kind ?? 'floor', x0, x1, top: y, bottom: Math.min(like?.bottom ?? y - 40, y - 0.5), variant: like?.variant ?? 0, main: true };
   solids.push(deck);
   solids.sort((p, q) => p.x0 - q.x0);
   const features = c.features.filter((f) => {
@@ -740,7 +375,7 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
     let c = rooms.get(i);
     if (!c && raise(i)) c = rooms.get(i);
     if (!c) {
-      c = buildRoom(seed, i, stageOf(i), towers);
+      c = buildRoom(seed, i, stageOf(i));
       rooms.set(i, c);
       maxBuilt = Math.max(maxBuilt, i);
     }

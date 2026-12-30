@@ -106,7 +106,7 @@ export class KillChain {
     this.last = t;
     // Grow link by link, retract fast after a Rip.
     this.len += (want - this.len) * (1 - Math.exp(-(want < this.len ? 9 : 4) * Math.max(0, dt)));
-    if (frame.freeze > 0 || dt <= 0) return;
+    if (dt <= 0) return;
     const seg = Math.max(0.005, this.len / (N - 1));
     this.acc = Math.min(this.acc + dt, 0.1);
     const ax0 = this.ax,

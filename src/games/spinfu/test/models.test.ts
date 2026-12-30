@@ -33,13 +33,15 @@ describe('cyclist rig (merged, Art Lab cyclist r2c)', () => {
   });
 
   it('keeps every part the renderer animates or toggles as its own object', () => {
-    const animated = [rig.wheelHub, rig.crankSet, rig.frontWheel, rig.rearWheel, rig.leftLeg, rig.rightLeg, rig.scarfA, rig.scarfB, rig.body, rig.stars];
+    const animated = [rig.wheelHub, rig.crankSet, rig.frontWheel, rig.rearWheel,
+      ...rig.legs.flatMap(({ thigh, shin, foot }) => [thigh, shin, foot]), ...rig.pedals,
+      rig.head, rig.chest, rig.scarfA, rig.scarfB, rig.body, rig.stars];
     expect(new Set(animated).size).toBe(animated.length);
     for (const part of animated) expect(meshes(part, false).length).toBeGreaterThan(0);
     // The front wheel and hub are hidden on linear stages, so they must not share meshes with the body.
     for (const m of meshes(rig.frontWheel, false)) expect(meshes(rig.rearWheel, false)).not.toContain(m);
     expect(rig.scarfA.isMesh && rig.scarfB.isMesh).toBe(true);
-    expect(rig.leftLeg.parent).toBe(rig.body);
+    for (const leg of rig.legs) expect(leg.thigh.parent).toBe(rig.body);
     expect(rig.crankSet.parent).toBe(rig.body);
   });
 

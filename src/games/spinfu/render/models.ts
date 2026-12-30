@@ -8,9 +8,10 @@ import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponI
 import { PLATTER_JIGGLE_MAX, PLATTER_LEAN, PLATTER_X, TIGHTROPE_END_Y, tightropePlatterY, tightropeRiderY, tightropeSagY, WAITER_SHOULDER } from './tightrope';
 import { BALANCE_MAX_STACK, FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X, LAUNCH_RIDER_X, LAUNCH_SLING_X, LAUNCH_TARGET_X } from '../sim/roster';
 import {
-  emitMerged, riderBodyParts, riderCrankParts, riderHeadParts, riderHubParts, riderLegParts, riderWheelParts,
+  emitMerged, Parts, riderBodyParts, riderChestParts, riderCrankParts, riderHeadParts, riderHubParts, riderWheelParts,
 } from './riderKit';
 import { createTexBank, type TexBank, type TexId } from './textures';
+import { newLimbSolve, solveTwoBone } from './ik';
 
 export interface MatFactory {
   toon(
@@ -24,13 +25,22 @@ export interface MatFactory {
       side?: THREE.Side;
       /** Multiply by per-vertex `color` (merged multi-colour meshes; use a white base). */
       vertexColors?: boolean;
+      /** Hard toon specular glint strength (0 = matte). Lacquer, chrome, glass and plastic toys. */
+      gloss?: number;
     },
   ): THREE.MeshToonMaterial;
+  /**
+   * An unshared toon material on the same cel ramp and shader as `toon()`, for materials whose colour or
+   * map changes at runtime (floors, alert screens). The caller owns and disposes it.
+   */
+  ownToon(params: THREE.MeshToonMaterialParameters, gloss?: number): THREE.MeshToonMaterial;
   outline(thickness?: number, color?: string): THREE.ShaderMaterial;
   /** Transparent line material (facet edges). */
   lineMat(color: string, opacity?: number): THREE.LineBasicMaterial;
   /** Unlit, double-sided, transparent sparkle material that never writes depth. */
   glintMat(color: string, opacity?: number): THREE.MeshBasicMaterial;
+  /** Shared view-space light uniforms for the cel rim band and gloss; the renderer updates them per frame. */
+  look: ToonLook;
   swooshTex: THREE.CanvasTexture | null;
   texBank: TexBank;
   disposeAll(): void;
@@ -43,17 +53,114 @@ export function setOutlineViewport(bufferW: number, bufferH: number, dpr: number
   OUTLINE_VIEW.value.set(Math.max(1, bufferW), Math.max(1, bufferH), Math.max(1, dpr));
 }
 
+export interface ToonLook {
+  rimColor: { value: THREE.Color };
+  rimDir: { value: THREE.Vector3 };
+  keyDir: { value: THREE.Vector3 };
+  upDir: { value: THREE.Vector3 };
+}
+
+/**
+ * Hue-shifted 4-band cel ramp: shadows lean cool violet (matching the purple hemisphere ground and outline
+ * ink), lights lean warm. Each band keeps the luminance of the original grey ramp so readability is unchanged.
+ */
+export const CEL_RAMP: ReadonlyArray<readonly [number, number, number]> = [
+  [100, 92, 136],
+  [166, 158, 182],
+  [228, 224, 232],
+  [255, 253, 247],
+];
+
 function makeCelGradient(): THREE.DataTexture {
-  // 4-band cel ramp with cool violet shadows (a hue shift reads as light; neutral grey reads as dirt).
-  const data = new Uint8Array([
-    118, 104, 150, 255,
-    184, 176, 204, 255,
-    236, 234, 240, 255,
-    255, 255, 255, 255,
-  ]);
-  const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
+  const data = new Uint8Array(CEL_RAMP.length * 4);
+  CEL_RAMP.forEach(([r, g, b], i) => data.set([r, g, b, 255], i * 4));
+  const tex = new THREE.DataTexture(data, CEL_RAMP.length, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** Every patched toon material shares one program: the shader text is identical, only uniforms differ. */
+export const TOON_PROGRAM_KEY = 'spinfu-toon-rim-v2';
+
+/**
+ * Cel rim band tuning, shared by the GLSL below and by `toonRimLight` (its CPU twin, used by tests).
+ * - FRES_EDGE: how far round the silhouette a pixel must be before it joins the band.
+ * - CURVE_MIN/MAX: screen-space normal change per pixel (length of fwidth(normal)) over which the band
+ *   fades in. Flat faces have a constant normal (0), so a big flat face seen edge-on never floods with rim
+ *   light; only genuinely curved silhouettes (heads, limbs, balls, rounded props) get the band.
+ */
+export const TOON_RIM_TUNING = { FRES_EDGE: 0.62, CURVE_MIN: 0.004, CURVE_MAX: 0.02 } as const;
+
+const glslFloat = (n: number) => (Number.isInteger(n) ? `${n}.0` : `${n}`);
+
+const TOON_PARS = /* glsl */ `
+uniform vec3 uSfRimColor;
+uniform vec3 uSfRimDir;
+uniform vec3 uSfKeyDir;
+uniform vec3 uSfUpDir;
+uniform float uSfGloss;
+`;
+
+// Injected right before <opaque_fragment>: a crisp cel rim band on curved silhouette edges that face the
+// back rim light (never across floors, tops or big flat faces seen edge-on), scaled by the surface's own
+// albedo so dark lacquer stays dark, plus an opt-in hard toon glint from the key light.
+const TOON_RIM = /* glsl */ `
+{
+  vec3 sfV = normalize( vViewPosition );
+  float sfFres = 1.0 - clamp( dot( normal, sfV ), 0.0, 1.0 );
+  float sfFacing = smoothstep( -0.2, 0.3, dot( normal, uSfRimDir ) );
+  float sfNotUp = 1.0 - smoothstep( 0.82, 0.96, dot( normal, uSfUpDir ) );
+  float sfCurved = smoothstep( ${glslFloat(TOON_RIM_TUNING.CURVE_MIN)}, ${glslFloat(TOON_RIM_TUNING.CURVE_MAX)}, length( fwidth( normal ) ) );
+  float sfBand = step( ${glslFloat(TOON_RIM_TUNING.FRES_EDGE)}, sfFres ) * sfFacing * sfNotUp * sfCurved;
+  outgoingLight += uSfRimColor * sfBand * diffuseColor.rgb;
+  if ( uSfGloss > 0.0 ) {
+    vec3 sfH = normalize( uSfKeyDir + sfV );
+    float sfSpec = step( 0.955, dot( normal, sfH ) );
+    outgoingLight += vec3( sfSpec * uSfGloss );
+  }
+}
+`;
+
+/** The GLSL injected into every toon material (exported so tests can check it matches the tuning). */
+export const TOON_RIM_GLSL = TOON_RIM;
+
+function smoothstep01(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * CPU twin of the rim band in TOON_RIM, for one pixel already facing the rim light and not facing up:
+ * the light it adds for a given albedo, rim colour, Fresnel term and screen-space curvature.
+ */
+export function toonRimLight(
+  albedo: readonly [number, number, number],
+  rim: readonly [number, number, number],
+  fres: number,
+  curvature: number,
+): [number, number, number] {
+  const band =
+    (fres >= TOON_RIM_TUNING.FRES_EDGE ? 1 : 0) * smoothstep01(TOON_RIM_TUNING.CURVE_MIN, TOON_RIM_TUNING.CURVE_MAX, curvature);
+  return [rim[0] * band * albedo[0], rim[1] * band * albedo[1], rim[2] * band * albedo[2]];
+}
+
+function patchToon(mat: THREE.MeshToonMaterial, look: ToonLook, gloss: number): THREE.MeshToonMaterial {
+  mat.userData.sfGloss = gloss;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSfRimColor = look.rimColor;
+    shader.uniforms.uSfRimDir = look.rimDir;
+    shader.uniforms.uSfKeyDir = look.keyDir;
+    shader.uniforms.uSfUpDir = look.upDir;
+    shader.uniforms.uSfGloss = { value: gloss };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${TOON_PARS}`)
+      .replace('#include <opaque_fragment>', `${TOON_RIM}\n#include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => TOON_PROGRAM_KEY;
+  return mat;
 }
 
 function makeSwooshTexture(): THREE.CanvasTexture | null {
@@ -90,35 +197,53 @@ export function createMatFactory(): MatFactory {
   const cache = new Map<string, THREE.MeshToonMaterial>();
   const outlineCache = new Map<string, THREE.ShaderMaterial>();
   const basicCache = new Map<string, THREE.Material>();
+  const look: ToonLook = {
+    rimColor: { value: new THREE.Color('#ffb5e8').multiplyScalar(0.5) },
+    rimDir: { value: new THREE.Vector3(-0.6, 0.45, -0.6).normalize() },
+    keyDir: { value: new THREE.Vector3(0.4, 0.8, 0.45).normalize() },
+    upDir: { value: new THREE.Vector3(0, 1, 0) },
+  };
 
   return {
     texBank,
     swooshTex,
+    look,
     toon(color, opts = {}) {
-      const key = `${color}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.transparent ? 1 : 0}|${opts.opacity ?? 1}|${opts.tex ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}`;
+      const gloss = opts.gloss ?? 0;
+      const key = `${color}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.transparent ? 1 : 0}|${opts.opacity ?? 1}|${opts.tex ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${gloss}`;
       let m = cache.get(key);
       if (!m) {
-        m = new THREE.MeshToonMaterial({
-          color,
-          gradientMap: grad,
-          map: opts.tex ? texBank.get(opts.tex) : null,
-          emissive: opts.emissive !== undefined ? new THREE.Color(opts.emissive) : new THREE.Color(0x000000),
-          emissiveIntensity: opts.emissiveIntensity ?? 0,
-          transparent: Boolean(opts.transparent),
-          opacity: opts.opacity ?? 1,
-          side: opts.side ?? THREE.FrontSide,
-          vertexColors: Boolean(opts.vertexColors),
-        });
+        m = patchToon(
+          new THREE.MeshToonMaterial({
+            color,
+            gradientMap: grad,
+            map: opts.tex ? texBank.get(opts.tex) : null,
+            emissive: opts.emissive !== undefined ? new THREE.Color(opts.emissive) : new THREE.Color(0x000000),
+            emissiveIntensity: opts.emissiveIntensity ?? 0,
+            transparent: Boolean(opts.transparent),
+            opacity: opts.opacity ?? 1,
+            vertexColors: Boolean(opts.vertexColors),
+            side: opts.side ?? THREE.FrontSide,
+          }),
+          look,
+          gloss,
+        );
         cache.set(key, m);
       }
       return m;
+    },
+    ownToon(params, gloss = 0) {
+      return patchToon(new THREE.MeshToonMaterial({ ...params, gradientMap: grad }), look, gloss);
     },
     outline(thickness = 0.042, color = '#1c0f30') {
       const key = `${thickness.toFixed(3)}|${color}`;
       let m = outlineCache.get(key);
       if (!m) {
+        // Inverted-hull ink line. It takes the scene fog so far scenery softens into the haze instead of
+        // keeping hard black edges against the sky.
         m = new THREE.ShaderMaterial({
           uniforms: {
+            ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
             uThickness: { value: thickness },
             uColor: { value: new THREE.Color(color) },
             uView: OUTLINE_VIEW,
@@ -127,6 +252,7 @@ export function createMatFactory(): MatFactory {
             uMaxPx: { value: Math.min(3.4, Math.max(1.5, thickness * 70)) },
           },
           vertexShader: `
+            #include <fog_pars_vertex>
             uniform float uThickness;
             uniform vec3 uView;
             uniform float uMaxPx;
@@ -139,7 +265,9 @@ export function createMatFactory(): MatFactory {
                 n = mat3(instanceMatrix) * n;
               #endif
               vec4 base = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-              vec4 infl = projectionMatrix * modelViewMatrix * vec4(p + normalize(n) * uThickness, 1.0);
+              vec4 mvPosition = modelViewMatrix * vec4(p + normalize(n) * uThickness, 1.0);
+              vec4 infl = projectionMatrix * mvPosition;
+              #include <fog_vertex>
               vec2 halfRes = uView.xy * 0.5;
               vec2 d = (infl.xy / infl.w - base.xy / base.w) * halfRes;
               float len = length(d);
@@ -150,12 +278,16 @@ export function createMatFactory(): MatFactory {
             }
           `,
           fragmentShader: `
+            #include <common>
+            #include <fog_pars_fragment>
             uniform vec3 uColor;
             void main() {
               gl_FragColor = vec4(uColor, 1.0);
+              #include <fog_fragment>
             }
           `,
           side: THREE.BackSide,
+          fog: true,
         });
         outlineCache.set(key, m);
       }
@@ -225,7 +357,7 @@ export function addToonOutlines(obj: THREE.Object3D, mats: MatFactory, thickness
   const targets: THREE.Mesh[] = [];
   obj.traverse((c) => {
     const m = c as THREE.Mesh;
-    if (!m.isMesh || m.name === '__outline' || m.name === 'trail') return;
+    if (!m.isMesh || m.name === 'shadow' || m.name === '__outline' || m.name === 'trail' || m.name === 'noInk') return;
     const baseMat = Array.isArray(m.material) ? m.material[0] : m.material;
     if (!baseMat || (baseMat as THREE.MeshToonMaterial).transparent) return;
     if ((baseMat as THREE.MeshToonMaterial).side === THREE.DoubleSide) return;
@@ -253,15 +385,21 @@ function addEyes(
   const white = mats.toon('#ffffff');
   const black = mats.toon('#12121b');
   for (const sx of [-1, 1]) {
+    // Eye, pupil and catchlight share a pivot so the renderer can blink them (scale.y) as one.
+    const lid = new THREE.Group();
+    lid.name = 'blink';
+    lid.position.set(sx * spacing, y, z);
+    parent.add(lid);
     const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), white);
-    eye.position.set(sx * spacing, y, z);
-    parent.add(eye);
+    lid.add(eye);
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.56, 8, 6), black);
-    pupil.position.set(sx * spacing, y, z + radius * 0.66);
-    parent.add(pupil);
+    pupil.position.set(0, 0, radius * 0.66);
+    lid.add(pupil);
+    // Tiny cartoon specular catchlight!
     const glint = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.22, 6, 6), white);
-    glint.position.set(sx * spacing + radius * 0.2, y + radius * 0.24, z + radius * 0.92);
-    parent.add(glint);
+    glint.position.set(radius * 0.2, radius * 0.24, radius * 0.92);
+    glint.name = 'noInk';
+    lid.add(glint);
     if (angry) {
       const brow = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.6, radius * 0.52, radius * 0.48), black);
       brow.position.set(sx * spacing, y + radius * 1.15, z + radius * 0.55);
@@ -476,6 +614,66 @@ function createOrigamiPlaneGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+export type RiderExpression = 'grin' | 'effort' | 'dizzy' | 'cheer';
+
+export interface RiderLeg {
+  thigh: THREE.Group;
+  shin: THREE.Group;
+  foot: THREE.Group;
+  /** +1 right, -1 left. */
+  side: number;
+}
+
+/** Cyclist proportions in bike (body) space: hip under the saddle, crank at the bottom bracket. */
+export const HIP_X = 0.19;
+export const HIP_Y = 0.88;
+export const HIP_Z = -0.2;
+export const THIGH_LEN = 0.44;
+export const SHIN_LEN = 0.42;
+export const PEDAL_R = 0.19;
+const CRANK_Y = 0.26;
+const CRANK_Z = -0.02;
+/** Ankle sits this far above the pedal spindle (the shoe sole is on the pedal). */
+const ANKLE_LIFT = 0.075;
+
+const legSolve = newLimbSolve();
+
+/**
+ * Pose the cyclist for this frame: legs solved by two-bone IK so the knees bend and the shoes stay on the
+ * pedals, pedals counter-rotated to stay level, a breathing chest and a nodding head. Allocation-free.
+ */
+export function poseRiderRig(rig: RiderRig, crankAngle: number, t: number, effort: number): void {
+  for (const leg of rig.legs) {
+    const a = leg.side > 0 ? crankAngle : crankAngle + Math.PI;
+    const pz = CRANK_Z + PEDAL_R * Math.sin(a);
+    const py = CRANK_Y + PEDAL_R * Math.cos(a);
+    const ay = py + ANKLE_LIFT;
+    solveTwoBone(HIP_Y, HIP_Z, ay, pz, THIGH_LEN, SHIN_LEN, 1, legSolve);
+    leg.thigh.rotation.x = legSolve.upperAngle;
+    leg.shin.position.y = legSolve.kneeY;
+    leg.shin.position.z = legSolve.kneeZ;
+    leg.shin.rotation.x = legSolve.lowerAngle;
+    // Ankling: toes drop through the back of the stroke and lift over the top.
+    leg.foot.position.y = ay;
+    leg.foot.position.z = pz;
+    leg.foot.rotation.x = 0.12 + Math.sin(a - 0.6) * 0.22;
+  }
+  for (const pedal of rig.pedals) pedal.rotation.x = -crankAngle;
+  const breathRate = 2.2 + effort * 4.5;
+  const breath = 1 + Math.sin(t * breathRate) * (0.018 + effort * 0.022);
+  rig.chest.scale.set(1 + (breath - 1) * 0.6, breath, 1 + (breath - 1) * 0.8);
+  rig.head.rotation.x = Math.sin(crankAngle * 2) * (0.025 + effort * 0.03);
+  rig.head.rotation.z = 0;
+}
+
+/** Show one mouth; the renderer picks the expression from the rider state. */
+export function setRiderExpression(rig: RiderRig, expression: RiderExpression): void {
+  if (rig.expression === expression) return;
+  rig.mouths[rig.expression].visible = false;
+  rig.mouths[expression].visible = true;
+  rig.expression = expression;
+}
+
 /** Center rider perched on a detailed geared bicycle turntable chassis. */
 export interface RiderRig {
   root: THREE.Group;
@@ -483,8 +681,16 @@ export interface RiderRig {
   crankSet: THREE.Group;
   frontWheel: THREE.Group;
   rearWheel: THREE.Group;
-  leftLeg: THREE.Group;
-  rightLeg: THREE.Group;
+  /** Right then left leg; posed every frame by `poseRiderRig`. */
+  legs: [RiderLeg, RiderLeg];
+  /** Right then left pedal, children of the crank set. */
+  pedals: THREE.Group[];
+  /** Upper body pivot at the hips (breathing). */
+  chest: THREE.Group;
+  /** Head pivot at the neck (nod, dizzy wobble). */
+  head: THREE.Group;
+  mouths: Record<RiderExpression, THREE.Object3D>;
+  expression: RiderExpression;
   scarfA: THREE.Mesh;
   scarfB: THREE.Mesh;
   auraRing: THREE.Mesh;
@@ -542,20 +748,32 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   const body = new THREE.Group();
   body.position.y = 0.56;
   root.add(body);
-  body.add(emitMerged(riderBodyParts(profileColor || '#2c82ff').take(riderHeadParts(profileColor || '#2c82ff')), mats, 0.036, 'rider body'));
-
-  const makeBikeWheel = (zPos: number) => {
-    const wg = emitMerged(riderWheelParts(), mats, 0.036, 'wheel');
-    wg.position.set(0, 0.24, zPos);
-    body.add(wg);
-    return wg;
+  const jersey = profileColor || '#2c82ff';
+  body.add(emitMerged(riderBodyParts(jersey), mats, 0.036, 'bike and arms', 0.35));
+  const chest = emitMerged(riderChestParts(jersey), mats, 0.036, 'jersey');
+  chest.position.set(0, 0.86, -0.18);
+  body.add(chest);
+  const makeBikeWheel = (z: number) => {
+    const wheel = emitMerged(riderWheelParts(z < 0), mats, 0, 'wheel', 0.25);
+    wheel.position.set(0, 0.24, z);
+    body.add(wheel);
+    return wheel;
   };
   const frontWheel = makeBikeWheel(0.56);
   const rearWheel = makeBikeWheel(-0.48);
 
-  const crankSet = emitMerged(riderCrankParts(), mats, 0.036, 'crankset');
-  crankSet.position.set(0, 0.26, -0.02);
+  const crankSet = emitMerged(riderCrankParts(PEDAL_R), mats, 0, 'crankset', 0.7);
+  crankSet.position.set(0, CRANK_Y, CRANK_Z);
   body.add(crankSet);
+  const pedals = [1, -1].map((side) => {
+    const plate = new Parts()
+      .add(new THREE.BoxGeometry(0.13, 0.035, 0.16), '#202636')
+      .add(new THREE.BoxGeometry(0.135, 0.02, 0.04), '#ff9f1c', { at: [0, 0, -0.07] });
+    const pedal = emitMerged(plate, mats, 0, 'pedal');
+    pedal.position.set(side * 0.23, side * PEDAL_R, 0);
+    crankSet.add(pedal);
+    return pedal;
+  });
 
   // 2-segment animated flapping hero scarf (each pivots about its own centre)!
   const scarfMesh = (geo: THREE.BufferGeometry, mat: THREE.MeshToonMaterial, x: number, y: number, z: number) => {
@@ -574,12 +792,54 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   const scarfB = scarfMesh(new THREE.BoxGeometry(0.28, 0.08, 0.52), mats.toon('#ff3b6b'), 0, 1.38, -0.78);
   scarfB.rotation.x = -0.1;
 
+  // Head on a neck pivot so it can nod and wobble; children use body coordinates via `headInner`.
+  const NECK = new THREE.Vector3(0, 1.42, 0.14);
+  const head = new THREE.Group();
+  head.position.copy(NECK);
+  body.add(head);
+  const headInner = new THREE.Group();
+  headInner.position.set(-NECK.x, -NECK.y, -NECK.z);
+  head.add(headInner);
+  headInner.add(emitMerged(riderHeadParts(jersey), mats, 0.036, 'helmet and face', 0.4));
+  // Swappable mouths, built as big flat cartoon shapes so they read at gameplay distance: a white toothy
+  // grin, a gritted tooth bar, a wobbly dizzy line and a huge open "O" cheer. Each sits on a plate just in
+  // front of the lower face, tipped up toward the usual high camera.
+  // Merge each expression separately so even the gritted teeth need only one draw.
+  const lip = '#2a0a1c';
+  const grin = new Parts()
+    .add(new THREE.CircleGeometry(0.12, 18, Math.PI, Math.PI), lip, { at: [0, 0.035, 0], scale: [1, 0.8, 1] })
+    .add(new THREE.CircleGeometry(0.098, 18, Math.PI, Math.PI), '#ffffff', { at: [0, 0.027, 0.004], scale: [1, 0.62, 1] });
+  const effort = new Parts()
+    .add(new THREE.PlaneGeometry(0.22, 0.085), lip)
+    .add(new THREE.PlaneGeometry(0.19, 0.055), '#ffffff', { at: [0, 0, 0.004] });
+  for (const x of [-0.035, 0.035]) effort.add(new THREE.PlaneGeometry(0.012, 0.055), lip, { at: [x, 0, 0.008] });
+  const wave: THREE.Vector3[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const u = i / 16;
+    wave.push(new THREE.Vector3((u - 0.5) * 0.22, Math.sin(u * Math.PI * 3) * 0.022, 0));
+  }
+  const dizzy = new Parts().add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wave), 24, 0.016, 5, false), lip);
+  const cheer = new Parts()
+    .add(new THREE.CircleGeometry(0.085, 20), lip, { at: [0, -0.022, 0], scale: [1.05, 1.1, 1] })
+    .add(new THREE.CircleGeometry(0.055, 14, Math.PI, Math.PI), '#ff5c86', { at: [0, -0.06, 0.004], scale: [1.1, 0.8, 1] })
+    .add(new THREE.PlaneGeometry(0.1, 0.024), '#ffffff', { at: [0, 0.045, 0.004] });
+  const mouthPlate = (parts: Parts) => {
+    for (const p of parts.list) p.noShadow = true;
+    const g = emitMerged(parts, mats, 0, 'mouth');
+    g.position.set(0, 1.39, 0.42);
+    g.rotation.x = -0.3;
+    headInner.add(g);
+    return g;
+  };
+  const mouths = { grin: mouthPlate(grin), effort: mouthPlate(effort), dizzy: mouthPlate(dizzy), cheer: mouthPlate(cheer) };
+  for (const m of Object.values(mouths)) m.visible = m === mouths.grin;
+
   // Comedy 3D visor splatter clutter when under-paced on linear rides (paper, sawdust, cheese, water, kelp)!
   const makeVisorGroup = (): THREE.Group => {
     const g = new THREE.Group();
-    g.position.set(0, 1.64, 0.56);
+    g.position.set(0, 1.54, 0.52);
     g.visible = false;
-    body.add(g);
+    headInner.add(g);
     return g;
   };
   const splatPaper = makeVisorGroup();
@@ -682,15 +942,27 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
     kelp: splatKelp,
   };
 
-  // Articulated legs that pedal in a full 3D circle!
-  const makeLeg = (sx: number) => {
-    const g = emitMerged(riderLegParts(), mats, 0.036, sx < 0 ? 'left leg' : 'right leg');
-    g.position.set(sx * 0.25, 0.66, -0.02);
-    body.add(g);
-    return g;
+  // Two-bone legs: thigh from the hip, shin from the knee, shoe clipped to the pedal (poseRiderRig solves them).
+  const makeLeg = (side: number): RiderLeg => {
+    const thigh = emitMerged(new Parts()
+      .add(new THREE.CapsuleGeometry(0.105, THIGH_LEN - 0.1, 4, 8), '#202636', { at: [0, -THIGH_LEN / 2, 0] }),
+      mats, 0, 'thigh');
+    thigh.position.set(side * HIP_X, HIP_Y, HIP_Z);
+    const shin = emitMerged(new Parts()
+      .add(new THREE.CapsuleGeometry(0.085, SHIN_LEN - 0.08, 4, 8), '#ffcca8', { at: [0, -SHIN_LEN / 2, 0] })
+      .add(new THREE.CylinderGeometry(0.082, 0.078, 0.12, 10), '#ffffff', { at: [0, -SHIN_LEN + 0.07, 0] }),
+      mats, 0, 'shin');
+    shin.position.x = side * HIP_X;
+    const foot = emitMerged(new Parts()
+      .add(new THREE.CapsuleGeometry(0.085, 0.2, 4, 8), '#ffd836', { at: [0, -0.035, 0.07], rot: [Math.PI / 2, 0, 0], scale: [1.05, 1, 0.75] })
+      .add(new THREE.BoxGeometry(0.17, 0.035, 0.36), '#2a1530', { at: [0, -0.09, 0.07] })
+      .add(new THREE.BoxGeometry(0.18, 0.03, 0.16), '#ff3355', { at: [0, -0.02, 0.1], rot: [-0.35, 0, 0] }),
+      mats, 0, 'shoe', 0.5);
+    foot.position.x = side * HIP_X;
+    body.add(thigh, shin, foot);
+    return { thigh, shin, foot, side };
   };
-  const leftLeg = makeLeg(-1);
-  const rightLeg = makeLeg(1);
+  const legs: [RiderLeg, RiderLeg] = [makeLeg(1), makeLeg(-1)];
 
   const stars = new THREE.Group();
   stars.position.set(0, 2.24, 0.14);
@@ -747,14 +1019,19 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   hatBand.rotation.x = Math.PI / 2;
   hatBand.position.set(0, 2.06, 0.14);
   waiterProps.add(hatBand);
-  body.add(waiterProps);
+  headInner.add(waiterProps);
 
   // Only the toggled props are built mesh by mesh; the merged parts carry their own shadows and ink.
   for (const g of [...Object.values(faceSplatter), stars, waiterProps]) {
     enableShadows(g);
     addToonOutlines(g, mats, 0.036);
   }
-  return { root, wheelHub, crankSet, frontWheel, rearWheel, leftLeg, rightLeg, scarfA, scarfB, auraRing, surgeRing, body, stars, shockRing, faceSplatter, waiterProps };
+  const rig: RiderRig = {
+    root, wheelHub, crankSet, frontWheel, rearWheel, legs, pedals, chest, head, mouths,
+    expression: 'grin', scarfA, scarfB, auraRing, surgeRing, body, stars, shockRing, faceSplatter, waiterProps,
+  };
+  poseRiderRig(rig, 0, 0, 0);
+  return rig;
 }
 
 /**
@@ -822,7 +1099,7 @@ function buildWeaponHead(id: WeaponId, mats: MatFactory): THREE.Group {
       clamp.position.set(-0.98, -SALMON_LIFT, 0);
       fishGroup.add(clamp);
 
-      const bodyMesh = new THREE.Mesh(createSalmonBodyGeometry(), mats.toon('#ffffff', { tex: 'frozenSalmon' }));
+      const bodyMesh = new THREE.Mesh(createSalmonBodyGeometry(), mats.toon('#ffffff', { tex: 'frozenSalmon', gloss: 0.45 }));
       bodyMesh.name = 'salmon body';
       fishGroup.add(bodyMesh);
 
@@ -1023,7 +1300,7 @@ function buildWeaponHead(id: WeaponId, mats: MatFactory): THREE.Group {
       // Cosmic swirled marble bowling ball with recessed finger holes & heavy iron swivel shackle!
       const ball = new THREE.Mesh(
         new THREE.SphereGeometry(0.84, 22, 18),
-        mats.toon('#ffffff', { tex: 'bowlingBall' }),
+        mats.toon('#ffffff', { tex: 'bowlingBall', gloss: 0.85 }),
       );
       g.add(ball);
       for (const [hx, hy, hz] of [[0.18, 0.72, 0.18], [-0.18, 0.72, 0.18], [0, 0.77, -0.14]] as const) {
@@ -1045,7 +1322,7 @@ function buildWeaponHead(id: WeaponId, mats: MatFactory): THREE.Group {
       const centerBand = new THREE.Mesh(new THREE.CylinderGeometry(0.67, 0.67, 0.24, 20), mats.toon('#ffd836'));
       centerBand.rotation.x = Math.PI / 2;
       g.add(centerBand);
-      const capMat = mats.toon('#ffffff', { tex: 'malletCap' });
+      const capMat = mats.toon('#ffffff', { tex: 'malletCap', gloss: 0.5 });
       for (const sz of [-0.75, 0.75]) {
         const rim = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.075, 8, 20), mats.toon('#ffd836'));
         rim.position.z = sz;
@@ -1244,7 +1521,7 @@ function buildWeaponMount(id: WeaponId, mats: MatFactory): { mount: THREE.Group;
       links.push(link);
     }
   } else if (isFast) {
-    const forkMat = mats.toon('#e8f2ff');
+    const forkMat = mats.toon('#e8f2ff', { gloss: 0.8 });
     for (const sz of [-0.12, 0.12]) {
       const strut = new THREE.Mesh(new THREE.BoxGeometry(1, 0.075, 0.065), forkMat);
       strut.position.set(0, 0, sz);
@@ -2036,7 +2313,7 @@ export function buildEnemyMesh(
       // Towering Junk-Mech Emperor! Chunky steel legs, vending-machine chest, piggy-bank pauldrons,
       // articulated broom & vacuum arms, glowing red LED visor helmet, and glowing Traffic-Cone Emperor Crown!
       const steelMat = mats.toon('#3d465e');
-      const chromeMat = mats.toon('#dce8f7');
+      const chromeMat = mats.toon('#dce8f7', { gloss: 0.8 });
       const vendSide = mats.toon('#e8243c');
       const vendFront = mats.toon('#ffffff', { tex: 'vendingFront' });
       // Twin stomping robot boots
@@ -2476,7 +2753,7 @@ export function buildEnemyMesh(
         }
         case 4: {
           // 4: Sunken Chrome Shopping Cart with red push-bar, wire grid basket, 4 wheels & draped kelp!
-          const chrome = mats.toon('#dce8f7');
+          const chrome = mats.toon('#dce8f7', { gloss: 0.8 });
           const redGrip = mats.toon('#ff2442');
           const basket = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.78, 1.02), mats.toon('#9cb4cf', { transparent: true, opacity: 0.55 }));
           basket.position.set(0, 1.06, 0);
@@ -3270,7 +3547,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
   const beltTex = mats.texBank.get('conveyorBelt');
   const riverTex = mats.texBank.get('riverRapids');
-  const beltMat = new THREE.MeshToonMaterial({ color: '#ffffff', map: beltTex });
+  const beltMat = mats.ownToon({ color: '#ffffff', map: beltTex });
   const belt = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.34, 2.85), beltMat);
   belt.position.set(0, 0.34, 0);
   belt.receiveShadow = true;
@@ -3280,7 +3557,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   const conveyorProps = new THREE.Group();
   const hazardMat = mats.toon('#ffffff', { tex: 'hazardStripe' });
   const steelMat = mats.toon('#333c52');
-  const chromeSteel = mats.toon('#d8e6f5');
+  const chromeSteel = mats.toon('#d8e6f5', { gloss: 0.8 });
   for (const sz of [-1.54, 1.54]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(22.8, 0.44, 0.28), hazardMat);
     rail.position.set(0, 0.38, sz);
@@ -3401,7 +3678,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   // Extended Twin Chrome Front Bike Fork + 3D Drive-Chain + Curved Red Fender Guard!
   const frontFork = new THREE.Group();
   const forkMat = mats.toon('#ff3355');
-  const chromeMat = mats.toon('#e8f2ff');
+  const chromeMat = mats.toon('#e8f2ff', { gloss: 0.8 });
   for (const sz of [-0.34, 0.34]) {
     const blade = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.14, 0.12), forkMat);
     blade.position.set(1.42, 1.5, sz);
@@ -3533,7 +3810,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   const arcadeSub = new THREE.Group();
   const barFrameMat = mats.toon('#1b254a');
   const barBorderMat = mats.toon('#00f0ff', { emissive: '#00b8ff', emissiveIntensity: 0.5 });
-  const barFillMat = new THREE.MeshToonMaterial({ color: '#00f0ff', emissive: '#00d9ff', emissiveIntensity: 0.72 });
+  const barFillMat = mats.ownToon({ color: '#00f0ff', emissive: '#00d9ff', emissiveIntensity: 0.72 });
   const barBack = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.05, 0.42), barFrameMat);
   barBack.position.set(-3.55, 1.95, 0);
   arcadeSub.add(barBack);
@@ -4030,7 +4307,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     launcherProps.add(tipCap);
   }
   // Stretchy Neon-Yellow Elastic Slingshot Bands + Visible Bike-to-Pouch Winch Strap + Leather Pouch!
-  const bandMat = new THREE.MeshToonMaterial({ color: '#ffd836', emissive: '#ffaa00', emissiveIntensity: 0.35 });
+  const bandMat = mats.ownToon({ color: '#ffd836', emissive: '#ffaa00', emissiveIntensity: 0.35 });
   const bandL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 8), bandMat);
   const bandR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 8), bandMat);
   const winchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1, 8), mats.toon('#eef6ff'));
@@ -4062,7 +4339,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   // 1: Cosmic Marble Bowling Ball!
   {
     const g = new THREE.Group();
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 14), mats.toon('#ffffff', { tex: 'bowlingBall' }));
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 14), mats.toon('#ffffff', { tex: 'bowlingBall', gloss: 0.85 }));
+    ball.userData.keepCustomMat = true;
     g.add(ball);
     for (const [hx, hy, hz] of [[0.52, 0.24, 0.12], [0.52, 0.24, -0.12], [0.56, 0.04, 0]] as const) {
       const hole = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mats.toon('#100a1f'));
@@ -4145,7 +4423,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   let gatorUpperJaw: THREE.Group | null = null;
   let gatorLowerJaw: THREE.Group | null = null;
   let gatorPistons: THREE.Mesh[] = [];
-  const gatorEyeMat = new THREE.MeshToonMaterial({ color: '#fffbe0', emissive: '#000000', emissiveIntensity: 0 });
+  const gatorEyeMat = mats.ownToon({ color: '#fffbe0', emissive: '#000000', emissiveIntensity: 0 });
   const loadingTex = mats.texBank.get('loadingGrid');
 
   function setWeapon(id: WeaponId, mode: WaveMode): void {

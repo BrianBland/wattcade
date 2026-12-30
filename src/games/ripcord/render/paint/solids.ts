@@ -1,6 +1,6 @@
 // The level, painted: each chunk's solids, baked features and props are rendered once into an art-pixel canvas
 // (tiled faces gradient-mapped to the district, cornices, moss and drips, cracks, depth falloff, undersides and
-// supports into the dark, stained glass, spikes, rails, props). Animated pieces (chains, bells, banners, flames,
+// supports into the dark, windows, spikes, rails, props). Animated pieces (chains, bells, banners, flames,
 // doors) and lights are returned as lists the painter draws per frame.
 //
 // Feature coordinates (world units, +y up), as the painter reads them:
@@ -185,7 +185,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
   const solids = [...valid].sort((a, b) => order[a.kind] - order[b.kind] || a.x0 - b.x0);
   // A tower's storeys behind it all (its windows are holes: nothing may be under them)
   if (chunk.tower) towerBack(c, chunk.tower);
-  // walls and pillars, then the stained glass set into them, then everything in front
+  // walls and pillars, then the windows set into them, then everything in front
   yield;
   for (const b of solids)
     if (order[b.kind] <= 1) {
@@ -973,7 +973,7 @@ function window_(c: Ctx, f: Feature) {
     }
     rect(g, look.trim[0], x + 1, base + Math.round((foot - base) * 0.4), w - 2, 2);
   }
-  // the cult's temple inside the god is the one place stained glass survives
+  // the cult's temple inside the god has furnaces for windows
   if (look.key === 'cathedral') return furnaceSlit(c, f, x, base, w, h);
   // (a block of windows needs its wall)
   const v = stands ? 1 + (f.variant % 2) : f.variant % 3;

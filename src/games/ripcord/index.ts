@@ -19,7 +19,7 @@ export const module: GameModule & { summaryDisplay: SummaryDisplay } = {
   liveCheckpoint: 'at the next district',
   progressLine,
   blurb:
-    "Ride 20, 32 or 45 minutes through the dead god's city, pay each district's toll, then topple the War Temple. Each button rerolls its matching soul. Keep the hand for repeated attacks or squeeze the right paddle to sacrifice all four for a finisher.",
+    "Run a dying megacity on your legs for 20, 32 or 45 minutes. Roll the soul each street asks for and he hits harder; roll wrong and you ride heavier. Beat the clock to every gate, break the bosses, bring down the War Temple.",
   createSim: createRipcord,
   async loadRenderer() {
     const { Renderer } = await import('./render/renderer');

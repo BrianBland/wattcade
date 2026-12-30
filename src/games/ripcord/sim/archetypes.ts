@@ -24,7 +24,7 @@ export const PACES: Readonly<Record<Pace, { name: string; ftp: number; rpm: numb
 };
 /** The optional finish push: the cue asks for these watts and rpm against the stage's load. */
 export const PUSH = { name: 'push', ftp: 1.15, rpm: 101 };
-/** Recovery paces: judged against a ceiling (Ease off), flat in SIM, never host a trial. */
+/** Recovery paces: judged against a ceiling (Ease off), flat in SIM, never strained. */
 export const RECOVERY: ReadonlySet<Pace> = new Set<Pace>(['easy', 'vo2off', 'float']);
 /** Paces whose load changes inside the segment: calibration never learns from them. */
 export const TRANSIENT: ReadonlySet<Pace> = new Set<Pace>(['sprint', 'ramp']);

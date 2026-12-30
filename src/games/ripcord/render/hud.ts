@@ -82,7 +82,7 @@ function stakesBanner(s: HudState): Banner | null {
   const st = s.stakes;
   if (st.dying) return { text: 'Hanged · run ' + st.run + ' lost', color: red };
   if (recentFx(s, 'respawn', 3)) return { text: 'Run ' + st.run + ' · start again', color: ivory };
-  if (recentFx(s, 'blind-cleared', 3)) return { text: st.last?.state === 'cleared' ? 'Stripped its ' + st.last.layer : 'Toll paid', color: mint };
+  if (recentFx(s, 'blind-cleared', 3)) return { text: st.last?.state === 'cleared' ? 'Stripped its ' + st.last.layer : 'Gate made', color: mint };
   return null;
 }
 
@@ -177,7 +177,7 @@ export function timelineBlocks(window: CourseWindow, t: number, r: Rect, ahead =
   }));
 }
 
-/** The effort strip in art px: pace blocks, surge flags, the trial marker and the now notch. */
+/** The effort strip in art px: pace blocks, surge flags and the now notch. */
 export function stripArt(p: G, s: HudState, l: Layout, b: Band) {
   const r = artOf(b, l.timeline);
   px(p, r.x, r.y, r.w, r.h, IRON[0]);
@@ -522,10 +522,10 @@ export function deathTitle(g: G, s: HudState, l: Layout, motion: number): boolea
     age = s.t - f.at;
     life = 1.6;
   } else if (st.last && keep < KEEP_S) {
-    // A missed toll: the gate holds a beat ("Temple keeps its bell"), then rolls up. A paid one: the layer comes off.
+    // A missed gate holds a beat ("Temple keeps its bell"), then rolls up. One he made: the layer comes off.
     const kept = st.last.state === 'failed';
     text = (kept ? 'Temple keeps its ' : 'Stripped its ') + st.last.layer;
-    sub = kept ? 'The toll went unpaid' : st.temple && st.temple.layers ? st.temple.layers + ' of ' + st.temple.max + ' left on the War Temple' : 'The War Temple is bare';
+    sub = kept ? 'Too late to the gate' : st.temple && st.temple.layers ? st.temple.layers + ' of ' + st.temple.max + ' left on the War Temple' : 'The War Temple is bare';
     c = kept ? red : mint;
     age = keep;
     life = KEEP_S;

@@ -26,7 +26,7 @@ export type Look = {
   mid: readonly string[];
   /** Lit windows (warm first). */
   lit: readonly string[];
-  /** Neon sign colours (and, in the Heart only, the temple's stained glass). */
+  /** Neon sign colours (and, in the Heart, the furnace slits). */
   glass: readonly string[];
   /** Level stone, dark → light (6). */
   stone: readonly string[];
@@ -191,7 +191,7 @@ export const LOOKS: Record<DistrictKey, Look> = {
     hot: ['#6a2ad0', '#b45cff', '#ecd8ff'],
   },
   // The Heart: inside the god's chest. Violet bioluminescence, crimson flesh-cable, chrome vertebrae, and the
-  // cult's war-temple grown into the ribs (the one place stained glass survives)
+  // cult's war-temple grown into the ribs
   cathedral: {
     key: 'cathedral',
     outdoor: false,

@@ -10,8 +10,7 @@ import type { Camera, Framing, HeroPose } from './types';
 import { HERO_DRAW, HORIZON_RISE, VIEW_H, VIEW_W } from './tune';
 
 /** The render surface in CSS px: the play band runs from `top` (under the timeline strip) to `bottom` (above the
- *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`.
- *  `clearTop`: a CSS y the HUD's panels reach down to over the band (a boss's head stays under it). */
+ *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`. */
 export type CamView = {
   w: number;
   h: number;

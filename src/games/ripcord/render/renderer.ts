@@ -26,6 +26,7 @@ import { drawCrash } from './run/crash';
 import { drawBlow, drawWarning } from './run/slam';
 import { drawWard } from './run/ward';
 import { drawStand, releaseStand } from './run/standDraw';
+import { loadProps } from './run/props';
 import { drawRoom, drawRoomBursts, releaseArena } from './run/arenaDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU } from './run/tune';
@@ -137,7 +138,7 @@ export class Renderer implements GameRenderer {
     resetHero();
   }
   async ready() {
-    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(), this.rite.ready()]);
+    await Promise.all([this.painter?.ready(), loadFoeArt(), loadProps(), heroReady(), this.rite.ready()]);
   }
   /** The first frame's district plates (the painter loads them per district; a ride usually starts on the roofs). */
   async prepare(snapshot: unknown) {

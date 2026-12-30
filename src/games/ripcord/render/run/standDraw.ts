@@ -1,147 +1,128 @@
-// What a heavy carries (owner: Run). Its shield is a slab of hard light in the Demand's suit: the suit's sigil on
-// dark glass inside a bright frame, so the rider reads which suit it asks for from across the street. Every blow on it
-// flashes and rings, cracks spread as its armour goes, and it bursts into shards when it breaks. While it is still out
-// of view a tag on the right edge says what is coming. Fine art px (1 CSS px each), drawn over the heavy's body.
+// What a heavy carries (owner: Run): the riveted riot shield, its stripes in the paint of the suit that breaks it and
+// that suit's sigil lit in the porthole, so the rider reads what it asks for from across the street. Every blow on it
+// flashes and rings, cracks spread as its armour goes, and it bursts into pieces of itself when it breaks. While it is
+// still out of view a tag on the right edge says what is coming. Fine art px (1 CSS px each), over the heavy's body.
 import type { Soul } from '../../sim/types';
 import { mix } from '../reelsArt';
 import { colorOf, drawSigil } from '../sigils';
-import { dith } from '../rite/pix';
 import { fr, hash } from './physics';
+import { PROPS, prop, releaseProps } from './props';
 import { SHIELD_AT, type StandView } from './stand';
 
 type G = CanvasRenderingContext2D;
 const INK = '#07040c',
   LIT = '#fff6e6';
 
-/** The slab in units: x ahead of the heavy's feet (toward the hero), y up. Taller at its leading edge, like a riot
- *  shield seen a little from the side. */
-const SLAB: readonly [number, number][] = [
-  [-0.38, 2.2],
-  [0.3, 2.44],
-  [0.44, 2.0],
-  [0.4, 0.36],
-  [0.26, 0.06],
-  [-0.3, 0.02],
-  [-0.44, 0.44],
-  [-0.46, 1.78],
-];
-const SLAB_H = 2.44;
+/** The shield in units, and how much of its width is seen (it stands a little side on). Its feet are at 0,0. */
+const SLAB_H = 2.75,
+  SLAB_W = (SLAB_H * PROPS.shield.w * 0.82) / PROPS.shield.h;
+/** The porthole: its middle from the feet, and its radius (u). */
+const PORT = (() => {
+  const { w, h, socket } = PROPS.shield;
+  return { x: (socket[0] / w - 0.5) * SLAB_W, y: (1 - socket[1] / h) * SLAB_H, r: (socket[2] / h) * SLAB_H };
+})();
 /** Crack stages: whole, then five steps to nothing. */
 export const crackOf = (armour: number) => Math.max(0, Math.min(5, Math.floor((1 - armour) * 6)));
 
-const insidePoly = (pts: readonly (readonly [number, number])[], x: number, y: number) => {
-  let odd = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [ax, ay] = pts[i],
-      [bx, by] = pts[j];
-    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
-  }
-  return odd;
-};
-/** Distance (u) from a point inside to the slab's rim. */
-function rim(x: number, y: number) {
-  let d = Infinity;
-  for (let i = 0, j = SLAB.length - 1; i < SLAB.length; j = i++) {
-    const [ax, ay] = SLAB[i],
-      [bx, by] = SLAB[j];
-    const k = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
-    d = Math.min(d, Math.hypot(x - ax - k * (bx - ax), y - ay - k * (by - ay)));
-  }
-  return d;
-}
-
-type Plate = { c: HTMLCanvasElement; ax: number; ay: number };
+type Plate = { c: HTMLCanvasElement; ax: number; ay: number; shards?: { c: HTMLCanvasElement; x: number; y: number }[] };
 const plates = new Map<string, Plate>();
-/** The slab baked for a suit, a density and a crack stage (facing left: its leading edge on the left). */
+/** The shield baked for a suit, a density and a crack stage. */
 function plate(suit: Soul | null, u: number, crack: number): Plate | null {
   if (typeof document === 'undefined') return null;
   const key = suit + '|' + u + '|' + crack;
   const hit = plates.get(key);
   if (hit) return hit;
-  const pad = 2,
-    w = Math.ceil(0.94 * u) + pad * 2,
-    h = Math.ceil(SLAB_H * u) + pad * 2;
-  const ax = Math.round(0.46 * u) + pad,
-    ay = h - pad;
+  const w = Math.round(SLAB_W * u),
+    h = Math.round(SLAB_H * u);
+  const whole = prop('shield', colorOf(suit), w, h);
+  if (!whole) return null;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const g = c.getContext('2d');
   if (!g) return null;
-  const hue = colorOf(suit);
-  const deep = mix(hue, INK, 0.74),
-    glass = mix(hue, INK, 0.58),
-    scan = mix(hue, INK, 0.42),
-    frame = mix(hue, '#ffffff', 0.35);
-  // Bites out of the rim and the crack lines, the same ones growing at each stage.
-  const bites = [
-    [0.42, 1.3, 0.2],
-    [-0.44, 0.7, 0.24],
-    [0.1, 2.36, 0.26],
-    [-0.4, 1.7, 0.2],
-    [0.36, 0.3, 0.22],
-  ].slice(0, Math.max(0, crack - 1));
-  const lines: [number, number, number, number][] = [];
-  for (let k = 0; k < crack * 2; k++) {
-    let x = 0.34 - 0.2 * hash(k, 1),
-      y = 0.5 + 1.5 * hash(k, 2),
-      a = Math.PI * (0.65 + 0.7 * hash(k, 3));
-    for (let s = 0; s < 4; s++) {
-      const L = 0.12 + 0.14 * hash(k, 10 + s);
-      const nx = x + Math.cos(a) * L,
-        ny = y + Math.sin(a) * L;
-      lines.push([x, y, nx, ny]);
-      x = nx;
-      y = ny;
-      a += (hash(k, 20 + s) - 0.5) * 1.8;
+  g.drawImage(whole, 0, 0);
+  // what the blows have opened: bites out of its rim and cracks over its face, the same ones growing at each stage
+  g.globalCompositeOperation = 'destination-out';
+  for (const [x, y, r] of BITES.slice(0, Math.max(0, crack - 1))) {
+    g.beginPath();
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2,
+        q = r * (0.7 + 0.55 * hash(k, x * 9)) * u;
+      g.lineTo(x * w + Math.cos(a) * q, y * h + Math.sin(a) * q);
     }
+    g.fill();
   }
-  const two = Math.max(1.6, u * 0.028);
-  for (let py = 0; py < h; py++)
-    for (let px = 0; px < w; px++) {
-      const x = -(px + 0.5 - ax) / u, // (forward is left)
-        y = (ay - py - 0.5) / u;
-      if (!insidePoly(SLAB, x, y)) continue;
-      const d = rim(x, y) * u;
-      let gone = false;
-      for (const [bx, by, r] of bites) if (Math.hypot(x - bx, y - by) < r * (0.75 + 0.5 * hash(Math.floor(Math.atan2(y - by, x - bx) * 3), bx * 9))) gone = true;
-      if (gone) continue;
-      let col: string;
-      if (d < two) col = frame;
-      else if (d < two * 2) col = INK;
-      else if (d < two * 2.8) col = mix(hue, INK, 0.25);
-      else {
-        // dark glass: scanlines, lighter toward the leading edge
-        const k = 0.25 + 0.5 * ((x + 0.46) / 0.92);
-        col = py % 4 === 0 ? scan : dith(px, py, k) ? glass : deep;
+  g.globalCompositeOperation = 'source-atop';
+  for (const [col, off] of [
+    [INK, 1.5],
+    [LIT, 0],
+  ] as const) {
+    g.strokeStyle = col;
+    g.lineWidth = Math.max(1.5, u * 0.03);
+    for (let k = 0; k < crack * 2; k++) {
+      let x = (0.75 - 0.6 * hash(k, 1)) * w,
+        y = (0.25 + 0.6 * hash(k, 2)) * h,
+        a = Math.PI * (0.65 + 0.7 * hash(k, 3));
+      g.beginPath();
+      g.moveTo(x, y + off);
+      for (let s = 0; s < 4; s++) {
+        const L = (0.12 + 0.16 * hash(k, 10 + s)) * u;
+        x += Math.cos(a) * L;
+        y += Math.sin(a) * L;
+        g.lineTo(x, y + off);
+        a += (hash(k, 20 + s) - 0.5) * 1.8;
       }
-      g.globalAlpha = d < two * 2.8 ? 1 : 0.86;
-      g.fillStyle = col;
-      g.fillRect(px, py, 1, 1);
-    }
-  g.globalAlpha = 1;
-  for (const [x0, y0, x1, y1] of lines) {
-    const n = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * u));
-    for (let i = 0; i <= n; i++) {
-      const x = x0 + ((x1 - x0) * i) / n,
-        y = y0 + ((y1 - y0) * i) / n;
-      if (!insidePoly(SLAB, x, y)) continue;
-      const px = Math.round(ax - x * u),
-        py = Math.round(ay - y * u);
-      g.fillStyle = INK;
-      g.fillRect(px, py + 1, 2, 1);
-      g.fillStyle = LIT;
-      g.fillRect(px, py, 2, 1);
+      g.stroke();
     }
   }
-  const out = { c, ax, ay };
+  const out: Plate = { c, ax: Math.round(w / 2), ay: h };
   if (plates.size > 28) releaseStand();
   plates.set(key, out);
   return out;
 }
+/** Bites out of the rim: where (shares of its width and height) and how big (u). */
+const BITES = [
+  [0.98, 0.5, 0.2],
+  [0.04, 0.72, 0.24],
+  [0.62, 0.1, 0.24],
+  [0.05, 0.3, 0.2],
+  [0.93, 0.9, 0.22],
+];
+/** The broken shield in pieces: a jittered grid of quads cut from it, baked at the break. */
+const COLS = 3,
+  ROWS = 6;
+function shardsOf(p: Plate) {
+  if (p.shards) return p.shards;
+  const { width: w, height: h } = p.c;
+  const at = (i: number, j: number): [number, number] => [
+    ((i + (i && i < COLS ? (hash(i, j + 3) - 0.5) * 0.7 : 0)) / COLS) * w,
+    ((j + (j && j < ROWS ? (hash(i + 7, j) - 0.5) * 0.7 : 0)) / ROWS) * h,
+  ];
+  p.shards = [];
+  for (let j = 0; j < ROWS; j++)
+    for (let i = 0; i < COLS; i++) {
+      const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+      const xs = q.map((v) => v[0]),
+        ys = q.map((v) => v[1]);
+      const x0 = Math.floor(Math.min(...xs)),
+        y0 = Math.floor(Math.min(...ys));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.ceil(Math.max(...xs)) - x0);
+      c.height = Math.max(1, Math.ceil(Math.max(...ys)) - y0);
+      const g = c.getContext('2d')!;
+      g.beginPath();
+      for (const [x, y] of q) g.lineTo(x - x0, y - y0);
+      g.clip();
+      g.drawImage(p.c, -x0, -y0);
+      p.shards.push({ c, x: x0 + c.width / 2 - p.ax, y: p.ay - y0 - c.height / 2 });
+    }
+  return p.shards;
+}
 export function releaseStand() {
-  for (const p of plates.values()) p.c.width = p.c.height = 0;
+  for (const p of plates.values()) for (const c of [p.c, ...(p.shards ?? []).map((q) => q.c)]) c.width = c.height = 0;
   plates.clear();
+  releaseProps();
 }
 
 /** The shield's lean (u) as the heavy shoves with it, and its lift before the slam that plants it. */
@@ -200,14 +181,12 @@ export function drawStand(g: G, s: StandView, st: StandStage, t: number, motion:
   g.save();
   g.imageSmoothingEnabled = false;
   g.drawImage(p.c, x - p.ax, y - p.ay);
-  // the sigil, set into the glass and sheared with it
-  const size = 0.74 * u;
+  // the sigil, lit in the porthole (big enough to read across the street, so it fills the ring round it too)
   if (s.suit) {
     g.save();
-    g.translate(x + 0.02 * u, y - 1.3 * u);
-    g.transform(1, 0.12, 0, 1, 0, 0);
+    g.translate(x + PORT.x * u, y - PORT.y * u);
     if (st.mirrored) g.scale(-1, 1);
-    drawSigil(g, s.suit, 0, 0, size, { tier: 'bold', crop: 'screen' });
+    drawSigil(g, s.suit, 0, 0, PORT.r * 2.7 * u, { tier: 'bold', crop: 'screen' });
     g.restore();
   }
   // the blow: the slab lights up for two frames, then a ring runs out over it
@@ -237,7 +216,7 @@ export function drawStand(g: G, s: StandView, st: StandStage, t: number, motion:
   g.restore();
 }
 
-/** It breaks: the slab goes out in shards of its own light, thrown on past the heavy. */
+/** It breaks: its own pieces, thrown on past the heavy. */
 function shatter(g: G, s: StandView, u: number, x: number, y: number, hue: string, motion: number) {
   const a = s.phaseS;
   if (a > 1.1) return;
@@ -250,27 +229,21 @@ function shatter(g: G, s: StandView, u: number, x: number, y: number, hue: strin
     g.restore();
     return;
   }
-  const N = 26;
-  const lite = mix(hue, '#ffffff', 0.55),
-    dark = mix(hue, INK, 0.45);
-  for (let i = 0; i < N; i++) {
-    const px = -0.42 + 0.84 * hash(i, 1),
-      py = 0.15 + 2.1 * ((i + hash(i, 2)) / N);
+  const lite = mix(hue, '#ffffff', 0.55);
+  const p = plate(s.suit, Math.round(u), 3);
+  g.imageSmoothingEnabled = true;
+  (p ? shardsOf(p) : []).forEach((q, i) => {
     const vx = (1.6 + 5.4 * hash(i, 3)) * (i % 5 ? 1 : -0.7),
       vy = 1 + 6 * hash(i, 4);
-    const X = x + (px + vx * a) * u,
-      Y = y - Math.max(0.03, py + vy * a - 11 * a * a) * u;
-    const r = (0.09 + 0.17 * hash(i, 5)) * u * (a > 0.7 ? 1 - (a - 0.7) / 0.4 : 1);
-    const th = hash(i, 6) * 6.3 + (hash(i, 7) - 0.5) * 18 * a;
-    g.fillStyle = i % 3 === 0 ? lite : i % 3 === 1 ? hue : dark;
-    g.beginPath();
-    for (let k = 0; k < 3; k++) {
-      const q = th + k * 2.1 + hash(i, 8 + k);
-      const L = r * (0.6 + 0.8 * hash(i, 12 + k));
-      g[k ? 'lineTo' : 'moveTo'](Math.round(X + Math.cos(q) * L), Math.round(Y + Math.sin(q) * L));
-    }
-    g.fill();
-  }
+    const X = x + q.x + vx * a * u,
+      Y = y - Math.max(0.1 * u, q.y + (vy * a - 11 * a * a) * u);
+    g.save();
+    g.globalAlpha = a > 0.8 ? Math.max(0, 1 - (a - 0.8) / 0.3) : 1;
+    g.translate(X, Y);
+    g.rotate((hash(i, 7) - 0.5) * 16 * a);
+    g.drawImage(q.c, -q.c.width / 2, -q.c.height / 2);
+    g.restore();
+  });
   // a ring of its light, once
   if (a < 0.28) {
     const k = a / 0.28;

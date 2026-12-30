@@ -7,9 +7,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { addToonOutlines, disposeObject, part, type MatFactory } from './models';
 import { buildCrowd, type Crowd, type CrowdMood, type CrowdSeat } from './people';
 import type { TexId } from './textures';
+import { LOCALE_LOOK, moteMotion, type MoteKind } from './lookdev';
+import { buildSkyDome, type SkyDome } from './sky';
+import { dressLinearBackdrop } from './backdrops';
 
 export interface LocaleRig {
   root: THREE.Group;
+  /** Camera-centred painted sky; the renderer moves it with the camera each frame. */
+  sky: SkyDome;
   update(opts: {
     locale: LocaleId;
     isLinear?: boolean;
@@ -27,24 +32,6 @@ export interface LocaleRig {
   }): void;
   dispose(): void;
 }
-
-/** Light rig per kind of venue. With no tone mapping (renderer.ts) a lit face should land near its albedo:
- *  three r186 divides light by π in the toon BRDF, so hemi + key ≈ π puts a top face at its albedo. Night venues drop the fill to a cool violet and lean on a warm key + a
- *  strong locale-coloured rim, so they read as lit rooms instead of noon under a dark sky. */
-type LightMood = 'day' | 'interior' | 'night';
-const LIGHT_RIGS: Record<LightMood, { sky: string; ground: string; hemi: number; key: string; keyI: number; rimI: number; zenith: number }> = {
-  day: { sky: '#fff9ee', ground: '#c4b8e0', hemi: 1.6, key: '#fff0d8', keyI: 1.7, rimI: 0.6, zenith: 0.38 },
-  interior: { sky: '#fff4e6', ground: '#cbb8d0', hemi: 1.75, key: '#ffe8c8', keyI: 1.4, rimI: 0.45, zenith: 0.1 },
-  night: { sky: '#b4b0ff', ground: '#3a2a6a', hemi: 1.0, key: '#ffe2b8', keyI: 2.0, rimI: 1.6, zenith: 0.55 },
-};
-const LOCALE_MOOD: Record<LocaleId, LightMood> = {
-  carnival: 'day', cityscape: 'day', courtyard: 'day', poolside: 'day', harbor: 'day', sawmill: 'day', swamp: 'day',
-  range: 'day', tower: 'day', alpine: 'day', fair: 'day',
-  kitchen: 'interior', living_room: 'interior', office: 'interior', laundry: 'interior',
-  alley: 'night', gameshow: 'night', loading_screen: 'night', lounge: 'night', factory: 'night', bigtop: 'night',
-};
-/** Outdoor locales get drifting cloud puffs on the sky dome. */
-const CLOUDY = new Set<LocaleId>(['carnival', 'cityscape', 'courtyard', 'poolside', 'harbor', 'sawmill', 'swamp', 'range', 'alpine', 'fair']);
 
 const LOCALE_SKY: Record<
   LocaleId,
@@ -365,6 +352,8 @@ interface DrifterVignette {
   sipArm?: THREE.Object3D;
   footL?: THREE.Object3D;
   footR?: THREE.Object3D;
+  /** Rides a fixed circular track centred on the stage: no bob, roll or offset, and faces along the track. */
+  onTrack?: boolean;
 }
 
 /**
@@ -487,12 +476,13 @@ function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boo
 
 /** Floor vignette: a fogless, unlit decal that darkens the floor away from the play area (an ellipse in world XZ),
  *  so the action reads as lit and the edges recede. Alpha = strength x smoothstep(inner, outer, ellipse distance). */
-function floorVignetteMaterial(cx: number, cz: number, rx: number, rz: number, inner: number, outer: number, strength: number): THREE.ShaderMaterial {
+function floorVignetteMaterial(cx: number, cz: number, rx: number, rz: number, inner: number, outer: number, strength: number, halfW: number, halfD: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color('#2a1442') },
       uEll: { value: new THREE.Vector4(cx, cz, rx, rz) },
       uBand: { value: new THREE.Vector3(inner, outer, strength) },
+      uExtent: { value: new THREE.Vector2(halfW, halfD) },
     },
     vertexShader: `
       varying vec2 vW;
@@ -506,10 +496,13 @@ function floorVignetteMaterial(cx: number, cz: number, rx: number, rz: number, i
       uniform vec3 uColor;
       uniform vec4 uEll;
       uniform vec3 uBand;
+      uniform vec2 uExtent;
       varying vec2 vW;
       void main() {
         float d = length((vW - uEll.xy) / uEll.zw);
-        gl_FragColor = vec4(uColor, uBand.z * smoothstep(uBand.x, uBand.y, d));
+        // Fade before the decal edge so the extended ground meets the fog without a dark seam.
+        float fade = 1.0 - smoothstep(0.65, 1.0, length(vW / uExtent));
+        gl_FragColor = vec4(uColor, uBand.z * smoothstep(uBand.x, uBand.y, d) * fade);
       }
     `,
     transparent: true,
@@ -641,7 +634,7 @@ function finishScenery(s: Scenery, locale: LocaleId, isLinear: boolean, mats: Ma
   s.group.traverse((c) => {
     const m = c as THREE.Mesh;
     if (m.isMesh && m.name !== 'trail') {
-      m.castShadow = true;
+      m.castShadow = !m.userData.noShadow;
       m.receiveShadow = true;
     }
   });
@@ -750,22 +743,41 @@ function buildLocaleScenery(locale: LocaleId, mats: MatFactory): Scenery {
         return g;
       });
 
-      // Elevated Skyline Monorail Train gliding smoothly around the pastel city perimeter!
+      // Elevated Skyline Monorail gliding around a track on pylons behind the skyline (outside the play area).
       {
+        const TRACK_R = 17.4;
+        const TRACK_Y = 9.3;
+        const track = new THREE.Mesh(new THREE.TorusGeometry(TRACK_R, 0.22, 6, 96), mats.toon('#e8f2ff', { gloss: 0.5 }));
+        track.rotation.x = Math.PI / 2;
+        track.scale.z = 1.6;
+        track.position.y = TRACK_Y;
+        group.add(track);
+        const pylonMat = mats.toon('#5c428a');
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2 + 0.11;
+          const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, TRACK_Y, 8), pylonMat);
+          pylon.position.set(Math.cos(a) * TRACK_R, TRACK_Y / 2, Math.sin(a) * TRACK_R);
+          group.add(pylon);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.3, 0.9), pylonMat);
+          cap.position.set(Math.cos(a) * TRACK_R, TRACK_Y - 0.05, Math.sin(a) * TRACK_R);
+          cap.rotation.y = -a;
+          group.add(cap);
+        }
         const train = new THREE.Group();
         const coachCols = ['#00d9ff', '#ffffff', '#ff4da6'];
         for (let c = 0; c < 3; c++) {
           part(train, new THREE.BoxGeometry(0.95, 0.92, 2.2), mats.toon(coachCols[c]!), 0, 0, (c - 1) * 2.45);
           part(train, new THREE.BoxGeometry(1.0, 0.36, 1.75), mats.toon('#fff599', { emissive: '#ffdf6b', emissiveIntensity: 0.6 }), 0, 0.14, (c - 1) * 2.45);
         }
-        train.userData.baseY = 4.6;
+        train.userData.baseY = TRACK_Y + 0.68;
         group.add(train);
         drifters.push({
           obj: train,
-          radius: 13.4,
+          radius: TRACK_R,
           baseAngle: -Math.PI * 0.4,
-          speed: 0.24,
+          speed: 0.18,
           bobPhase: 0.5,
+          onTrack: true,
         });
       }
       // Pedestrians on the sidewalk ring stopping to watch (a few kids, some looking up at the monorail).
@@ -1140,7 +1152,7 @@ function buildLocaleScenery(locale: LocaleId, mats: MatFactory): Scenery {
           part(marquee, new THREE.CylinderGeometry(0.3, 0.36, 3.0, 10), mats.toon('#252a3f'), sx, 1.5, 0);
         }
         part(marquee, new THREE.BoxGeometry(8.2, 1.55, 0.52), mats.toon('#1b1140'), 0, 2.75);
-        const glowMat = new THREE.MeshToonMaterial({ color: '#ff2bd6', emissive: '#ff00cc', emissiveIntensity: 0.85 });
+        const glowMat = mats.ownToon({ color: '#ff2bd6', emissive: '#ff00cc', emissiveIntensity: 0.85 });
         alertMats.push(glowMat);
         part(marquee, new THREE.BoxGeometry(7.7, 1.12, 0.58), glowMat, 0, 2.75);
         for (let b = 0; b < 7; b++) {
@@ -1341,7 +1353,7 @@ function buildLocaleScenery(locale: LocaleId, mats: MatFactory): Scenery {
         const sign = new THREE.Group();
         sign.position.set(0, 0, -12.6);
         part(sign, new THREE.BoxGeometry(7.8, 1.85, 0.65), mats.toon('#2b1548'), 0, 2.65);
-        const neonMat = new THREE.MeshToonMaterial({ color: '#ffd836', emissive: '#ffaa00', emissiveIntensity: 0.85 });
+        const neonMat = mats.ownToon({ color: '#ffd836', emissive: '#ffaa00', emissiveIntensity: 0.85 });
         alertMats.push(neonMat);
         part(sign, new THREE.BoxGeometry(7.1, 1.25, 0.72), neonMat, 0, 2.65);
         for (const sx of [-4.4, 4.4]) {
@@ -1722,7 +1734,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
         part(cub, new THREE.BoxGeometry(0.18, 2.25, 3.2), mats.toon('#7d94b5'), -2.6, 1.12, 0);
         part(cub, new THREE.BoxGeometry(3.4, 1.05, 1.75), mats.toon('#d9c2a3'), 0, 0.52, -0.4);
         part(cub, new THREE.BoxGeometry(1.18, 0.96, 0.92), mats.toon('#e8e4d8'), 0, 1.54, -0.5);
-        const screenMat = new THREE.MeshToonMaterial({ color: '#47ffa3', emissive: '#00d977', emissiveIntensity: 0.55 });
+        const screenMat = mats.ownToon({ color: '#47ffa3', emissive: '#00d977', emissiveIntensity: 0.55 });
         alertMats.push(screenMat);
         part(cub, new THREE.PlaneGeometry(0.92, 0.7), screenMat, 0, 1.54, -0.02);
         group.add(cub);
@@ -2280,8 +2292,37 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
     }
   }
 
+  dressLinearBackdrop(locale, mats, s);
   addLinearForeground(group, locale, mats);
   return finishScenery(s, locale, true, mats, uninked);
+}
+
+type MoteShape = 'flake' | 'card' | 'orb' | 'chip' | 'star';
+
+const MOTE_SHAPE: Record<MoteKind, { shape: MoteShape; scale: [number, number, number]; translucent?: number }> = {
+  confetti: { shape: 'card', scale: [0.8, 0.8, 1] },
+  paper: { shape: 'card', scale: [1.7, 1.7, 1] },
+  petal: { shape: 'flake', scale: [1, 0.62, 1] },
+  leaf: { shape: 'flake', scale: [1.1, 0.55, 1] },
+  feather: { shape: 'flake', scale: [1.4, 0.32, 1] },
+  sawdust: { shape: 'chip', scale: [0.9, 0.5, 0.7] },
+  snow: { shape: 'orb', scale: [0.75, 0.75, 0.75] },
+  bubble: { shape: 'orb', scale: [1.9, 1.9, 1.9], translucent: 0.45 },
+  steam: { shape: 'orb', scale: [3.2, 2.6, 3.2], translucent: 0.28 },
+  pixel: { shape: 'chip', scale: [1.2, 1.6, 0.4] },
+  ember: { shape: 'orb', scale: [0.55, 0.55, 0.55] },
+  dust: { shape: 'orb', scale: [0.45, 0.45, 0.45] },
+  sparkle: { shape: 'star', scale: [0.55, 1.15, 0.55] },
+  firefly: { shape: 'orb', scale: [0.6, 0.6, 0.6] },
+};
+
+/** Multiply a geometry's UVs about their centre so a tiling texture keeps its density on a bigger mesh. */
+function scaleUvs(geo: THREE.BufferGeometry, ku: number, kv: number): void {
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * ku, 0.5 + (uv.getY(i) - 0.5) * kv);
+  }
+  uv.needsUpdate = true;
 }
 
 export function buildLocaleStage(mats: MatFactory): LocaleRig {
@@ -2289,7 +2330,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   const turntable = new THREE.Group();
   root.add(turntable);
 
-  const floorMat = new THREE.MeshToonMaterial({ color: '#ffffff' });
+  const floorMat = mats.ownToon({ color: '#ffffff' });
   const floorDisk = new THREE.Mesh(new THREE.CylinderGeometry(11.4, 11.4, 0.55, 56), floorMat);
   floorDisk.position.y = -0.28;
   floorDisk.receiveShadow = true;
@@ -2298,39 +2339,60 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   const guideMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22 });
   part(turntable, new THREE.RingGeometry(3.22, 3.36, 48), guideMat, 0, 0.015).rotation.x = -Math.PI / 2;
 
-  const rimMat = new THREE.MeshToonMaterial({ color: '#ff3b5c' });
+  const rimMat = mats.ownToon({ color: '#ff3b5c' }, 0.35);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(11.55, 0.42, 10, 56), rimMat);
   rim.rotation.x = Math.PI / 2;
   rim.position.y = 0.02;
   rim.receiveShadow = true;
   root.add(rim);
 
-  const outerGroundMat = new THREE.MeshToonMaterial({ color: '#59c964' });
-  const outerGround = new THREE.Mesh(new THREE.RingGeometry(11.45, 42, 56), outerGroundMat);
+  // Outer apron runs all the way to the fogged horizon so the sky dome meets ground, never a hard edge.
+  // UVs are rescaled so tiling ground art keeps the same density it had on the old 42-unit apron.
+  const OUTER_R = 170;
+  const outerGroundGeo = new THREE.RingGeometry(11.45, OUTER_R, 96, 3);
+  scaleUvs(outerGroundGeo, OUTER_R / 42, OUTER_R / 42);
+  const outerGroundMat = mats.ownToon({ color: '#59c964' });
+  const outerGround = new THREE.Mesh(outerGroundGeo, outerGroundMat);
   outerGround.rotation.x = -Math.PI / 2;
   outerGround.position.y = -0.06;
   outerGround.receiveShadow = true;
   root.add(outerGround);
 
-  // Full widescreen edge-to-edge floor plane used by linear stages
-  const linearFloorMat = new THREE.MeshToonMaterial({ color: '#59c964' });
-  const linearFloor = new THREE.Mesh(new THREE.PlaneGeometry(76, 52), linearFloorMat);
+  // Full widescreen edge-to-edge floor plane used by linear stages (NO circular turntable rim!).
+  // Tiling ground art gets a horizon-wide plane; one-off floor art keeps its 76x52 plate on a flat apron.
+  const linearPlateGeo = new THREE.PlaneGeometry(76, 52);
+  const LINEAR_WIDE = 340;
+  const linearWideGeo = new THREE.PlaneGeometry(LINEAR_WIDE, LINEAR_WIDE);
+  scaleUvs(linearWideGeo, LINEAR_WIDE / 76, LINEAR_WIDE / 52);
+  const linearFloorMat = mats.ownToon({ color: '#59c964' });
+  const linearFloor = new THREE.Mesh(linearPlateGeo, linearFloorMat);
   linearFloor.rotation.x = -Math.PI / 2;
   linearFloor.position.y = -0.04;
   linearFloor.receiveShadow = true;
   linearFloor.visible = false;
   root.add(linearFloor);
+  const apronGeo = new THREE.PlaneGeometry(LINEAR_WIDE, LINEAR_WIDE);
+  const apronMat = mats.ownToon({ color: '#59c964' });
+  const apron = new THREE.Mesh(apronGeo, apronMat);
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.y = -0.09;
+  apron.receiveShadow = true;
+  apron.visible = false;
+  root.add(apron);
+
+  const sky = buildSkyDome();
+  root.add(sky.mesh);
 
   // Floor vignettes (drawn first among transparents): the turntable fades toward its rim and the outer ground,
   // the linear floor fades away from the belt line, so the play area reads as the lit centre of the shot.
-  const orbitVignetteMat = floorVignetteMaterial(0, 0, 1, 1, 6.8, 14, 0.24);
+  const orbitVignetteMat = floorVignetteMaterial(0, 0, 1, 1, 6.8, 14, 0.24, 42, 42);
   const orbitVignette = new THREE.Mesh(new THREE.CircleGeometry(42, 64), orbitVignetteMat);
   orbitVignette.rotation.x = -Math.PI / 2;
   orbitVignette.position.y = 0.012;
   orbitVignette.renderOrder = -2;
   orbitVignette.name = 'trail';
   root.add(orbitVignette);
-  const linearVignetteMat = floorVignetteMaterial(0, 0.6, 12, 6.5, 0.75, 1.6, 0.22);
+  const linearVignetteMat = floorVignetteMaterial(0, 0.6, 12, 6.5, 0.75, 1.6, 0.22, 38, 26);
   const linearVignette = new THREE.Mesh(new THREE.PlaneGeometry(76, 52), linearVignetteMat);
   linearVignette.rotation.x = -Math.PI / 2;
   linearVignette.position.y = -0.03;
@@ -2350,93 +2412,52 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     scenery = emptyScenery();
   };
 
+  // Living ambient motes, one kind per locale (sakura petals, soap bubbles, sawdust, confetti, fireflies,
+  // snow...). Five shared shapes, three shared unlit colours, one pooled set of meshes.
+  const MOTES = 12;
+  const moteGeos: Record<MoteShape, THREE.BufferGeometry> = {
+    flake: new THREE.CircleGeometry(0.13, 7),
+    card: new THREE.PlaneGeometry(0.2, 0.13),
+    orb: new THREE.IcosahedronGeometry(0.1, 1),
+    chip: new THREE.BoxGeometry(0.12, 0.08, 0.12),
+    star: new THREE.OctahedronGeometry(0.15, 0),
+  };
+  const moteMats = [0, 1, 2].map(
+    () => new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, transparent: false, opacity: 1 }),
+  );
   const ambientGroup = new THREE.Group();
-  const ambientGeo = new THREE.OctahedronGeometry(0.16, 0);
-  const ambientMat = new THREE.MeshBasicMaterial({ color: '#ffb7d5', transparent: true, opacity: 0.55 });
-  const ambientMotes: Array<{ mesh: THREE.Mesh; baseAngle: number; radius: number; speed: number; yPhase: number }> = [];
-  for (let i = 0; i < 12; i++) {
-    const m = part(ambientGroup, ambientGeo, ambientMat);
-    m.scale.set(1.2, 0.35, 1.0);
+  const ambientMotes: Array<{ mesh: THREE.Mesh; seed: number; radius: number; speed: number; size: number }> = [];
+  for (let i = 0; i < MOTES; i++) {
+    const m = new THREE.Mesh(moteGeos.flake, moteMats[i % 3]!);
+    m.frustumCulled = false;
+    ambientGroup.add(m);
     ambientMotes.push({
       mesh: m,
-      baseAngle: (i / 12) * Math.PI * 2 + (i % 3) * 0.25,
-      radius: 4.5 + (i % 7) * 1.4,
-      speed: 0.18 + (i % 5) * 0.06,
-      yPhase: i * 1.37,
+      seed: i * 1.37 + (i % 3) * 0.25,
+      radius: 4.2 + ((i * 7) % 11) * 0.9,
+      speed: 0.16 + (i % 5) * 0.05,
+      size: 0.75 + ((i * 5) % 7) * 0.08,
     });
   }
   root.add(ambientGroup);
+  let moteKind: MoteKind = 'petal';
+  let moteShapeScale = { x: 1, y: 1, z: 1 };
 
-  // Gradient sky dome (zenith -> horizon haze = fog colour) and a ring of merged cloud puffs: 2 draws, unlit.
-  const domeGeo = new THREE.SphereGeometry(190, 24, 12);
-  const domeCols = new Float32Array(domeGeo.attributes.position!.count * 3);
-  domeGeo.setAttribute('color', new THREE.BufferAttribute(domeCols, 3));
-  const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false });
-  const dome = new THREE.Mesh(domeGeo, domeMat);
-  dome.renderOrder = -10;
-  dome.frustumCulled = false;
-  root.add(dome);
-  const paintDome = (zenith: THREE.Color, horizon: THREE.Color) => {
-    const pos = domeGeo.attributes.position!;
-    const c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const h = pos.getY(i) / 190; // -1..1
-      const k = Math.min(1, Math.max(0, (h - 0.02) / 0.55));
-      c.copy(horizon).lerp(zenith, Math.pow(k, 0.8));
-      domeCols[i * 3] = c.r;
-      domeCols[i * 3 + 1] = c.g;
-      domeCols[i * 3 + 2] = c.b;
+  function setMotes(kind: MoteKind, colors: readonly [string, string, string]): void {
+    moteKind = kind;
+    const spec = MOTE_SHAPE[kind];
+    moteShapeScale = { x: spec.scale[0], y: spec.scale[1], z: spec.scale[2] };
+    for (let i = 0; i < moteMats.length; i++) {
+      const mm = moteMats[i]!;
+      mm.color.set(colors[i]!);
+      const translucent = spec.translucent !== undefined;
+      if (mm.transparent !== translucent) mm.needsUpdate = true;
+      mm.transparent = translucent;
+      mm.opacity = spec.translucent ?? 1;
+      mm.depthWrite = !translucent;
     }
-    domeGeo.attributes.color!.needsUpdate = true;
-  };
-  const cloudGeos: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + 0.4;
-    const r = 150;
-    const cx = Math.cos(a) * r;
-    const cz = Math.sin(a) * r;
-    const cy = 26 + (i % 3) * 9;
-    const sc = 7 + (i % 4) * 2.2;
-    for (const [dx, dy, pr] of [[0, 0, 1], [1.1, -0.25, 0.75], [-1.05, -0.3, 0.7], [0.45, 0.45, 0.7], [-0.5, 0.35, 0.6]] as const) {
-      const puff = new THREE.SphereGeometry(pr * sc, 9, 6);
-      puff.scale(1.25, 0.8, 0.5);
-      // Lay each puff along the ring's tangent so clouds face the middle.
-      puff.translate(dx * sc * 1.2, dy * sc, 0);
-      puff.rotateY(-a - Math.PI / 2);
-      puff.translate(cx, cy, cz);
-      cloudGeos.push(puff);
-    }
+    for (const p of ambientMotes) p.mesh.geometry = moteGeos[spec.shape];
   }
-  const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false, transparent: true, opacity: 0.92, depthWrite: false });
-  const cloudRing = new THREE.Mesh(mergeGeometries(cloudGeos)!, cloudMat);
-  cloudRing.renderOrder = -9;
-  cloudRing.frustumCulled = false;
-  root.add(cloudRing);
-
-  const NO_MOTES = new Set<LocaleId>(['kitchen', 'office', 'tower', 'living_room', 'laundry']);
-  const AMBIENT_COLOR: Record<LocaleId, string> = {
-    courtyard: '#ffa8cc',
-    poolside: '#b8f4ff',
-    living_room: '#fff2cc',
-    carnival: '#ffe033',
-    kitchen: '#ffffff',
-    gameshow: '#ff4da6',
-    cityscape: '#e8f4ff',
-    alley: '#00e5ff',
-    harbor: '#ccf2ff',
-    sawmill: '#f5cc7a',
-    office: '#d6eaff',
-    swamp: '#e8ff7a',
-    loading_screen: '#00f0ff',
-    laundry: '#b8f7ff',
-    lounge: '#ff66b2',
-    factory: '#ffd836',
-    bigtop: '#ffe066',
-    range: '#fff599',
-    tower: '#ffffff',
-    alpine: '#ffffff',
-    fair: '#fff3d6',
-  };
 
   function switchLocale(locale: LocaleId, isLinear: boolean, scene: THREE.Scene): void {
     const key = `${locale}:${isLinear ? 'lin' : 'orb'}`;
@@ -2444,40 +2465,16 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     activeStageKey = key;
 
     const palette = LOCALE_SKY[locale];
-    scene.background = new THREE.Color(palette.bg);
+    const look = LOCALE_LOOK[locale];
+    // The flat clear colour is the horizon too, so nothing ever shows a seam even before the dome paints.
+    scene.background = new THREE.Color(palette.fog);
     scene.fog = new THREE.Fog(palette.fog, palette.fogFar ? palette.fogFar * 0.4 : 28, palette.fogFar ?? 60);
-    const rig = LIGHT_RIGS[LOCALE_MOOD[locale]];
-    const hemiL = scene.getObjectByName('spinfu-hemi') as THREE.HemisphereLight | undefined;
-    if (hemiL) {
-      hemiL.color.set(rig.sky);
-      hemiL.groundColor.set(rig.ground);
-      hemiL.intensity = rig.hemi;
-    }
-    const keyL = scene.getObjectByName('spinfu-key') as THREE.DirectionalLight | undefined;
-    if (keyL) {
-      keyL.color.set(rig.key);
-      keyL.intensity = rig.keyI;
-    }
-    const rimL = scene.getObjectByName('spinfu-rim') as THREE.DirectionalLight | undefined;
-    if (rimL) {
-      rimL.color.set(LOCALE_MOOD[locale] === 'night' ? palette.rim : '#ffd0ec');
-      rimL.intensity = rig.rimI;
-    }
-    {
-      const horizon = new THREE.Color(palette.fog);
-      const zenith = new THREE.Color(palette.bg);
-      if (LOCALE_MOOD[locale] === 'night') zenith.multiplyScalar(1 - rig.zenith);
-      else zenith.lerp(new THREE.Color('#2f86e8'), rig.zenith);
-      paintDome(zenith, horizon);
-      cloudRing.visible = CLOUDY.has(locale);
-    }
+    sky.setLocale(locale, palette.fog, palette.bg);
     rimMat.color.set(palette.rim);
     outerGroundMat.color.set(palette.ground);
     outerGroundMat.map = palette.groundTex ? mats.texBank.get(palette.groundTex) : null;
     outerGroundMat.needsUpdate = true;
-    ambientMat.color.set(AMBIENT_COLOR[locale]);
-    // Pale flecks indoors and in the street read as dust on the lens, not atmosphere.
-    ambientGroup.visible = !NO_MOTES.has(locale);
+    setMotes(look.motes.kind, look.motes.colors);
 
     turntable.visible = !isLinear;
     rim.visible = !isLinear;
@@ -2485,6 +2482,10 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     linearFloor.visible = isLinear && !palette.hideLinearFloor;
     orbitVignette.visible = !isLinear;
     linearVignette.visible = linearFloor.visible;
+    const tilesToHorizon = Boolean(palette.groundTex);
+    linearFloor.geometry = tilesToHorizon ? linearWideGeo : linearPlateGeo;
+    apron.visible = linearFloor.visible && !tilesToHorizon;
+    apronMat.color.set(look.apron);
 
     clearScenery();
 
@@ -2516,6 +2517,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
 
   return {
     root,
+    sky,
     update({
       locale,
       isLinear = false,
@@ -2568,6 +2570,12 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       for (const dr of drifters) {
         const a = dr.baseAngle + t * dr.speed;
         const baseY = (dr.obj.userData.baseY as number | undefined) ?? 0;
+        if (dr.onTrack) {
+          // Cars are built along local +Z, so face the direction of travel (the circle's tangent).
+          dr.obj.position.set(Math.cos(a) * dr.radius, baseY, Math.sin(a) * dr.radius);
+          dr.obj.rotation.set(0, Math.atan2(-Math.sin(a), Math.cos(a)), 0);
+          continue;
+        }
         dr.obj.position.set(
           Math.cos(a) * dr.radius,
           baseY + Math.sin(t * 2.1 + dr.bobPhase) * (baseY > 1 ? 0.35 : 0.12),
@@ -2614,18 +2622,52 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
               ? 0.28 + Math.sin(t * 14) * 0.16
               : 0;
 
-      const rising = locale === 'poolside' || locale === 'kitchen' || locale === 'gameshow' || locale === 'loading_screen';
+      // Ambient motes: falling flakes flutter and tumble, rising bubbles/steam wobble and swell, hovering
+      // glints (dust, fireflies, sparkles) drift in place and twinkle. Linear stages blow them sideways.
+      const motion = moteMotion(moteKind);
       const moteBoost = fever || midRushActive ? 1.45 : 1;
-      for (const p of ambientMotes) {
-        const ang = p.baseAngle + t * p.speed * moteBoost;
-        const cycle = (t * 0.38 * moteBoost + p.yPhase) % 1;
-        const y = rising ? 0.8 + cycle * 6.5 : 7.0 - cycle * 6.2;
-        p.mesh.position.set(
-          Math.cos(ang) * p.radius + Math.sin(t * 2 + p.yPhase) * 0.45,
-          y,
-          Math.sin(ang) * p.radius + Math.cos(t * 1.7 + p.yPhase) * 0.45,
-        );
-        p.mesh.rotation.set(t * 2.1 + p.yPhase, t * 1.4, p.yPhase);
+      const ss = moteShapeScale;
+      for (let i = 0; i < ambientMotes.length; i++) {
+        const p = ambientMotes[i]!;
+        const k = p.seed;
+        let x: number;
+        let z: number;
+        if (isLinear) {
+          const span = 34;
+          const raw = (k * 7.31) % span + t * p.speed * 2.2 * moteBoost;
+          x = (raw % span) - span / 2;
+          z = -6.5 + ((i * 3) % 9) * 1.05;
+        } else {
+          const ang = k * 2.3 + t * p.speed * moteBoost;
+          x = Math.cos(ang) * p.radius;
+          z = Math.sin(ang) * p.radius;
+        }
+        let y: number;
+        let sc = p.size;
+        if (motion === 'fall') {
+          const cycle = (t * 0.11 * (0.7 + p.speed * 1.6) * moteBoost + k) % 1;
+          y = 8.2 - cycle * 8.4;
+          x += Math.sin(t * 1.9 + k * 3) * 0.55;
+          z += Math.cos(t * 1.3 + k * 2) * 0.35;
+          p.mesh.rotation.set(t * (1.4 + p.speed * 3) + k, Math.sin(t * 1.1 + k) * 1.4, Math.sin(t * 2.3 + k) * 0.9);
+          if (cycle > 0.94) sc *= (1 - cycle) / 0.06; // shrink away as it lands
+        } else if (motion === 'rise') {
+          const cycle = (t * 0.13 * (0.7 + p.speed * 1.4) * moteBoost + k) % 1;
+          y = 0.4 + cycle * 7.4;
+          x += Math.sin(t * 2.4 + k * 2) * 0.32;
+          p.mesh.rotation.set(t * 0.8 + k, t * 1.2, 0);
+          const swell = moteKind === 'steam' ? 0.5 + cycle * 0.9 : 1 + Math.sin(t * 6 + k) * 0.06;
+          sc *= swell * (cycle > 0.9 ? (1 - cycle) / 0.1 : cycle < 0.08 ? cycle / 0.08 : 1);
+        } else {
+          y = 1.2 + ((k * 3.7) % 1) * 4.4 + Math.sin(t * 0.9 + k * 2) * 0.45;
+          x += Math.sin(t * 0.5 + k) * 0.8;
+          z += Math.cos(t * 0.45 + k * 1.3) * 0.8;
+          p.mesh.rotation.set(0, t * 1.5 + k, 0);
+          const tw = Math.sin(t * (moteKind === 'firefly' ? 2.6 : 4.2) + k * 5);
+          sc *= Math.max(0.05, 0.55 + tw * 0.55);
+        }
+        p.mesh.position.set(x, y, z);
+        p.mesh.scale.set(sc * ss.x, sc * ss.y, sc * ss.z);
       }
 
       const spinRate = lastSpurt || midRushActive ? 2.1 : fever ? 1.45 : 0.48;
@@ -2662,6 +2704,12 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       clearScenery();
       for (const tex of floorTexCache.values()) tex?.dispose();
       floorTexCache.clear();
+      root.remove(sky.mesh, ambientGroup);
+      sky.dispose();
+      for (const g of Object.values(moteGeos)) g.dispose();
+      for (const m of moteMats) m.dispose();
+      // The other floor geometry isn't attached during the disposal walk.
+      (linearFloor.geometry === linearPlateGeo ? linearWideGeo : linearPlateGeo).dispose();
       root.traverse((c) => {
         const m = c as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
         if (!m.isMesh) return;

@@ -1,9 +1,10 @@
 // Build-time helpers for the cyclist rig (Art Lab study spinfu/cyclist, r2c "Wrap visor" with r2d's merging):
 // a flat parts list merged per moving part into a few vertex-coloured toon meshes (one ink hull on the inked one),
-// plus head-surface fitting (visor shield, frame, strap, smile) so the face pieces hug the head and helmet.
+// plus head-surface fitting (visor shield, frame, strap, cheeks) so the face pieces hug the head and helmet.
 // Everything here runs once in buildRiderRig, never per frame.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { newLimbSolve, solveTwoBone } from './ik';
 import type { MatFactory } from './models';
 
 export type V3 = [number, number, number];
@@ -43,10 +44,6 @@ export class Parts {
     for (const p of this.list) p.geo.translate(...v);
     return this;
   }
-  take(other: Parts): this {
-    this.list.push(...other.list);
-    return this;
-  }
 }
 
 /** Same rule as addToonOutlines: only parts at least 0.14 in bounding radius get ink. */
@@ -61,13 +58,13 @@ function inked(p: Part): boolean {
  * no shadow (glints, cheeks, smile), and one mesh per strong glow material (visor lens). Faint glows fold into the
  * vertex colour.
  */
-export function emitMerged(parts: Parts, mats: MatFactory, ink: number, name: string): THREE.Group {
+export function emitMerged(parts: Parts, mats: MatFactory, ink: number, name: string, gloss = 0): THREE.Group {
   const g = new THREE.Group();
   g.name = name;
   const buckets = new Map<string, Part[]>();
   for (const p of parts.list) {
     const strong = p.glow && p.glow[1] > 0.2;
-    const key = strong ? `glow|${p.color}|${p.glow![0]}|${p.glow![1]}` : inked(p) ? 'ink' : p.noShadow ? 'flat' : 'plain';
+    const key = strong ? `glow|${p.color}|${p.glow![0]}|${p.glow![1]}` : ink > 0 && inked(p) ? 'ink' : p.noShadow ? 'flat' : 'plain';
     let list = buckets.get(key);
     if (!list) buckets.set(key, (list = []));
     list.push(p);
@@ -93,7 +90,7 @@ export function emitMerged(parts: Parts, mats: MatFactory, ink: number, name: st
     if (!merged) throw new Error(`spinfu rider: could not merge ${name} ${key}`);
     const mat = glow
       ? mats.toon(list[0]!.color, { emissive: list[0]!.glow![0], emissiveIntensity: list[0]!.glow![1] })
-      : mats.toon('#ffffff', { vertexColors: true });
+      : mats.toon('#ffffff', { vertexColors: true, gloss });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = `${name} ${key === 'ink' ? 'inked' : glow ? 'glow' : key}`;
     if (key !== 'flat') {
@@ -236,16 +233,6 @@ export function rim(S: Surface, d: Disc, off: number, r: number, scale = 1.04, s
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), segs, r, 5, true);
 }
 
-/** A round tube along a path on the surface with rounded ends (the smile). */
-export function line(S: Surface, path: (t: number) => { phi: number; y: number }, off: number, r: number, segs = 12): THREE.BufferGeometry {
-  const pts = Array.from({ length: segs + 1 }, (_, i) => { const { phi, y } = path(i / segs); return S.at(phi, y, off).p; });
-  const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), segs, r, 6, false);
-  const caps = [pts[0]!, pts[pts.length - 1]!].map((p) => new THREE.SphereGeometry(r, 6, 4).translate(p.x, p.y, p.z));
-  const merged = mergeGeometries([tube, ...caps])!;
-  for (const g of [tube, ...caps]) g.dispose();
-  return merged;
-}
-
 /** A flat strap band on the surface along azimuth [phi0, phi1] (may wrap past ±π), centre height y(phi), width w. */
 export function strap(S: Surface, phi0: number, phi1: number, y: (phi: number) => number, w: number, off: number): THREE.BufferGeometry {
   return surfacePatch(S, 24, 2, (u, v) => {
@@ -324,50 +311,84 @@ export function riderHubParts(): Parts {
   return p;
 }
 
-/** Chunky cartoon bike wheel (tire, gold rim, spokes, axle). */
-export function riderWheelParts(): Parts {
+/** Toothed chainring or rear cog, facing across the bike. */
+function gear(p: Parts, radius: number, thickness: number, teeth: number, size: number, color: string): void {
+  p.add(new THREE.CylinderGeometry(radius, radius, thickness, teeth * 2), color, { at: [0.13, 0, 0], rot: [0, 0, Math.PI / 2] });
+  for (let i = 0; i < teeth; i++) {
+    const a = (i / teeth) * TAU;
+    const r = radius + size * 0.4;
+    p.add(new THREE.BoxGeometry(thickness, size, size * 1.2), color, { at: [0.13, Math.cos(a) * r, Math.sin(a) * r], rot: [a, 0, 0] });
+  }
+}
+
+export function riderWheelParts(rear: boolean): Parts {
   const p = new Parts();
-  p.add(new THREE.TorusGeometry(0.28, 0.075, lean(10), lean(18)), DARK, { rot: [0, Math.PI / 2, 0] });
-  p.add(new THREE.TorusGeometry(0.22, 0.035, lean(8), lean(16)), GOLD, { rot: [0, Math.PI / 2, 0] });
-  for (let i = 0; i < 3; i++) p.add(new THREE.CylinderGeometry(0.02, 0.02, 0.44, 6), CHROME, { rot: [(i * Math.PI) / 3, 0, 0] });
-  p.add(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), CHROME, { rot: [0, 0, Math.PI / 2] });
+  p.add(new THREE.TorusGeometry(0.28, 0.075, lean(10), lean(24)), DARK, { rot: [0, Math.PI / 2, 0] });
+  p.add(new THREE.TorusGeometry(0.22, 0.035, lean(8), lean(24)), GOLD, { rot: [0, Math.PI / 2, 0] });
+  for (let i = 0; i < 8; i++) p.add(new THREE.CylinderGeometry(0.011, 0.011, 0.44, 4), CHROME, { at: [i % 2 ? -0.025 : 0.025, 0, 0], rot: [(i * Math.PI) / 8, 0, 0], ink: false });
+  p.add(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 10), CHROME, { rot: [0, 0, Math.PI / 2] });
+  if (rear) gear(p, 0.075, 0.04, 9, 0.025, CHROME);
   return p;
 }
 
-/** Golden chainring + crank arms. */
-export function riderCrankParts(): Parts {
+export function riderCrankParts(radius: number): Parts {
   const p = new Parts();
-  p.add(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 12), GOLD, { at: [0.14, 0, 0], rot: [0, 0, Math.PI / 2] });
-  for (const sx of [-1, 1]) p.add(new THREE.BoxGeometry(0.05, 0.24, 0.06), CHROME, { at: [sx * 0.2, sx * 0.09, 0] });
+  gear(p, 0.16, 0.05, 14, 0.035, GOLD);
+  for (const sx of [-1, 1]) p.add(new THREE.BoxGeometry(0.045, radius + 0.05, 0.065), CHROME, { at: [sx * 0.17, sx * radius / 2, 0] });
   return p;
 }
 
-/** Thigh, sock and shoe (group origin at the hip). */
-export function riderLegParts(): Parts {
-  const p = new Parts();
-  p.add(new THREE.CapsuleGeometry(0.105, 0.3, lean(6), lean(8)), DARK, { at: [0, -0.15, 0.08] });
-  p.add(new THREE.CylinderGeometry(0.08, 0.075, 0.16, 8), '#ffffff', { at: [0, -0.28, 0.12] });
-  p.add(new THREE.BoxGeometry(0.18, 0.14, 0.34), GOLD, { at: [0, -0.38, 0.16] });
-  return p;
-}
-
-/** Bike frame, bars, torso and arms (the static parts of the bouncing body group). */
+/** Fixed parts of the bike and the rider's grip. */
 export function riderBodyParts(jersey: string): Parts {
   const p = new Parts();
-  p.add(new THREE.CylinderGeometry(0.068, 0.075, 0.72, 8), FRAME, { at: [0, 0.4, -0.18], rot: [0.2, 0, 0] });
-  p.add(new THREE.CylinderGeometry(0.068, 0.068, 0.72, 8), FRAME, { at: [0, 0.36, 0.18], rot: [-0.78, 0, 0] });
-  p.add(new THREE.CylinderGeometry(0.058, 0.058, 0.62, 8), FRAME, { at: [0, 0.64, 0.12], rot: [Math.PI / 2, 0, 0] });
-  p.add(new THREE.CylinderGeometry(0.07, 0.075, 0.78, 8), FRAME, { at: [0, 0.5, 0.45], rot: [-0.22, 0, 0] });
-  p.add(new THREE.BoxGeometry(0.32, 0.11, 0.46), DARK, { at: [0, 0.78, -0.22] });
-  p.add(new THREE.CylinderGeometry(0.05, 0.05, 0.86, 8), CHROME, { at: [0, 0.88, 0.52], rot: [0, 0, Math.PI / 2] });
-  for (const sx of [-0.4, 0.4]) p.add(new THREE.TorusGeometry(0.11, 0.048, lean(8), lean(12), Math.PI), '#00e5ff', { at: [sx, 0.78, 0.56], rot: [0, Math.PI / 2, 0] });
-  p.add(new THREE.CapsuleGeometry(0.32, 0.4, lean(8), lean(14)), jersey, { at: [0, 1.08, 0.02], rot: [0.34, 0, 0] });
-  p.add(new THREE.CylinderGeometry(0.33, 0.33, 0.16, 14), '#ffffff', { at: [0, 1.1, 0.03], rot: [0.34, 0, 0] });
+  const tube = (a: V3, b: V3, r: number, color: string, dx = 0, limb = false) => {
+    const span = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+    const len = span.length();
+    const geo = limb ? new THREE.CapsuleGeometry(r, len - r, 4, 8) : new THREE.CylinderGeometry(r, r, len, 8);
+    geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), span.normalize()));
+    p.add(geo, color, { at: [dx + (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2] });
+  };
+  const bb: V3 = [0, 0.26, -0.02], seat: V3 = [0, 0.74, -0.2], rear: V3 = [0, 0.24, -0.48];
+  const top: V3 = [0, 0.8, 0.42], low: V3 = [0, 0.56, 0.47];
+  tube(bb, seat, 0.062, FRAME);
+  tube(seat, top, 0.056, FRAME);
+  tube(bb, low, 0.066, FRAME);
+  tube(low, top, 0.072, FRAME);
+  for (const dx of [-0.075, 0.075]) {
+    tube(bb, rear, 0.034, FRAME, dx);
+    tube(seat, rear, 0.03, FRAME, dx);
+    tube(low, [0, 0.24, 0.56], 0.034, CHROME, dx * 0.9);
+  }
+  tube(seat, [0, 0.8, -0.23], 0.04, CHROME);
+  tube(top, [0, 0.88, 0.52], 0.042, CHROME);
+  for (const [y0, y1] of [[0.42, 0.315], [0.1, 0.165]]) tube([0.13, y0, bb[2]], [0.13, y1, rear[2]], 0.014, '#3a3f52');
+  p.add(new THREE.CapsuleGeometry(0.1, 0.26, 4, 10), DARK, { at: [0, 0.82, -0.22], rot: [Math.PI / 2, 0, 0], scale: [1.25, 1, 0.5] });
+  p.add(new THREE.CapsuleGeometry(0.06, 0.18, 4, 10), jersey, { at: [0, 0.52, 0.16], rot: [1.02, 0, 0] });
+  p.add(new THREE.CylinderGeometry(0.035, 0.045, 0.06, 8), '#ffffff', { at: [0, 0.614, 0.313], rot: [1.02, 0, 0] });
+  p.add(new THREE.CylinderGeometry(0.045, 0.045, 0.86, 8), CHROME, { at: [0, 0.88, 0.52], rot: [0, 0, Math.PI / 2] });
+  p.add(new THREE.SphereGeometry(0.26, 12, 8), DARK, { at: [0, 0.88, -0.17], scale: [1.22, 0.62, 1.05] });
+  const arm = newLimbSolve();
+  solveTwoBone(1.36, 0.1, 0.9, 0.53, 0.33, 0.33, -1, arm);
   for (const sx of [-1, 1]) {
-    p.add(new THREE.CapsuleGeometry(0.09, 0.4, lean(6), lean(8)), SKIN, { at: [sx * 0.32, 1.02, 0.29], rot: [Math.PI * 0.36, 0, sx * -0.14] });
-    p.add(new THREE.SphereGeometry(0.11, 8, 8), FRAME, { at: [sx * 0.38, 0.88, 0.52] });
+    const sh: V3 = [sx * 0.33, 1.36, 0.1], el: V3 = [sx * 0.42, arm.kneeY, arm.kneeZ];
+    p.add(new THREE.TorusGeometry(0.11, 0.048, lean(8), lean(12), Math.PI), '#00e5ff', { at: [sx * 0.4, 0.78, 0.56], rot: [0, Math.PI / 2, 0] });
+    p.add(new THREE.SphereGeometry(0.12, 8, 6), jersey, { at: sh });
+    tube(sh, el, 0.1, jersey, 0, true);
+    tube(el, [sx * 0.38, 0.9, 0.53], 0.085, SKIN, 0, true);
+    p.add(new THREE.SphereGeometry(0.11, 8, 6), FRAME, { at: [sx * 0.38, 0.89, 0.55], scale: [1, 0.85, 1.15] });
   }
   return p;
+}
+
+export function riderChestParts(jersey: string): Parts {
+  const p = new Parts();
+  const rot: V3 = [0.34, 0, 0];
+  p.add(new THREE.CapsuleGeometry(0.32, 0.4, lean(8), lean(16)), jersey, { at: [0, 1.08, 0.02], rot });
+  p.add(new THREE.CylinderGeometry(0.33, 0.33, 0.16, 14), '#ffffff', { at: [0, 1.1, 0.03], rot });
+  p.add(new THREE.TorusGeometry(0.16, 0.045, 6, 12), '#ffffff', { at: [0, 1.47, 0.17], rot: [Math.PI / 2 + 0.34, 0, 0] });
+  p.add(new THREE.BoxGeometry(0.3, 0.24, 0.02), '#ffffff', { at: [0, 1.16, -0.27], rot });
+  for (const [x, w] of [[-0.06, 0.04], [0.05, 0.08]]) p.add(new THREE.BoxGeometry(w, 0.15, 0.01), INK, { at: [x, 1.16, -0.285], rot });
+  return p.offset([0, -0.86, 0.18]);
 }
 
 /** Longer, slightly aero helmet with a rolled lip (head-local). */
@@ -376,7 +397,7 @@ const SKULL: V3 = [0.325, 0.335, 0.33];
 
 /**
  * Head: skin, smooth white helmet with a raised ridge in the jersey colour, one cheek-to-cheek cyan shield in a navy
- * frame with a long glint streak, a navy strap round the back, and a nose, cheeks and smile below. Body space.
+ * frame with a long glint streak, a navy strap round the back, and a nose, cheeks and ears below. Body space.
  */
 export function riderHeadParts(ridgeColor: string): Parts {
   const p = new Parts();
@@ -413,9 +434,7 @@ export function riderHeadParts(ridgeColor: string): Parts {
   for (const side of [-1, 1]) {
     p.add(dome(skullOnly, { phi: side * 0.62, y: -0.09, w: 0.12, h: 0.04 }, 0.002, 0.004, -0.006, lean(12), 2), '#ff8fa3', { ink: false, noShadow: true });
   }
-  p.add(line(skullOnly, (t) => {
-    const x = t * 2 - 1;
-    return { phi: x * 0.26, y: -0.165 + x * x * 0.035 };
-  }, 0.004, 0.016), INK, { ink: false, noShadow: true });
+  for (const sx of [-1, 1]) p.add(new THREE.SphereGeometry(0.075, 8, 6), SKIN, { at: [sx * 0.31, -0.12, -0.01], scale: [0.6, 1, 0.8], ink: false });
+  for (const x of [-0.14, 0, 0.14]) p.add(new THREE.ConeGeometry(0.06, 0.16, 6), '#3a2418', { at: [x, -0.14, x ? -0.28 : -0.31], rot: [-1, 0, 0], ink: false });
   return p.offset(HEAD);
 }

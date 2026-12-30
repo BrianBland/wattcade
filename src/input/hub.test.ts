@@ -29,6 +29,23 @@ describe('InputHub edges', () => {
 });
 
 describe('paddles', () => {
+  it('scales each Ride pull before the deadzone and curve while retaining raw readings', () => {
+    const h = new InputHub();
+    h.setControllerState(raw([], -10, 100)); h.beginTick(0.1);
+    expect(h.state()).toMatchObject({ paddleL: 0, paddleR: 1 });
+    h.setRideRange(10, 100); h.beginTick(0.1);
+    expect(h.state()).toMatchObject({ paddleL: 1, paddleR: 1 });
+    expect(h.raw().paddleL).toBe(-10);
+    h.setControllerState(raw([], 5, 50)); h.beginTick(0.1);
+    expect(h.state().paddleL).toBeCloseTo(-((35 / 85) ** 2));
+    expect(h.state().paddleR).toBeCloseTo((35 / 85) ** 2);
+    h.setControllerState(raw([], -1, 0)); h.beginTick(0.1);
+    expect(h.state().paddleL).toBe(0);
+    h.setControllerState(raw([], -30, 0)); h.beginTick(0.1);
+    expect(h.state().paddleL).toBe(1);
+    h.setRideRange(); h.beginTick(0.1);
+    expect(h.state().paddleL).toBeCloseTo((15 / 85) ** 2);
+  });
   it('deadzone, rescale, idle timer', () => {
     const h = new InputHub({ deadzone: 20, paddleExpo: 1 });
     h.setControllerState(raw([], 10, 10));

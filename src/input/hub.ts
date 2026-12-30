@@ -25,6 +25,8 @@ export class InputHub {
   private tuning?: { get(key: string): unknown };
   private tuningNs = '';
   private rideRaw: ControllerRawState = { buttons: EMPTY, paddleL: 0, paddleR: 0 };
+  private fullL = 100;
+  private fullR = 100;
   private kbHeld = new Set<Button>(); private kbPaddle = { L: 0, R: 0 };
   private kbDown = { L: new Set<number>(), R: new Set<number>() } as Record<'L' | 'R', Set<number>>;
   private padHeld = new Set<Button>(); private padPaddle = { L: 0, R: 0 };
@@ -63,6 +65,11 @@ export class InputHub {
 
   state(): Readonly<InputState> { return this.cur; }
   raw(): ControllerRawState { return this.rideRaw; }
+  /** Measured full pulls for this Ride pair. Keep raw telemetry in device units. */
+  setRideRange(left = 100, right = 100): void {
+    this.fullL = left;
+    this.fullR = right;
+  }
   onSystem(cb: (a: SystemAction) => void): () => void { this.sysCbs.add(cb); return () => { this.sysCbs.delete(cb); }; }
   onDebugAdjust(cb: (k: DebugKind, delta: number) => void): () => void { this.dbgCbs.add(cb); return () => { this.dbgCbs.delete(cb); }; }
   /** Any button of any source went down: called at once, whoever ticks the hub and even if nobody does. */
@@ -112,8 +119,8 @@ export class InputHub {
     const expo = response === 'linear' ? 1 : response === 'quadratic' ? 2 : this.paddleExpo;
     const curve = (v: number) => applyExpo(v, expo);
     const deadzone = this.paddleDeadzone();
-    const rideL = curve(applyDeadzone(this.rideRaw.paddleL, deadzone, true));
-    const rideR = curve(applyDeadzone(this.rideRaw.paddleR, deadzone));
+    const rideL = curve(applyDeadzone(this.rideRaw.paddleL * 100 / this.fullL, deadzone, true));
+    const rideR = curve(applyDeadzone(this.rideRaw.paddleR * 100 / this.fullR, deadzone));
     return {
       l: pick(rideL, this.kbPaddle.L, curve(this.padPaddle.L)),
       r: pick(rideR, this.kbPaddle.R, curve(this.padPaddle.R)),

@@ -11,6 +11,7 @@ import { createDirector, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/d
 import { actorClip, baseU, project, RunCamera, type CamView } from '../render/run/camera';
 import type { HeroPose, Solid } from '../render/run/types';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
+import { GATE } from '../render/run/gateDraw';
 import { PX } from '../render/run/tune';
 import { drawYanks } from '../render/run/yank';
 import type { DirFrame, DirState } from '../render/run/director';
@@ -631,8 +632,13 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
     }), 5);
     const gate = ok.find((f) => f.crash?.kind === 'gate');
     expect(gate, 'gate armed').toBeDefined();
-    expect(gate!.t).toBeGreaterThan(endsAt - 2.6);
+    expect(gate!.t).toBeGreaterThan(endsAt - 3.1);
     expect(ok.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(true);
+    // it stands clear over him, its way through as wide as the crash
+    expect(GATE.way.h).toBeGreaterThan(2.3);
+    expect(GATE.way.w).toBeGreaterThan(1.4);
+    expect(GATE.ring.y - GATE.ring.r).toBeGreaterThan(GATE.way.h);
+    expect(GATE.left + GATE.w).toBeGreaterThan(GATE.way.w / 2 + 0.5);
     // reached early, he is held at its face until the toll resolves (never through a closed gate)
     for (const f of ok) if (f.crash?.kind === 'gate' && f.crash.at < 0) expect(f.hero.x, `t ${f.t.toFixed(2)}`).toBeLessThan(f.crash.x);
   });

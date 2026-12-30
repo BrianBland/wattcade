@@ -3,13 +3,14 @@
 # dependencies = ["pillow>=10", "numpy>=1.26", "scipy>=1.11"]
 # ///
 """RIPCORD: what stands in his way, cut out of the rider's Midjourney paintings (gitignored study, mj/19..21): the
-heavy's shield, a boss room's door and a district's gate. Each is painted in rust, steel and RED; the red is its suit,
+heavy's shield, a boss room's door, a district's gate and the shutter that bars it. Each is painted in rust, steel and RED; the red is its suit,
 so it is lifted off into a layer of its own (white, with its light in the alpha) that the game tints.
 
     uv run tools/ripcord-art/props.py [--src dev/art-lab/studies/ripcord/mj] [--out .../render/run/art] [--preview <dir>]
 
 Output: `<name>.webp`, the bare piece on the left and its paint on the right, and `props.json`: the piece's size, the
-round socket the suit's sigil sits in (cx, cy, r) and its feet, all in px of one half.
+round socket the suit's sigil sits in (cx, cy, r) and
+the gate's way through (left, top, right), all in px of one half.
 """
 import argparse
 import json
@@ -22,10 +23,55 @@ from scipy import ndimage
 from gods import ground, luma, smooth
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-# box: the piece in the painting (px of it). core: the part of it with no gaps. h: the height it ships at. socket: the ring's hole (px of the painting).
+# box: the piece in the painting (px of it). h: the height it ships at. socket: the ring's hole (px of the painting).
+# The shield stands on flat ground: `core` is the part of it with no gaps. The door and the gate stand in misty air: the
+# air is filled from `air` (points in it), `keep` are boxes the mist cannot be in, `drop` are what stands behind.
 PROPS = {
     'shield': {'src': '19-heavy-shield.jpg', 'box': (120, 0, 1140, 1945), 'core': (318, 300, 1060, 1930), 'h': 420, 'socket': (683, 652, 128)},
+    'door': {
+        'src': '20-boss-door.jpg', 'box': (60, 150, 520, 1836), 'h': 720, 'socket': (292, 414, 97),
+        'air': [(600, 60), (560, 300), (300, 30), (600, 600), (560, 900), (60, 900), (600, 1200)],
+        'keep': [(124, 240, 452, 1836)],
+        'drop': [(0, 0, 70, 2000), (70, 0, 96, 420), (456, 1000, 672, 1836), (0, 1836, 672, 2000), (530, 0, 672, 2000), (96, 150, 150, 214)],
+    },
+    'gate': {
+        'src': '21-district-gate.jpg', 'box': (60, 0, 960, 1880), 'h': 720, 'socket': (496, 600, 140),
+        'air': [(500, 40), (60, 300), (960, 700), (40, 900), (30, 1300), (480, 1700), (960, 1100), (60, 100), (940, 60)],
+        'keep': [(130, 340, 322, 1870), (320, 280, 716, 1270), (712, 280, 880, 1870)],
+        'open': (332, 1270, 708, 1880),
+        'drop': [(332, 1270, 708, 1880), (0, 1380, 122, 2000), (896, 1560, 1000, 2000), (0, 1880, 1000, 2000), (960, 0, 1000, 2000)],
+    },
+    # (what bars the gate: its own rolled steel and scrap plate)
+    'shutter': {
+        'src': '21-district-gate.jpg', 'box': (332, 1024, 708, 1640), 'h': 330, 'socket': None,
+        'air': [(480, 1700)], 'keep': [(332, 1024, 708, 1606)], 'drop': [],
+    },
 }
+
+
+def misty(c, q):
+    """Out of its misty air: the air is smooth and grey-green, joined to the points given in it."""
+    b = ndimage.gaussian_filter(c, (1, 1, 0))
+    step = np.maximum(np.abs(np.diff(b, axis=1, prepend=b[:, :1])), np.abs(np.diff(b, axis=0, prepend=b[:1]))).max(-1)
+    air = (step < 0.035) & (c[..., 1] >= c[..., 0] - 0.03) & (c[..., 1] >= c[..., 2] - 0.06) & (luma(c) > 0.1)
+    lab, _ = ndimage.label(ndimage.binary_opening(air))
+    out = ndimage.binary_dilation(np.isin(lab, [lab[y, x] for x, y in q['air'] if lab[y, x]]), iterations=2)
+    for x0, y0, x1, y1 in q['keep']:
+        out[y0:y1, x0:x1] = False
+    for x0, y0, x1, y1 in q['drop']:
+        out[y0:y1, x0:x1] = True
+    x0, y0, x1, y1 = q['box']
+    body = np.zeros_like(out)
+    body[y0:y1, x0:x1] = ~out[y0:y1, x0:x1]
+    # (one piece, and no scraps of mist left on its edge)
+    lab, n = ndimage.label(body)
+    size = ndimage.sum(np.ones(c.shape[:2]), lab, np.arange(1, n + 1))
+    a = ndimage.gaussian_filter((lab == 1 + int(np.argmax(size))).astype(np.float32), 0.8)
+    hole = np.zeros_like(out)
+    if q['socket']:
+        yy, xx = np.mgrid[0:c.shape[0], 0:c.shape[1]]
+        hole = np.hypot(xx - q['socket'][0], yy - q['socket'][1]) < q['socket'][2]
+    return np.where(hole, 1, a), c, hole
 
 
 def cut(c, socket, core):
@@ -73,7 +119,7 @@ def main():
     meta = {}
     for name, q in PROPS.items():
         c = np.asarray(Image.open(os.path.join(o.src, q['src'])).convert('RGB'), dtype=np.float32) / 255
-        a, g, hole = cut(c, q['socket'], q['core'])
+        a, g, hole = cut(c, q['socket'], q['core']) if 'core' in q else misty(c, q)
         c = np.clip((c - g * (1 - a[..., None])) / np.maximum(a[..., None], 0.05), 0, 1)
         c[hole] = np.array([0.03, 0.025, 0.05])
         bare, paint = split(c)
@@ -98,8 +144,12 @@ def main():
         im = Image.fromarray((out * 255 + 0.5).astype(np.uint8), 'RGBA')
         path = os.path.join(o.out, name + '.webp')
         im.save(path, 'WEBP', quality=82, method=6, alpha_quality=88)
-        sx, sy, sr = q['socket']
-        meta[name] = {'w': w, 'h': h, 'socket': [round(float(v), 1) for v in ((sx - x0 - l) * k, (sy - y0 - t) * k, sr * k)], 'bytes': os.path.getsize(path)}
+        meta[name] = {'w': w, 'h': h, 'bytes': os.path.getsize(path)}
+        if q['socket']:
+            sx, sy, sr = q['socket']
+            meta[name]['socket'] = [round(float(v), 1) for v in ((sx - x0 - l) * k, (sy - y0 - t) * k, sr * k)]
+        if 'open' in q:
+            meta[name]['open'] = [round(float(v), 1) for v in ((q['open'][0] - x0 - l) * k, (q['open'][1] - y0 - t) * k, (q['open'][2] - x0 - l) * k)]
         print(name, meta[name])
         if o.preview:
             os.makedirs(o.preview, exist_ok=True)

@@ -23,11 +23,12 @@ import { drawYanks } from './run/yank';
 import { drawGrapple } from './run/grapple';
 import { bladeInput } from './rig/heroBlade';
 import { drawCrash } from './run/crash';
+import { drawGateShutter, drawGateTower, releaseGate } from './run/gateDraw';
 import { drawBlow, drawWarning } from './run/slam';
 import { drawWard } from './run/ward';
 import { drawStand, releaseStand } from './run/standDraw';
 import { loadProps } from './run/props';
-import { drawRoom, drawRoomBursts, releaseArena } from './run/arenaDraw';
+import { drawRoom, drawRoomBursts } from './run/arenaDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU } from './run/tune';
 import { drawMist, releaseMist } from './run/mist';
@@ -160,7 +161,7 @@ export class Renderer implements GameRenderer {
     this.guard.dispose();
     releaseFoes();
     releaseStand();
-    releaseArena();
+    releaseGate();
     releaseMist();
     disposeOverlay();
     this.canvas.removeEventListener('pointerdown', this.tap);
@@ -245,6 +246,11 @@ export class Renderer implements GameRenderer {
           ag.scale(1 / R.k, 1 / R.k);
           drawRoom(ag, room, R, frame.show, this.motion);
         });
+      if (frame.crash?.kind === 'gate')
+        inWorld(ag, (R) => {
+          ag.scale(1 / R.k, 1 / R.k);
+          drawGateTower(ag, frame.crash!, frame.show, R, this.motion);
+        });
       if (painted.doors) inWorld(ag, () => drawDoors(ag, painted.doors!, v.u, wv.toScreen, LOOKS[districtOf(painted.level.span(painted.doors![0].x, painted.doors![0].x)[0]?.district)]));
       /** In the sprite layer's own px (`L.u`, `L.toScreen`). */
       const fine = (draw: () => void) => {
@@ -320,7 +326,12 @@ export class Renderer implements GameRenderer {
       }
       if (frame.slam) fine(() => drawBlow(ag, frame.slam!, L.u, L.toScreen, this.motion));
       drawYanks(ag, frame, v.u, v.toScreen, clip);
-      if (frame.crash) inWorld(ag, () => drawCrash(ag, frame.crash!, frame.show, v.u, wv.toScreen, this.motion));
+      if (frame.crash)
+        inWorld(ag, (R) => {
+          if (frame.crash!.kind !== 'gate') return drawCrash(ag, frame.crash!, frame.show, v.u, wv.toScreen, this.motion);
+          ag.scale(1 / R.k, 1 / R.k);
+          drawGateShutter(ag, frame.crash!, frame.show, R, this.motion);
+        });
       ag.restore();
       foeFx('front');
       // The hero over every foe and every dying body (v3-iter4 #1: he vanished behind the brute), clipped above the

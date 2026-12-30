@@ -1,5 +1,5 @@
-// Boss room, painted (owner: Run): a bulkhead at each end that drops shut out of its housing, the lit one he is
-// driving the boss to (the plate's suit on its housing, its light down the inner edge), the strip of floor lights
+// Boss room, painted (owner: Run): a tower-door at each end whose leaf drops shut from under its ring, the lit one he
+// is driving the boss to (the plate's suit in its ring, its light down the inner edge), the strip of floor lights
 // between the boss and that door (what is left of the race), and the dust and sparks when the giant lands or is beaten
 // into the steel. World space: the renderer draws this unmirrored, under the actors. Fine art px (1 CSS px each).
 import { mix } from '../reelsArt';
@@ -7,17 +7,18 @@ import { colorOf, drawSigil } from '../sigils';
 import { drawFx } from '../rig/fxAtlas';
 import { fr, hash } from './physics';
 import type { ArenaStage } from './arena';
+import { PROPS, prop } from './props';
 
 type G = CanvasRenderingContext2D;
 const INK = '#07060b',
-  STEEL = '#1b1d28',
   EDGE = '#3a3e50',
-  SEAM = '#0e0f17',
-  HAZARD = '#c8962a',
-  LIT = '#fff6e6';
+  LIT = '#fff6e6',
+  /** A door that is nobody's: its paint gone dull. */
+  DEAD = '#4a2028';
 
-/** Units: the slab, and the housing it hangs from. */
-export const DOOR = { w: 1.15, h: 5.4, house: 1.5, houseW: 1.7 } as const;
+/** Units: the whole door, the share of it that is its head (the ring; the leaf comes down from behind it), and how far
+ *  its inner face stands in from its painted edge. */
+export const DOOR = { w: (6.9 * PROPS.door.w) / PROPS.door.h, h: 6.9, head: 0.32, face: 0.14 } as const;
 /** A struck door rattles this long (s); dust and sparks fly this long. */
 const RATTLE_S = 0.45,
   BURST_S = 0.7;
@@ -38,149 +39,74 @@ export function runway(s: Pick<ArenaStage, 'x0' | 'x1' | 'front' | 'to' | 'phase
   return b - a > 0.4 ? [a, b] : null;
 }
 
-type Slab = { c: HTMLCanvasElement; w: number; h: number };
-const slabs = new Map<string, Slab>();
-/** The slab, or the housing, baked at a density: ribbed steel, rivets, a hazard foot. */
-function steel(part: 'slab' | 'house', u: number): Slab | null {
-  if (typeof document === 'undefined') return null;
-  const key = part + u;
-  const hit = slabs.get(key);
-  if (hit) return hit;
-  const w = Math.round((part === 'slab' ? DOOR.w : DOOR.houseW) * u),
-    h = Math.round((part === 'slab' ? DOOR.h : DOOR.house) * u);
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d');
-  if (!g) return null;
-  const px = Math.max(1, Math.round(u / 32));
-  const box = (col: string, x: number, y: number, W: number, H: number) => {
-    g.fillStyle = col;
-    g.fillRect(Math.round(x), Math.round(y), Math.round(W), Math.round(H));
-  };
-  box(INK, 0, 0, w, h);
-  // the body, lit from above, in dithered steps
-  for (let y = px * 2; y < h - px * 2; y += px)
-    for (let x = px * 2; x < w - px * 2; x += px) {
-      const k = 0.55 * (1 - y / h) + 0.35 * Math.sin((Math.PI * x) / w);
-      const on = k > ((x / px + 2 * (y / px)) % 4) / 5;
-      box(on ? STEEL : mix(STEEL, INK, 0.4), x, y, px, px);
-    }
-  const rib = Math.round((part === 'slab' ? 0.62 : 0.5) * u);
-  for (let y = rib; y < h - rib * 0.6; y += rib) {
-    box(SEAM, px * 2, y, w - px * 4, px * 2);
-    box(EDGE, px * 2, y + px * 2, w - px * 4, px);
-    for (const x of [px * 5, w - px * 7]) {
-      box(EDGE, x, y - px * 5, px * 2, px * 2);
-      box(SEAM, x, y - px * 3, px * 2, px);
-    }
-  }
-  if (part === 'slab') {
-    // recessed panels, and scratches where things have been thrown at it
-    for (let i = 0; i < 26; i++) {
-      const x = px * 3 + hash(i, 1) * (w - px * 10),
-        y = px * 3 + hash(i, 2) * (h - px * 8),
-        L = 2 + Math.floor(hash(i, 3) * 6);
-      for (let k = 0; k < L; k++) box(hash(i, 4) < 0.5 ? EDGE : SEAM, x + k * px, y + k * px * (hash(i, 5) - 0.3), px, px);
-    }
-    const foot = Math.round(0.42 * u);
-    for (let y = h - foot; y < h - px * 2; y += px)
-      for (let x = px * 2; x < w - px * 2; x += px) box(Math.floor((x + y) / (px * 6)) % 2 ? HAZARD : INK, x, y, px, px);
-    box(SEAM, px * 2, h - foot - px, w - px * 4, px);
-  }
-  for (const [x, W] of [
-    [px, px],
-    [w - px * 2, px],
-  ])
-    box(EDGE, x, px, W, h - px * 2);
-  const out = { c, w, h };
-  if (slabs.size > 7) releaseArena();
-  slabs.set(key, out);
-  return out;
-}
-export function releaseArena() {
-  for (const s of slabs.values()) s.c.width = s.c.height = 0;
-  slabs.clear();
-}
-
 /** One end of the room. `side`: -1 the left door, +1 the right. */
 function door(g: G, s: ArenaStage, side: 1 | -1, p: RoomPaint, show: number, motion: number) {
   const { u } = p;
   const k = s.doors[side > 0 ? 1 : 0];
-  // (the slab's inner face stands on the room's edge)
+  // (the leaf's inner face stands on the room's edge)
   const [ex, fy] = p.toScreen(side > 0 ? s.x1 : s.x0, s.y);
-  const slab = steel('slab', Math.round(u)),
-    house = steel('house', Math.round(u));
-  if (!slab || !house) return;
-  const cx = ex + side * (slab.w / 2);
-  if (cx + house.w < 0 || cx - house.w > p.w) return;
-  const hue = colorOf(s.suit);
+  const w = Math.round(DOOR.w * u),
+    h = Math.round(DOOR.h * u);
+  const x0 = Math.round(side > 0 ? ex - DOOR.face * w : ex - (1 - DOOR.face) * w);
+  if (x0 + w * 2 < 0 || x0 - w > p.w) return;
   const lit = s.phase !== 'done' && side === s.to;
+  // (the way out: the suit of the street behind it, lit once he has made the race)
+  const out = side > 0 ? s.exit : undefined;
+  const suit = lit ? s.suit : (out?.suit ?? null);
+  const on = lit || !!out?.on;
+  const hue = colorOf(suit);
+  const c = prop('door', on ? hue : suit ? mix(hue, INK, 0.55) : DEAD, w, h);
+  if (!c) return;
   const hit = side === s.crashAt && s.crash < RATTLE_S ? 1 - s.crash / RATTLE_S : 0;
   const jolt = Math.round(hit * motion * 0.09 * u * (Math.floor(s.crash * 40) % 2 ? -1 : 1));
-  const top = Math.round(fy - DOOR.h * u);
-  const x = Math.round(cx - slab.w / 2) + jolt;
+  const top = Math.round(fy) - h,
+    head = Math.round(DOOR.head * h);
   g.save();
-  g.imageSmoothingEnabled = false;
   // guide rails down to the deck: the door's frame stands when it is open too
-  for (const rx of [cx - slab.w / 2 - 0.1 * u, cx + slab.w / 2 + 0.02 * u]) {
+  for (const q of [0.16, 0.82]) {
     g.fillStyle = INK;
-    g.fillRect(Math.round(rx), top, Math.round(0.1 * u), Math.round(fy - top));
+    g.fillRect(Math.round(x0 + q * w), top + head, Math.round(0.1 * u), h - head);
     g.fillStyle = EDGE;
-    g.fillRect(Math.round(rx + 0.03 * u), top, Math.max(1, Math.round(0.03 * u)), Math.round(fy - top));
+    g.fillRect(Math.round(x0 + q * w + 0.03 * u), top + head, Math.max(1, Math.round(0.03 * u)), h - head);
   }
-  // the slab hangs out of its housing by as much as it is shut
-  const drop = Math.round(slab.h * k);
-  if (drop > 0) g.drawImage(slab.c, 0, slab.h - drop, slab.w, drop, x, top, slab.w, drop);
-  const inner = side > 0 ? x : x + slab.w;
+  // the leaf comes down from behind the head by as much as it is shut
+  const drop = Math.round((h - head) * k);
+  if (drop > 0) g.drawImage(c, 0, h - drop, w, drop, x0 + jolt, top + head, w, drop);
+  const inner = Math.round(ex) + jolt;
   if (lit && drop > 0) {
     // the plate's light down its inner edge, and its glow on the steel
-    const w = Math.max(2, Math.round(0.07 * u));
+    const e = Math.max(2, Math.round(0.07 * u));
     const breathe = 0.8 + 0.2 * Math.sin(show * 3) * motion;
     g.globalCompositeOperation = 'lighter';
-    const glow = g.createLinearGradient(inner, 0, inner + side * 1.1 * u, 0);
-    glow.addColorStop(0, hue + '88');
-    glow.addColorStop(1, hue + '00');
-    g.globalAlpha = breathe * (0.7 + 0.3 * hit);
-    g.fillStyle = glow;
-    g.fillRect(Math.min(inner, inner + side * 1.1 * u), top, 1.1 * u, drop);
     const spill = g.createLinearGradient(inner, 0, inner - side * 2.6 * u, 0);
     spill.addColorStop(0, hue + '3c');
     spill.addColorStop(1, hue + '00');
     g.fillStyle = spill;
-    g.fillRect(Math.min(inner, inner - side * 2.6 * u), top + 0.4 * u, 2.6 * u, drop - 0.4 * u);
+    g.globalAlpha = breathe * (0.7 + 0.3 * hit);
+    g.fillRect(Math.min(inner, inner - side * 2.6 * u), top + head, 2.6 * u, drop);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
     g.fillStyle = mix(hue, '#ffffff', 0.35 + 0.5 * hit);
-    g.fillRect(side > 0 ? inner : inner - w, top, w, drop);
+    g.fillRect(side > 0 ? inner : inner - e, top + head, e, drop);
   }
-  const hx = Math.round(cx - house.w / 2),
-    hy = top - house.h + Math.round(0.2 * u);
-  g.drawImage(house.c, hx, hy);
-  // its lamp: the suit over the door he is driving it to; the other one shows how the last plate went
-  const r = 0.46 * u,
-    ly = hy + house.h * 0.5;
-  g.fillStyle = INK;
-  g.beginPath();
-  g.arc(cx, ly, r + Math.max(2, 0.07 * u), 0, Math.PI * 2);
-  g.fill();
-  if (lit && s.suit) {
-    g.save();
-    g.globalCompositeOperation = 'lighter';
-    const halo = g.createRadialGradient(cx, ly, r * 0.6, cx, ly, r * 2.6);
-    halo.addColorStop(0, hue + '70');
-    halo.addColorStop(1, hue + '00');
-    g.fillStyle = halo;
-    g.fillRect(cx - r * 2.6, ly - r * 2.6, r * 5.2, r * 5.2);
-    g.restore();
-    drawSigil(g, s.suit, cx, ly, r * 2, { tier: 'bold', crop: 'screen' });
-  } else {
-    g.fillStyle = '#2a1016';
-    g.beginPath();
-    g.arc(cx, ly, r * 0.8, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#5a1a24';
-    g.fillRect(Math.round(cx - r * 0.4), Math.round(ly - 1), Math.round(r * 0.8), 3);
+  g.drawImage(c, 0, 0, w, head, x0, top, w, head);
+  // in its ring: the suit of the plate he is driving it to; the other one is dark
+  const [sx = 0, sy = 0, sr = 0] = PROPS.door.socket ?? [];
+  const f = h / PROPS.door.h,
+    cx = x0 + sx * f,
+    cy = top + sy * f,
+    r = sr * f;
+  if (suit) {
+    if (on) {
+      g.globalCompositeOperation = 'lighter';
+      const halo = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 2.8);
+      halo.addColorStop(0, hue + '70');
+      halo.addColorStop(1, hue + '00');
+      g.fillStyle = halo;
+      g.fillRect(cx - r * 2.8, cy - r * 2.8, r * 5.6, r * 5.6);
+      g.globalCompositeOperation = 'source-over';
+    } else g.globalAlpha = 0.45;
+    drawSigil(g, suit, cx, cy, r * 2.1, { tier: 'bold', crop: 'screen' });
   }
   g.restore();
 }

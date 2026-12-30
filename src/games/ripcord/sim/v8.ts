@@ -157,6 +157,8 @@ export type V8View = {
   demand: Soul | null;
   /** This district's suit sequence (work stages in order) and which entry is live (-1 in a recovery). */
   sequence: Soul[];
+  /** The suit the next district opens with: what its gate wears (null: none, or no more districts). */
+  exit: Soul | null;
   seqAt: number;
   /** The work stage the Demand belongs to: the live one, or the next in a recovery (sequence.length past the last). */
   seqI: number;
@@ -566,6 +568,7 @@ export function createV8(num: Num, deps: V8Deps) {
       return {
         demand,
         sequence: seq,
+        exit: demands.sequence(o.stage.district + 1)[0] ?? null,
         seqAt: live,
         seqI: ahead < 0 ? seq.length : ahead,
         sockets: sockets.map((s) => ({ ...s })),

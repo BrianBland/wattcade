@@ -6,7 +6,7 @@ import type { Soul } from '../../sim/types';
 import { mix } from '../reelsArt';
 import { colorOf, drawSigil } from '../sigils';
 import { fr, hash } from './physics';
-import { PROPS, prop, releaseProps } from './props';
+import { PROPS, prop, releaseProps, shardsOf } from './props';
 import { SHIELD_AT, type StandView } from './stand';
 
 type G = CanvasRenderingContext2D;
@@ -18,13 +18,13 @@ const SLAB_H = 2.75,
   SLAB_W = (SLAB_H * PROPS.shield.w * 0.82) / PROPS.shield.h;
 /** The porthole: its middle from the feet, and its radius (u). */
 const PORT = (() => {
-  const { w, h, socket } = PROPS.shield;
+  const { w, h, socket = [0, 0, 0] } = PROPS.shield;
   return { x: (socket[0] / w - 0.5) * SLAB_W, y: (1 - socket[1] / h) * SLAB_H, r: (socket[2] / h) * SLAB_H };
 })();
 /** Crack stages: whole, then five steps to nothing. */
 export const crackOf = (armour: number) => Math.max(0, Math.min(5, Math.floor((1 - armour) * 6)));
 
-type Plate = { c: HTMLCanvasElement; ax: number; ay: number; shards?: { c: HTMLCanvasElement; x: number; y: number }[] };
+type Plate = { c: HTMLCanvasElement; ax: number; ay: number; shards?: ReturnType<typeof shardsOf> };
 const plates = new Map<string, Plate>();
 /** The shield baked for a suit, a density and a crack stage. */
 function plate(suit: Soul | null, u: number, crack: number): Plate | null {
@@ -89,36 +89,8 @@ const BITES = [
   [0.05, 0.3, 0.2],
   [0.93, 0.9, 0.22],
 ];
-/** The broken shield in pieces: a jittered grid of quads cut from it, baked at the break. */
-const COLS = 3,
-  ROWS = 6;
-function shardsOf(p: Plate) {
-  if (p.shards) return p.shards;
-  const { width: w, height: h } = p.c;
-  const at = (i: number, j: number): [number, number] => [
-    ((i + (i && i < COLS ? (hash(i, j + 3) - 0.5) * 0.7 : 0)) / COLS) * w,
-    ((j + (j && j < ROWS ? (hash(i + 7, j) - 0.5) * 0.7 : 0)) / ROWS) * h,
-  ];
-  p.shards = [];
-  for (let j = 0; j < ROWS; j++)
-    for (let i = 0; i < COLS; i++) {
-      const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
-      const xs = q.map((v) => v[0]),
-        ys = q.map((v) => v[1]);
-      const x0 = Math.floor(Math.min(...xs)),
-        y0 = Math.floor(Math.min(...ys));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.ceil(Math.max(...xs)) - x0);
-      c.height = Math.max(1, Math.ceil(Math.max(...ys)) - y0);
-      const g = c.getContext('2d')!;
-      g.beginPath();
-      for (const [x, y] of q) g.lineTo(x - x0, y - y0);
-      g.clip();
-      g.drawImage(p.c, -x0, -y0);
-      p.shards.push({ c, x: x0 + c.width / 2 - p.ax, y: p.ay - y0 - c.height / 2 });
-    }
-  return p.shards;
-}
+/** Its pieces, cut at the break. */
+const piecesOf = (p: Plate) => (p.shards ??= shardsOf(p.c, 3, 6));
 export function releaseStand() {
   for (const p of plates.values()) for (const c of [p.c, ...(p.shards ?? []).map((q) => q.c)]) c.width = c.height = 0;
   plates.clear();
@@ -232,11 +204,11 @@ function shatter(g: G, s: StandView, u: number, x: number, y: number, hue: strin
   const lite = mix(hue, '#ffffff', 0.55);
   const p = plate(s.suit, Math.round(u), 3);
   g.imageSmoothingEnabled = true;
-  (p ? shardsOf(p) : []).forEach((q, i) => {
+  (p ? piecesOf(p) : []).forEach((q, i) => {
     const vx = (1.6 + 5.4 * hash(i, 3)) * (i % 5 ? 1 : -0.7),
       vy = 1 + 6 * hash(i, 4);
-    const X = x + q.x + vx * a * u,
-      Y = y - Math.max(0.1 * u, q.y + (vy * a - 11 * a * a) * u);
+    const X = x + q.x - p!.ax + vx * a * u,
+      Y = y - Math.max(0.1 * u, p!.ay - q.y + (vy * a - 11 * a * a) * u);
     g.save();
     g.globalAlpha = a > 0.8 ? Math.max(0, 1 - (a - 0.8) / 0.3) : 1;
     g.translate(X, Y);

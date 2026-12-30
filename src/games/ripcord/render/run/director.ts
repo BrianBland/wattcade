@@ -2,8 +2,7 @@
 // runner, foe placement and the camera, and asks Blade's planner for the swings (strikes.ts). A blow holds the two
 // bodies in it (their poses, strikes.ts and foeGore.ts); the world never stops for one. Pure (no DOM): the renderer passes
 // the clock, the motion scale and the play band. A jump in the clock (cold start, seek, resume) starts over.
-import type { GateWard } from '../paint/gate';
-import type { Kind, Pace, SetPieceId } from '../../sim/types';
+import type { Kind, Pace, SetPieceId, Soul } from '../../sim/types';
 import { framingOf, RunCamera, type CamView } from './camera';
 import { createChoreo, type Choreo } from './choreo';
 import { barrierFor, crashKick, createCrash, gateAt, gateShut, type CrashView } from './crash';
@@ -43,12 +42,12 @@ export type DirState = {
   /** Stakes (v4): the hanged beat while it plays, and the district's blind (absent fields = no death, no gate). */
   stakes?: {
     dying?: Dying | null;
-    blind?: { district: number; toll: number; dealt: number; endsAt: number; state: 'open' | 'cleared' | 'failed'; ward?: GateWard } | null;
+    blind?: { district: number; toll: number; dealt: number; endsAt: number; state: 'open' | 'cleared' | 'failed' } | null;
     ending?: Ending | null;
     endedAt?: number | null;
   } | null;
   /** The heavy ahead or in his way, and a boss fight's room (absent in the lobby and small tests). */
-  v8?: (StandSim & { arena?: ArenaView | null }) | null;
+  v8?: (StandSim & { arena?: ArenaView | null; exit?: Soul | null }) | null;
 };
 export type DirOpts = {
   /** Real seconds since the last frame (clamped by the caller). */
@@ -163,12 +162,12 @@ export const SLOP_DELAY = 0.2,
  *  takes a tier off (the blade bites lighter: less hitstop, smaller smear). */
 const SURGE_HEAVY = 1.2,
   SLOP_LIGHT = 0.5;
-/** A blind's gate goes up this long (s) before its district ends, this far (u) past where the run will be then, but
- *  never further than just inside the right edge of the frame: it stands in view for the whole lead (he runs up to it
- *  and is held at its face while the toll is still open). */
-const GATE_LEAD = 2.4,
-  GATE_PAST = 1.4,
-  GATE_W_HALF = 0.75;
+/** A district's gate goes up this long (s) before the district ends, out of view, where he will be running as it ends
+ *  (early, he is held at its face until the race is decided). */
+const GATE_LEAD = 3,
+  GATE_W_HALF = 0.75,
+  /** Half the tower it stands in, and a little (u). */
+  GATE_WIDE = 2.2;
 /** A missed blind's gate holds this long (s) after its district ends ("TEMPLE KEEPS ITS …"), then its shutter rolls
  *  up and he runs on under it. */
 export const GATE_KEEP = 1.2;
@@ -288,6 +287,8 @@ export function createDirector(seed = SEED): Director {
   /** The district whose blind gate was armed (one gate per blind). */
   let gateFor = -1;
   let gateBounce = -Infinity;
+  /** It is still out of view, and moves with his line. */
+  let gateRoams = false;
   /** The gate's blind as last seen (the sim drops a failed blind from its view the frame it fails). */
   let gateBlind: NonNullable<NonNullable<DirState['stakes']>['blind']> | null = null;
   /** Foe attacks (id:hit) the hero already hopped. */
@@ -327,6 +328,7 @@ export function createDirector(seed = SEED): Director {
     dying = null;
     deathPose = null;
     gateFor = -1;
+    gateRoams = false;
     gateBounce = -Infinity;
     gateBlind = null;
     gateFailT = Infinity;
@@ -446,6 +448,7 @@ export function createDirector(seed = SEED): Director {
         },
       );
       if (past && !dying) choreo.dodge('hop'); // it shoulders past: he goes up and lets it through under him
+      const way = crash.view;
       // A boss stage's room. He runs into it; then the ground stops and the duel has him until the fight is over.
       const stage_ = arena.step(
         {
@@ -463,6 +466,7 @@ export function createDirector(seed = SEED): Director {
           intensity,
           slop,
           brace: !!s.boss?.attack && t < s.boss.attack.hit,
+          exit: way?.door ? { suit: way.suit ?? null, on: way.blind === 'cleared', state: way.at >= 0 ? 'smashed' : gateShut(way, show) || way.blind === 'cleared' ? 'shut' : 'open' } : undefined,
         },
         level,
         choreo,
@@ -520,7 +524,7 @@ export function createDirector(seed = SEED): Director {
       let cap = Infinity;
       const hp = body().pose();
       const gc = duel ? null : crash.view;
-      if (gateShut(gc, show) && gc!.x > hp.x - 0.4) cap = Math.min(cap, gc!.x - GATE_W_HALF - 0.35);
+      if (gateShut(gc, show) && !gateRoams && gc!.x > hp.x - 0.4) cap = Math.min(cap, gc!.x - GATE_W_HALF - 0.35);
       // A blind gate still shut when he reaches it stops him at its face (he hacks at it) until the toll resolves (a
       // missed one holds a beat, then rolls up).
       const atGate = gateShut(gc, show) && choreo.pose().grounded && choreo.pose().x > gc!.x - GATE_W_HALF - 1.4 && choreo.pose().x < gc!.x;
@@ -589,22 +593,41 @@ export function createDirector(seed = SEED): Director {
       // due; cleared, he crashes through it; missed, it holds a beat (the Temple keeps that layer), then rolls up.
       const blind = s.stakes?.blind;
       if (blind && blind.district === gateFor) gateBlind = blind;
-      if (blind && blind.district !== gateFor && blind.state !== 'failed' && blind.endsAt - t <= GATE_LEAD && blind.endsAt > t) {
-        const right = Math.max(hero.x, camera.x + sec.off) + o.view.w / 2 / zoom;
-        const at = choreo.predict(blind.endsAt - holdAcc);
-        // (a boss room's far door is the way out of the district: its gate goes up there)
+      if (gateRoams && (blind?.district !== gateFor || t > blind.endsAt - 0.6)) gateRoams = false;
+      // (not on a first frame: the camera has no picture yet to be out of)
+      const due = !fresh && blind && blind.district !== gateFor && blind.state !== 'failed' && blind.endsAt - t <= GATE_LEAD && blind.endsAt > t;
+      if (due || (blind && gateFor === blind.district && gateRoams && crash.view?.kind === 'gate' && crash.view.at < 0)) {
+        // It comes in with the road, never out of thin air: past the edge of the picture, where he will be running as
+        // the race ends. Until it comes into view it moves with his line; from there it stands.
+        const edge = Math.max(hero.x, camera.x + sec.off) + o.view.w / 2 / zoom + GATE_WIDE;
+        // (a boss room's far door is the way out of the district: its gate is that)
         const door = arena.active ? arena.deck : null;
-        const x = door ? door.x1 : offTurn(level.folds, Math.max(hero.x + 2.5, Math.min(at.x + GATE_PAST, right - GATE_W_HALF - 0.8)));
-        // on his tier there (the standable top nearest his feet or his landing), not a ledge over his head
-        const tier = door ? door.y : hero.grounded ? hero.y : (choreo.landing()?.y ?? hero.y);
-        let on: number | undefined;
-        for (const q of standable(level, x)) {
-          const y = topAt(q, x);
-          if (on === undefined || Math.abs(y - tier) < Math.abs(on - tier)) on = y;
+        if (door) crash.arm(gateAt(level, door.x1, s.v8?.exit ?? null, door.y, true));
+        else if (due || crash.view!.x > edge + 0.6) {
+          let spot: { x: number; y: number } | null = null;
+          for (let q = Math.max(t, blind!.endsAt - 0.6); q <= t + 3.8; q += 0.1) {
+            const at = choreo.predict(q - holdAcc);
+            if (at.x < edge) continue;
+            const x = offTurn(level.folds, at.x);
+            spot ??= { x: Math.max(x, edge), y: at.y };
+            if (!at.grounded || x !== at.x) continue;
+            spot = { x, y: at.y };
+            break;
+          }
+          spot ??= { x: offTurn(level.folds, edge), y: hero.y };
+          // (on the top nearest his feet there, not a ledge over his head)
+          let on: number | undefined;
+          for (const q of standable(level, spot.x)) {
+            const y = topAt(q, spot.x);
+            if (on === undefined || Math.abs(y - spot.y) < Math.abs(on - spot.y)) on = y;
+          }
+          const was = due ? 'open' : crash.view!.blind;
+          crash.arm(gateAt(level, spot.x, s.v8?.exit ?? null, on));
+          crash.blind(was);
         }
-        crash.arm(gateAt(level, x, blind.toll > 0 ? blind.dealt / blind.toll : 0, on));
-        gateFor = blind.district;
-        gateBlind = blind;
+        gateRoams = !door && crash.view!.x > edge + 0.6;
+        gateFor = blind!.district;
+        gateBlind = blind!;
       }
       // Gone from the sim's view at its end while still open: it failed.
       if (gateBlind && gateBlind.district === gateFor && gateBlind.state === 'open' && (!blind || blind.district !== gateFor)) {
@@ -615,13 +638,7 @@ export function createDirector(seed = SEED): Director {
         if (t - gateFailT >= GATE_KEEP) crash.lift(show);
       } else gateFailT = Infinity;
       const gb = gateBlind && gateBlind.district === gateFor ? gateBlind : null;
-      if (gb)
-        crash.blind(gb.state, gb.toll > 0 ? Math.min(1, gb.dealt / gb.toll) : 0, {
-          dealt: gb.dealt,
-          toll: gb.toll,
-          ward: gb.ward ?? null,
-          state: gb.state,
-        });
+      if (gb) crash.blind(gb.state);
       // (the gate is the district's barrier: the stage change it closes arms no second one while it stands ahead)
       // (standing, smashed or rolled up)
       if (armFor && crash.view?.kind === 'gate' && hero.x < crash.view.x + 14) armFor = null;

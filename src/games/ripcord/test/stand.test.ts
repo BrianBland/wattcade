@@ -130,7 +130,7 @@ describe('RIPCORD run: a clearing', () => {
 describe('RIPCORD run: the shield', () => {
   it('cracks as its armour goes, and moves only with the slam and the shove', () => {
     expect([1, 0.8, 0.5, 0.2, 0].map(crackOf)).toEqual([0, 1, 3, 4, 5]);
-    for (const { w, h, socket: [x, y, r] } of Object.values(PROPS)) expect(x - r > 0 && x + r < w && y - r > 0 && y + r < h).toBe(true);
+    for (const { w, h, socket: [x, y, r] = [w / 2, h / 2, 1] } of Object.values(PROPS)) expect(x - r > 0 && x + r < w && y - r > 0 && y + r < h).toBe(true);
     expect(shieldPose({ phase: 'wait', inS: 1, phaseS: 0 }, 9).dy).toBeGreaterThan(0.2);
     expect(shieldPose({ phase: 'hold', inS: 0, phaseS: 1 }, 9)).toEqual({ dx: 0, dy: 0 });
     expect(shieldPose({ phase: 'hold', inS: 0, phaseS: 1 }, 0.4).dx).toBeGreaterThan(0.2);

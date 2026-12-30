@@ -80,6 +80,8 @@ export type ArenaIn = {
   slop: number;
   /** It is winding up: he keeps his feet, ready for it. */
   brace: boolean;
+  /** The district's gate is this room's far door: the suit of the next street, lit once he has made the race. */
+  exit?: { suit: Soul | null; on: boolean; state: 'shut' | 'smashed' | 'open' };
 };
 export type ArenaEvents = {
   /** The fight turned round: reflect every stored position about this x. */
@@ -101,6 +103,8 @@ export type ArenaStage = {
   /** That door (+1 right), and the suit lit there. */
   to: 1 | -1;
   suit: Soul | null;
+  /** The way out of the district, when its gate is this room's far door: the next suit, lit once he made the race. */
+  exit?: { suit: Soul | null; on: boolean };
   /** 'done' before the boss is in and once the fight is over: nothing is lit. */
   phase: ArenaView['phase'];
   /** Show-clock seconds since it last hit a door (and which), and since it last landed; big when never. */
@@ -136,6 +140,7 @@ type Room = {
   chase: boolean;
   lapAt: number;
   doors: [number, number];
+  exit?: ArenaIn['exit'];
   crash: number;
   crashAt: 1 | -1;
   land: number;
@@ -317,8 +322,9 @@ export function createArenaStage(seed: number) {
       if (p.sim && p.boss && !spent && (!room || (room.stage === 'over' && p.hero.x > room.x1 + 8))) arm(p, p.sim, p.boss, level, choreo, on);
       const r = room;
       if (!r) return null;
+      r.exit = p.exit;
       if (r.stage === 'over') {
-        r.doors[1] = Math.max(0, r.doors[1] - p.dt / DOOR_S);
+        r.doors[1] = p.exit?.state === 'shut' ? 1 : p.exit?.state === 'smashed' ? 0 : Math.max(0, r.doors[1] - p.dt / DOOR_S);
         if (p.hero.x > r.x1 + 16) room = null;
         return null;
       }
@@ -467,6 +473,7 @@ export function createArenaStage(seed: number) {
         cx: cx(r),
         flip: r.flip,
         doors: r.doors,
+        ...(r.exit ? { exit: r.exit } : {}),
         front: r.bossX - (r.flip ? -1 : 1) * bigBox(r.id).w * 0.3,
         to: r.flip ? -1 : 1,
         suit: r.last.suit,

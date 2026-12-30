@@ -243,6 +243,7 @@ const STALKER: Spec = {
   leg: { coxa: 0.04, femur: 0.1, foot: 0.1, w: 0.02, foot3: 'scythe' },
   gait: { kind: 'tripod', stride: 0.3, duty: 0.55, lift: 0, speed: 0.26 },
   slither: { from: 5, amp: 0.07, len: 0.75, ramp: 4 },
+  weave: { amp: 0.1, lead: 1.1 },
   // two pairs of long scythed mantis arms: the upper pair high on the chest, the lower pair below, striking in turn
   arms: [
     { seg: 2, at: [0.04, 0.0, -0.03], upper: 0.2, blade: 0.3, w: 0.02, period: 2.3 },

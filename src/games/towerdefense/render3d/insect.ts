@@ -36,6 +36,8 @@ export interface Spec {
   /** raptorial arm pairs */ arms?: ArmSpec | ArmSpec[];
   /** a snake's lateral undulation from segment `from` back: the body follows one S-shaped track laid on the road,
    *  amplitude `amp` (ramping in over `ramp` segments), wavelength `len` */ slither?: { from: number; amp: number; len: number; ramp?: number };
+  /** a reared slitherer's front (the segments before `slither.from`) carries that wave on up to the head, as a cobra
+   *  weaves: the head swings `amp` to each side, `lead` radians ahead of the hips, and turns back to keep its gaze */ weave?: { amp: number; lead: number };
   mandibles?: { len: number; w: number; at: [number, number, number] };
   /** lateral swing of the tail and abdomen */ wave?: number;
   head?(g: THREE.Group, mesh: Mesher, M: Mats): void;
@@ -53,6 +55,7 @@ interface ArmRig { side: number; A: ArmSpec; socket: THREE.Mesh; upper: THREE.Me
 const SHOCK = new THREE.Color(0x9fd0ff), EMBER = new THREE.Color(0xff8a2a);
 const ease = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
 const THUD_BURST = 0.42;
+const _lean = new THREE.Quaternion();
 /** each species' materials as built: emissive and colour bases the per-frame effects lerp from */
 const BASES = new WeakMap<Mats, { em: Map<THREE.MeshStandardMaterial, THREE.Color>; col: Map<THREE.MeshStandardMaterial, THREE.Color>; eye: THREE.Color }>();
 
@@ -209,7 +212,19 @@ export class Insect extends Walker implements Alien {
         const off = Math.sin(ph) * q; fr.x += fr.right.x * off; fr.z += fr.right.z * off;
         yaw -= Math.atan(Math.cos(ph) * q * (Math.PI * 2) / Sl.len);
       }
-      const gy = this.env.ground(fr.x, fr.z); let y = gy + d.lift;
+      let lean = 0, dip = 0;
+      if (sp.weave && sp.slither && i < sp.slither.from) { // up the reared torso: wider, and further ahead, with height
+        const W = sp.weave, Sl = sp.slither, root = S[Sl.from], tall = S[0].lift - root.lift, a0 = Sl.amp / (Sl.ramp ?? 3);
+        const hips = ((s - this.OFFS[Sl.from]) / Sl.len) * Math.PI * 2, slow = idle ? 0.3 * Math.sin(t * 1.3 + this.s0 * 5) : 0;
+        const amp = (u: number) => a0 + (W.amp - a0) * Math.pow(u, 1.4), at = (u: number) => amp(u) * (Math.sin(hips + W.lead * u) + slow * u) * act;
+        const h = Math.max(0, Math.min(1, (d.lift - root.lift) / tall)), off = at(h), lo = Math.max(0, h - 0.1), hi = Math.min(1, h + 0.1), ph = hips + W.lead * h;
+        const fwd = 0.35 * amp(h) * h * Math.sin(2 * ph) * act; // a figure of eight, seen from above
+        fr.x += fr.right.x * off + fr.f.x * fwd; fr.z += fr.right.z * off + fr.f.z * fwd;
+        dip = 0.3 * h * Math.abs(off);
+        lean = Math.atan((at(hi) - at(lo)) / ((hi - lo) * tall)) * (d.kind === 'head' ? 0.4 : 1);
+        if (d.kind === 'head' || d.kind === 'neck') yaw += (off / W.amp) * (d.kind === 'head' ? 0.4 : 0.2);
+      }
+      const gy = this.env.ground(fr.x, fr.z); let y = gy + d.lift - dip;
       const j = i - this.firstAbd;
       if (d.kind === 'thorax') {
         yaw += walk ? Math.sin(gaitPh) * 0.05 * (i % 2 ? -1 : 1) * act : 0; roll = walk ? Math.sin(gaitPh) * 0.04 * act : 0;
@@ -235,6 +250,7 @@ export class Insect extends Walker implements Alien {
       if (det.has(g)) return;
       const sg = this.springs[i];
       g.position.set(fr.x + sg.p.x, y + sg.p.y, fr.z + sg.p.z); g.rotation.set(pitch + sg.pitch, yaw + sg.yaw, roll, 'YXZ');
+      if (lean) g.quaternion.premultiply(_lean.setFromAxisAngle(fr.f, lean)); // tips an upright segment toward its right
       if (d.kind === 'abdomen' && idle) { const b = act; g.scale.set(1 + Math.sin(t * 2.4 - j * 0.4) * 0.02 * b, 1 + Math.sin(t * 2.4 - j * 0.4) * 0.03 * b, 1); }
       g.updateMatrixWorld();
     });

@@ -5,8 +5,10 @@ name: Deploy
 # Arcade card clips are build output, recorded from the real renderers (scripts/capture-cards.ts) and cached per game under
 # a key of everything that can change them (scripts/cards-key.ts). New code never waits for them:
 #   deploy         ships right away with the cached clips (out of date ones included) and lists the games whose clip is stale;
-#   clips          records just those games and saves the cache (outside the production lock; a newer run's clips cancels it);
-#   publish-clips  redeploys this commit with the new clips, unless main has moved on (that run's deploy publishes them).
+#   clips          records those games, one machine each, outside the production lock. Each clip is saved the moment it is
+#                  done, and a newer run waits for a recording instead of cancelling it, so no finished work is lost;
+#   publish-clips  puts them in the cache deploys read, and redeploys this commit with them unless main has moved on (then
+#                  that run's deploy publishes them).
 # Each deploy also ships the hashed dist/assets files of the last 10 days of deploys (scripts/deploy/keepAssets.ts), so an app
 # opened before a deploy can still load its own renderer chunks after it.
 
@@ -73,15 +75,19 @@ jobs:
           key: prod-assets-${{ github.run_id }}-${{ github.run_attempt }}
 
   clips:
+    name: clips (${{ matrix.game }})
     needs: deploy
-    if: needs.deploy.outputs.stale != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 90 # every clip from scratch takes ~35-50 min (Dynamo and Watershed ~15 each); any other single game is under ~4 min
+    if: needs.deploy.outputs.stale != '[]'
+    runs-on: ubuntu-24.04-arm # four real cores for the software WebGL: Dynamo in 8.5 min, against 11 to 17 on x64
+    timeout-minutes: 30 # Watershed and Dynamo take ~11 min, any other game under 4
+    strategy:
+      fail-fast: false
+      max-parallel: 6 # leave machines for CI; the short ones make room for the rest long before the slow ones end
+      matrix:
+        game: ${{ fromJSON(needs.deploy.outputs.stale) }}
     concurrency:
-      group: deploy-clips
-      cancel-in-progress: true
-    outputs:
-      key: ${{ steps.saved.outputs.key }}
+      group: deploy-clips-${{ matrix.game }}
+      cancel-in-progress: false # one recording per game at a time, the newest waiting: busy days still get clips
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,28 +97,38 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Restore card clips
+      - id: card
+        run: npm run -s capture:cards -- --only ${{ matrix.game }} --print-key
+      - name: Recorded already by an earlier run?
+        id: saved
         uses: actions/cache/restore@v4
         with:
-          path: .cache/cards
-          key: cards-${{ github.run_id }}
-          restore-keys: cards-
-      - name: Record stale card clips (${{ needs.deploy.outputs.stale }})
+          path: .cache/cards/${{ matrix.game }}.*
+          key: card-${{ matrix.game }}-${{ steps.card.outputs.key }}
+      - name: Record
+        if: steps.saved.outputs.cache-hit != 'true'
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
           npx playwright-core install --with-deps chromium
-          npm run capture:cards -- --cache .cache/cards
-      - name: Save card clips
-        if: always() && hashFiles('.cache/cards/*.key') != '' # cut short, the next run carries on from the clips that finished
+          npm run capture:cards -- --only ${{ matrix.game }} --cache .cache/cards
+      - name: Save the clip
+        if: steps.saved.outputs.cache-hit != 'true' && hashFiles(format('.cache/cards/{0}.key', matrix.game)) != ''
         uses: actions/cache/save@v4
         with:
-          path: .cache/cards
-          key: cards-${{ hashFiles('.cache/cards/*.key') }}
-      - id: saved
-        run: echo "key=cards-${{ hashFiles('.cache/cards/*.key') }}" >> "$GITHUB_OUTPUT"
+          path: .cache/cards/${{ matrix.game }}.*
+          key: card-${{ matrix.game }}-${{ steps.card.outputs.key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: card-${{ matrix.game }}
+          path: .cache/cards/${{ matrix.game }}.*
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: ignore # a failed recording keeps the last clip
 
   publish-clips:
-    needs: clips
+    needs: [deploy, clips]
+    # also when one game's recording failed or gave way to a newer run: the others are worth publishing
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.deploy.outputs.stale != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -132,6 +148,23 @@ jobs:
           HEAD=$(git ls-remote origin refs/heads/main | cut -f1)
           if [ "$HEAD" = "$SHA" ]; then echo "latest=true" >> "$GITHUB_OUTPUT"
           else echo "::notice title=Card clips::main moved on ($HEAD); its deploy publishes these clips from the cache."; fi
+      - name: Restore card clips
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/cards
+          key: cards-${{ github.run_id }}
+          restore-keys: cards-
+      - name: Add the new ones
+        uses: actions/download-artifact@v4
+        with:
+          pattern: card-*
+          path: .cache/cards
+          merge-multiple: true
+      - name: Save card clips
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/cards
+          key: cards-${{ github.run_id }}-${{ github.run_attempt }} # deploys read the newest one
       - uses: actions/setup-node@v4
         if: steps.head.outputs.latest == 'true'
         with:
@@ -140,13 +173,6 @@ jobs:
       - name: Install
         if: steps.head.outputs.latest == 'true'
         run: npm ci
-      - name: Restore card clips
-        if: steps.head.outputs.latest == 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: .cache/cards
-          key: ${{ needs.clips.outputs.key }}
-          fail-on-cache-miss: true
       - name: Restore earlier deploys' assets
         if: steps.head.outputs.latest == 'true'
         uses: actions/cache/restore@v4

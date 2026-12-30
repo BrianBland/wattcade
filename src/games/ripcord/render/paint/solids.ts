@@ -61,8 +61,6 @@ export type ChunkArt = {
   anims: Anim[];
   /** Solids that continue below the baked depth: [x0, x1, world y where the bake stops]. */
   deep: Array<[number, number, number]>;
-  /** Shafts of light from windows: [x, y top, w] world. */
-  shafts: Array<[number, number, number, string]>;
 };
 
 export type Ctx = {
@@ -157,7 +155,6 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     lights: [],
     anims: [],
     deep: [],
-    shafts: [],
   };
   const c: Ctx = {
     g,
@@ -956,110 +953,6 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
   }
 }
 
-/** Stained glass: diamond quarries of saturated glass in lead, a trefoil in the head, darker toward the sill,
- *  a few sparkles where the light is hottest. */
-function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: number, pal: readonly string[] = c.look.glass) {
-  const { g, look } = c;
-  const r = rng(seed * 977 + 3);
-  lancet(g, look.abyss, x, base, w, h);
-  g.save();
-  g.beginPath();
-  const pointH = Math.min(h, w * 0.9);
-  for (let yy = 0; yy < h; yy++) {
-    let ww = w;
-    if (yy < pointH) {
-      const t = 1 - yy / pointH;
-      ww = Math.max(1, Math.round(w * Math.sqrt(1 - t * t * 0.98) * (1 - t * 0.15)));
-    }
-    g.rect(Math.round(x + w / 2 - ww / 2) + 1, base - h + yy, Math.max(0, Math.round(ww) - 2), 1);
-  }
-  g.clip();
-  const top = base - h;
-  // designed lights, not noise: a dominant ground colour with medallions in two accents, mirrored
-  // about the mullion, divided by saddle bars, lit hottest at the head and dimming to the sill
-  const k0 = Math.floor(r() * pal.length);
-  const ground = pal[k0],
-    acc1 = pal[(k0 + 1 + Math.floor(r() * (pal.length - 1))) % pal.length],
-    acc2 = pal[(k0 + 2) % pal.length];
-  const lead = mix(look.abyss, look.stone[1], 0.25);
-  const mid = Math.round(x + w / 2);
-  const split = w >= 8;
-  const bar = Math.max(5, Math.round(w * 0.3));
-  const G0 = rgb(ground),
-    A1 = rgb(acc1),
-    A2 = rgb(acc2),
-    AB = rgb(look.abyss),
-    GL = rgb('#fff6e0');
-  const mx = mid - x;
-  const pc = pixels(w, h, (X, Y) => {
-    if (split && X === mx) return null; // the mullion's line (the lancet's dark shows through)
-    const i = Math.floor(Y / bar),
-      y0 = i * bar,
-      y1 = Math.min(h, y0 + bar);
-    const odd = (i + (seed & 1)) % 3 === 1;
-    const fill = odd ? A2 : G0,
-      med = odd ? G0 : i % 2 ? A1 : A2;
-    const lx0 = split && X > mx ? mx + 1 : 0,
-      lx1 = split && X < mx ? mx : w;
-    const pw = lx1 - lx0,
-      ph = y1 - y0;
-    const rad = Math.min(pw, ph) * 0.32;
-    const inMed = ph >= 5 && pw >= 5 && Math.abs(X + 0.5 - (lx0 + pw / 2)) + Math.abs(Y + 0.5 - (y0 + ph / 2)) <= rad + 0.5;
-    let col = inMed ? med : fill;
-    if (Y === y0 + 1 && X > lx0 && X < lx1 - 1) col = mixRGB(col, GL, 0.28); // glint on the top edge
-    // light falls off from the head to the sill and toward the jambs
-    const dx = Math.abs(X + 0.5 - w / 2) / (w / 2);
-    return mixRGB(col, AB, Math.min(0.62, (Y / h) * 0.5 + dx * dx * 0.22));
-  });
-  g.drawImage(pc, x, top);
-  release(pc);
-  g.fillStyle = lead;
-  for (let y = top + bar; y < base; y += bar) g.fillRect(x, y, w, 1); // saddle bars
-  g.fillStyle = lead;
-  if (split) g.fillRect(mid, top + Math.round(pointH * 0.55), 1, h);
-  // a leaded rose in the head
-  if (w >= 7) rose(g, look, x + w / 2, top + Math.round(pointH * 0.45), Math.max(2, Math.round(w * 0.24)), [ground, acc1, acc2], lead);
-  // sparkles where the light comes through hottest
-  for (let i = 0; i < Math.max(1, (w * h) / 220); i++) rect(g, '#fff6e0', irange(r, x + 1, x + w - 2), irange(r, top + Math.round(pointH * 0.5), base - Math.round(h * 0.35)), 1, 1);
-  g.restore();
-}
-
-/** A leaded rose: an outer ring of petals in two alternating colours (12 when there is room), an inner ring of six
- *  in a third, lead spokes and rings, a lit hub, dimming toward the bottom like the lights below it. */
-function rose(g: G, look: Look, cx: number, cy: number, R: number, cols: readonly string[], lead: string) {
-  const inner = R >= 5 ? R * 0.55 : 0,
-    outerN = R >= 5 ? 12 : 6;
-  const L = rgb(lead),
-    LIT = rgb(look.lit[2]),
-    C = cols.map(rgb),
-    GL = rgb('#fff6e0'),
-    AB = rgb(look.abyss);
-  const x0 = Math.floor(cx - R - 1),
-    y0 = Math.floor(cy - R - 1),
-    n = Math.ceil(2 * R + 4);
-  const pc = pixels(n, n, (X, Y) => {
-    const dx = x0 + X + 0.5 - cx,
-      dy = y0 + Y + 0.5 - cy,
-      d = Math.hypot(dx, dy);
-    if (d > R + 1) return null;
-    const a = Math.atan2(dy, dx) + Math.PI;
-    let col: RGB;
-    if (d > R) return L;
-    if (d <= 1.6) return LIT;
-    if (inner && Math.abs(d - inner) < 0.6) return L;
-    if (d > inner) {
-      if (Math.abs(Math.sin((a * outerN) / 2)) < 0.9 / d) return L;
-      col = Math.floor(a / ((Math.PI * 2) / outerN)) % 2 ? C[1] : C[0];
-    } else {
-      if (Math.abs(Math.sin(a * 3)) < 0.9 / d) return L;
-      col = C[2];
-    }
-    return mixRGB(mixRGB(col, GL, 0.14), AB, Math.max(0, dy / R) * 0.25);
-  });
-  g.drawImage(pc, x0, y0);
-  release(pc);
-}
-
 /** A window's spill radius cap (world units): a big billboard or apartment block must not light the whole sky. */
 const WIN_R = 1.8;
 
@@ -1081,7 +974,7 @@ function window_(c: Ctx, f: Feature) {
     rect(g, look.trim[0], x + 1, base + Math.round((foot - base) * 0.4), w - 2, 2);
   }
   // the cult's temple inside the god is the one place stained glass survives
-  if (look.key === 'cathedral') return templeGlass(c, f, x, base, w, h);
+  if (look.key === 'cathedral') return furnaceSlit(c, f, x, base, w, h);
   // (a block of windows needs its wall)
   const v = stands ? 1 + (f.variant % 2) : f.variant % 3;
   const n = look.signs.length;
@@ -1125,27 +1018,21 @@ function sigil(g: G, cx: number, cy: number, R: number, col: string, hot: string
   for (let i = -1; i <= 1; i++) rect(g, hole, Math.round(cx + i * r * 0.35), Math.round(cy + r * 0.45), 1, Math.max(1, Math.round(r * 0.3)));
 }
 
-/** Temple glass (the Heart only): the v3 stained glass in its surround, its lights and shafts. */
-function templeGlass(c: Ctx, f: Feature, x: number, base: number, w: number, h: number) {
+/** A furnace slit in the Heart's wall: a steel lancet, its bars black against the fire a long way down. */
+function furnaceSlit(c: Ctx, f: Feature, x: number, base: number, w: number, h: number) {
   const { g, look } = c;
+  const hot = look.hot?.[1] ?? look.signs[0];
   lancet(g, look.stone[1], x - 3, base + 2, w + 6, h + 5);
   lancet(g, look.stone[3], x - 2, base + 1, w + 4, h + 3);
-  if (f.variant % 3 === 2 && w >= 14) {
-    const hw = Math.floor(w / 2) - 1;
-    glassPane(c, x, base, hw, Math.round(h * 0.62), f.id);
-    glassPane(c, x + w - hw, base, hw, Math.round(h * 0.62), f.id + 5);
-    const rr = Math.round(w * 0.36);
-    const cy = base - Math.round(h * 0.78);
-    disc(g, look.stone[3], x + w / 2, cy, rr + 2);
-    const pal = look.glass,
-      k0 = f.id % pal.length;
-    rose(g, look, x + w / 2, cy, rr, [pal[k0], pal[(k0 + 1) % pal.length], pal[(k0 + 3) % pal.length]], mix(look.abyss, look.stone[1], 0.25));
-  } else glassPane(c, x, base, w, h, f.id);
+  lancet(g, look.abyss, x, base, w, h);
+  const top = base - h;
+  // (the fire stands in the lower half and dies away up the slit)
+  for (let y = Math.round(h * 0.2); y < h; y++) rect(g, mix(look.abyss, hot, 0.62 * (y / h) ** 2.2), x + 1, top + y, w - 2, 1);
+  for (let i = 0; i < w; i += Math.max(4, Math.round(w / 5))) rect(g, look.abyss, x + i, top + Math.round(h * 0.18), 2, h);
+  for (const k of [0.45, 0.75]) rect(g, look.stone[1], x, top + Math.round(h * k), w, 2);
   rect(g, look.stone[4], x - 4, base, w + 8, 2);
   rect(g, look.stone[1], x - 4, base + 2, w + 8, 1);
-  const col = look.glass[f.variant % look.glass.length];
-  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.7 + 0.5), c: mix(col, '#fff1ce', 0.3), k: 0.7, kind: 'window', seed: f.id });
-  c.out.shafts.push([f.x + f.w * 0.1, f.y + f.h * 0.8, f.w * 0.8, col]);
+  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.3, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.6 + 0.4), c: hot, k: 0.5, kind: 'window', seed: f.id });
 }
 
 function feature(c: Ctx, f: Feature) {

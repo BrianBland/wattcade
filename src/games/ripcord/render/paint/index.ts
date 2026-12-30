@@ -320,7 +320,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     return out;
   }
 
-  /** The level: bake what is on screen (and ahead), then `behind` (the shafts and the play band, which must sit
+  /** The level: bake what is on screen (and ahead), then `behind` (the play band, which must sit
    *  under the solids), then blit the solids and their animated props. */
   function drawLevel(g: G, v: View, frame: RunFrame, s: State, behind: (solids: LevelChunk['solids']) => void) {
     if (!stage) return;
@@ -426,7 +426,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
           let room: ChunkArt | null;
           while (!(room = chunkArt(c, s, Math.max(4, Math.round(v.u)), BAKE_BUDGET_MS))) yield;
           yield;
-          atmos.shafts(g, at, v, [room], 0, m);
           atmos.lights(g, at, v, [room], 0, m, () => 1);
           yield;
         }
@@ -528,7 +527,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         g.globalAlpha = 1;
       } else steady(g, frame, v, () => backdrop.draw(g, stage!, fv, scene!, t, m, hook, hi, horizon));
       drawLevel(g, v, frame, s, (solids) => {
-        atmos.shafts(g, stage!, v, visible, t, m);
         // over the hi-res plates the band's fade is smooth (a dithered one would read as a checker)
         band.draw(g, stage!, scene!.district, scene!.look.abyss, solids, v.toScreen, v.u, hi);
       });

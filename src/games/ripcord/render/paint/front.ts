@@ -1,5 +1,4 @@
-// The painter's light and air. Called from back(): volumetric shafts from stained glass, the
-// light pass (pixel pools at windows, torches, candles and lamps), the hero's foot pool, prop flames and sword
+// The painter's light and air. Called from back(): the light pass (pixel pools at windows, torches, candles and lamps), the hero's foot pool, prop flames and sword
 // contacts. Over the level: ground fog, weather particles, fast foreground silhouettes, and the grade.
 // Every light and haze is a few flat dithered bands baked at its final pixel size (light.ts), never a smooth
 // gradient scaled up, and nothing here is drawn over the actors. Per frame is blits and a few dozen rects.
@@ -8,7 +7,7 @@ import type { ChunkArt, Light } from './solids';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
 import { CanvasCache, ctx2d, hash3, line, loop, makeCanvas, mix, mod, rect, rng, type Canvas, type G } from './kit';
-import { poolCanvas, steppedCanvas, stops } from './light';
+import { poolCanvas, steppedCanvas } from './light';
 import { AIR } from './values';
 
 const SOUL_LIGHT: Record<string, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
@@ -37,28 +36,6 @@ export class Atmosphere {
     const key = c + '|' + RX + 'x' + RY + '|' + n + (hot ? 'h' : '');
     const sp = this.glows.get(key) ?? this.glows.set(key, poolCanvas({ rx: RX, ry: RY, c, core: hot ? mix(c, '#ffffff', 0.4) : undefined, n, a: 1 }));
     g.drawImage(sp, Math.round(x) - RX, Math.round(y) - RY);
-  }
-
-  /** A shaft of stained-glass light at its final size: a trapezoid widening downward, leaning right (0.45 px per px
-   *  down), fading in three dithered bands with tapered sides. */
-  private shaft(c: string, ww: number, hh: number): Canvas {
-    const key = 'shaft' + c + ww + 'x' + hh;
-    const hit = this.misc.get(key);
-    if (hit) return hit;
-    const lean = 0.45;
-    const fall: ReadonlyArray<readonly [number, number]> = [
-      [0, 1],
-      [0.6, 0.36],
-      [1, 0],
-    ];
-    const cv = steppedCanvas(Math.ceil(ww + hh * lean) + 2, hh, c, 0.5, 3, (x, y) => {
-      const t = y / hh;
-      const w = (ww * (10 + 22 * t)) / 32;
-      const cx = ww / 2 + y * lean;
-      const side = 1 - Math.abs(x - cx) / (w / 2);
-      return side <= 0 ? 0 : stops(fall, t) * Math.min(1, side * 2.2);
-    });
-    return this.misc.set(key, cv);
   }
 
   private fogStrip(scene: Scene, h: number): Canvas {
@@ -247,25 +224,6 @@ export class Atmosphere {
     g.fillRect(0, 0, s.w, s.h);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
-  }
-
-  /** Stained-glass shafts falling from the windows, drawn behind the play band (back() darkens them where the
-   *  actors play), additive. */
-  shafts(g: G, s: Stage, v: View, arts: readonly ChunkArt[], t: number, m: number) {
-    const u = v.u;
-    g.globalCompositeOperation = 'lighter';
-    for (const a of arts)
-      for (const [x, y, w, c] of a.shafts) {
-        const [sx, sy] = v.toScreen(x, y);
-        if (sx < -120 || sx > s.w + 60) continue;
-        const ww = Math.max(8, Math.round(w * u * 2.2)),
-          hh = Math.round(u * 5.5);
-        const breathe = m ? 0.85 + 0.15 * Math.sin(t * 0.7 + x) : 1;
-        g.globalAlpha = 0.24 * breathe;
-        g.drawImage(this.shaft(c, ww, hh), Math.round(sx - ww * 0.15), Math.round(sy));
-      }
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'source-over';
   }
 
   /** The light pass, behind the actors and over the level: a pixel pool at every window, torch, candle and lamp.

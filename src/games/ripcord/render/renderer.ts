@@ -22,7 +22,6 @@ import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawGrapple } from './run/grapple';
 import { bladeInput } from './rig/heroBlade';
-import { drawCrash } from './run/crash';
 import { drawGateShutter, drawGateTower, releaseGate } from './run/gateDraw';
 import { drawBlow, drawWarning } from './run/slam';
 import { drawWard } from './run/ward';
@@ -248,7 +247,7 @@ export class Renderer implements GameRenderer {
           ag.scale(1 / R.k, 1 / R.k);
           drawRoom(ag, room, R, frame.show, this.motion);
         });
-      if (frame.crash?.kind === 'gate')
+      if (frame.crash)
         inWorld(ag, (R) => {
           ag.scale(1 / R.k, 1 / R.k);
           drawGateTower(ag, frame.crash!, frame.show, R, this.motion);
@@ -330,7 +329,6 @@ export class Renderer implements GameRenderer {
       drawYanks(ag, frame, v.u, v.toScreen, clip);
       if (frame.crash)
         inWorld(ag, (R) => {
-          if (frame.crash!.kind !== 'gate') return drawCrash(ag, frame.crash!, frame.show, v.u, wv.toScreen, this.motion);
           ag.scale(1 / R.k, 1 / R.k);
           drawGateShutter(ag, frame.crash!, frame.show, R, this.motion);
         });

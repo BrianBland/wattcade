@@ -646,7 +646,7 @@ export function createDirector(seed = SEED): Director {
       // room has its own door; what follows it waits until he is out).
       if (arena.active && s.stage.boss) armFor = null;
       if (armFor && !arena.active) {
-        const b = barrierFor(level, seed, armFor.index, armFor.theme, hero.x);
+        const b = barrierFor(level, armFor.index, hero.x, (x) => choreo.footing(x));
         if (b) {
           // (no barrier through a heavy's ground)
           if (!(halt && b.x > halt.x0 - 2 && b.x < halt.x + 6)) crash.arm(b);

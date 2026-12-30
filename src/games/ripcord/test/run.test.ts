@@ -506,21 +506,28 @@ function pose(x: number, y: number): HeroPose {
 }
 
 describe('RIPCORD run: crash-through between stages', () => {
-  it('stands a barrier where the next district begins and breaks it when the hero arrives', () => {
+  it('stands a shutter where the next stage begins, on his line, and breaks it when the hero arrives', () => {
     const level = createLevel(7, [{ index: 0, theme: 'bellyard' }]);
     level.solids(0, 60);
     level.enterStage({ index: 1, theme: 'procession' });
-    const b = barrierFor(level, 7, 1, 'procession', 10);
+    const runner = createChoreo(level);
+    runner.reset(0, 10, 8);
+    const b = barrierFor(level, 1, 10, (x) => runner.footing(x));
     expect(b).not.toBeNull();
-    expect(b!.kind).toBe('glass');
-    expect(b!.x % CHUNK).toBe(0);
-    expect(level.stageAt(b!.x + 0.5).index).toBe(1);
-    expect(level.stageAt(b!.x - 0.5).index).toBe(0);
-    expect(b!.y1 - b!.y0).toBeGreaterThan(3);
+    const seam = Math.ceil(b!.x / CHUNK - 1e-6) * CHUNK;
+    expect(level.stageAt(seam + 0.5).index).toBe(1);
+    expect(level.stageAt(seam - 0.5).index).toBe(0);
+    expect(seam - b!.x).toBeLessThan(8);
+    expect(b!.y0).toBeCloseTo(runner.footing(b!.x)!.y, 3);
+    // on a leap over the top he leaves it standing
+    const over = createCrash();
+    over.arm(b);
+    for (let x = b!.x - 5; x < b!.x + 2; x += 0.25) over.step({ x, y: b!.y1 + 0.5 }, x);
+    expect(over.view!.at).toBe(-1);
     for (const motion of [1, 0]) {
       const c = createCrash();
       c.arm(b);
-      for (let x = b!.x - 5; x < b!.x + 2; x += 0.25) c.step({ x, y: seamY(7, b!.x / CHUNK) }, x);
+      for (let x = b!.x - 5; x < b!.x + 2; x += 0.25) c.step({ x, y: b!.y0 }, x);
       expect(c.view!.at).toBeGreaterThan(0);
       // the camera kicks at full motion only
       if (motion) expect(Math.abs(crashKick(c.view, c.view!.at + 0.05, motion))).toBeGreaterThan(1);

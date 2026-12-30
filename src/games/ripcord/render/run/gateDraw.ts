@@ -1,7 +1,8 @@
 // A district's gate, painted (owner: Run): a tower of scrap and signs over the road with a ring on its brow and a
 // shutter across the way through. The ring holds the suit of the street behind it: dark while the race is on, lit with
 // the tower's signs once he has made it, and then he goes through the shutter. Missed, it stays dark and the shutter
-// rolls up after a beat. Two passes, fine art px: the tower behind the bodies, the shutter in front of them.
+// rolls up after a beat. Between two stages of a district only its foot stands across the road, its shutter down. Two
+// passes, fine art px: the tower behind the bodies, the shutter in front of them.
 import { colorOf, drawSigil } from '../sigils';
 import { mix } from '../reelsArt';
 import { drawFx } from '../rig/fxAtlas';
@@ -36,7 +37,11 @@ export const GATE = (() => {
   };
 })();
 
+/** How much of the tower stands between two stages (u). */
+const FOOT = GATE.way.h + 0.5;
+
 const hueOf = (v: CrashView) => {
+  if (v.kind === 'shutter') return '#a87a2a'; // hazard paint
   const hue = colorOf(v.suit);
   return v.blind === 'cleared' ? hue : v.blind === 'failed' ? DEAD : mix(hue, INK, 0.55);
 };
@@ -54,6 +59,18 @@ export function drawGateTower(g: G, v: CrashView, show: number, l: Layer, motion
   if (!c) return;
   const Y = Math.round(y) - H;
   g.save();
+  if (v.kind === 'shutter') {
+    // its foot, under a beam
+    const top = Math.round(y - FOOT * u),
+      b = Math.max(3, Math.round(0.2 * u));
+    g.drawImage(c, 0, top - Y, W, H + Y - top, X, top, W, H + Y - top);
+    g.fillStyle = INK;
+    g.fillRect(X - Math.round(0.1 * u), top - b, W + Math.round(0.2 * u), b + 1);
+    g.fillStyle = '#4a4148';
+    g.fillRect(X - Math.round(0.1 * u), top - b, W + Math.round(0.2 * u), Math.max(1, Math.round(u / 40)));
+    g.fillStyle = '#8a6424';
+    for (let i = 0.2; i < GATE.w - 0.2; i += 0.42) g.fillRect(Math.round(X + i * u), Math.round(top - b * 0.55), Math.round(0.2 * u), Math.max(1, Math.round(b * 0.25)));
+  }
   for (const side of [0, 1] as const) {
     const deep = Math.min(9, v.legs?.[side] ?? 0) * u;
     if (deep < 2) continue;
@@ -65,6 +82,7 @@ export function drawGateTower(g: G, v: CrashView, show: number, l: Layer, motion
     g.fillStyle = f;
     g.fillRect(Math.round(a), Math.round(y) - 1, Math.round(b - a), Math.round(deep) + 2);
   }
+  if (v.kind === 'shutter') return g.restore();
   g.drawImage(c, X, Y);
   const rx = x + GATE.ring.x * u,
     ry = y - GATE.ring.y * u,

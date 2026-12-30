@@ -178,9 +178,10 @@ export function screen(g: G, look: Look, x: number, y: number, w: number, h: num
   const r = rng(seed * 71 + 3);
   rect(g, look.trim[0], x - 2, y - 2, w + 4, h + 4);
   rect(g, look.trim[1], x - 2, y - 2, w + 4, 1);
-  for (let i = 0; i < h; i++) rect(g, mix(mix(col, col2, i / h), look.abyss, 0.62), x, y + i, w, 1);
+  const back = (i: number) => mix(mix(col, col2, i / h), look.abyss, 0.76);
+  for (let i = 0; i < h; i++) rect(g, back(i), x, y + i, w, 1);
   const kind = Math.floor(r() * 3),
-    hot = mix(col, look.abyss, 0.08),
+    hot = mix(col, look.abyss, 0.3),
     ink = mix(col2, look.abyss, 0.8);
   if (kind === 0) {
     // a skyline against the glow, a moon over it
@@ -200,16 +201,18 @@ export function screen(g: G, look: Look, x: number, y: number, w: number, h: num
       py = ny;
     }
   } else {
-    // the dead god's skull: cranium, sockets, a toothed jaw
-    const R = Math.min(w * 0.33, h * 0.32),
+    // the dead god's skull, drawn in light: a line round it, burning sockets, a toothed jaw
+    const R = Math.min(w * 0.33, h * 0.3),
       cx = x + w / 2,
-      cy = y + h * 0.38;
-    oval(g, hot, cx, cy, R, R * 0.82);
+      cy = y + h * 0.38,
+      in_ = back(h * 0.4);
     rect(g, hot, cx - R * 0.6, cy + R * 0.4, R * 1.2, R * 0.72);
-    oval(g, ink, cx - R * 0.42, cy + R * 0.1, R * 0.3, R * 0.27);
-    oval(g, ink, cx + R * 0.42, cy + R * 0.1, R * 0.3, R * 0.27);
-    poly(g, ink, [cx, cy + R * 0.3, cx + R * 0.12, cy + R * 0.58, cx - R * 0.12, cy + R * 0.58]);
-    for (let i = -2; i <= 2; i++) rect(g, ink, cx + i * R * 0.24, cy + R * 0.74, 1, R * 0.38);
+    oval(g, hot, cx, cy, R, R * 0.82);
+    oval(g, in_, cx, cy, R - 1.5, R * 0.82 - 1.5);
+    rect(g, in_, cx - R * 0.6 + 1, cy + R * 0.4, R * 1.2 - 2, R * 0.72 - 1);
+    oval(g, hot, cx - R * 0.42, cy + R * 0.12, R * 0.26, R * 0.2);
+    oval(g, hot, cx + R * 0.42, cy + R * 0.12, R * 0.26, R * 0.2);
+    for (let i = -2; i <= 2; i++) rect(g, hot, cx + i * R * 0.24, cy + R * 0.72, 1, R * 0.36);
   }
   for (let i = 1; i < h; i += 2) {
     g.globalAlpha = 0.5;

@@ -66,7 +66,11 @@ npm run -s typecheck && npm run -s build >/dev/null 2>&1 && python3 scripts/td-c
 $( [ -n "$FILES" ] && echo "npx vitest run $FILES" || echo "true" )
 CHECK
 chmod +x "$WORK/check.sh"
-log "check: typecheck, assets, build${FILES:+, vitest $FILES}"
+# Drawing Dynamo's level pictures takes minutes per commit. Settle for earlier ones, unless the build is what failed.
+BUILD_FAILED=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+  --jq '[.jobs[] | select(.name == "check") | .steps[] | select(.conclusion == "failure") | .name] | any(test("Build|Tower Defense"))' || true)
+if [ "$BUILD_FAILED" = false ]; then export TD_PREVIEWS=reuse; fi # anything else (true, an API error): draw them
+log "check: typecheck, assets, build${TD_PREVIEWS:+ ($TD_PREVIEWS level pictures)}${FILES:+, vitest $FILES}"
 
 # 3. Flaky? Re-run the check on the failed commit itself. Not reproducible: re-run CI once, then ask a person.
 git checkout -q --detach "$FAILED"

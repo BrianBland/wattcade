@@ -46,8 +46,14 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      # When a commit changes how Dynamo's level pictures look, CI draws them (minutes); the version goes out now with the
+      # last ones, and the publish after CI has the new ones.
       - uses: ./.github/actions/cache-td-previews
+        with:
+          reuse: 'true'
       - name: Build and publish this version
+        env:
+          TD_PREVIEWS: reuse
         run: |
           set -euo pipefail
           ALIAS="c-${GITHUB_SHA::8}"

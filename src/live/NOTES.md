@@ -7,7 +7,8 @@ Ride a game and take new versions of it as they land on main, without reloading:
 of each game's sim side (static imports, tunable defaults blanked), renderer side (what `loadRenderer` pulls in) and the shell
 (everything else). `scripts/live/manifest.ts` adds each game's tunable defaults (headless 2-min run) and `snapshotFormat`,
 writes `live/manifest.json`, and appends the version to `live/feed.json` (last 60). Uploaded twice: alias `c-<sha8>` (the
-version) and alias `live` (the feed). `public/_headers` makes it all CORS-readable from the prod origin.
+version) and alias `live` (the feed). When a commit changes how Dynamo's level pictures look, the push publishes with the
+last ones (`TD_PREVIEWS=reuse`) and the publish after CI has the new ones. `public/_headers` makes it all CORS-readable from the prod origin.
 
 **Checks**: each feed version carries `checks` (pass / fail / pending) from CI on main (`scripts/live/checks.ts`: a later
 green run covers commits whose own run was cancelled; a main-guard revert fails the reverted commit). live.yml also runs

@@ -224,7 +224,7 @@ describe('RIPCORD stakes: in the ride', () => {
 
   it("lands the War Temple's slams on an off-cue rider and lets an on-cue one dodge them", () => {
     // v6: off cue, a slam that can't hurt (just after a hit) rolls over him instead of showing a free dodge
-    type Atk = { n: number; hit: number; kind: string };
+    type Atk = { n: number; hit: number };
     const slams = (script: 'follow-cue' | 'z2') => {
       const profile = testProfile();
       const s = createGameSession({ game, profile, input: new TimelineInput(SCRIPTS[script].input), seed: 7, simOpts: { minutes: 32 }, fake: { script } });
@@ -243,7 +243,7 @@ describe('RIPCORD stakes: in the ride', () => {
             if (atk && Math.abs(f.at - atk.hit) < 0.05) (f.kind === 'hurt' ? hurt++ : f.kind === 'dodge' ? dodge++ : 0);
           }
         const a = v.boss?.attack as Atk | undefined;
-        if (a && a.n !== atk?.n) (atk = a), a.kind !== 'summon' && n++;
+        if (a && a.n !== atk?.n) (atk = a), n++;
       }
       return { n, hurt, dodge };
     };

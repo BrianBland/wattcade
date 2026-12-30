@@ -12,7 +12,7 @@ import type { BossId, Num, Pace, Segment, Stage } from './types';
 type BossPhase = 'approach' | 'knees' | 'nave' | 'organ' | 'chase' | 'first' | 'second' | 'slain' | 'fled';
 type Scar = { boss: BossId; mark: string };
 /** A boss attack the renderer stages: wind-up from `at`, the slam at `hit`, a punish window until `end`. */
-type AttackKind = 'stomp' | 'barrage' | 'sweep' | 'whip' | 'loose' | 'slag' | 'grab' | 'summon';
+type AttackKind = 'stomp' | 'barrage' | 'sweep' | 'whip' | 'loose' | 'slag' | 'grab';
 type BossAttack = { kind: AttackKind; n: number; at: number; hit: number; end: number };
 export type BossView = {
   id: BossId;
@@ -35,6 +35,9 @@ export type BossInput = {
   seg: Segment;
   /** The stage surge was earned (game's `qualified`). */
   qualified: boolean;
+  /** The room lets it swing (not down, nor being finished), and the plate being fought for (sim/arena.ts). */
+  free?: boolean;
+  plate?: number;
 };
 /** `quiet` events stay in the sim (game.ts reads them) and are not emitted to the session. */
 export type BossEvent = { type: string; say?: string; quiet?: boolean; data: Record<string, string | number | boolean> };
@@ -72,7 +75,7 @@ const ATTACKS: Record<BossId, readonly [first: readonly AttackKind[], second: re
   kennelmaster: [['whip', 'loose'], ['loose', 'whip', 'whip']],
   'market-saint': [['barrage', 'grab'], ['barrage', 'barrage', 'grab']],
   'foundry-abbot': [['slag', 'stomp'], ['slag', 'slag', 'stomp']],
-  'ossuary-queen': [['barrage', 'summon'], ['summon', 'barrage', 'barrage']],
+  'ossuary-queen': [['sweep', 'barrage'], ['sweep', 'barrage', 'sweep']],
 };
 
 /** The phase a boss stage segment stands for. */
@@ -82,11 +85,12 @@ export function phaseOf(seg: Segment): BossPhase | null {
 }
 
 export function createBoss(num: Num) {
-  const attackS = num('bossAttackS', 7, 3, 15, 0.5),
-    attackDelayS = num('bossAttackDelayS', 4, 1, 10, 0.5),
-    windupS = num('bossWindupS', 0.7, 0.3, 1.5, 0.05),
-    punishS = num('bossPunishS', 1.2, 0.4, 3, 0.1),
-    rage = num('bossRageMult', 0.75, 0.4, 1, 0.05);
+  const attackS = num('bossAttackS', 5, 3, 15, 0.5, 'Seconds between a boss’s attacks'),
+    attackDelayS = num('bossAttackDelayS', 3, 1, 10, 0.5, 'Seconds from a boss’s entrance to its first attack'),
+    windupS = num('bossWindupS', 0.95, 0.3, 1.5, 0.05, 'Seconds a boss winds up before its blow lands'),
+    punishS = num('bossPunishS', 1.4, 0.4, 3, 0.1, 'Seconds a boss is open to the hero’s heavy cuts after its blow'),
+    regroupS = num('bossRegroupS', 1.8, 0.5, 6, 0.1, 'Seconds a boss needs before it swings again once it is up or has leapt across the room'),
+    rage = num('bossRageMult', 0.75, 0.4, 1, 0.05, 'A boss past half its plates waits this share of the time between attacks');
   let id: BossId | null = null;
   let phase: BossPhase = 'approach',
     armor = 1,
@@ -97,7 +101,8 @@ export function createBoss(num: Num) {
     attack: BossAttack | null = null,
     attacks = 0,
     nextAttack = Infinity,
-    slammed = false;
+    slammed = false,
+    plate = -1;
   /** The ending that closed the War Temple's fight, null while it is open. */
   let fate: BossView['fate'] | null = null,
     /** The War Temple stepped back between its boss stages (its fight state kept). */
@@ -168,10 +173,16 @@ export function createBoss(num: Num) {
     if (id) out.push({ type: 'boss-enter', say: ELITE_NAMES[id], data: { boss: id } });
   }
   /** Telegraphed attacks on their own clock, so the boss visibly fights whatever the rider does. */
-  function strike(t: number, out: BossEvent[]) {
+  function strike(t: number, out: BossEvent[], free: boolean, at: number) {
     if (!id || phase === 'slain' || phase === 'fled') {
       attack = null;
       return;
+    }
+    // Beaten down, or leaping across to its next plate: the blow it was winding up never comes.
+    if (!free || at !== plate) {
+      plate = at;
+      attack = null;
+      nextAttack = Math.max(nextAttack, t + regroupS());
     }
     if (attack && t >= attack.end) attack = null;
     if (attack && !slammed && t >= attack.hit - 1e-9) {
@@ -191,7 +202,7 @@ export function createBoss(num: Num) {
     const out: BossEvent[] = [];
     if (i.stage !== stageRef) enter(i.stage, i.t, out);
     if (!id) return out;
-    strike(i.t, out);
+    strike(i.t, out, i.free ?? true, i.plate ?? -1);
     if (fate) return out;
     if (id === 'archbishop') {
       const target = phaseOf(i.seg);

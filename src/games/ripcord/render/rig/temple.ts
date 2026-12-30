@@ -12,7 +12,6 @@
 import { hash } from '../art';
 import { drawFx } from './fxAtlas';
 import { artBit, artSprite, type Sprite } from './foeSprites';
-import { bossHitMode, tintFrames } from './foeBoss';
 import type { ArtMode } from './foeArt';
 
 type G = CanvasRenderingContext2D;
@@ -35,6 +34,8 @@ export type TempleLook = {
   lost?: number;
   /** Seconds since a blade blow landed (< 0 none). */
   hitS?: number;
+  /** The line it wears (foeBoss.ts). */
+  line?: ArtMode;
   /** motionScale (shake, tremble and debris spray scale with it; poses still read at 0). */
   motion?: number;
 };
@@ -276,7 +277,7 @@ export function gibs(g: G, u: number, ox: number, oy: number, s: number, seed: n
 export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   const state = l.state;
   const mt = (l.motion ?? motion) * motion;
-  const mode: ArtMode = l.hitS !== undefined ? bossHitMode({ hitS: l.hitS }, mt, tintFrames('temple', l.hitS)) : 'plain';
+  const mode: ArtMode = l.line ?? 'plain';
   const lostFlash = l.lost !== undefined && l.lost >= 0 && l.lost < 0.05 && mt > 0;
   const spr = artSprite(`temple-${state}`, u, lostFlash ? 'tint' : mode) ?? artSprite('temple-1', u, mode);
   if (!spr) return;

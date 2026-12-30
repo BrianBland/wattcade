@@ -85,11 +85,11 @@
   },
   "ride20-z2": {
     "summary": {
-      "score": 15832,
-      "kills": 496,
+      "score": 22031,
+      "kills": 621,
       "objectives": 2,
       "setPieces": 10,
-      "knocks": 151,
+      "knocks": 106,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -99,7 +99,7 @@
       "sacrifices": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 114,
+      "devours": 107,
       "onCue": "12%",
       "archbishop": "Escaped",
       "build": "None",
@@ -123,15 +123,15 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "2b86bc2f10270531"
+    "events": "fface7c46b7c9b04"
   },
   "ride20-mash": {
     "summary": {
-      "score": 32037,
-      "kills": 774,
+      "score": 36143,
+      "kills": 814,
       "objectives": 8,
       "setPieces": 10,
-      "knocks": 56,
+      "knocks": 38,
       "rerolls": 0,
       "quartets": 0,
       "surges": 1,
@@ -141,7 +141,7 @@
       "sacrifices": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 165,
+      "devours": 179,
       "onCue": "43%",
       "archbishop": "Escaped",
       "build": "None",
@@ -165,15 +165,15 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "d63d53720c71b5d2"
+    "events": "f35469a3c02cf848"
   },
   "ride20-spin": {
     "summary": {
-      "score": 22367,
-      "kills": 585,
+      "score": 29431,
+      "kills": 704,
       "objectives": 4,
       "setPieces": 10,
-      "knocks": 111,
+      "knocks": 66,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -183,15 +183,15 @@
       "sacrifices": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 111,
+      "devours": 142,
       "onCue": "22%",
       "archbishop": "Escaped",
       "build": "None",
       "tithes": 0,
       "elites": 1,
       "scars": "None",
-      "runs": 4,
-      "deaths": 3,
+      "runs": 5,
+      "deaths": 4,
       "blinds": 0,
       "ending": "Whole",
       "gates": "0/3",
@@ -207,6 +207,6 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "087b2a4188961d29"
+    "events": "22dce821c073dbd4"
   }
 }

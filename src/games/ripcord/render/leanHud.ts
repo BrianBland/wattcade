@@ -13,7 +13,7 @@ import { deckWash, drawReelWorld } from './reelWorld';
 import { HAZARD, IRON, PixelLayer, STEEL, mix, px } from './reelsArt';
 import { colorOf, drawSigil } from './sigils';
 import { HEAT, SEAL_H, backing, fightArt, gaugeArt, keyArt, keyText, pedalArt, pedalText, riteSparks, sealInk } from './v8Hud';
-import { askParts, fightOf, gateOf, pedalOf, powerOf, sealWord, sealsOf, strainTagOf, zoneOf, type AskPart } from './v8View';
+import { askParts, blowOf, fightOf, gateOf, pedalOf, powerOf, sealWord, sealsOf, strainTagOf, zoneOf, type AskPart } from './v8View';
 
 // RIPCORD's HUD. No bands: the world runs to every edge and these parts float on it. It answers four questions, each in
 // one place: what do my legs do (the plate in the middle: power, the effort's clock, cadence, big enough to read from
@@ -180,14 +180,17 @@ function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null
   }
   if (fight) outlined(g, ELITE_NAMES[fight.boss], l.boss.x + l.boss.w / 2, l.boss.y + 10, 19, ivory, l.boss.w);
 
-  // One line of words: a warning or a prize, else a new upgrade, a lesson, the fight, or where he is.
+  // One line of words: a warning or a prize, else a blow of the boss's, a new upgrade, a lesson, the fight, or where he is.
   if (quiet) return;
   const at = fight ? l.bossStatus : l.status,
-    banner = bannerOf(s),
+    // (a boss's name is on its bar already)
+    said = bannerOf(s),
+    banner = fight && said?.text === ELITE_NAMES[fight.boss] ? null : said,
     fresh = gainedOf(s),
     cx = at.x + at.w / 2,
     cy = at.y + at.h / 2;
-  const say = sayOf(s);
+  const say = sayOf(s),
+    blow = fight && blowOf(s, ask);
   if (banner) {
     outlined(g, banner.text, cx, cy, 22, banner.color, at.w);
     if (banner.fill !== undefined) {
@@ -196,7 +199,8 @@ function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null
       g.fillStyle = mint;
       g.fillRect(cx - 80, cy + 17, 160 * Math.max(0, Math.min(1, banner.fill)), 3);
     }
-  } else if (fresh) pair(g, at, fresh.card.name, fresh.card.short, cardColor(fresh.card), ivory);
+  } else if (blow) pair(g, at, blow.say, blow.clock, blow.good ? ivory : HAZARD, blow.good ? mint : ivory);
+  else if (fresh) pair(g, at, fresh.card.name, fresh.card.short, cardColor(fresh.card), ivory);
   else if (chip) outlined(g, chip.text, cx, cy, 20, gold, at.w);
   else if (fight) pair(g, at, fight.say, fight.clock, ivory, fight.good ? mint : HAZARD);
   else if (say) pair(g, at, say.text, say.sub, ivory, gold);

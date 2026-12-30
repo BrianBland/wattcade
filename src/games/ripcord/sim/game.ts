@@ -129,7 +129,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     },
   );
   const blindTithes = num('blindTithes', 4, 0, 12, 1, 'Tithes for paying a blind'),
-    slamHurt = num('bossSlamHurt', 0.05, 0, 0.5, 0.01, 'Health a boss slam takes from an off-cue hero');
+    slamHurt = num('bossSlamHurt', 0.07, 0, 0.5, 0.01, 'Health a boss slam takes from an off-cue hero');
   let tomeDue = false,
     /** The last hanged run's build name, for an ending reached before the new run has drafted a card. */
     fallen = '';
@@ -302,6 +302,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     chainBonus: () => build.rules().chainBonus, // Censer Chain threads more victims
     landed: (e) => stakes.hit(e.armor),
     exposure: () => stakes.exposure(),
+    // (a boss fights him alone: only its own blows reach him in its room)
+    duel: () => !noBoss && !!v8.arena.active,
     rng: makeRng((courseSeed ^ 0xf0e5) >>> 0),
   });
   // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
@@ -653,9 +655,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // A slam lands on an off-cue hero; on cue (or settling into a new ask, or while he can't be hurt) he dodges it.
     if (e.type === 'boss-slam') {
       const off = !cue.on && !(cue.settling && cue.moving);
-      if (off && stakes.open()) stakes.hurt(slamHurt(), 'slam');
-      // v6: off cue just after a hit it rolls over him (no health, no dodge): only on cue, or where he can't be hurt
-      // (recovery, settling, respawn grace), does he dodge it
+      if (off && stakes.open()) {
+        stakes.hurt(slamHurt(), 'slam');
+        v8.arena.slam();
+      }
+      // Off cue just after a hit it rolls over him (no health, no dodge): only on cue, or where he can't be hurt
+      // (recovery, settling, respawn grace), does he dodge it.
       else if (cue.moving && (!off || stakes.exposure() === 'safe')) effect('dodge', HERO_X, 1, undefined, undefined, { weight: 0 });
     }
     if (e.quiet) return;
@@ -949,7 +954,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     killed.push(...combat.step(dt, turns, cuts, { hand, slots: liveSlots(), mods: build.mods(), burning: t < immolation, qualified }));
     road(dt, turns);
     if (!noBoss) {
-      for (const e of bossFight.tick({ t, stage, seg: where.seg, qualified })) bossEvent(e);
+      for (const e of bossFight.tick({ t, stage, seg: where.seg, qualified, free: v8.arena.free, plate: v8.arena.plate })) bossEvent(e);
       // An elite falls the moment its finisher surge is earned.
       const fin = v8.arena.active?.finisher;
       if (qualified && fin && t >= fin.start - 1e-9) slayElite(stage);

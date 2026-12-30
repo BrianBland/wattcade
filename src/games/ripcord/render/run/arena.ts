@@ -13,11 +13,12 @@ import type { Choreo, Halt } from './choreo';
 import { createDuel, type Duel } from './duel';
 import type { RunLevel } from './level';
 import { ease } from './physics';
-import { deckAt, SHIELD_AT, type StandView } from './stand';
+import { deckAt } from './stand';
+import { BURST, type WardView } from './ward';
 import type { HeroPose } from './types';
 
-/** How much bigger a boss stands in a room than on the road: an elite four times his height, the War Temple over six. */
-export const bossScale = (id: string) => (id === 'archbishop' ? 1.9 : 2.1);
+/** How much bigger a boss stands in a room than on the road: an elite over five times his height, the War Temple over six. */
+export const bossScale = (id: string) => (id === 'archbishop' ? 1.9 : 2.6);
 /** What the road's camera keeps of a boss (u), and a boss's own body in a room (its cutout, scaled). */
 export const roadBox = (id: string) => (id === 'archbishop' ? { w: 4.6, h: 4.3 } : { w: 1.8, h: 2.5 });
 export const bigBox = (id: string) => {
@@ -37,16 +38,12 @@ const HEAD = 18;
 const PRESS_GAP = 0.62,
   WALL_GAP = 0.55,
   START_ROOM = 2.5;
-/** The plate he has to break is the same slab of light a heavy carries (standDraw.ts), this much bigger, held this far
- *  back from the boss's front edge (share of its half width). */
-export const PLATE_SCALE = 1.55;
-const PLATE_IN = 0.12;
 /** Seconds: the boss's drop in, its leap across, a door shutting. */
 export const DROP_S = 0.5,
   LEAP_S = 0.95,
   DOOR_S = 0.28;
 /** The leap's height (u). It turns the room round this far into it, as it passes over his head. */
-const LEAP_H = 4.6,
+const LEAP_H = 3.6,
   TURN_AT = 0.55;
 /** The finisher: he drives it from end to end in this long (s), then it leaps back over him. */
 const LAP_S = 2.1,
@@ -56,7 +53,7 @@ const FALL_S = 1.7,
   FLEE_S = 0.7;
 
 /** What the camera shows of a fight: units of height, and the least width. */
-export const roomView = (id: string) => ({ viewH: bigBox(id).h + (id === 'archbishop' ? 2.4 : 3.2), viewW: bigBox(id).w + PLAY - 1 });
+export const roomView = (id: string) => ({ viewH: bigBox(id).h + 2.4, viewW: bigBox(id).w + PLAY - 1 });
 /** The room's width for a view that shows `viewW` units across (u). */
 export const roomW = (viewW: number, id: string) => Math.max(bigBox(id).w + PLAY, Math.min(ROOM_MAX, viewW - 2.7));
 
@@ -81,6 +78,8 @@ export type ArenaIn = {
   hold: boolean;
   intensity: number;
   slop: number;
+  /** It is winding up: he keeps his feet, ready for it. */
+  brace: boolean;
 };
 export type ArenaEvents = {
   /** The fight turned round: reflect every stored position about this x. */
@@ -141,7 +140,6 @@ type Room = {
   crashAt: 1 | -1;
   land: number;
   hit: number;
-  blows: number;
   /** Show-clock time the last plate burst (its suit, and where), and the next one was raised. */
   burst: { at: number; suit: Soul | null };
   raised: number;
@@ -212,7 +210,6 @@ export function createArenaStage(seed: number) {
       crashAt: 1,
       land: -Infinity,
       hit: -Infinity,
-      blows: 0,
       burst: { at: -Infinity, suit: null },
       raised: -Infinity,
       last: s,
@@ -280,6 +277,14 @@ export function createArenaStage(seed: number) {
     /** A room is ahead of him or he is in it. */
     get active() {
       return !!room && room.stage !== 'over';
+    },
+    /** He is alone with it: it has landed, on whatever stood there. */
+    get alone() {
+      return room?.stage === 'fight' && room.act !== 'drop';
+    },
+    /** The wall behind him (local x). */
+    get wall(): number {
+      return room ? room.x0 + WALL_GAP : 0;
     },
     /** Where he stands to fight (local x), and whose room it is. */
     get mark(): number {
@@ -417,7 +422,7 @@ export function createArenaStage(seed: number) {
         const lost = s && s.progress < 0 ? Math.min(1, -s.progress / 0.2) * (START_ROOM - 0.4) : 0;
         const home = p.fate ? (p.fate.falls ? 0 : mark(r, spot(r, r.at)) - 1.2) : mark(r, r.act === 'leap' ? spot(r, r.at) : flipX(r, r.bossX)) - lost;
         at = Math.max(r.x0 + WALL_GAP, home);
-        duel?.aim({ home: at, wall: r.x0 + WALL_GAP, y: r.y, intensity: p.fate || over ? 0 : p.intensity, slop: p.slop });
+        duel?.aim({ home: at, wall: r.x0 + WALL_GAP, y: r.y, intensity: p.fate || over ? 0 : p.intensity, slop: p.slop, brace: p.brace });
       }
       return out;
     },
@@ -429,7 +434,6 @@ export function createArenaStage(seed: number) {
     struck(show: number) {
       if (!room) return;
       room.hit = Math.max(room.hit, show);
-      room.blows++;
     },
     boss(show: number): ArenaBoss | null {
       const r = room;
@@ -443,17 +447,15 @@ export function createArenaStage(seed: number) {
       const near = flipX(r, r.bossX) - bigBox(r.id).w / 2;
       return x + reach > near && x < near + bigBox(r.id).w;
     },
-    /** The plate it holds up (or its shards), as the heavies' shield, in local space. */
-    shield(show: number): StandView | null {
+    /** The plate it wears, or that plate bursting. */
+    ward(show: number): WardView | null {
       const r = room;
       if (!r || r.stage !== 'fight' || r.gone || r.fated) return null;
-      const x = flipX(r, r.bossX) - (bigBox(r.id).w / 2) * (1 - PLATE_IN) + SHIELD_AT;
-      const base = { id: 0, x, y: r.y + r.lift, inS: 0, blows: r.blows, hitS: show - r.hit };
-      const burst = show - r.burst.at;
-      if (burst < 1.1) return { ...base, suit: r.burst.suit, phase: 'broken', armour: 0, phaseS: burst };
+      const base = { hitS: show - r.hit, upS: show - r.raised, burstS: show - r.burst.at };
+      if (base.burstS < BURST) return { ...base, suit: r.burst.suit, left: 0 };
       const next = r.last.plates[r.last.plate];
       if (r.act || r.downed || r.chase || next?.state !== 'pending' || r.last.dir < 0 !== r.flip) return null;
-      return { ...base, suit: next.suit, phase: 'hold', armour: Math.max(0.02, 1 - r.at), phaseS: show - r.raised };
+      return { ...base, suit: next.suit, left: Math.max(0.02, 1 - r.at) };
     },
     view(show: number): ArenaStage | null {
       const r = room;

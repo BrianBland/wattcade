@@ -118,23 +118,41 @@ describe('RIPCORD bosses', () => {
       const a = boss.view()!.attack;
       if (a) {
         windows++;
-        expect(a.hit).toBeCloseTo(a.at + 0.7);
-        expect(a.end).toBeCloseTo(a.hit + 1.2);
+        expect(a.hit).toBeCloseTo(a.at + 0.95);
+        expect(a.end).toBeCloseTo(a.hit + 1.4);
         expect(t).toBeLessThan(a.end + 1e-9);
       }
     }
     const attacks = seen.filter((e) => e.type === 'boss-attack');
-    expect(attacks.length).toBeGreaterThanOrEqual(4);
+    expect(attacks.length).toBeGreaterThanOrEqual(8);
     expect(seen.every((e) => e.quiet)).toBe(true); // stays in the sim, never a session event
-    expect(attacks[0].t).toBeCloseTo(4.1, 0);
+    expect(attacks[0].t).toBeCloseTo(3.1, 0);
     expect(attacks.slice(0, 2).map((a) => a.kind)).toEqual(['barrage', 'grab']);
-    // Every wind-up is followed by its slam 0.7 s later.
-    for (const a of attacks) expect(seen.some((e) => e.type === 'boss-slam' && Math.abs(e.t - a.t - 0.7) < 0.15)).toBe(true);
+    // Every wind-up is followed by its slam 0.95 s later.
+    for (const a of attacks) expect(seen.some((e) => e.type === 'boss-slam' && Math.abs(e.t - a.t - 0.95) < 0.15)).toBe(true);
     expect(windows).toBeGreaterThan(0);
     // Slain: no more attacks.
     expect(boss.view()!.phase).toBe('slain');
     const last = attacks.at(-1)!.t;
     expect(boss.view()!.attack).toBeNull();
     expect(last).toBeLessThan(60);
+  });
+  it('drops a blow it was winding up when it is beaten down or leaps across, and regroups before the next', () => {
+    const boss = createBoss(num);
+    const elite = stage('kennelmaster', [[0, 'threshold']], 0, 'elite');
+    const at: number[] = [];
+    let cut = false;
+    for (let t = 0.1; t < 20; t += 0.1) {
+      const down = t > 3.5 && t < 6; // (its first wind-up starts at 3 s)
+      for (const e of boss.tick({ t, stage: elite, seg: elite.segments[0], qualified: false, free: !down, plate: t < 12 ? 0 : 1 })) {
+        if (e.type === 'boss-attack') at.push(t);
+        if (e.type === 'boss-slam') expect(t).toBeGreaterThan(6);
+      }
+      if (down) (expect(boss.view()!.attack).toBeNull(), (cut = true));
+      if (t > 12.05 && t < 13.7) expect(boss.view()!.attack).toBeNull();
+    }
+    expect(cut).toBe(true);
+    expect(at[0]).toBeCloseTo(3.1, 0);
+    expect(at[1]).toBeGreaterThanOrEqual(7.7);
   });
 });

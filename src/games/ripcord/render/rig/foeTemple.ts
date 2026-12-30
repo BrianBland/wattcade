@@ -1,10 +1,10 @@
 // RIPCORD Bestiary: the archbishop fight's War Temple, mapped onto the v6 rig (temple.ts: the jointed walker with its
 // wind-up, slam and fall). This adapter turns the sim's BossView pose into a TempleLook: its damage
 // state from armour, slump and heart, its legs on the gait clock, the sim's STOMP (and a standing sweep) as the
-// wind-up and slam, the CANNON BARRAGE (0.6 s telegraph: three ports on its face glow; then five shells, each with a
-// muzzle flash, a recoil jolt and smoke, arcing out to burst on the ground ahead) over a planted stance, the bared
-// heart's PULSE, and its death as the fall. Pure timing helpers are exported for tests.
-import type { BossPose } from './foeBoss';
+// wind-up and slam, the CANNON BARRAGE (three ports on its face glow, then flash as they fire: the shells are
+// run/slam.ts's) over a planted stance, the bared heart's PULSE, and its death as the fall. Pure timing helpers are
+// exported for tests.
+import { lineOf, type BossPose } from './foeBoss';
 import { drawFx } from './fxAtlas';
 import { artSprite } from './foeSprites';
 import { star, drawWarTemple, setWarTempleMotion, TEMPLE_ANIM, type TempleAnim } from './temple';
@@ -76,7 +76,7 @@ export function drawTemple(g: G, p: BossPose, u: number): void {
   if (p.dying > TEMPLE_ANIM.fallDust) return;
   const state = templeState(p);
   const { anim, s, atk } = templeAnimOf(p, state);
-  drawWarTemple(g, { state, anim, s, facing: p.facing, t: p.t, gait: p.gait ?? p.t * 0.6, hitS: p.hitS }, u);
+  drawWarTemple(g, { state, anim, s, facing: p.facing, t: p.t, gait: p.gait ?? p.t * 0.6, hitS: p.hitS, line: lineOf(p, 'temple') }, u);
   if (!atk || atk.kind === 'stomp') return;
   const spr = artSprite(`temple-${state}`, u);
   if (!spr) return;
@@ -86,7 +86,6 @@ export function drawTemple(g: G, p: BossPose, u: number): void {
     oy = -spr.ay;
   if (atk.kind === 'barrage') {
     ports(g, atk.s, ox, oy, spr.w, spr.h, u);
-    shells(g, atk.s, ox, oy, spr.w, spr.h, u);
   } else {
     const hp = HEART[state] ?? [0.5, 0.45];
     pulseFx(g, atk.s, ox + spr.w * hp[0], oy + spr.h * hp[1], u);
@@ -117,42 +116,6 @@ function ports(g: G, s: number, ox: number, oy: number, W: number, H: number, u:
         g.fillStyle = '#ff7a1a';
         g.fillRect(L - 1, y, 2, 1);
       }
-    }
-  }
-}
-
-/** Five shells arc from the ports to burst on the ground ahead (sprite px, forward = +x). */
-function shells(g: G, s: number, ox: number, oy: number, W: number, H: number, u: number) {
-  const A = TEMPLE_ATTACK.barrage;
-  const a = s - A.wind;
-  if (a < 0) return;
-  const FLIGHT = 0.42;
-  for (let i = 0; i < 5; i++) {
-    const t = a - i * 0.18;
-    if (t < 0) continue;
-    const [fx, fy] = PORTS[i % 3];
-    const x0 = ox + W * fx + u * 0.2,
-      y0 = oy + H * fy;
-    const x1 = x0 + u * (2.0 + i * 0.55),
-      y1 = -1;
-    if (t < FLIGHT) {
-      const k = t / FLIGHT;
-      const x = x0 + (x1 - x0) * k,
-        y = y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * u * 0.7;
-      // the shell and its stepped trail
-      g.fillStyle = '#ffe8b0';
-      g.fillRect(Math.round(x), Math.round(y), 2, 2);
-      g.fillStyle = '#ff8a2a';
-      for (let j = 1; j <= 3; j++) {
-        const kk = Math.max(0, k - j * 0.04);
-        g.fillRect(Math.round(x0 + (x1 - x0) * kk), Math.round(y0 + (y1 - y0) * kk - Math.sin(kk * Math.PI) * u * 0.7), 1, 1);
-      }
-      // muzzle smoke where it left
-      if (t < 0.3) drawFx(g, 'dust1', x0, y0, u, { scale: 0.25 + t, alpha: 1 - t / 0.3 });
-    } else if (t < FLIGHT + 0.32) {
-      const k = (t - FLIGHT) / 0.32;
-      if (motion) drawFx(g, 'sparks2', x1, y1 - 2, u, { scale: 0.45, angle: i * 1.3, alpha: 1 - k });
-      drawFx(g, 'dust2', x1, y1, u, { scale: 0.5 + k * 0.6, pivot: 'b', alpha: 1 - k });
     }
   }
 }

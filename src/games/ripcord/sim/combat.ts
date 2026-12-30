@@ -70,6 +70,8 @@ type CombatHost = {
   /** Off cue, would a blow hurt now (`hit`), barge past him just after a hit (`gap`), or be blocked (`safe`: recovery,
    *  settling, standstill, respawn grace)? Stakes' fairness gates. */
   exposure?(): 'hit' | 'gap' | 'safe';
+  /** He is alone with a boss: nobody else winds up at him, and nothing falls on him. */
+  duel?(): boolean;
   /** Foes draw from their own stream, so a press (a wheel draw) never changes the next enemy. Absent = ctx.rng. */
   rng?: () => number;
 };
@@ -320,12 +322,13 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         e.hp = 0;
         if (e.kind === 'cage' || e.kind === 'mirror') continue;
         if (graced(cue)) host.effect('break', HERO_X + 0.02, 1, undefined, 'masonry', { weight: 1 });
-        else if (cue.moving && t - knocked >= knockCooldown()) knock(t, e.kind);
+        else if (cue.moving && t - knocked >= knockCooldown() && !host.duel?.()) knock(t, e.kind);
         continue;
       }
       const held = stunned.has(e.id);
       if (e.atk && held) e.atk = undefined;
-      if (!e.atk && !held && cue.moving && e.x < attackX() && t >= (e.rest ?? -Infinity)) e.atk = { at: t, hit: t + windupS() };
+      if (host.duel?.()) e.atk = undefined;
+      else if (!e.atk && !held && cue.moving && e.x < attackX() && t >= (e.rest ?? -Infinity)) e.atk = { at: t, hit: t + windupS() };
       e.x = Math.max(e.x, HERO_X + HOLD);
       if (!e.atk || t + 1e-9 < e.atk.hit) continue;
       e.atk = undefined;

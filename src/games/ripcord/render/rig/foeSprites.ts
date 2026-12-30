@@ -2,7 +2,7 @@
 // are rasterised once per stage scale (`u`) into small canvases and reused. Bounded; `releaseFoeSprites()` frees all.
 import { BIT_R, paintBit, type Bit } from './foeBits';
 import { paintFoe, type Look, type Pose } from './foeKinds';
-import { LINE, rawArt, resample, splitRGBA, type ArtMode } from './foeArt';
+import { isBig, LINE, rawArt, relit, resample, splitRGBA, type ArtMode } from './foeArt';
 import { M, Pix } from './foePix';
 import { partsOf } from './foeParts';
 
@@ -106,7 +106,12 @@ function resampled(name: string, raw: NonNullable<ReturnType<typeof rawArt>>, u:
   let r = rs.get(key);
   if (!r) {
     if (rs.size > 400) trim(rs, 60);
-    r = mode === 'foe' || mode === 'ready' ? lined(resampled(name, raw, u, 'plain'), LINE[mode]) : resample(raw, u / raw.ref, mode, true, name);
+    r =
+      mode === 'foe' || mode === 'ready'
+        ? lined(resampled(name, raw, u, 'plain'), LINE[mode])
+        : (mode === 'tint' || mode === 'edge') && isBig(name)
+          ? relit(resampled(name, raw, u, 'plain'), mode) // (a giant is too big to cut again in the frame it is hit)
+          : resample(raw, u / raw.ref, mode, true, name);
     rs.set(key, r);
   }
   return r;

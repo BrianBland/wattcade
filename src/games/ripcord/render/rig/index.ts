@@ -5,4 +5,4 @@ export { drawHeroRig as drawHero, heroFocus, heroReady, heroRimFor, mirrorHero, 
 // (deaths go to the gore layer: also call `drawFoeFx`, back + front, per frame)
 export { drawFoeRig as drawFoe, drawFoeFx, mirrorFoes, releaseFoes, roomFoes, setFoeMotion } from './foe';
 export { loadFoeArt } from './foeArt';
-export { bossGait, bossPoseOf, drawBossRig, setBossMotion, type BossLook, type BossPose } from './foeBoss';
+export { bossGait, bossPoseOf, chestOf, drawBossRig, setBossMotion, warmBoss, type BossLook, type BossPose } from './foeBoss';

@@ -9,6 +9,9 @@ import { DOOR, runway } from '../render/run/arenaDraw';
 import { baseU, deckOf, framingOf, type CamView } from '../render/run/camera';
 import { createDirector, type DirFrame } from '../render/run/director';
 import { createDuel, exchange } from '../render/run/duel';
+import { DODGE, dangerOf, houndsOf, slamView, type Attack, type AttackKind } from '../render/run/slam';
+import { segsOf } from '../render/run/ward';
+import { blowMove } from '../render/rig/bossMoves';
 
 /** The lean v8 HUD's band on a landscape iPad (render/v8Hud.ts), and a portrait one. */
 const WIDE: CamView = { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px: 2 };
@@ -78,6 +81,35 @@ describe('RIPCORD boss room: an elite', () => {
           expect(q.x, `${q.kind} ${q.id} at ${t.toFixed(1)}`).toBeLessThanOrEqual(r.x1);
           expect(q.y, `${q.kind} ${q.id} at ${t.toFixed(1)}`).toBeGreaterThan(r.y - 0.05);
         }
+    }
+  });
+
+  it('leaves him alone with it: what stood there goes under it as it lands, and only its own hounds come in', () => {
+    const landed = fight.findIndex((s) => s.f.room!.land < 1);
+    expect(landed).toBeGreaterThan(0);
+    const mob = (s: Shot) => s.f.foes.filter((q) => q.id > 0 && q.reaction !== 'dead').length;
+    expect(Math.max(...shots.slice(0, landed).map(mob))).toBeGreaterThan(0);
+    for (const s of fight.slice(landed + 2)) expect(mob(s), `at ${s.t.toFixed(1)}`).toBe(0);
+    // and nobody turns up out of nowhere as he runs on
+    const after = shots.slice(lastIn(shots) + 1);
+    const seen = new Set<number>();
+    for (const s of after)
+      for (const q of s.f.foes) {
+        if (q.id <= 0 || seen.has(q.id)) continue;
+        seen.add(q.id);
+        expect(Math.abs(screen(s.f, q.x, WIDE) - s.heroX), `${q.kind} ${q.id} at ${s.t.toFixed(1)}`).toBeGreaterThan(200);
+      }
+  });
+
+  it('answers its blows: he is clear of the ground it takes, or off it, as each one lands', () => {
+    const at = fight.filter((s) => s.f.slam && s.f.slam.s >= 0 && s.f.slam.s < 1 / 30 + 1e-6);
+    expect(at.length).toBeGreaterThan(4);
+    for (const { t, f } of at) {
+      const v = f.slam!,
+        up = f.hero.y - f.room!.y;
+      const under = dangerOf(v).some(([a, b]) => f.hero.x > a && f.hero.x < b);
+      if (DODGE[v.kind] === 'hop') expect(up, `${v.kind} at ${t.toFixed(2)}`).toBeGreaterThan(0.8);
+      else expect(!under || f.hero.move === 'roll', `${v.kind} at ${t.toFixed(2)}`).toBe(true);
     }
   });
 
@@ -178,6 +210,50 @@ describe('RIPCORD boss room: the War Temple', () => {
     }
   });
 
+});
+
+describe('RIPCORD boss room: its blows', () => {
+  const kinds = Object.keys(DODGE) as AttackKind[];
+  const atk = (kind: AttackKind): Attack => ({ kind, n: 1, at: 10, hit: 10.95, end: 12.35 });
+  const place = { front: 8, wall: 2, floor: 0, top: 6, mark: 7 };
+  const view = (kind: AttackKind, t: number) => slamView(atk(kind), t, place);
+  it('shows the ground each one takes from its first frame, and that ground is where he stood', () => {
+    for (const kind of kinds) {
+      expect(view(kind, 9.9)).toBeNull();
+      expect(view(kind, 12.4)).toBeNull();
+      const v = view(kind, 10.01)!;
+      expect(v.k).toBeLessThan(0.05);
+      expect(dangerOf(v).some(([a, b]) => place.mark > a && place.mark < b), kind).toBe(true);
+      expect(view(kind, 10.95)!.k).toBe(1);
+      expect(view(kind, 11.2)!.s).toBeCloseTo(0.25);
+    }
+  });
+  it('runs its hounds over his mark as the blow lands, and away up the wall', () => {
+    const near = (t: number) => Math.min(...houndsOf(view('loose', t)!, place.mark).map((h) => Math.abs(h.x - place.mark)));
+    expect(near(10.95)).toBeLessThan(0.05);
+    expect(houndsOf(view('loose', 10.2)!, place.mark)).toEqual([]);
+    for (let t = 10; t < 12.3; t += 0.05) for (const h of houndsOf(view('loose', t)!, place.mark)) expect(h.x).toBeGreaterThanOrEqual(place.wall);
+    expect(houndsOf(view('loose', 12.3)!, place.mark)).toEqual([]);
+    expect(houndsOf(view('stomp', 10.95)!, place.mark)).toEqual([]);
+  });
+  it('throws its whole body: drawn back and held through the wind-up, thrown forward as it lands, upright after', () => {
+    const W = 0.95;
+    for (const kind of kinds) {
+      const back = blowMove(kind, W * 0.7, W),
+        hit = blowMove(kind, W + 0.06, W),
+        rest = blowMove(kind, W + 1.3, W);
+      expect(rest).toEqual({ dx: 0, lift: 0, lean: 0, sx: 1, sy: 1 });
+      if (kind === 'stomp') expect(back.lift).toBeGreaterThan(0.6);
+      else expect(back.dx, kind).toBeLessThan(-0.08);
+      if (kind !== 'barrage') expect(hit.dx, kind).toBeGreaterThan(0.15);
+      expect(blowMove(kind, W, W).lift, kind).toBeLessThan(0.05);
+      // (no jump between frames but the snap of the blow itself)
+      for (let s = 1 / 60; s < W - 0.1; s += 1 / 60) expect(Math.abs(blowMove(kind, s, W).dx - blowMove(kind, s - 1 / 60, W).dx), `${kind} ${s}`).toBeLessThan(0.08);
+    }
+  });
+  it('counts its plate down a segment at a time, and never shows it gone before it breaks', () => {
+    expect([1, 0.92, 0.5, 0.02, 0].map(segsOf)).toEqual([12, 12, 6, 1, 0]);
+  });
 });
 
 describe('RIPCORD boss room: its measures', () => {

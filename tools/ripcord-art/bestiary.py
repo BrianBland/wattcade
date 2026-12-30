@@ -30,8 +30,8 @@ ORCH = os.path.join(ROOT, 'dev/art-lab/studies/ripcord')  # the Art Lab's (gitig
 # v6 re-sprite: foes draw on the fine sprite layer (1 CSS px per art px, ~74–92 px per unit on an iPad), so every
 # cutout ships above that density and the runtime only ever box-downsamples it.
 REF = 128
-ELITE_REF = 128
-TEMPLE_REF = 112
+ELITE_REF = 224
+TEMPLE_REF = 160
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--mj', default=os.path.join(ORCH, 'mj'))
@@ -345,7 +345,7 @@ for r, spec in enumerate(GIBS):
 # ---- elites (the rider's Midjourney lineup mj/18, cut onto green by Astra: mj/cut/elite-*.png; idle poses only, the
 # rig animates the blows). Ids stay: kennelmaster, market-saint = the Broker, foundry-abbot = the Foreman,
 # ossuary-queen = the Scrap Queen. One source scale for all four (327 source px per unit, from the lineup's shared
-# floor), flipped to face +x, at 128 px/u. Their reds leave red (the hero's, blood's and danger's) except the hot glows
+# floor), flipped to face +x, at the density a boss room draws them (2.6x a road foe's). Their reds leave red (the hero's, blood's and danger's) except the hot glows
 # (eyes, lamps): the Kennelmaster's whip and the Queen's cables go magenta, the Broker's jets amber, the Foreman's
 # furnace stays fire orange.
 ELITES = [('kennelmaster', 'kennel'), ('market-saint', 'broker'), ('foundry-abbot', 'foreman'), ('ossuary-queen', 'queen')]
@@ -353,7 +353,7 @@ for name, src in ELITES:
     rgb, a = chroma(load(os.path.join(args.mj, 'cut', f'elite-{src}.png')))
     m = keep_components(a >= 0.5, 30)
     x0, y0, x1, y1 = bbox(m)
-    out, mask, ax = sprite(rgb, a, (y1 - y0) / 327, 'elite-' + src, 40, ref=ELITE_REF, flip=True, min_px=30)
+    out, mask, ax = sprite(rgb, a, (y1 - y0) / 327, 'elite-' + src, 56, ref=ELITE_REF, flip=True, min_px=30)
     save_png(name, out, mask, ax, manifest, ref=ELITE_REF)
 
 # ---- the War Temple (mj/14, five damage states cut by Astra): a walking skull-faced cult tower. The states share one
@@ -363,7 +363,7 @@ for i in range(1, 6):
     m = keep_components(a >= 0.5, 80)
     x0, y0, x1, y1 = bbox(m)
     hu = 4.2 * (y1 - y0) / 1026  # boss-1's silhouette is 1026 source px tall: 4.2 u (its face stays under the HUD)
-    out, mask, ax = sprite(rgb, a, hu, 'temple', 48, ref=TEMPLE_REF, min_px=80)
+    out, mask, ax = sprite(rgb, a, hu, 'temple', 56, ref=TEMPLE_REF, min_px=80)
     save_png(f'temple-{i}', out, mask, ax, manifest, ref=TEMPLE_REF)
 
 manifest['sprites'] = dict(sorted(manifest['sprites'].items()))

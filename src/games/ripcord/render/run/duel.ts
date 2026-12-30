@@ -25,6 +25,8 @@ type DuelIn = {
   intensity: number;
   /** Off the cue (0..1): the flourishes stop and he staggers. */
   slop: number;
+  /** A blow is coming: he keeps his feet, ready to answer it. */
+  brace?: boolean;
 };
 
 type Leg = {
@@ -126,7 +128,7 @@ export function createDuel(seed: number): Duel {
     for (const l of legs) ends += l.T;
     for (let guard = 0; ends - now < AHEAD_S && guard < 8; guard++) {
       n++;
-      const next = exchange(aimed.home - aimed.wall, aimed.intensity, aimed.slop, hash(seed + n, 1), hash(seed + n, 2));
+      const next = aimed.brace ? [press(0.25)] : exchange(aimed.home - aimed.wall, aimed.intensity, aimed.slop, hash(seed + n, 1), hash(seed + n, 2));
       legs.push(...next);
       for (const l of next) ends += l.T;
     }
@@ -190,6 +192,11 @@ export function createDuel(seed: number): Duel {
 
   const duel: Duel = {
     aim(d) {
+      // It draws back: whatever he had planned past the move he is in is dropped, so he is on his feet for the blow.
+      if (d.brace && !aimed.brace && legs.length) {
+        const last = legs.findIndex((l) => !l.air);
+        if (last >= 0) legs = [...legs.slice(0, last + 1), press(0.25)];
+      }
       aimed = d;
     },
     enter(t, from) {
@@ -243,9 +250,9 @@ export function createDuel(seed: number): Duel {
         room = Math.max(0, last.x - aimed.wall);
       if (kind === 'hop') cut([hop(x, x - Math.min(0.35, room), 2), go('land', x - Math.min(0.35, room), x, 0.1), press(0.35)]);
       else {
-        const b = Math.min(1.5, room);
-        // (cornered he dives in under it instead of back)
-        cut(b > 0.7 ? [go('roll', x, x - b, 0.34, -TAU), go('dash', x - b, 0, 0.16), press(0.35)] : [go('roll', x, x + 0.5, 0.34, TAU), press(0.35)]);
+        const b = Math.min(2, room);
+        // (out from under it, down till it has landed, then in; cornered he dives in under it instead of back)
+        cut(b > 0.7 ? [go('roll', x, x - b, 0.32, -TAU), go('land', x - b, x - b, 0.2), go('dash', x - b, 0, 0.16), press(0.35)] : [go('roll', x, x + 0.5, 0.34, TAU), press(0.35)]);
       }
       plan();
       return true;
@@ -253,14 +260,14 @@ export function createDuel(seed: number): Duel {
     knock(kind = 'clipped', dir = -1) {
       // (struck from behind he is thrown at the boss: a short stagger, never through it)
       const x = off(),
-        b = dir > 0 ? -0.4 : Math.min(kind === 'hurt' ? 1.1 : 1.7, Math.max(0, last.x - aimed.wall));
-      const up = kind === 'hurt' ? 0.3 : 0.9;
+        b = dir > 0 ? -0.4 : Math.min(kind === 'hurt' ? 2.4 : 1.7, Math.max(0, last.x - aimed.wall));
+      const up = kind === 'hurt' ? 0.8 : 0.9;
       const h = Math.max(0, last.y - aimed.y);
       const vy = airV(up);
       const T = (vy + Math.sqrt(vy * vy + 2 * GRAV * h)) / GRAV;
       cut([
         { move: 'fall', T, x0: x, x1: x - b, air: true, y0: h, vy, spin: kind === 'hurt' ? 0 : -TAU, slop: kind, dir },
-        kind === 'hurt' ? { ...go('land', x - b, x - b, 0.2), slop: 'hurt', dir } : go('roll', x - b, x - b + 0.4, 0.3),
+        kind === 'hurt' ? { ...go('land', x - b, x - b, 0.34), slop: 'hurt', dir } : go('roll', x - b, x - b + 0.4, 0.3),
         go('dash', kind === 'hurt' ? x - b : x - b + 0.4, 0, 0.2),
         press(0.4),
       ]);

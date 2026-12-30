@@ -15,16 +15,17 @@ import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
 import { drawBuildCard } from './buildCard';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
-import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, heroRimFor, loadFoeArt, mirrorFoes, mirrorHero, releaseFoes, resetHero, roomFoes, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
+import { bossGait, bossPoseOf, chestOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, heroRimFor, loadFoeArt, mirrorFoes, mirrorHero, releaseFoes, resetHero, roomFoes, rigOptions, setBossMotion, setFoeMotion, warmBoss, type BossLook } from './rig';
 import { createDirector, juiceBeats, type DirFrame, type Director } from './run/director';
-import { actorClip, type CamView } from './run/camera';
+import { bossScale, roomView } from './run/arena';
+import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawGrapple } from './run/grapple';
 import { bladeInput } from './rig/heroBlade';
 import { drawCrash } from './run/crash';
-import { drawSlam } from './run/slam';
+import { drawBlow, drawWarning } from './run/slam';
+import { drawWard } from './run/ward';
 import { drawStand, releaseStand } from './run/standDraw';
-import { PLATE_SCALE } from './run/arena';
 import { drawRoom, drawRoomBursts, releaseArena } from './run/arenaDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU } from './run/tune';
@@ -54,6 +55,9 @@ function mirrored(f: DirFrame, c: number): DirFrame {
   };
 }
 
+/** Seconds before a boss's stage that its cutout is cut to size. */
+const WARM_S = 9;
+
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
   private audio!: RipAudio;
@@ -78,6 +82,8 @@ export class Renderer implements GameRenderer {
   /** The boss's sim view as last seen: one that falls or gets away in its room outlives the sim's fight. */
   private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
+  /** How many of the next boss's looks are cut. */
+  private warmed = 0;
   /** What the ride opens on, painted while the rider is in the lobby. */
   private ahead = new Ahead();
   /** Which way he ran last frame, in a boss room or a tower (its middle, and whether it was mirrored). */
@@ -239,6 +245,13 @@ export class Renderer implements GameRenderer {
           drawRoom(ag, room, R, frame.show, this.motion);
         });
       if (painted.doors) inWorld(ag, () => drawDoors(ag, painted.doors!, v.u, wv.toScreen, LOOKS[districtOf(painted.level.span(painted.doors![0].x, painted.doors![0].x)[0]?.district)]));
+      /** In the sprite layer's own px (`L.u`, `L.toScreen`). */
+      const fine = (draw: () => void) => {
+        ag.save();
+        ag.scale(1 / L.k, 1 / L.k);
+        draw();
+        ag.restore();
+      };
       const fineAt = (x: number, y: number, draw: (g: CanvasRenderingContext2D, u: number) => void) => L.drawSprite(x, y, (lg) => draw(lg, L.u));
       foeFx('back', state.fx);
       ag.save();
@@ -249,6 +262,13 @@ export class Renderer implements GameRenderer {
       const gone = !state.boss && frame.boss?.scale !== undefined;
       const boss = gone ? this.bossHeld : (this.bossHeld = state.boss ?? undefined);
       const dying = state.fx.some((f) => f.kind === 'boss' && state.t - f.at < 2.6);
+      // (the next stage's boss is cut to size on the road to it, a look a frame)
+      const next = state.stage?.nextBoss;
+      if (!next) this.warmed = 0;
+      else if (this.warmed < 4 && state.stage.len - state.sec < WARM_S) {
+        const big = baseU({ ...view, ...roomView(next) }) * L.k * bossScale(next);
+        warmBoss(next as BossLook, big, this.warmed++);
+      }
       if (frame.boss && boss && (!state.dead || dying || gone || finaleHolds(state, frame.t))) {
         const b = frame.boss;
         // the idle/telegraph/toll loop runs on the show clock and its blows age on it from the presented contact (the
@@ -265,22 +285,22 @@ export class Renderer implements GameRenderer {
           if (boss.id !== 'archbishop') pose.dying = b.fell ?? -1;
         }
         pose.gait = bossGait.update(b.x, frame.show, pose.facing);
-        fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu * (b.scale ?? 1)));
+        const size = b.scale ?? 1;
+        fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu * size));
+        // The plate it wears, on its chest wherever its body goes.
+        const chest = room?.ward && chestOf(boss.id as BossLook, pose);
+        if (chest) {
+          const [wx, wy] = L.toScreen(b.x - chest.x * size, b.y + chest.y * size);
+          fine(() => drawWard(ag, room!.ward!, wx, wy, chest.r * size * L.u, frame.show, this.motion, flip));
+        }
       } else bossGait.reset();
-      // The plate it holds up, and the dust it raises.
-      if (room?.shield) {
-        ag.save();
-        ag.scale(1 / L.k, 1 / L.k);
-        drawStand(ag, room.shield, { u: L.u * PLATE_SCALE, toScreen: L.toScreen, w: Infinity, bottom: clip.h * L.k, mirrored: flip }, frame.show, this.motion, 9);
-        ag.restore();
-      }
       if (room)
         inWorld(ag, (R) => {
           ag.scale(1 / R.k, 1 / R.k);
           drawRoomBursts(ag, room, R, frame.boss ? (flip ? 2 * room.cx - frame.boss.x : frame.boss.x) : null, this.motion);
         });
-      // A boss attack's telegraph on the floor and its slam, under the bodies.
-      if (frame.slam) drawSlam(ag, frame.slam, v.u, v.toScreen, this.motion);
+      // Its blow: the floor it will take, under the bodies; then the blow, under the hero only.
+      if (frame.slam) fine(() => drawWarning(ag, frame.slam!, L.u, L.toScreen));
       drawMist(ag, frame, v.u, v.toScreen, AIR[districtOf(state.stage?.districtName)].far);
       for (const f of frame.foes) fineAt(f.x, f.y, (fg, fu) => drawFoe(fg, f, foeFrame, fu));
       // The heavy's shield, over its body and under the hero's blade.
@@ -297,6 +317,7 @@ export class Renderer implements GameRenderer {
         drawStand(ag, frame.stand, { u: L.u, toScreen: L.toScreen, w: L.w, bottom: clip.h * L.k }, frame.show, this.motion, body?.reaction === 'attack' ? body.reactionS : 9);
         ag.restore();
       }
+      if (frame.slam) fine(() => drawBlow(ag, frame.slam!, L.u, L.toScreen, this.motion));
       drawYanks(ag, frame, v.u, v.toScreen, clip);
       if (frame.crash) inWorld(ag, () => drawCrash(ag, frame.crash!, frame.show, v.u, wv.toScreen, this.motion));
       ag.restore();

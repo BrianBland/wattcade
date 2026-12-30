@@ -15,11 +15,12 @@ import type { Level, RunFrame, Strike } from './types';
 import { bladeReach, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
 import { topAt } from './physics';
 import { DEATH, deathView, type DeathView, type Dying } from './death';
-import { DODGE, DODGE_LEAD, slamKick, slamView, type Attack, type SlamView } from './slam';
+import { DODGE, DODGE_LEAD, houndsOf, slamKick, slamView, type Attack, type SlamView } from './slam';
 import type { HeroPose } from './types';
 import { finaleDrift, finaleHolds, finaleOf, type Ending } from './finale';
 import { createStand, type StandSim, type StandView } from './stand';
 import { bigBox, createArenaStage, roomView, type ArenaBoss, type ArenaStage } from './arena';
+import type { WardView } from './ward';
 import type { ArenaView } from '../../sim/arena';
 import { DOOR_S, doorOpen, FLOOR_W, hallAt, localLevel, localOf, offTurn, seat, sectionAt, stageLevel, storeyAt, viewX, type Door, type Section } from './tower';
 
@@ -76,7 +77,7 @@ export type DirFrame = RunFrame & {
    *  within 0.8 s). Its rig's shake, kneel and chips age on it. */
   boss?: { x: number; y: number; hit: number } & Partial<ArenaBoss>;
   /** The boss room. Hero, foes, boss and camera are in its local space; `room.flip` mirrors them on screen. */
-  room?: ArenaStage & { shield: StandView | null };
+  room?: ArenaStage & { ward: WardView | null };
   /** Hero, foes and camera are in local space (his way is always +x); `flip`: mirrored about `cx` on screen, in a
    *  boss room that runs left or on a tower's floor that does. */
   turn?: { cx: number; flip: boolean };
@@ -187,9 +188,12 @@ const TOWER_LEAD = 16;
 /** A deck is cut at least this far (u) past the right edge of the view. */
 const UNSEEN = 0.8;
 /** Boss rooms: the id his cuts on the boss carry through the strike planner (never drawn), and every how many of
- *  them lands heavy (it staggers). */
+ *  them lands heavy (it staggers); after a blow of its own it is open, and takes a huge one this often (s). */
 const BOSS_ID = 2_000_000,
-  HEAVY_EVERY = 5;
+  HEAVY_EVERY = 5,
+  OPEN_EVERY = 0.7;
+/** The hounds a boss sets on him (never the sim's). */
+const PACK_ID = -9_000_000;
 /** A strike is judged (swing or not) this long before its wind-up shows; a dropped one may still be taken up while
  *  this much of its wind-up is left (a kill joined it). */
 const JUDGE_LEAD = 0.02,
@@ -245,7 +249,26 @@ export function createDirector(seed = SEED): Director {
   /** The boss room; the cuts on the boss counted, and the last one shown landing. */
   const arena = createArenaStage(seed);
   let cuts = 0,
-    bossCut = -Infinity;
+    bossCut = -Infinity,
+    openCut = -Infinity;
+  /** The attack on stage, and where he stood as it began. */
+  let blowN = -1,
+    blowMark = 0;
+  /** In its room he fights the boss alone: what the sim keeps on the road goes under it as it lands (id → when), and
+   *  nothing it brings up meanwhile comes in, or turns up out of nowhere once he is out. */
+  let solo = false;
+  const benched = new Set<number>(),
+    crushed = new Map<number, number>();
+  function alone(s: DirState, t: number, fresh: boolean): DirState {
+    const shut = arena.alone || (fresh && !!s.v8?.arena);
+    if (shut && !solo) for (const f of foes) if (f.id > 0 && f.reaction !== 'dead') crushed.set(f.id, t);
+    solo = shut;
+    if (!shut && !benched.size) return s;
+    const listed = new Set(s.enemies.map((e) => e.id));
+    if (shut) for (const id of listed) benched.add(id);
+    for (const id of benched) if (!listed.has(id)) benched.delete(id);
+    return { ...s, enemies: s.enemies.filter((e) => !benched.has(e.id)) };
+  }
   const landedCuts = new Set<number>();
   /** Towers: the stretch of the run the camera is on (its x is local there). */
   const ROAD: Section = { off: 0, odd: false, cx: 0, fold: null, k: 0 };
@@ -314,7 +337,11 @@ export function createDirector(seed = SEED): Director {
     stand.reset();
     arena.reset();
     cuts = 0;
-    bossCut = -Infinity;
+    bossCut = openCut = -Infinity;
+    blowN = -1;
+    solo = false;
+    benched.clear();
+    crushed.clear();
     landedCuts.clear();
     back = 0;
     sec = ROAD;
@@ -336,9 +363,10 @@ export function createDirector(seed = SEED): Director {
     reset() {
       cold = true;
     },
-    frame(s, t, o) {
+    frame(sim, t, o) {
       const fresh = cold || t < lastT - 0.05 || t - lastT > 0.5;
-      if (fresh) start(s, t);
+      if (fresh) start(sim, t);
+      const s = alone(sim, t, fresh);
       const dt = Math.max(0, Math.min(0.1, t - lastT));
       lastT = t;
       if (s.stage.index !== stageIndex) {
@@ -434,6 +462,7 @@ export function createDirector(seed = SEED): Director {
           hold: !!o.hold,
           intensity,
           slop,
+          brace: !!s.boss?.attack && t < s.boss.attack.hit,
         },
         level,
         choreo,
@@ -495,8 +524,8 @@ export function createDirector(seed = SEED): Director {
       // A blind gate still shut when he reaches it stops him at its face (he hacks at it) until the toll resolves (a
       // missed one holds a beat, then rolls up).
       const atGate = gateShut(gc, show) && choreo.pose().grounded && choreo.pose().x > gc!.x - GATE_W_HALF - 1.4 && choreo.pose().x < gc!.x;
-      // A boss slam: on cue he answers it at the slam (a hop over a ground wave, a roll under a volley or a grab);
-      // off cue he runs on into it and the sim's `hurt` clips him (the knock below).
+      // A boss's blow: on cue he answers it as it lands (a hop over a wave, a roll out from under a volley or a claw);
+      // off cue he stands in it and the sim's `hurt` throws him (the knock below).
       // (in a room it answers for itself: nothing swings from the air or off its knees)
       const big = arena.boss(show);
       const able = arena.active ? !!big && !big.air && big.down < 0.3 && big.fell < 0 : true;
@@ -609,13 +638,16 @@ export function createDirector(seed = SEED): Director {
       }
       if (!duel) crash.step(death ? death.hero : hero, show);
       // Clipped by a foe that got through (Stakes' `hurt`), or the blade turned on armour (`clang`).
-      // (in a boss room every cut the sim makes at nobody else is one on the boss; the blow that breaks a plate is huge)
+      // (in a boss room every cut the sim makes is one on the boss; the blow that breaks a plate is huge)
       const cutsNow: Hew[] = [];
       const hurt = s.fx.some((f) => f.id > lastFx && f.kind === 'hurt'); // (one blow, one reaction)
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
-        if (duel && big && ((f.kind === 'slash' && f.power < 2) || (f.kind === 'break' && f.power >= 3 && !f.foe)))
-          cutsNow.push({ at: t, foe: BOSS_ID, weight: f.kind === 'break' ? 3 : ++cuts % HEAVY_EVERY ? 1 : 2, dead: false });
+        if (duel && big && (f.kind === 'slash' || (f.kind === 'break' && f.power >= 3 && !f.foe))) {
+          const open = !!atk && t >= atk.hit && t - openCut > OPEN_EVERY;
+          if (open) openCut = t;
+          cutsNow.push({ at: t, foe: BOSS_ID, weight: f.kind === 'break' || open ? 3 : ++cuts % HEAVY_EVERY ? 1 : 2, dead: false });
+        }
         if (f.kind === 'hurt' && !dying) {
           // thrown away from whoever landed it (the nearest foe in its swing), never over it
           let by: Placed | undefined;
@@ -677,7 +709,7 @@ export function createDirector(seed = SEED): Director {
       // nobody in reach, a far spell victim or a wind-up left from before a cold start is not swung at the air.
       // (the boss itself is no foe of the sim's: the planner gets a stand-in at its near side, at the height he is)
       const near: Placed[] = big ? [{ id: BOSS_ID, kind: 'brute', x: hero.x + 1.4, y: hero.y, solidId: -1, facing: -1, reaction: 'idle', reactionS: 0 }] : [];
-      const strikes = planStrikes(s, t, hero, extras.length || near.length ? [...foes, ...extras, ...near] : foes, cutsNow.length ? [...stand.hews, ...cutsNow] : stand.hews);
+      const strikes = planStrikes(solo ? { ...s, fx: s.fx.map((f) => (f.kind === 'boss' ? f : { ...f, kind: '' })) } : s, t, hero, extras.length || near.length ? [...foes, ...extras, ...near] : foes, cutsNow.length ? [...stand.hews, ...cutsNow] : stand.hews);
       // v6 hits that read: off cue, a foe winding up is about to land its blow. He doesn't swing at it and it doesn't
       // flinch from his cuts (the sim's survivor slashes): the wind-up connects and he is the one struck.
       // A foe the sim dropped at its own blow (it landed, or shouldered past) stays one for a moment: the blade never
@@ -763,7 +795,8 @@ export function createDirector(seed = SEED): Director {
         if (t >= st.contactAt && !landedCuts.has(st.id)) {
           landedCuts.add(st.id);
           arena.struck(show);
-          if (sw.weight >= 2) bossCut = show;
+          // (winding up it shrugs them off: nothing hides the blow that is coming)
+          if (sw.weight >= 2 && !(atk && t < atk.hit + 0.1)) bossCut = show;
         }
       }
       if (landedCuts.size > 64) for (const id of landedCuts) if (!strikes.some((st) => st.id === id)) landedCuts.delete(id);
@@ -793,7 +826,7 @@ export function createDirector(seed = SEED): Director {
           predict: (at) => body().predict(at - holdAcc),
           // the rite's deaths win (it only names foes it kills: Rip, sacrifice, and kills the sacrifice's frenzy makes
           // while it holds the world); nothing is yanked or lunges to the blade while the Afterimage holds
-          deathAt: (id) => o.deathAt?.(id) ?? deathAt(id),
+          deathAt: (id) => o.deathAt?.(id) ?? crushed.get(id) ?? deathAt(id),
           strikeOf: (id) => (o.hold || menace.has(id) ? undefined : strikeOf(id)),
           spell: (id, strike) => verdicts.get(strike)?.spell.has(id),
           viewRight: camX + viewW / 2,
@@ -809,12 +842,12 @@ export function createDirector(seed = SEED): Director {
       if (arena.active) {
         if (big) boss = { ...big, hit: show - bossCut < 0.8 ? show - bossCut : -1 };
       }
-      // (a volley's marks go on the ground he will be over at the slam: his feet, or his landing if he is in the air)
-      const ph = atk ? body().predict(Math.max(pt, atk.hit - holdAcc)) : null;
-      const slam =
-        atk && boss && bossOn && ph
-          ? slamView(atk, t, boss.x - bigBox(bossOn).w / 2, boss.y, hero.x, { x: ph.x, y: ph.grounded ? ph.y : (body().landing()?.y ?? boss.y) })
-          : null;
+      if (atk && atk.n !== blowN) {
+        blowN = atk.n;
+        blowMark = arena.mark;
+      }
+      const slam = atk && boss && bossOn && room ? slamView(atk, t, { front: boss.x - bigBox(bossOn).w / 2, wall: arena.wall, floor: room.y, top: bigBox(bossOn).h, mark: blowMark }) : null;
+      if (slam) houndsOf(slam, blowMark).forEach((q, i) => foes.push({ id: PACK_ID - i, kind: 'hound', x: q.x, y: q.y, solidId: -1, facing: -1, reaction: 'advance', reactionS: 2 + q.s }));
       // The zoom punch peaks at contact and decays on the show clock.
       // A heavy one also throws the shot the way the blade went, and it swings back.
       let punch = 0,
@@ -887,7 +920,6 @@ export function createDirector(seed = SEED): Director {
       const dv = death && h.off ? { ...death, hero: own(death.hero), focus: own(death.focus), cord: death.cord && { ...death.cord, x0: death.cord.x0 - h.off, x1: death.cord.x1 - h.off } } : death;
       const at = standing && !flat ? localOf(level.folds, h, standing.x) : null;
       const turn = room ? { cx: room.cx - h.off, flip: room.flip } : h.fold ? { cx: h.cx, flip: h.odd } : null;
-      const shield = room && arena.shield(show);
       return {
         t,
         level: flat ? level : level.view,
@@ -910,7 +942,7 @@ export function createDirector(seed = SEED): Director {
         ...(dv ? { death: dv } : {}),
         ...(slam ? { slam: h.off ? { ...slam, x0: slam.x0 - h.off, x1: slam.x1 - h.off, marks: slam.marks.map((x) => x - h.off) } : slam } : {}),
         ...(standing ? { stand: at ? { ...standing, x: at.x, turned: at.dir < 0 } : standing } : {}),
-        ...(room ? { room: { ...room, x0: room.x0 - h.off, x1: room.x1 - h.off, cx: room.cx - h.off, front: room.front - h.off, shield: shield && own(shield) } } : {}),
+        ...(room ? { room: { ...room, x0: room.x0 - h.off, x1: room.x1 - h.off, cx: room.cx - h.off, front: room.front - h.off, ward: arena.ward(show) } } : {}),
       };
     },
   };

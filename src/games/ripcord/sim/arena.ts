@@ -148,6 +148,7 @@ export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps()
     rush = num('v8ArenaRush', 0.15, 0, 0.5, 0.01, 'a Rite during an assault (outside the window) drives the boss this share of the room (a recipe Rite twice)'),
     leanPerS = num('v8ArenaLeanPerS', 0.03, 0, 0.2, 0.005, "on an under, off the plan cue, the hero gives this share of the room per second"),
     guardHp = num('v8ArenaHp', 16, 2, 80, 1, "the boss's guard: like a heavy, it takes this much Edge × cuts every v8HeavyEveryS run seconds"),
+    slamBack = num('v8ArenaSlamBack', 0.06, 0, 0.3, 0.01, "a boss's blow that lands on the hero takes back this share of the room"),
     guardS = num('v8ArenaHoldS', 14, 2, 20, 0.5, "the boss's guard holds the hero at most this long each time"),
     leanMax = num('v8ArenaLeanMax', 0.2, 0, 0.5, 0.05, 'most ground the lean-in takes (the next race grows by up to this share)');
   const states = plans.map((a) => a.plates.map((): PlateState => 'pending'));
@@ -259,6 +260,18 @@ export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps()
         if (x >= 1 - 1e-9) resolve(a, n, 'broken', 'rite');
       }
       return true;
+    },
+    /** The boss may swing: he is racing it or standing up to it (not while it is down, nor in its finisher). */
+    get free() {
+      return !!cur && (phase === 'assault' || phase === 'under' || phase === 'counter');
+    },
+    /** The plate being fought for (-1: none left, or the road). */
+    get plate() {
+      return cur ? nextOf(cur) : -1;
+    },
+    /** Its blow landed on him: it takes ground back. */
+    slam() {
+      if (cur && phase === 'assault' && started >= 0) x = Math.max(-leanMax(), x - slamBack());
     },
     /** Plate outcomes of an arena. */
     states: (id: number): readonly PlateState[] => states[id] ?? [],

@@ -449,15 +449,7 @@ export function resample(
     put(ex + 1, ey, hot[2]);
     put(ex, ey - 1, hot[3]);
   }
-  if (mode === 'tint') {
-    // the big body's hit frame: one step lighter all through (still under the hood's value), detail kept
-    for (let i = 0; i < o.length; i += 4) {
-      if (o[i + 3] !== 255) continue;
-      o[i] += (232 - o[i]) * 0.34;
-      o[i + 1] += (222 - o[i + 1]) * 0.34;
-      o[i + 2] += (214 - o[i + 2]) * 0.34;
-    }
-  }
+  if (mode === 'tint') lighter(o);
   if (outline) {
     const ink = mode === 'tint' ? WHITE_EDGE : mode === 'edge' ? PALE_EDGE : OUTLINE;
     for (let y = 0; y < H; y++)
@@ -477,6 +469,24 @@ export function resample(
       }
   }
   return { data: o, w: W, h: H, ax: Math.round(r.ax * scale) + pad, ay: Math.round(r.ay * scale) + pad };
+}
+
+/** The big body's hit frame: one step lighter all through (still under the hood's value), detail kept. */
+function lighter(o: Uint8ClampedArray) {
+  for (let i = 0; i < o.length; i += 4) {
+    if (o[i + 3] !== 255) continue;
+    o[i] += (232 - o[i]) * 0.34;
+    o[i + 1] += (222 - o[i + 1]) * 0.34;
+    o[i + 2] += (214 - o[i + 2]) * 0.34;
+  }
+}
+/** A plain cutout's hit frame (`tint`) or hold (`edge`), without cutting it again. */
+export function relit<R extends { data: Uint8ClampedArray }>(r: R, mode: 'tint' | 'edge'): R {
+  const data = r.data.slice(),
+    ink = mode === 'tint' ? WHITE_EDGE : PALE_EDGE;
+  if (mode === 'tint') lighter(data);
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 254) data.set(ink, i);
+  return { ...r, data };
 }
 
 /**

@@ -1,4 +1,5 @@
-import type { Soul } from '../sim/types';
+import { RECOVERY } from '../sim/archetypes';
+import type { Pace, Soul } from '../sim/types';
 import type { V8View } from '../sim/v8';
 import { OPPOSITE } from '../sim/souls';
 
@@ -97,6 +98,29 @@ export function fightOf(v: V8View, ready = false): Fight | null {
   if (a.phase === 'under') return { ...base, say: 'Hold your ground' };
   if (a.phase === 'chase') return { ...base, say: 'Final chase' };
   return { ...base, say: 'Next plate' };
+}
+
+/** A boss's blow, as the words need it: when it lands, when the boss is open to him until, and whether it got him. */
+type BlowState = {
+  t: number;
+  boss: { attack?: { at: number; hit: number; end: number } | null } | null;
+  cue: { on: boolean; settling: boolean };
+  seg: { pace: Pace };
+  fx: readonly { kind: string; at: number }[];
+};
+/** His blow in words. Coming: hold what keeps him clear of it, or the word for the number that is off. Landed: that he
+ *  is clear of it and the boss is open, or what to do about the next one. Null between blows. */
+export function blowOf(s: BlowState, ask: { watts: AskPart; rpm: AskPart }): { say: string; clock: string; good: boolean } | null {
+  const a = s.boss?.attack;
+  if (!a || s.t < a.at || s.t > a.end) return null;
+  const word = ask.watts.word || ask.rpm.word || 'Hold the target';
+  if (s.t < a.hit) {
+    const clear = s.cue.on || s.cue.settling || RECOVERY.has(s.seg.pace);
+    return clear ? { say: 'Blow coming', clock: 'Hold it', good: true } : { say: word, clock: 'to dodge', good: false };
+  }
+  const near = (kind: string) => s.fx.some((f) => f.kind === kind && f.at > a.hit - 0.1 && f.at < a.hit + 0.2);
+  if (near('hurt')) return { say: 'It hit you', clock: word === 'Hold the target' ? word : word + ' to dodge', good: false };
+  return near('dodge') ? { say: 'Dodged', clock: 'On target', good: true } : null;
 }
 
 /** The zone: the soul that rides free here, the one that rides heaviest, and the next zone once it is near. */

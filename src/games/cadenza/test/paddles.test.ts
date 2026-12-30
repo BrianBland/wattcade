@@ -19,6 +19,22 @@ function ride(difficulty = 'pro', tuning = new TuningRegistry({ storage: null })
 }
 
 describe('Cadenza paddle tuning through the hardware input path', () => {
+  it.each(['left', 'right'])('steers both ways with the %s Ride paddle alone', side => {
+    const { pull, tuning, hub } = ride();
+    const steer = (raw: number) => side === 'left' ? pull(0, raw) : pull(raw);
+    expect(steer(-100)).toBe(-1);
+    expect(steer(100)).toBe(1);
+    expect(steer(-50)).toBeCloseTo(-35 / 85);
+    expect(steer(0)).toBe(0);
+    hub.setRideRange(50, 50);
+    expect(steer(50)).toBe(1);
+    expect(steer(-50)).toBe(-1);
+    tuning.set('cadenza.paddleMode', 'stepped');
+    expect(steer(50)).toBe(1);
+    expect(steer(-50)).toBe(-1);
+    expect(steer(0)).toBe(0);
+  });
+
   it('defaults to continuous, linear movement and changes curve/deadzone live', () => {
     const { pull, tuning } = ride();
     expect(pull(50)).toBeCloseTo(35 / 85);
@@ -50,7 +66,7 @@ describe('Cadenza paddle tuning through the hardware input path', () => {
     const { pull, tuning } = ride();
     tuning.set('cadenza.paddleDeadzone', 0); tuning.set('cadenza.paddleMode', 'stepped');
     expect(pull(31)).toBe(1); expect(pull(25)).toBe(1);
-    expect(pull(0, 25)).toBe(0); expect(pull(0, 31)).toBe(-1);
+    expect(pull(0, -25)).toBe(0); expect(pull(0, -31)).toBe(-1);
     expect(pull(0)).toBe(0);
     // Very low thresholds still release before the physical deadzone.
     tuning.set('cadenza.paddleSwitchThreshold', 5);
@@ -60,7 +76,9 @@ describe('Cadenza paddle tuning through the hardware input path', () => {
   it('supports all five lanes on Manta and preserves stronger-paddle selection', () => {
     const { pull, tuning } = ride('pro', undefined, undefined, MANTA());
     tuning.set('cadenza.paddleDeadzone', 0);
-    expect(pull(50)).toBe(1); expect(pull(75, 90)).toBeCloseTo(-1.8);
+    expect(pull(50)).toBe(1); expect(pull(75, -90)).toBeCloseTo(-1.8);
+    expect(pull(-75, 90)).toBeCloseTo(1.8);
+    expect(pull(-90, 75)).toBeCloseTo(-1.8);
     tuning.set('cadenza.paddleMode', 'stepped');
     expect(pull(64)).toBe(1); expect(pull(66)).toBe(2);
     expect(pull(0)).toBe(0);
@@ -88,9 +106,13 @@ describe('Cadenza paddle tuning through the hardware input path', () => {
     expect(testProfile().settings.paddleDeadzone).toBe(15);
   });
 
-  it('applies the same live curve and deadzone to gamepad sticks', () => {
+  it.each([0, 2])('keeps gamepad axis %i horizontal with live curve and deadzone', axis => {
     const { hub, s, tuning } = ride();
-    hub.attachGamepad(() => [{ buttons: [], axes: [0, 0, 0.5] }]);
+    const axes = [0, 0, 0];
+    hub.attachGamepad(() => [{ buttons: [], axes }]);
+    axes[axis] = -0.5;
+    s.step(30); expect((s.sim.snapshot() as CadenzaSnapshot).x).toBeCloseTo(-35 / 85);
+    axes[axis] = 0.5;
     s.step(30); expect((s.sim.snapshot() as CadenzaSnapshot).x).toBeCloseTo(35 / 85);
     tuning.set('cadenza.paddleCurve', 'quadratic');
     s.step(30); expect((s.sim.snapshot() as CadenzaSnapshot).x).toBeCloseTo((35 / 85) ** 2);

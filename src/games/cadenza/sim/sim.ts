@@ -1,5 +1,6 @@
 import { FIXED_DT, type ControlHint, type GameContext, type GameHud, type GameSim, type MediaTimeline, type SectionKind } from '../../../contracts';
 import { synthTimeline } from '../../../media/synth/queue';
+import { leftPaddleX } from '../../../core/inputs';
 import { extendTrack, buildTrack, clamp, COLOR_POINTS, DIFF, DIFFICULTIES, effortAt, ZONE_FLOOR, zoneIndexAt, type Difficulty, type Mode, type Phase, type Track } from './track';
 import { rideIndexAt } from './ride';
 import { profileSprintScale } from './personal';
@@ -228,11 +229,11 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
       laneTarget = want;
       return;
     }
-    // Paddles place the ship continuously or select lane centres; buttons always step lanes.
+    // Pull toward the paddle's side, push toward the other. The stronger
+    // paddle sets the position, with the left paddle winning ties.
+    const v = Math.abs(inp.paddleL) >= Math.abs(inp.paddleR) ? leftPaddleX(inp) : inp.paddleR;
     // Resting both paddles returns to centre once, then leaves button steering available.
-    const l = Math.abs(inp.paddleL), r = Math.abs(inp.paddleR);
-    if (l > 0 || r > 0) {
-      const v = l >= r ? -l : r;
+    if (v !== 0) {
       if (tun.paddleMode() === 'continuous') {
         laneTarget = clamp(v * h, -h, h); padLevel = 0;
       } else {

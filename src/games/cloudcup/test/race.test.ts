@@ -45,6 +45,7 @@ function race(ftp = 200) {
   };
   return {
     session,
+    pad,
     snap,
     press,
     until,
@@ -58,6 +59,16 @@ function race(ftp = 200) {
     },
   };
 }
+it.each(['paddleL', 'paddleR'] as const)('can steer both ways with %s alone', side => {
+  const r = race();
+  r.press('a');
+  r.pad[side] = side === 'paddleL' ? 0.8 : -0.8;
+  r.session.step(5);
+  expect(r.snap().x).toBeLessThan(-0.03);
+  r.pad[side] *= -1;
+  r.session.step(15);
+  expect(r.snap().x).toBeGreaterThan(0.03);
+});
 it('takes a partial line, banks under held input, and eases out on release', () => {
   const r = race();
   r.press('a');

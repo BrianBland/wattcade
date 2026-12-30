@@ -1,5 +1,6 @@
 import { valley, saddle, onClimb, passGrade, passRate } from './pass';
 import type { GameContext, GameSim } from '../../../contracts';
+import { leftPaddleX } from '../../../core/inputs';
 import {
   chassis,
   recover,
@@ -189,7 +190,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
   function update(dt: number) {
     if (s.at >= s.finishAt) return;
     const input = ctx.input(),
-      pd = Math.abs(input.paddleR) - Math.abs(input.paddleL);
+      pd = input.paddleR + leftPaddleX(input);
     const edge = Number(input.pressed.has('right')) - Number(input.pressed.has('left'));
     if (s.menu) {
       let delta = edge;

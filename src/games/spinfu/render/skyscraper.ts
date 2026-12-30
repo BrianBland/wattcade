@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { buildPerson, lookFor, setArms, type Person, type PersonLook } from './people';
 import { CLIMB_BASE_Y, CLIMB_FLOOR_H, CLIMB_TOWER_FLOORS } from '../sim/roster';
 import { addToonOutlines, disposeObject, type MatFactory } from './models';
+import { buildCity } from './city';
 
 const FLOORS = CLIMB_TOWER_FLOORS;
 const H = CLIMB_FLOOR_H;
@@ -514,6 +515,9 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
       m.receiveShadow = true;
     }
   });
+
+  // After the shadow pass above: the ground only catches shadows, and the far blocks stand outside the light's reach.
+  root.add(buildCity(mats));
 
   return {
     root,

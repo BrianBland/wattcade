@@ -37,7 +37,7 @@ export type TexId =
   | 'factoryFloor'
   | 'bigtopFloor'
   | 'rangeGrass'
-  | 'towerStreet'
+  | 'sidewalkSlabs'
   | 'officeCarpet'
   | 'sawmillYard'
   | 'cityWindows';
@@ -1087,29 +1087,19 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
         }
       });
 
-    case 'towerStreet':
-      // City apartment sidewalk slabs + dark charcoal asphalt street + white crosswalk stripes!
-      return makeCanvas(256, 256, (g, w, h) => {
-        // Upper sidewalk slabs
+    case 'sidewalkSlabs':
+      // Two-by-two paving slabs with a little wear; city.ts tiles it across the whole city floor.
+      return makeCanvas(128, 128, (g, w, h) => {
         g.fillStyle = '#c8cfd9';
-        g.fillRect(0, 0, w, 96);
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = '#c0c8d4';
+        g.fillRect(0, 0, 64, 64);
+        g.fillRect(64, 64, 64, 64);
         g.strokeStyle = '#9aa4b5';
-        g.lineWidth = 4;
-        for (let x = 0; x <= w; x += 64) {
-          g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 96); g.stroke();
-        }
-        g.fillStyle = '#adb6c4';
-        g.fillRect(0, 88, w, 10);
-        // Asphalt road below
-        g.fillStyle = '#474f63';
-        g.fillRect(0, 98, w, h - 98);
-        // Painted yellow double center line + crisp white crosswalk stripes
-        g.fillStyle = '#ffd836';
-        g.fillRect(0, 174, w, 5);
-        g.fillRect(0, 183, w, 5);
-        g.fillStyle = 'rgba(245, 248, 255, 0.85)';
-        for (let y = 112; y < h - 14; y += 28) {
-          g.fillRect(28, y, 52, 14);
+        g.lineWidth = 3;
+        for (const v of [0, 64, 128]) {
+          g.beginPath(); g.moveTo(v, 0); g.lineTo(v, h); g.stroke();
+          g.beginPath(); g.moveTo(0, v); g.lineTo(w, v); g.stroke();
         }
       });
 
@@ -1167,7 +1157,7 @@ const FLOOR = [6, 4] as const;
 /** Textures that tile, and how often. */
 const REPEAT: Partial<Record<TexId, readonly [number, number]>> = {
   alleyCarpet: FLOOR, oceanWaves: FLOOR, bayouWater: FLOOR, loadingGrid: FLOOR, laundryTile: FLOOR, loungeWood: FLOOR,
-  factoryFloor: FLOOR, bigtopFloor: FLOOR, rangeGrass: FLOOR, officeCarpet: FLOOR, sawmillYard: FLOOR, towerStreet: [5, 2],
+  factoryFloor: FLOOR, bigtopFloor: FLOOR, rangeGrass: FLOOR, officeCarpet: FLOOR, sawmillYard: FLOOR, sidewalkSlabs: [1, 1],
   conveyorBelt: [5, 1], hazardStripe: [5, 1], riverRapids: [5, 1], cityWindows: [1, 1], pierWood: [3, 1],
 };
 

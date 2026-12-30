@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { LocaleId } from '../sim/types';
 import { LAUNCH_SLING_X } from '../sim/roster';
+import { CITY_FOG_FAR } from './city';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addToonOutlines, disposeObject, part, type MatFactory } from './models';
 import { buildCrowd, type Crowd, type CrowdMood, type CrowdSeat } from './people';
@@ -67,7 +68,8 @@ const LOCALE_SKY: Record<
   factory: { bg: '#242c40', fog: '#343f5c', rim: '#ffd836', ground: '#ffffff', groundTex: 'factoryFloor' },
   bigtop: { bg: '#3b0d2e', fog: '#5c1444', rim: '#ffd836', ground: '#ffffff', groundTex: 'bigtopFloor' },
   range: { bg: '#72ccff', fog: '#a8e2ff', rim: '#ff3b5c', ground: '#ffffff', groundTex: 'rangeGrass' },
-  tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#ffffff', groundTex: 'towerStreet', fogFar: 110 },
+  // The city (city.ts, with the skyscraper) brings its own streets out to the horizon.
+  tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#c8cfd9', hideLinearFloor: true, fogFar: CITY_FOG_FAR },
   // The cable car diorama (cablecar.ts) brings its own tilted mountainside instead of a flat floor.
   alpine: { bg: '#8fd3ff', fog: '#c8e9ff', rim: '#ffffff', ground: '#f4fbff', hideLinearFloor: true, fogFar: 150 },
   fair: { bg: '#7fd0ff', fog: '#b8e6ff', rim: '#c2410c', ground: '#72c95a', fogFar: 90 },
@@ -363,14 +365,6 @@ interface DrifterVignette {
   sipArm?: THREE.Object3D;
   footL?: THREE.Object3D;
   footR?: THREE.Object3D;
-}
-
-/** Scale a geometry's UVs so a repeating texture (e.g. `cityWindows`) tiles `sx` × `sy` times across each face. */
-function tileUV<G extends THREE.BufferGeometry>(geo: G, sx: number, sy: number): G {
-  const uv = geo.attributes.uv as THREE.BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sy);
-  uv.needsUpdate = true;
-  return geo;
 }
 
 /**
@@ -2034,92 +2028,18 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
     }
 
     case 'tower': {
-      // The skyscraper itself is render/skyscraper.ts (it grows with the hoist); this is the block around it:
-      // windowed neighbours with rooftops and shopfronts, a taller downtown behind, and a street with people in it.
-      const winMat = (c: string) => mats.toon(c, { tex: 'cityWindows' });
-      const building = (x: number, z: number, w: number, h: number, d: number, col: string, opts: { awning?: string; tank?: boolean; ac?: boolean; antenna?: boolean; far?: boolean } = {}) => {
-        const b = new THREE.Group();
-        b.position.set(x, 0, z);
-        part(b, tileUV(new THREE.BoxGeometry(w, h, d), Math.max(1, Math.round(w / 1.3)), Math.max(1, Math.round(h / 1.6))), winMat(col), 0, h / 2);
-        // Parapet slab (also covers the windows the UV tiling would put on the roof).
-        part(b, new THREE.BoxGeometry(w + 0.3, 0.4, d + 0.3), mats.toon('#f4efe6'), 0, h + 0.2);
-        if (opts.awning) {
-          // Striped shopfront: glass window + a slanted awning over it.
-          const shop = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 1.5, 0.12), mats.toon('#bfe9ff', { emissive: '#9fdcff', emissiveIntensity: 0.3 }));
-          shop.position.set(0, 1.05, d / 2 + 0.07);
-          b.add(shop);
-          part(b, new THREE.BoxGeometry(w * 0.86, 0.14, 1.1), mats.toon(opts.awning), 0, 2.15, d / 2 + 0.45).rotation.x = 0.38;
-        }
-        if (opts.tank) {
-          const tank = new THREE.Group();
-          tank.position.set(w * 0.22, h + 0.4, 0);
-          for (const [lx, lz] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]] as const) {
-            part(tank, new THREE.BoxGeometry(0.1, 0.9, 0.1), mats.toon('#6b3f20'), lx, 0.45, lz);
-          }
-          part(tank, new THREE.CylinderGeometry(0.62, 0.62, 1.2, 12), mats.toon('#b9783f'), 0, 1.5);
-          part(tank, new THREE.ConeGeometry(0.7, 0.5, 12), mats.toon('#6b3f20'), 0, 2.35);
-          b.add(tank);
-        }
-        if (opts.ac) {
-          for (const ax of [-0.25, 0.2]) {
-            part(b, new THREE.BoxGeometry(0.7, 0.5, 0.6), mats.toon('#c9d3e3'), w * ax, h + 0.65, -d * 0.15);
-          }
-        }
-        if (opts.antenna) {
-          part(b, new THREE.CylinderGeometry(0.06, 0.12, 3.2, 6), mats.toon('#c9d3e3'), 0, h + 2.0);
-          part(b, new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#ff2442', { emissive: '#ff0000', emissiveIntensity: 0.8 }), 0, h + 3.65);
-        }
-        if (opts.far) uninked.push(b);
-        else group.add(b);
-      };
-      // Neighbouring pastel shop-houses along the back sidewalk.
-      const bgCols = ['#74b9ff', '#ff9ff3', '#ffeaa7', '#a29bfe', '#7ee0b8', '#ffb38a'];
-      const awnings = ['#ff3b5c', '#2b9eff', '#2de2a6', '#ffd836'];
-      for (let i = 0; i < 8; i++) {
-        const bh = 4.8 + (i % 3) * 2.1;
-        building(-14.6 + i * 4.6, -8.8, 3.8, bh, 2.8, bgCols[i % bgCols.length]!, {
-          awning: awnings[i % awnings.length], tank: i % 3 === 1, ac: i % 3 !== 1,
-        });
-      }
-      // Taller downtown further back, only seen once the hoist zooms out up the skyscraper.
-      const farCols = ['#8fb3d9', '#b8a6e0', '#9fd1c4', '#d9b3c7'];
-      for (let i = 0; i < 9; i++) {
-        const bh = 14 + ((i * 7) % 5) * 5.5;
-        const bw = 5 + (i % 3) * 1.5;
-        building(-44 + i * 11, -30 - (i % 2) * 8, bw, bh, 5, farCols[i % farCols.length]!, { antenna: bh > 30, tank: i % 4 === 1, ac: i % 2 === 0, far: true });
-      }
-      // Street furniture on the back sidewalk: lamp posts and trees in planters.
-      for (const lx of [-13.2, 3.6, 10.6, 17.4]) {
-        part(group, new THREE.CylinderGeometry(0.1, 0.14, 4.4, 8), mats.toon('#394257'), lx, 2.2, -6.5);
-        part(group, new THREE.BoxGeometry(0.9, 0.12, 0.12), mats.toon('#394257'), lx + 0.4, 4.35, -6.5);
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), mats.toon('#fff599', { emissive: '#ffdf6b', emissiveIntensity: 0.7 }));
-        lamp.position.set(lx + 0.8, 4.2, -6.5);
-        group.add(lamp);
-      }
+      // The skyscraper is render/skyscraper.ts and the streets around it render/city.ts; here is what moves on the far
+      // sidewalk: swaying trees in planters, a hot-dog cart, and people looking up.
       for (const tx of [0.4, 7.1, 14.0]) {
-        part(group, new THREE.BoxGeometry(1.2, 0.6, 1.2), mats.toon('#b9783f'), tx, 0.3, -6.4);
-        part(group, new THREE.CylinderGeometry(0.12, 0.16, 1.4, 8), mats.toon('#8c532b'), tx, 1.3, -6.4);
-        const crown = part(group, new THREE.SphereGeometry(1.0, 12, 10), mats.toon('#35cc5c'), tx, 2.5, -6.4);
+        part(group, new THREE.BoxGeometry(1.2, 0.6, 1.2), mats.toon('#b9783f'), tx, 0.3, -7.6);
+        part(group, new THREE.CylinderGeometry(0.12, 0.16, 1.4, 8), mats.toon('#8c532b'), tx, 1.3, -7.6);
+        const crown = part(group, new THREE.SphereGeometry(1.0, 12, 10), mats.toon('#35cc5c'), tx, 2.5, -7.6);
         swayParts.push({ obj: crown, phase: tx });
-      }
-      // Parked cars at the far curb (a yellow taxi among them).
-      for (const [cx, col] of [[9.2, '#ffd026'], [14.8, '#ff6b8b'], [20.4, '#70d6ff']] as const) {
-        const car = new THREE.Group();
-        car.position.set(cx, 0, -4.4);
-        part(car, new THREE.BoxGeometry(3.0, 0.8, 1.5), mats.toon(col), 0, 0.65);
-        part(car, new THREE.BoxGeometry(1.7, 0.7, 1.36), mats.toon('#bfe9ff', { emissive: '#9fdcff', emissiveIntensity: 0.25 }), -0.15, 1.35, 0);
-        if (col === '#ffd026') {
-          part(car, new THREE.BoxGeometry(0.6, 0.25, 0.3), mats.toon('#ffffff'), -0.15, 1.85, 0);
-        }
-        for (const [wx, wz] of [[-0.95, 0.76], [0.95, 0.76], [-0.95, -0.76], [0.95, -0.76]] as const) {
-          part(car, new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12), mats.toon('#1c1b29'), wx, 0.34, wz).rotation.x = Math.PI / 2;
-        }
-        group.add(car);
       }
       // A hot-dog cart with a striped umbrella.
       {
         const cart = new THREE.Group();
-        cart.position.set(5.4, 0, -5.9);
+        cart.position.set(5.4, 0, -8.2);
         part(cart, new THREE.BoxGeometry(1.8, 1.0, 0.9), mats.toon('#e8f2ff'), 0, 0.85);
         for (const wx of [-0.6, 0.6]) {
           part(cart, new THREE.CylinderGeometry(0.3, 0.3, 0.12, 12), mats.toon('#1c1b29'), wx, 0.3, 0.5).rotation.x = Math.PI / 2;
@@ -2134,7 +2054,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
         onlookers.push({
           x: 1.5 + i * 0.85 + (i % 2) * 0.2,
           y: 0,
-          z: -4.8 - (i % 3) * 0.5,
+          z: -6.9 - (i % 3) * 0.5,
           yaw: -0.55 + (i % 3) * 0.12,
           lookUp: 0.55,
           leanBack: 0.12,

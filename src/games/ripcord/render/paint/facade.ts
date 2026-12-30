@@ -31,17 +31,20 @@ function glyph(g: G, col: string, x: number, y: number, k: number, n: number) {
 }
 
 type SignStyle = 'panel' | 'tube' | 'duo';
-/** A sign, `w` x `h` art px: glyphs stacked down a tall one, along a wide one. 'panel': a backlit colour with dark
- *  glyphs; 'tube': neon strokes in a dark box; 'duo': a panel that ends in its second colour. */
+/** The boldest stroke a sign is written in (art px): a bigger board carries more writing, never bigger writing. */
+const STROKE = 2;
+/** A sign, `w` x `h` art px, written down (a tall one) or across, in as many columns as it holds: a bold first line,
+ *  the rest small. 'panel': a backlit colour with dark glyphs; 'tube': neon strokes in a dark box; 'duo': a panel that
+ *  ends in its second colour. */
 export function sign(g: G, look: Look, x: number, y: number, w: number, h: number, col: string, col2: string, style: SignStyle, seed: number) {
   const r = rng(seed * 131 + 7);
   const dark = mix(col, look.abyss, 0.86),
-    lit = mix(col, '#ffffff', 0.32),
-    deep = mix(col, look.abyss, 0.3);
+    lit = mix(col, '#ffffff', 0.18),
+    deep = mix(col, look.abyss, 0.55),
+    face = mix(col, look.abyss, 0.16);
   const tall = h > w,
-    side = Math.min(w, h);
-  const k = Math.max(1, Math.floor((side - 4) / 5)),
-    cell = k * 5;
+    side = Math.min(w, h),
+    long = Math.max(w, h);
   rect(g, look.abyss, x - 1, y - 1, w + 2, h + 2);
   if (style === 'tube') {
     rect(g, dark, x, y, w, h);
@@ -55,32 +58,40 @@ export function sign(g: G, look: Look, x: number, y: number, w: number, h: numbe
   } else {
     // backlit: hotter toward the middle, a dark frame
     rect(g, deep, x, y, w, h);
-    rect(g, col, x + 1, y + 1, w - 2, h - 2);
-    const m = Math.max(1, Math.round((tall ? w : h) * 0.3));
-    if (tall) rect(g, lit, x + m, y + 2, w - m * 2, h - 4);
-    else rect(g, lit, x + 2, y + m, w - 4, h - m * 2);
+    rect(g, face, x + 1, y + 1, w - 2, h - 2);
+    const m = Math.max(1, Math.round(side * 0.3));
+    if (tall) rect(g, col, x + m, y + 2, w - m * 2, h - 4);
+    else rect(g, col, x + 2, y + m, w - 4, h - m * 2);
   }
-  const step = cell + Math.max(2, k),
-    room = (tall ? h : w) - 4,
-    n = Math.max(1, Math.floor((room + step - cell) / step));
-  const off = Math.floor((room - (n * step - (step - cell))) / 2) + 2,
-    in_ = Math.floor((side - cell) / 2);
-  for (let i = 0; i < n; i++) {
-    const gx = tall ? x + in_ : x + off + i * step,
-      gy = tall ? y + off + i * step : y + in_;
-    if (style === 'duo' && i === n - 1 && n > 1) {
-      const p = off + i * step - Math.ceil((step - cell) / 2);
-      if (tall) rect(g, col2, x + 1, y + p, w - 2, h - p - 1);
-      else rect(g, col2, x + p, y + 1, w - p - 1, h - 2);
-      glyph(g, mix(col2, look.abyss, 0.86), gx, gy, k, Math.floor(r() * 97));
-      continue;
+  // `line`: a row of glyphs along the long side, `at` px in from its near edge
+  const line = (at: number, k: number, from: number, to: number, ink: string, hot: boolean) => {
+    const cell = k * 5,
+      step = cell + Math.max(2, k),
+      n = Math.max(1, Math.floor((to - from + step - cell) / step));
+    const off = from + Math.floor((to - from - (n * step - (step - cell))) / 2);
+    for (let i = 0; i < n; i++) {
+      const gx = tall ? x + at : x + off + i * step,
+        gy = tall ? y + off + i * step : y + at;
+      const q = Math.floor(r() * 97);
+      glyph(g, ink, gx, gy, k, q);
+      if (hot && k > 1) glyph(g, lit, gx, gy, 1, q + 5); // (a hot corner: the tube's own glare)
     }
-    const q = Math.floor(r() * 97);
-    if (style === 'tube') {
-      glyph(g, col, gx, gy, k, q);
-      if (k > 1) glyph(g, lit, gx, gy, 1, q + 5); // (a hot corner: the tube's own glare)
-    } else glyph(g, dark, gx, gy, k, q);
+  };
+  const k = Math.max(1, Math.min(STROKE, Math.floor((side - 4) / 5))),
+    cell = k * 5;
+  // its last stretch in the second colour
+  const cut = style === 'duo' && long > cell * 3 ? long - cell - 4 : long;
+  if (cut < long) {
+    if (tall) rect(g, col2, x + 1, y + cut, w - 2, h - cut - 1);
+    else rect(g, col2, x + cut, y + 1, w - cut - 1, h - 2);
   }
+  const ink = style === 'tube' ? col : dark;
+  const small = side - cell - 4; // (room beside the bold line)
+  const rest = Math.max(0, Math.floor(small / 7));
+  const near = rest ? Math.floor((side - cell - rest * 7) / 2) : Math.floor((side - cell) / 2);
+  line(near, k, 2, cut - 2, ink, style === 'tube');
+  if (cut < long) line(near, k, cut + 1, long - 2, mix(col2, look.abyss, 0.86), false);
+  for (let i = 0; i < rest; i++) line(near + cell + 2 + i * 7, 1, 3, Math.round((cut - 4) * (0.55 + 0.45 * r())), mix(ink, style === 'tube' ? dark : col, 0.3), false);
 }
 
 /** A row of rooms: tall panes in pairs, most dark, the lit ones in the district's lamp colours with blinds, a shelf or
@@ -167,10 +178,10 @@ export function screen(g: G, look: Look, x: number, y: number, w: number, h: num
   const r = rng(seed * 71 + 3);
   rect(g, look.trim[0], x - 2, y - 2, w + 4, h + 4);
   rect(g, look.trim[1], x - 2, y - 2, w + 4, 1);
-  for (let i = 0; i < h; i++) rect(g, mix(mix(col, col2, i / h), look.abyss, 0.45), x, y + i, w, 1);
+  for (let i = 0; i < h; i++) rect(g, mix(mix(col, col2, i / h), look.abyss, 0.62), x, y + i, w, 1);
   const kind = Math.floor(r() * 3),
-    hot = mix(col, '#ffffff', 0.45),
-    ink = mix(col2, look.abyss, 0.72);
+    hot = mix(col, look.abyss, 0.08),
+    ink = mix(col2, look.abyss, 0.8);
   if (kind === 0) {
     // a skyline against the glow, a moon over it
     disc(g, hot, x + w * (0.3 + 0.4 * r()), y + h * 0.36, Math.max(2, h * 0.17));
@@ -190,9 +201,9 @@ export function screen(g: G, look: Look, x: number, y: number, w: number, h: num
     }
   } else {
     // the dead god's skull: cranium, sockets, a toothed jaw
-    const R = Math.min(w * 0.42, h * 0.44),
+    const R = Math.min(w * 0.33, h * 0.32),
       cx = x + w / 2,
-      cy = y + h * 0.44;
+      cy = y + h * 0.38;
     oval(g, hot, cx, cy, R, R * 0.82);
     rect(g, hot, cx - R * 0.6, cy + R * 0.4, R * 1.2, R * 0.72);
     oval(g, ink, cx - R * 0.42, cy + R * 0.1, R * 0.3, R * 0.27);
@@ -200,7 +211,16 @@ export function screen(g: G, look: Look, x: number, y: number, w: number, h: num
     poly(g, ink, [cx, cy + R * 0.3, cx + R * 0.12, cy + R * 0.58, cx - R * 0.12, cy + R * 0.58]);
     for (let i = -2; i <= 2; i++) rect(g, ink, cx + i * R * 0.24, cy + R * 0.74, 1, R * 0.38);
   }
-  for (let i = 1; i < h; i += 3) rect(g, mix(ink, col, 0.18), x, y + i, w, 1);
+  for (let i = 1; i < h; i += 2) {
+    g.globalAlpha = 0.5;
+    rect(g, ink, x, y + i, w, 1);
+  }
+  g.globalAlpha = 1;
+  // a line of news running under it
+  if (h > 26) {
+    rect(g, ink, x, y + h - 8, w, 8);
+    for (let gx = x + 3; gx + 5 < x + w; gx += 7) if (r() > 0.18) glyph(g, col, gx, y + h - 7, 1, Math.floor(r() * 97));
+  }
   rect(g, mix(col, '#ffffff', 0.25), x, y, w, 1);
 }
 

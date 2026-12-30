@@ -1597,14 +1597,24 @@ export function drawAnims(
         rect(g, look.trim[1], x0 + w + 2, y0 - 4, 2, 4);
         line(g, look.trim[0], x0 - 6, y0 - 2, x0 - 2, y0 + 4);
         rect(g, look.trim[0], x0 - 2, y0 - 2, w + 4, 2);
+        // heavy cloth in slow folds, its colour gone toward a hem that has been torn for years
+        const shades = [0.62, 0.48, 0.34, 0.2].map((k) => mix(look.cloth[0], look.abyss, k)),
+          trim = mix(look.cloth[1], look.abyss, 0.35);
+        const low = Math.round(h * 0.66);
         for (let i = 0; i < w; i++) {
-          const wave = Math.round(Math.sin(t * 2.2 + i * 0.5 + a.seed) * 1.5 * m * (i / w));
-          const col = i === 0 ? look.cloth[1] : i === w - 1 ? mix(look.cloth[0], look.abyss, 0.4) : look.cloth[i % 5 === 1 ? 1 : 0];
-          const tail = (i % 4 < 2 ? 3 : 0) + (i === Math.floor(w / 2) ? 3 : 0);
-          rect(g, col, x0 + i, y0 + wave, 1, h + tail);
+          const wave = Math.round(Math.sin(t * 2.2 + i * 0.3 + a.seed) * 1.5 * m * (i / w));
+          const fold = 1.5 + 1.5 * Math.sin((i / w) * 11 + a.seed + 0.25 * Math.sin(t * 1.1 + a.seed) * m);
+          const q = Math.round(fold);
+          const torn = Math.round(5 * Math.abs(Math.sin(i * 1.7 + a.seed * 2.3)) + (Math.sin(i * 0.31 + a.seed) > 0.55 ? 6 : 0));
+          const x = x0 + i,
+            y = y0 + wave;
+          rect(g, shades[q], x, y, 1, low);
+          rect(g, shades[Math.max(0, q - 1)], x, y + low, 1, h - low - torn);
+          rect(g, trim, x, y + 3, 1, 1);
+          if (i < 1 || i > w - 2) rect(g, trim, x, y, 1, low);
         }
-        // the emblem: the cult's skull sigil in gold
-        sigil(g, x0 + w / 2, y0 + h * 0.4, w * 0.22, look.trim[2], look.trim[3], mix(look.cloth[0], look.abyss, 0.4));
+        // the emblem: the cult's skull sigil in worn gold
+        sigil(g, x0 + w / 2, y0 + h * 0.36, w * 0.27, mix(look.trim[2], look.abyss, 0.25), mix(look.trim[3], look.abyss, 0.15), shades[0]);
         break;
       }
       case 'torch':

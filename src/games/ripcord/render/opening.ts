@@ -1,14 +1,10 @@
-// The first frame of a ride needs its rooms, lights, fog, city plates and the War Temple on the horizon all at once: up
+// The first frame of a ride needs its rooms, lights, fog and city plates all at once: up
 // to a second of standing still on an iPad. Every ride opens on the same shot, so the renderer makes them piece by piece
 // while the rider stands in the lobby. It only fills caches; what isn't done when the ride starts is made then.
 import type { Work } from '../../kit/sliced';
 import type { State } from '../sim/game';
 import type { Painter } from './paint';
-import { horizonOf } from './paint/hires';
-import { ctx2d, makeCanvas, release } from './paint/kit';
-import { giantHaze } from './paint/palette';
-import { playH, type PixelStage } from './paint/stage';
-import { drawFarTemple, farFoot } from './rig/templeFar';
+import type { PixelStage } from './paint/stage';
 import type { CamView } from './run/camera';
 import { createDirector } from './run/director';
 
@@ -33,12 +29,6 @@ export function* paintOpening(st: PixelStage, painter: Painter, view: CamView, d
   const frame = director.frame(OPENING, 0, { dt: 0, motion, view });
   yield;
   yield* painter.ahead(frame, OPENING, st.view(frame.camera).toScreen, dpr * view.px);
-  const s = st.stage,
-    ph = playH(s),
-    hz = horizonOf(ph, frame.framing),
-    scratch = makeCanvas(s.w, s.h);
-  drawFarTemple(ctx2d(scratch), s.w, ph, farFoot(hz.horizon, hz.ground, ph), 0, { layers: 1, max: 1, stripped: [] }, 0, motion, -1, giantHaze(OPENING.stage.districtName));
-  release(scratch);
 }
 
 /** Runs a `work` a little per frame, and starts it over when what it is for (`key`: the screen's size) changes. */

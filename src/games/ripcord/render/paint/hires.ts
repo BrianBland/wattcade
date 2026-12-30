@@ -1,7 +1,7 @@
-// v5 hi-res backdrops (art brief "Hi-res Paint"): the sky, the dead god and the district's MJ city plates are drawn
-// on the full-resolution canvas UNDER the pixel stage, smoothly scaled to the device, with no palette snap, no
-// ordered dither and no checker fades. The plates arrive graded into their district's key (tools/ripcord-art/
-// hires.py), so the runtime only places them: one scaled drawImage per visible copy, plus a few smooth haze strips.
+// The full-resolution backdrop, drawn on the canvas under the pixel stage. Back to front, each layer moving faster than
+// the one behind it: the far plate (sky and horizon), the district's dead god (one, whole, crossing the sky once), a
+// distant skyline over his feet, the district's city, and its lower levels going down into the dark. The art arrives graded, hazed and softened (tools/ripcord-art/hires.py, gods.py and lines.py), so this only places it: one drawImage
+// per visible copy, plus a few smooth haze strips.
 // Coordinates are stage art px (the stage's present() hands us a transform with 1 unit = 1 art px), so parallax
 // keeps sub-art-pixel precision. Images load per district (the first in prepare()/ready(), the rest on demand) and
 // are released in dispose().
@@ -13,26 +13,33 @@ import type { Scene } from './scenery';
 import { AIR } from './values';
 import { loadImage, makeCanvas, mod, release, rgb, rng, type Canvas, type G } from './kit';
 
-type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; solid?: number; scale?: number; base?: string; red: number; hero: number; bytes: number };
-export const HI = hi as unknown as { h: number; plates: Record<string, HiPlate> };
+type HiPlate = { w: number; h: number; horizon?: string; keyed?: boolean; top?: number; solid?: number; scale?: number; base?: string; red: number; hero: number; bytes: number };
+/** A dead god (gods.py): `tall`, his height as a share of the play area; `foot`, the share of it sunk behind the skyline
+ *  (under 0 he hangs above it). */
+type God = { w: number; h: number; tall: number; foot: number; bytes: number };
+/** A distant skyline (lines.py): its topmost roof and the row where its foot is gone in the mist. */
+type Line = { w: number; h: number; top: number; foot: number; bytes: number };
+export const HI = hi as unknown as { h: number; plates: Record<string, HiPlate>; gods: Record<string, God>; lines: Record<string, Line> };
 
 // URLs only (Vite emits each file); nothing decodes until a district asks for it.
 const URLS = import.meta.glob('./art/hi/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const urlOf = (key: string) => URLS[`./art/hi/${key}.webp`];
 
-/** How much bigger the dead god's far plate is at the end of the ride than at its start (continuous: the plate is
- *  scaled at draw time, so he looms a little closer every second instead of in steps). */
-export const GOD_GROW = 0.3;
 /** Keep at most this many districts' images decoded (the current, the one fading out, one ahead). */
 const KEEP = 3;
 /** The far plate's veil of air over the horizon. */
 export const VEIL = 0.07;
 
-type Pair = { far: HTMLImageElement; mid: HTMLImageElement };
+type Pair = { far: HTMLImageElement; mid: HTMLImageElement; god: HTMLImageElement | null; line: HTMLImageElement | null };
 const loaded = new Map<string, Pair>();
 const pending = new Map<string, Promise<boolean>>();
 let gen = 0;
 
+const drop = (p: Pair) => {
+  p.far.src = p.mid.src = '';
+  if (p.god) p.god.src = '';
+  if (p.line) p.line.src = '';
+};
 const pairKey = (set: PlateSet, d: DistrictKey) => set + '-' + d;
 
 /** The turning points of a seamless "ping-pong" walk across a plate w px wide: forward to the right edge, back to a
@@ -61,21 +68,22 @@ export function hashKey(s: string) {
   return h >>> 0;
 }
 
-/** Load a district's far and mid plates (resolves true when both are ready, false if they failed or never will). */
+/** Load a district's plates and its god (resolves true when the plates are ready, false if they failed or never will). */
 export function loadHi(set: PlateSet, d: DistrictKey): Promise<boolean> {
   const k = pairKey(set, d);
   if (loaded.has(k)) return Promise.resolve(true);
   let p = pending.get(k);
   if (p) return p;
   const g = gen;
-  p = Promise.all([loadImage(urlOf(`far-${k}`)), loadImage(urlOf(`mid-${k}`))]).then(([far, mid]) => {
+  const god = HI.gods[d] ? loadImage(urlOf(`god-${d}`)) : null;
+  p = Promise.all([loadImage(urlOf(`far-${k}`)), loadImage(urlOf(`mid-${k}`)), god, HI.lines[k] ? loadImage(urlOf(`line-${k}`)) : null]).then(([far, mid, god, line]) => {
     pending.delete(k);
     if (g !== gen || !far || !mid) return false;
-    loaded.set(k, { far, mid });
+    loaded.set(k, { far, mid, god, line });
     while (loaded.size > KEEP) {
       const old = loaded.keys().next().value as string;
       const o = loaded.get(old)!;
-      o.far.src = o.mid.src = '';
+      drop(o);
       loaded.delete(old);
     }
     return true;
@@ -115,7 +123,7 @@ export function releaseHi() {
   crops.clear();
   for (const e of scaled.values()) release(e.c);
   scaled.clear();
-  for (const p of loaded.values()) p.far.src = p.mid.src = '';
+  for (const p of loaded.values()) drop(p);
   loaded.clear();
   pending.clear();
   for (const c of strips.values()) release(c);
@@ -199,11 +207,10 @@ function cropOf(key: string, im: HTMLImageElement, r0: number): Canvas {
 
 type Scaled = { c: Canvas; dev: number; h: number; pend: number; n: number; tag: string; at: number };
 const scaled = new Map<string, Scaled>();
-const GROW_STEP = 0.005;
+const RESIZED = 0.005;
 /** Each plate pre-scaled once (high quality) to the size it is drawn at on the device, so a frame copies it 1:1 at
  *  whole device pixels with no filtering (crisper, and the cheapest blit there is on a CPU canvas). Rebuilt when the
- *  device scale settles somewhere new (a resize; a zoom punch only draws the cached copy scaled) or the far plate
- *  has grown a step (GROW_STEP of its height) with the ride. */
+ *  device scale settles somewhere new (a resize; a zoom punch only draws the cached copy scaled). */
 function scaledOf(key: string, im: CanvasImageSource, wArt: number, hArt: number, dev: number, tag = '', post?: (g: G, k: number) => void, at = 0, slack = Infinity): Scaled {
   let e = scaled.get(key);
   const devOff = !e || Math.abs(e.dev - dev) > dev * 0.01;
@@ -215,7 +222,7 @@ function scaledOf(key: string, im: CanvasImageSource, wArt: number, hArt: number
       e.n = 0;
     }
   }
-  if (!e || (devOff && e.n > 20) || Math.abs(e.h - hArt) > hArt * GROW_STEP || e.tag !== tag || Math.abs(e.at - at) > slack) {
+  if (!e || (devOff && e.n > 20) || Math.abs(e.h - hArt) > hArt * RESIZED || e.tag !== tag || Math.abs(e.at - at) > slack) {
     const d = !e || devOff ? dev : e.dev;
     const W = Math.max(1, Math.round(wArt * d)),
       H = Math.max(1, Math.round(hArt * d));
@@ -235,8 +242,8 @@ function scaledOf(key: string, im: CanvasImageSource, wArt: number, hArt: number
     e = { c, dev: d, h: hArt, pend: d, n: 0, tag, at };
     scaled.delete(key);
     scaled.set(key, e);
-    // far + mid + the lower levels' bands (2-3), twice during a crossfade
-    while (scaled.size > 10) {
+    // far, god, skyline, mid and the lower levels' bands (2-3), twice during a crossfade
+    while (scaled.size > 14) {
       const old = scaled.keys().next().value as string;
       release(scaled.get(old)!.c);
       scaled.delete(old);
@@ -308,22 +315,40 @@ export function horizonOf(ph: number, f?: { horizonY?: number; groundY?: number 
   return { horizon, ground };
 }
 
-/** Where the far plate sits on a stage (art px): size, top and scroll. Pure; exported for the test. */
-export function farPlace(m: HiPlate, s: Stage, ph: number, camX: number, camY: number, parFar: number, progress: number, hz: Horizon = horizonOf(ph)) {
-  const grow = m.god ? 1 + GOD_GROW * Math.max(0, Math.min(1, progress)) : 1;
+/** Where the far plate sits on a stage (art px): size, top and scroll. Its foot (its own horizon city) stands a little
+ *  under the floor line; the plate's horizon colour fills below it. Pure; exported for the test. */
+export function farPlace(m: HiPlate, s: Stage, ph: number, camX: number, camY: number, parFar: number, hz: Horizon = horizonOf(ph)) {
   // a set may draw its far plate smaller (`scale`, hires.py SETS farScale: the Scrapyard's skull fits whole under
   // the top bar and over the junk sea)
-  const H = s.h * (m.god ? 0.98 : 1.06) * grow * (m.scale ?? 1);
+  const H = s.h * 1.06 * (m.scale ?? 1);
   const W = (m.w * H) / m.h;
-  const [gx, gy] = m.god ?? [0.5, 0.5];
-  // the god sits high in the sky band, above the mid skyline; otherwise the plate's foot (its own horizon city)
-  // stands a little under the floor line, so its skyline shows over and between the mid city's towers; the plate's
-  // horizon colour fills below it
-  let y0 = m.god ? ph * 0.27 - gy * H : hz.ground + ph * 0.1 - H;
-  y0 += camY * 0.035;
-  y0 = Math.min(0, y0);
-  return { W, H, y0, x: -camX * parFar - (gx * W - s.w * 0.62) };
+  const y0 = Math.min(0, hz.ground + ph * 0.1 - H + camY * 0.035);
+  return { W, H, y0, x: -camX * parFar - (0.5 * W - s.w * 0.62) };
 }
+
+/** Where the district's dead god lies (art px). He is in view whole from the district's first step to its last: he comes
+ *  in at the right third and drifts left as the rider travels (`gone`, art px since the district began), slower and
+ *  slower, and never leaves or comes round again. Pure; exported for the test. */
+export function godPlace(m: God, s: Stage, ph: number, gone: number, camY: number, hz: Horizon = horizonOf(ph)) {
+  const H = Math.min(ph * m.tall, (s.w * GOD_WIDE * m.h) / m.w);
+  const W = (m.w * H) / m.h;
+  const at = GOD_FROM - (GOD_FROM - GOD_TO) * (1 - Math.exp(-Math.max(0, gone) / GOD_REACH));
+  // he stands well over the city's roofs
+  const y0 = Math.max(ph * 0.02, hz.horizon - ph * 0.04 - H * (1 - m.foot)) + camY * 0.05;
+  return { W, H, x: s.w * at - W / 2, y0 };
+}
+const GOD_FROM = 0.68,
+  GOD_TO = 0.32,
+  GOD_REACH = 30000,
+  /** At most this much of the screen's width (portrait: his tail or his nose may be out of it). */
+  GOD_WIDE = 1.25;
+
+/** Where the distant skyline stands (art px), given the city's place: behind it, smaller, its mist on the horizon. Pure. */
+export function linePlace(m: Line, mp: { H: number }, ph: number, camY: number, hz: Horizon = horizonOf(ph)) {
+  const H = mp.H * LINE_SIZE;
+  return { W: (m.w * H) / m.h, H, y0: hz.horizon + (hz.ground - hz.horizon) * 0.62 - (H * m.foot) / m.h + camY * 0.1 };
+}
+const LINE_SIZE = 0.5;
 
 /** The mid plate's foot between the horizon (0) and the floor (1), and its height over the foot's screen y (> 1 lets
  *  the keyed sky over its roofs run off the top). */
@@ -371,8 +396,9 @@ export function depthPlan(mp: { H: number; bottom: number }, end: number): Depth
 
 /** The whole full-resolution backdrop of one scene. `sky` is the pixel layer Rite's Afterimage draws between the far
  *  plate and the mid skyline (stage-sized, drawn nearest-neighbour). Returns false when the scene's plates have not
- *  decoded (the stage then paints its fallback sky). `layers`: only that many of the plates, back to front (far, mid,
- *  then each lower level), so they can be scaled ahead one at a time. */
+ *  decoded (the stage then paints its fallback sky). `gone`: art px travelled since the district began. `layers`: only
+ *  that many of the plates, back to front (far, god, skyline, city, then each lower level), so they can be scaled ahead
+ *  one at a time. */
 export function drawHi(
   g: G,
   s: Stage,
@@ -380,7 +406,7 @@ export function drawHi(
   camX: number,
   camY: number,
   scene: Scene,
-  progress: number,
+  gone: number,
   alpha: number,
   sky: Canvas | null,
   hz: Horizon = horizonOf(ph),
@@ -403,9 +429,9 @@ export function drawHi(
   // art px): the far copy stops there (about half its rows), unless the mid is fading in (alpha < 1)
   const hidden = alpha >= 1 && mm.solid !== undefined ? mp.y0 + (mm.solid / mm.h) * mp.H : Infinity;
 
-  // --- far: sky, horizon, the dead god ---
+  // --- far: sky and horizon ---
   {
-    const f = farPlace(fm, s, ph, camX, camY, scene.par.far, progress, hz);
+    const f = farPlace(fm, s, ph, camX, camY, scene.par.far, hz);
     // a whisper of the district's air over the horizon, baked into the scaled plate (it sits at a fixed height on
     // the stage; the plate drifts only camY * 0.035 under it). Depth comes from value and silhouette (the far
     // plate is lit and detailed, the mid city darker), not fog, so it stays light
@@ -437,7 +463,14 @@ export function drawHi(
     }
   }
 
-  if (layers < 2) {
+  // --- the dead god, once ---
+  const gm = HI.gods[scene.district];
+  if (layers > 1 && gm && pair.god) {
+    const p = godPlace(gm, s, ph, gone, camY, hz);
+    if (p.x < s.w && p.x + p.W > 0) blit(g, scaledOf('god-' + scene.district, pair.god, p.W, p.H, dev), gm.w, 0, gm.w, p.x, p.y0, p.W, p.H, false, 0, Math.min(1, (hidden + 1 - p.y0) / p.H));
+  }
+
+  if (layers < 3) {
     g.restore();
     return true;
   }
@@ -445,22 +478,38 @@ export function drawHi(
   // Rite's Afterimage sky (pixel art, nearest-neighbour)
   if (sky) {
     g.imageSmoothingEnabled = false;
-    // only the box its draws covered (the horizon Temple's silhouette is a small rect), else the whole layer
+    // only the box its draws covered, else the whole layer
     if (skyBox && skyBox.w > 0 && skyBox.h > 0) g.drawImage(sky, skyBox.x, skyBox.y, skyBox.w, skyBox.h, skyBox.x, skyBox.y, skyBox.w, skyBox.h);
     else if (!skyBox) g.drawImage(sky, 0, 0);
     g.imageSmoothingEnabled = true;
   }
 
+  // --- the distant skyline, end to end and mirrored like the far plate ---
+  const lm = HI.lines[k];
+  if (lm && pair.line) {
+    const p = linePlace(lm, mp, ph, camY, hz);
+    const le = scaledOf('line-' + k, pair.line, p.W, p.H, dev);
+    const start = mod(-camX * scene.par.line, p.W * 2) - p.W * 2;
+    const r1 = Math.min(lm.foot / lm.h, (hidden + 1 - p.y0) / p.H);
+    for (let i = 0; start + i * p.W < s.w; i++) {
+      const x = start + i * p.W;
+      if (x + p.W > 0) blit(g, le, lm.w, 0, lm.w, x, p.y0, p.W, p.H, i % 2 === 1, lm.top / lm.h, r1);
+    }
+  }
+  if (layers < 4) {
+    g.restore();
+    return true;
+  }
+
   // --- mid: the district's city, walked ping-pong across the plate so landmarks come round irregularly ---
   {
-    const im = scaledOf('mid-' + k, pair.mid, mp.W, mp.H, dev);
-    const sc = mp.H / mm.h;
     const pts = pingPong(mm.w, hashKey(scene.set));
     let total = 0;
     for (let i = 1; i < pts.length; i++) total += Math.abs(pts[i] - pts[i - 1]);
-    const P = total * sc;
     // one walk of the plate across the stage: rect top y, rows [r0, r1) of the plate, shifted `shift` periods along
-    const walk = (y: number, r0: number, r1: number, shift: number, e: Scaled = im, h = mp.H) => {
+    const sc = mp.H / mm.h;
+    const P = total * sc;
+    const walk = (y: number, r0: number, r1: number, shift: number, e: Scaled, h: number) => {
       const start = mod(-camX * scene.par.mid + shift * P, P) - P;
       for (let x0 = start; x0 < s.w; x0 += P) {
         if (x0 + P < 0) continue;
@@ -480,8 +529,8 @@ export function drawHi(
         }
       }
     };
-    walk(mp.y0, (mm.top ?? 0) / mm.h, 1, 0);
-    if (mp.bottom < s.h && layers > 2) {
+    walk(mp.y0, (mm.top ?? 0) / mm.h, 1, 0, scaledOf('mid-' + k, pair.mid, mp.W, mp.H, dev), mp.H);
+    if (mp.bottom < s.h && layers > 4) {
       // the city's lower levels, down into the dark (no flat band under the plate's foot)
       // Each band is baked once, opaque, at its device size (the rows over the plate's base colour, faded toward
       // the district's dark), so a frame only copies it 1:1 like the plates themselves.
@@ -491,7 +540,7 @@ export function drawHi(
       const crop = cropOf(k, pair.mid, DEPTH_ROW);
       const bandH = (1 - DEPTH_ROW) * mp.H;
       const end = depthEnd(s.h, ph, hz);
-      for (const d of depthPlan(mp, end).slice(0, layers - 2)) {
+      for (const d of depthPlan(mp, end).slice(0, layers - 4)) {
         const be = scaledOf(`depth-${d.a0}-${k}`, crop, mp.W, bandH, dev, d.a0 + '|' + d.a1, (cg) => {
           cg.globalCompositeOperation = 'destination-over';
           cg.fillStyle = mm.base ?? dark;

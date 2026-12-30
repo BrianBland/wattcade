@@ -28,16 +28,17 @@ import { PLATE_SCALE } from './run/arena';
 import { drawRoom, drawRoomBursts, releaseArena } from './run/arenaDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU } from './run/tune';
+import { drawMist, releaseMist } from './run/mist';
 import { fineLayer } from './run/sprites';
 import type { HeroPose, SpriteLayer, Strike } from './run/types';
 import { createRite, type Rite } from './rite';
 import { isRitePose } from './rite/afterimage';
 import { decidingOf } from './reels';
-import { drawFarTemple, farFoot, releaseFarTemple, type FarTemple } from './rig/templeFar';
 import { horizonOf } from './paint/hires';
 import { drawFinaleSky, drawFinaleWorld, finaleHolds, finaleLight, finaleOf, finalePose, templeLook } from './run/finale';
-import { districtOf, giantHaze, LOOKS } from './paint/palette';
+import { districtOf, LOOKS } from './paint/palette';
 import { drawDoors } from './paint/tower';
+import { AIR } from './paint/values';
 import { playH, pullAt } from './paint/stage';
 
 /** A boss room's (or a tower floor's) frame as the world sees it: its actors and camera reflected about x `c` (the painter lights and
@@ -150,7 +151,7 @@ export class Renderer implements GameRenderer {
     releaseFoes();
     releaseStand();
     releaseArena();
-    releaseFarTemple();
+    releaseMist();
     disposeOverlay();
     this.canvas.removeEventListener('pointerdown', this.tap);
     this.canvas.remove();
@@ -162,17 +163,6 @@ export class Renderer implements GameRenderer {
   ending() {
     this.endAt = performance.now();
     return 9;
-  }
-  /** The War Temple on the horizon (rig/templeFar.ts): its stripped layers. Hidden while it fights and plays its
-   *  fate in person (run/finale.ts). */
-  private farTemple(g: CanvasRenderingContext2D, depth: 'sky' | 'wall', openSky: boolean, state: State, frame: DirFrame) {
-    const st = this.stage;
-    const k = state.stakes as { temple?: FarTemple; ending?: string | null; last?: { state: string; at: number } | null } | undefined;
-    if (!st || !k?.temple || k.temple.max <= 0 || k.ending || depth !== 'sky' || !openSky || state.boss?.id === 'archbishop') return;
-    const s = st.stage,
-      ph = playH(s),
-      hz = horizonOf(ph, frame.framing);
-    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph), (frame.framing?.bandTop ?? 0) + 2, k.temple, frame.t, this.motion, k.last?.state === 'cleared' ? state.t - k.last.at : -1, giantHaze(state.stage?.districtName));
   }
   /** The level draws into the pixel stage: painter back (Rite's Afterimage between the far plate and the mid skyline),
    *  gore decals, Rite back (scorch, the kill chain), painter front. The actors, gore and Rite front go over it at full
@@ -210,10 +200,7 @@ export class Renderer implements GameRenderer {
     };
     const rite = this.rite;
     rite.begin(g, v, st.stage, frame, frame.t);
-    painter.back(g, world, state, wv.toScreen, (pg, depth, openSky) => {
-      this.farTemple(pg, depth, openSky, state, frame);
-      facing(pg, () => rite.plate(pg, depth, openSky));
-    });
+    painter.back(g, world, state, wv.toScreen, (pg, depth, openSky) => facing(pg, () => rite.plate(pg, depth, openSky)));
     // Bestiary splits the rite's victims along the cut that killed them.
     const foeFrame = rite.foeFrame(painted.stage ? { ...frame, level: painted.stage } : frame);
     facing(g, () => rite.back());
@@ -291,6 +278,7 @@ export class Renderer implements GameRenderer {
         });
       // A boss attack's telegraph on the floor and its slam, under the bodies.
       if (frame.slam) drawSlam(ag, frame.slam, v.u, v.toScreen, this.motion);
+      drawMist(ag, frame, v.u, v.toScreen, AIR[districtOf(state.stage?.districtName)].far);
       for (const f of frame.foes) fineAt(f.x, f.y, (fg, fu) => drawFoe(fg, f, foeFrame, fu));
       // The heavy's shield, over its body and under the hero's blade.
       if (frame.stand) {

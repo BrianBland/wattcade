@@ -2,7 +2,7 @@
 // are rasterised once per stage scale (`u`) into small canvases and reused. Bounded; `releaseFoeSprites()` frees all.
 import { BIT_R, paintBit, type Bit } from './foeBits';
 import { paintFoe, type Look, type Pose } from './foeKinds';
-import { rawArt, resample, splitRGBA, type ArtMode } from './foeArt';
+import { LINE, rawArt, resample, splitRGBA, type ArtMode } from './foeArt';
 import { M, Pix } from './foePix';
 import { partsOf } from './foeParts';
 
@@ -87,14 +87,26 @@ function canvasRGBA(data: Uint8ClampedArray, w: number, h: number): HTMLCanvasEl
   return c;
 }
 
+/** A cutout with its ink outline (alpha 254) in another colour. */
+function lined(r: ReturnType<typeof resample>, c: readonly number[]): ReturnType<typeof resample> {
+  const data = r.data.slice();
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] !== 254) continue;
+    data[i - 3] = c[0];
+    data[i - 2] = c[1];
+    data[i - 1] = c[2];
+  }
+  return { ...r, data };
+}
+
 /** One resample per cutout, mode and scale (parts, halves and the whole body share it). */
 const rs = new Map<string, ReturnType<typeof resample>>();
-function resampled(name: string, raw: NonNullable<ReturnType<typeof rawArt>>, u: number, mode: ArtMode) {
+function resampled(name: string, raw: NonNullable<ReturnType<typeof rawArt>>, u: number, mode: ArtMode): ReturnType<typeof resample> {
   const key = `${Math.round(u)}|${name}|${mode}`;
   let r = rs.get(key);
   if (!r) {
     if (rs.size > 400) trim(rs, 60);
-    r = resample(raw, u / raw.ref, mode, true, name);
+    r = mode === 'foe' || mode === 'ready' ? lined(resampled(name, raw, u, 'plain'), LINE[mode]) : resample(raw, u / raw.ref, mode, true, name);
     rs.set(key, r);
   }
   return r;

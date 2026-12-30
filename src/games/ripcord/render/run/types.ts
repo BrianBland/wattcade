@@ -26,13 +26,16 @@ export type Solid = {
 };
 
 /** Things the hero interacts with or the painter dresses with: anchors, hazards, breakables. */
+/** How far a `sign`'s foot hangs over the platform its posts stand on. */
+export const SIGN_UP = 1.6;
 export type FeatureKind =
   | 'chain' // hanging chain/rope the hero swings from (x,y = anchor, h = length)
   // What his cord catches. variant 0 hauls him up (x,y = anchor, w = how far past the lip it hangs, h = over the
   // top); variant 1 hangs over a chasm and he swings on it (h = the cord, from the anchor to his feet)
   | 'hook'
   | 'bell' // hanging bell (bellyard/foundry)
-  | 'window' // stained-glass window on a wall (light source)
+  | 'window' // lit windows or a neon sign set into a wall
+  | 'sign' // the same on posts: it stands on the platform SIGN_UP under it
   | 'torch' // light source
   | 'spikes'
   | 'door' // breakable door/barricade the hero crashes through

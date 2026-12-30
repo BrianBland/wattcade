@@ -438,7 +438,7 @@ export function composeMj(d: MjDraw, S: number): boolean {
     (bg as CanvasRenderingContext2D).imageSmoothingQuality = 'low';
     for (const dr of body) put(dr, dr.name, 1, bg, X0 + box.x, Y0 + box.y);
     bg.globalAlpha = 1;
-    rimPass(box, d.rim, d.light, S);
+    rimPass(box, d.rim, d.light, S, d.blade.glow[0] as Soul | undefined);
     if (d.hurt > 0) hurtPass(box, d.hurt, d.flash, S);
   }
   const ey = eyeAt(d.sk, d.extra.hood ?? 0, R, X0, Y0);
@@ -533,9 +533,9 @@ function bandMask(b: Box, keep: Canvas, kx: number, ky: number, cut: Canvas, cx:
   return M.c;
 }
 
-/** The rim (HERO_RIM): the district colour on his lit edge (`band` wide) with a white-hot core (`core` wide), a light
- *  line just outside the lit silhouette and an ink line outside the shadow side. */
-function rimPass(b: Box, rim: RGB, light: [number, number], S: number) {
+/** The rim (HERO_RIM): the district colour on his lit edge (`band` wide) with a white-hot core (`core` wide), and
+ *  a line all round him in his lead soul's colour. */
+function rimPass(b: Box, rim: RGB, light: [number, number], S: number, soul?: Soul) {
   const n = Math.hypot(light[0], light[1]) || 1;
   const lx = light[0] / n,
     ly = light[1] / n;
@@ -553,16 +553,28 @@ function rimPass(b: Box, rim: RGB, light: [number, number], S: number) {
   };
   inner(R.band, css(rim), R.strength * R.tint);
   inner(R.core, css(hot), R.strength);
-  // outside lines: H moved by (dx, dy), minus H itself, drawn behind him
-  const outer = (dx: number, dy: number, colour: string, alpha: number) => {
-    if (alpha <= 0) return;
-    const m = bandMask(b, B!.c, dx, dy, B!.c, 0, 0, colour);
-    g.globalCompositeOperation = 'destination-over';
-    g.globalAlpha = alpha;
-    g.drawImage(m, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
-  };
-  outer(lx * S, ly * S, css(hot), R.glow);
-  outer(-lx * S, -ly * S, 'rgb(10,6,14)', R.ink);
+  // the line all round him, in his blade's colour: his silhouette grown a pixel each way, drawn behind him
+  M = surf(M, b.w, b.h);
+  const m = M.g;
+  const r = Math.max(1, R.line * S);
+  m.setTransform(1, 0, 0, 1, 0, 0);
+  m.globalAlpha = 1;
+  m.globalCompositeOperation = 'source-over';
+  m.clearRect(0, 0, b.w, b.h);
+  for (const [dx, dy] of [
+    [r, 0],
+    [-r, 0],
+    [0, r],
+    [0, -r],
+  ])
+    m.drawImage(B!.c, 0, 0, b.w, b.h, dx, dy, b.w, b.h);
+  m.globalCompositeOperation = 'source-in';
+  const c = soul ? SOUL_RGB[soul] : hot;
+  m.fillStyle = css(c.map((v) => v + (255 - v) * R.pale));
+  m.fillRect(0, 0, b.w, b.h);
+  g.globalCompositeOperation = 'destination-over';
+  g.globalAlpha = R.lineA;
+  g.drawImage(M.c, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h);
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
 }

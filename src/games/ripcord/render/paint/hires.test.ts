@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GOD_GROW, HI, farPlace, horizonOf, midPlace } from './hires';
+import { HI, farPlace, godPlace, horizonOf, linePlace, midPlace } from './hires';
 import { stageSize, playH } from './stage';
 
 describe('hi-res plates', () => {
@@ -16,16 +16,30 @@ describe('hi-res plates', () => {
     }
   });
 
-  it('spans the screen with the far plate and lets the god loom closer as the ride goes on', () => {
+  it('spans the screen with the far plate', () => {
     const s = stageSize(1180, 820, 3, 92);
-    const ph = playH(s);
-    for (const [k, m] of Object.entries(HI.plates)) {
-      if (!k.startsWith('far-')) continue;
-      const a = farPlace(m, s, ph, 0, 0, 0.025, 0);
-      const b = farPlace(m, s, ph, 0, 0, 0.025, 1);
-      expect(a.W, k).toBeGreaterThan(s.w * 0.5);
-      if (m.god) expect(b.H / a.H, k).toBeCloseTo(1 + GOD_GROW, 5);
-      else expect(b.H, k).toBe(a.H);
+    for (const [k, m] of Object.entries(HI.plates)) if (k.startsWith('far-')) expect(farPlace(m, s, playH(s), 0, 0, 0.006).W, k).toBeGreaterThan(s.w * 0.5);
+  });
+
+  it('shows each district one dead god, whole, from its first step to its last', () => {
+    const gods = Object.entries(HI.gods);
+    expect(gods.map(([k]) => k).sort()).toEqual(['bellyard', 'cathedral', 'daybreak', 'foundry', 'kennel', 'market']);
+    expect(gods.reduce((s, [, p]) => s + p.bytes, 0)).toBeLessThan(700 * 1024);
+    for (const [w, h] of [[1180, 820], [820, 1180], [390, 844], [844, 390]] as const) {
+      const s = stageSize(w, h, 2, 92),
+        ph = playH(s);
+      for (const [k, m] of gods) {
+        let last = Infinity;
+        for (const gone of [0, 500, 5000, 30000, 90000, 1e6]) {
+          const p = godPlace(m, s, ph, gone, 0);
+          const seen = Math.min(s.w, p.x + p.W) - Math.max(0, p.x);
+          expect(seen / p.W, `${k} ${w}x${h} after ${gone}`).toBeGreaterThan(0.6); // (most of him, always)
+          expect(p.x, k).toBeLessThan(last); // ever to the left, never back
+          last = p.x;
+          expect(p.y0, k).toBeGreaterThanOrEqual(0); // his head is never cut off
+          expect(p.y0 + p.H * 0.6, k).toBeLessThan(horizonOf(ph).ground);
+        }
+      }
     }
   });
 
@@ -44,6 +58,22 @@ describe('hi-res plates', () => {
           expect(p.y0, k).toBeGreaterThanOrEqual(-p.H * 0.22);
           expect(p.H, k).toBeGreaterThanOrEqual(ph * 0.55 * (m.scale ?? 1) - 1e-6);
         }
+      }
+    }
+  });
+
+  it('stands a distant skyline between the god and the city, its foot lost behind the city', () => {
+    const cities = Object.keys(HI.plates).filter((k) => k.startsWith('mid-'));
+    expect(Object.keys(HI.lines).length).toBe(cities.length);
+    for (const [w, h] of [[1180, 820], [820, 1180]] as const) {
+      const ph = playH(stageSize(w, h, 2, 92)),
+        hz = horizonOf(ph);
+      for (const [k, m] of Object.entries(HI.lines)) {
+        const city = midPlace(HI.plates['mid-' + k], ph, 0, hz),
+          p = linePlace(m, city, ph, 0, hz);
+        expect(p.H, k).toBeLessThan(city.H * 0.6);
+        expect(p.y0 + (p.H * m.foot) / m.h, k).toBeLessThan(city.bottom);
+        expect(p.y0 + (p.H * m.foot) / m.h, k).toBeGreaterThan(hz.horizon);
       }
     }
   });
@@ -80,7 +110,7 @@ describe('full-bleed framing (v6: "backgrounds cut off, with a blank space under
           for (const k of pairs) {
             const fm = HI.plates['far-' + k],
               mm = HI.plates['mid-' + k];
-            const fp = farPlace(fm, s, ph, 0, camY, 0.025, 0.5, hz);
+            const fp = farPlace(fm, s, ph, 0, camY, 0.025, hz);
             const mp = midPlace(mm, ph, camY, hz);
             const tag = `${k} ${w}x${h} camY ${camY.toFixed(0)} ${f ? 'camera' : 'default'}`;
             // the sky is never cut off at the top

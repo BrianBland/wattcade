@@ -4,7 +4,7 @@
 // stairs, a wall or a chasm he crosses on his cord. Every way is one clean move for the runner (run/choreo.ts), so
 // there is nothing to fall into. High lines, crates, pipes and lights dress it.
 import type { SetPieceId } from '../../sim/types';
-import type { Feature, FeatureKind, Level, LevelChunk, Solid, SolidKind } from './types';
+import { SIGN_UP, type Feature, type FeatureKind, type Level, type LevelChunk, type Solid, type SolidKind } from './types';
 import { makeRng } from '../../../../core/rng';
 import { topAt } from './physics';
 import { sinHash as h01 } from '../../../kit/sinHash';
@@ -301,7 +301,7 @@ function buildRoom(seed: number, i: number, stage: LevelStage): LevelChunk {
     const ty = s.top;
     if (kind === 'torch') feat('torch', fx, ty + 1.3, 0.3, 0.5);
     else if (kind === 'banner') feat('banner', fx, ty + 2.6, 0.7, 1.4);
-    else if (kind === 'window') feat('window', fx, ty + 1.6, 1.1, 2);
+    else if (kind === 'window') feat('sign', fx, ty + SIGN_UP, 1.1, 2);
     else if (kind === 'bell') feat('bell', fx, ty + 3, 1, 1.1);
     else if (kind === 'pipe') feat('pipe', s.x0, ty + 2.8, len, 0.3);
   }

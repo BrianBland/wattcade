@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pillow>=10", "numpy>=1.26"]
+# dependencies = ["pillow>=10", "numpy>=1.26", "scipy>=1.11"]
 # ///
 """RIPCORD v5 hi-res backdrops: the far and mid plates at full resolution, graded into each district's key.
 
@@ -20,8 +20,8 @@ done here, once:
   hero's, blood's and danger's (warm_red; the Heart keeps its crimson, only darker). Far plates get atmospheric value compression (lower contrast,
   lighter and cooler, in the district's air); mid plates are darker and calmer so the actor tier reads in front;
 - keyed (#00FF00) mid plates get a soft premultiplied alpha edge.
-Output: lossy WebP (photo-like plates, quality ~70) and `hi.json` with each plate's size, the dead god's chest, the
-colour that continues below it, and its shares of red and of the hero's own red (paint.test.ts holds the second to ~0).
+- a step back (`soften`): a slight blur and a coat of the district's air, so the fighters are the only sharp things.
+Output: lossy WebP (photo-like plates, quality ~70) and `hi.json` with each plate's size, the colour that continues below it, and its shares of red and of the hero's own red (paint.test.ts holds the second to ~0).
 Originals stay in the gitignored Art Lab study; never commit them.
 """
 import argparse
@@ -30,6 +30,7 @@ import os
 
 import numpy as np
 from PIL import Image, ImageFilter
+from scipy import ndimage
 
 from key import chroma, has_chroma, load, rgb_to_hsv, smooth
 
@@ -39,38 +40,38 @@ QUALITY = 70
 # to the device (~1.1x at DPR 1.5, up to ~1.9x for a grown far plate at DPR 2).
 H = 1120
 
-# Plate sets: far / mid sources (relative to --src), the god composited onto the far plate (scale, chest x/y 0..1 in
-# the plate, haze) and the god's chest in the finished far plate (None: not in view: indoor sets).
+# Plate sets: far / mid sources (relative to --src). `clear` (x, y): everything left of x and above y is painted out of
+# the far plate. The dead gods are cut out by gods.py and stand between the two plates.
 V9 = '../../v9/plates/'
 SETS = {
-    'roofs': {'far': 'astra/roofs-far.png', 'mid': 'astra/roofs-mid.png', 'god': (0.3, 0.22)},
-    'maglev': {'far': V9 + 'kennel-far.png', 'mid': V9 + 'kennel-mid.png', 'paste': (0.62, 0.2, 0.3, 0.45), 'behind': (0.2, 0.32), 'god': (0.42, 0.24)},
-    'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
-    # the dead god's carcass lies in the foundry hall, its ribs being cut for the furnaces (lit from the molten floor)
-    'foundry': {'far': 'astra2/foundry-far.png', 'mid': V9 + 'foundry-mid.png', 'paste': (0.36, 0.55, 0.46, 0.62), 'under': '#ff7a28', 'god': (0.55, 0.46)},
+    # (the painting's rib cage runs off its edge: it is painted out of the sky, and the gods stand in a layer of their own)
+    'roofs': {'far': 'astra/roofs-far.png', 'mid': 'astra/roofs-mid.png', 'clear': (0.86, 0.53)},
+    'maglev': {'far': V9 + 'kennel-far.png', 'mid': V9 + 'kennel-mid.png'},
+    'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png'},
+    'foundry': {'far': 'astra2/foundry-far.png', 'mid': V9 + 'foundry-mid.png'},
     # the Scrapyard (no MJ art yet): the god's skull rising from the horizon is the landmark, so the junk sea is drawn
     # low (midScale) under its jaw. Sources are picked by `pick` from SCRAPYARD (first that exists), so a rider's MJ
     # plate drops in without code changes; see SCRAPYARD.
     'scrapyard': {'pick': 'SCRAPYARD', 'upscale': True, 'midScale': 0.68, 'farScale': 0.74},
-    'heart': {'far': V9 + 'heart-far.png', 'mid': V9 + 'heart-mid.png', 'god': None},
+    'heart': {'far': V9 + 'heart-far.png', 'mid': V9 + 'heart-mid.png'},
 }
 # The Scrapyard's sources, best first (paths relative to --src, i.e. <study>/v4/paint). To swap in a Midjourney image:
 # split it (as Astra split the others) into a full-bleed far layer (sky, the god's skull on the horizon) and a mid
 # layer keyed on #00FF00 (the junk sea, solid to the bottom edge), save them as <study>/v6/scrapyard/mj-far.png and
-# mj-mid.png, set the skull's centre (x, y as fractions of the far plate) on that row, and run
+# mj-mid.png, and run
 # `uv run tools/ripcord-art/hires.py --src <study>/v4/paint --only ossuary`. Any size works (under 1120 px tall is
-# Lanczos-upscaled and sharpened). Each row: far, mid, the skull's centre in the far plate, a cool-sky tint or None.
+# Lanczos-upscaled and sharpened). Each row: far, mid, a cool-sky tint or None.
 SCRAPYARD = [
     # v9: the same scene with the concept art's mix of lights over neutral steel (Astra)
-    ('../../v9/plates/scrapyard-far.png', '../../v9/plates/scrapyard-mid.png', (0.385, 0.25), None),
+    ('../../v9/plates/scrapyard-far.png', '../../v9/plates/scrapyard-mid.png', None),
     # v8: Siren turf, neon violet over dead broadcast junk (Astra)
-    ('../../v8/scrapyard/far-1.png', '../../v8/scrapyard/mid-2.png', (0.385, 0.25), None),
-    ('../../v6/scrapyard/mj-far.png', '../../v6/scrapyard/mj-mid.png', (0.5, 0.36), None),
+    ('../../v8/scrapyard/far-1.png', '../../v8/scrapyard/mid-2.png', None),
+    ('../../v6/scrapyard/mj-far.png', '../../v6/scrapyard/mj-mid.png', None),
     # v6: Grok, 1280x720 (its largest 16:9): the skull rising from the horizon over a rust glow, a junk sea with a
     # severed robot hand, magnet cranes and an ember smelter (prompts in the study's README)
-    ('../../v6/scrapyard/scrapyard-far-1.png', '../../v6/scrapyard/scrapyard-mid-2.png', (0.4, 0.24), None),
+    ('../../v6/scrapyard/scrapyard-far-1.png', '../../v6/scrapyard/scrapyard-mid-2.png', None),
     # v4: Grok's first pass (the v5b fallback)
-    ('grok/scrapyard-far.png', 'grok/scrapyard-mid.png', (0.5, 0.36), ('#3c5462', 0.55, 0.5)),
+    ('grok/scrapyard-far.png', 'grok/scrapyard-mid.png', ('#3c5462', 0.55, 0.5)),
 ]
 
 
@@ -78,9 +79,9 @@ def pick(src, spec):
     """A set's sources: its own far/mid, or the first row of its candidate list whose files both exist."""
     if 'pick' not in spec:
         return spec
-    for far, mid, god, cool in globals()[spec['pick']]:
+    for far, mid, cool in globals()[spec['pick']]:
         if os.path.exists(os.path.join(src, far)) and os.path.exists(os.path.join(src, mid)):
-            out = dict(spec, far=far, mid=mid, god=god)
+            out = dict(spec, far=far, mid=mid)
             if cool:
                 out['cool'] = cool
             print(f'  {spec["pick"].lower()}: {far} + {mid}')
@@ -156,6 +157,17 @@ KEYS = {
         'mid': {'ramp': ['#1a1a22', '#2f3038', '#4c4d54', '#73716f', '#9c9688'], 'air': '#55525a', 'lo': 0.04, 'hi': 0.72, 'mapK': 0.3, 'airK': 0.08},
         'red': 'warm',
     },
+}
+
+
+# How far each depth steps back (soften): blur (px of the plate), the share of the district's air, the colour lost to it.
+BACK = {'far': (1.5, 0.14, 0.12), 'mid': (1.1, 0.22, 0.28)}
+# (the foundry's is orange already)
+LIGHT_AIR = {'foundry': 0.55}
+# The air of each district (paint/values.ts AIR.far).
+AIR = {
+    'bellyard': '#4f857f', 'kennel': '#3f6295', 'market': '#7b392e', 'foundry': '#904b16', 'ossuary': '#5c499d',
+    'cathedral': '#702765', 'daybreak': '#cbbca2',
 }
 
 
@@ -373,6 +385,63 @@ def upscale(rgb, h):
     return np.asarray(im, dtype=np.float32) / 255.0
 
 
+def clear_sky(c, xm, ym):
+    """Paint out what stands in the sky left of xm and above ym: the air is taken from around it (a smooth surface through
+    its edges) and the clouds from the clear sky to the right of it, stretched along."""
+    h, w = c.shape[:2]
+    k = 16
+    small = np.asarray(Image.fromarray((c * 255).astype(np.uint8)).resize((w // k, h // k), Image.BOX), dtype=np.float32) / 255
+    sh, sw = small.shape[:2]
+    yy, xx = np.mgrid[0:sh, 0:sw]
+    hole = (xx < xm * sw) & (yy < ym * sh)
+    f = small.copy()
+    # start from each row's clear sky, cooler toward the left as the painting is
+    row = np.stack([small[y, round(xm * sw):].mean(0) for y in range(sh)])
+    left = small[round(ym * sh):, : sw // 6].mean((0, 1))
+    t = (1 - np.clip(xx / (xm * sw), 0, 1))[..., None] ** 1.6 * 0.8
+    f[hole] = (row[:, None] * (1 - t) + left * t)[hole]
+    for _ in range(900):
+        p = np.pad(f, ((1, 1), (1, 1), (0, 0)), mode='edge')
+        n = (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 4
+        f[hole] = f[hole] * 0.35 + n[hole] * 0.65
+    chans = [np.asarray(Image.fromarray(f[..., i], 'F').resize((w, h), Image.BICUBIC)) for i in range(3)]
+    air = np.stack(chans, -1)
+    # clouds: the clear strip's own detail (without its rain and its towers), stretched along
+    x0 = round(xm * w)
+    strip = c[: round(ym * h), x0:]
+    det = np.stack([blur(strip[..., i], (5, 9)) - blur(strip[..., i], 70) for i in range(3)], -1)
+    det *= (1 - smooth(0.22, 0.34, np.linspace(0, ym, det.shape[0], dtype=np.float32)))[:, None, None]
+    wide = np.stack([np.asarray(Image.fromarray(det[..., i].astype(np.float32), 'F').resize((x0, det.shape[0]), Image.BICUBIC)) for i in range(3)], -1)
+    out = air.copy()
+    out[: det.shape[0], :x0] += wide * 1.1
+    Y, X = np.mgrid[0:h, 0:w]
+    m = (1 - smooth(xm - 0.06, xm, X / w)) * (1 - smooth(ym - 0.04, ym, Y / h))
+    return np.clip(c * (1 - m[..., None]) + out * m[..., None], 0, 1)
+
+
+def soften(c, district, layer, a=None):
+    """The rider reads two small figures against all this: every plate steps back from them, the farther the more. A
+    slight blur (the figures stay the only sharp things on the screen) and a coat of the district's air."""
+    sigma, air_k, grey = BACK[layer]
+    air_k *= LIGHT_AIR.get(district, 1)
+    air = hexrgb(AIR[district])
+    if a is None:
+        im = np.stack([blur(c[..., i], sigma) for i in range(3)], -1)
+    else:
+        w = np.maximum(blur(a, sigma), 1e-4)
+        im = np.stack([blur(c[..., i] * a, sigma) / w for i in range(3)], -1)
+        im = np.where(a[..., None] > 0.004, im, c)
+    Y = luma(im)[..., None]
+    im = im * (1 - grey) + Y * grey
+    # the air lights the shadows and greys the lights: contrast drops from both ends
+    return np.clip(im * (1 - air_k) + air * (0.35 + 0.65 * Y / max(0.12, float(luma(air)))).clip(0, 1.15) * air_k, 0, 1)
+
+
+def blur(a, sigma):
+    """(sigma: a number, or one per axis)"""
+    return ndimage.gaussian_filter(a.astype(np.float32), sigma)
+
+
 def far_source(src, spec):
     rgb = load(os.path.join(src, spec['far']))
     if spec.get('upscale') and rgb.shape[0] < H:
@@ -385,34 +454,8 @@ def far_source(src, spec):
         L = luma(rgb)[..., None]
         tint = hexrgb(col) * (L / max(1e-3, float(luma(hexrgb(col)))))
         rgb = np.clip(rgb * (1 - w) + np.clip(tint, 0, 1) * w, 0, 1)
-    if 'paste' in spec:
-        # the dead god (mj 04) over the far city, hazed into its air so he sits behind the skyline's glow
-        scale, gx, gy, haze = spec['paste']
-        god = load(os.path.join(src, 'astra/god.png'))
-        crgb, a = chroma(god)
-        gh, gw = round(god.shape[0] * scale * 1.6), round(god.shape[1] * scale * 1.6)
-        pm = np.concatenate([crgb * a[..., None], a[..., None]], -1)
-        chans = [np.asarray(Image.fromarray(pm[..., k].astype(np.float32), 'F').resize((gw, gh), Image.LANCZOS)) for k in range(4)]
-        pm = np.clip(np.stack(chans, -1), 0, 1)
-        # the god's own chest sits about (0.62, 0.38) of its sheet: put it at (gx, gy) of the plate
-        ox, oy = round(gx * rgb.shape[1] - 0.62 * gw), round(gy * rgb.shape[0] - 0.38 * gh)
-        # the air at the god's height (the hall's smoke for the foundry, the sky for the maglev city)
-        sky = rgb[max(0, round((gy - 0.2) * rgb.shape[0])): round((gy + 0.1) * rgb.shape[0])].reshape(-1, 3).mean(0) if 'under' in spec else rgb[: rgb.shape[0] // 3].reshape(-1, 3).mean(0)
-        y0, y1 = max(0, oy), min(rgb.shape[0], oy + gh)
-        x0, x1 = max(0, ox), min(rgb.shape[1], ox + gw)
-        p = pm[y0 - oy:y1 - oy, x0 - ox:x1 - ox]
-        al = p[..., 3:4] * 0.92
-        if 'behind' in spec:
-            # he lies behind the city: only its lit air shows him, the silhouettes stand in front
-            Yb = box(luma(rgb), 2)[y0:y1, x0:x1, None]
-            al = al * smooth(*spec['behind'], Yb)
-        col = p[..., :3] / np.maximum(p[..., 3:4], 1e-4)
-        col = col * (1 - haze) + sky * haze
-        if 'under' in spec:
-            # furnace light from below: the carcass's lower half takes the floor's glow
-            yy = np.linspace(0, 1, gh)[y0 - oy:y1 - oy, None, None]
-            col = col + hexrgb(spec['under']) * smooth(0.35, 1.0, yy) * 0.35 * (0.3 + col)
-        rgb[y0:y1, x0:x1] = rgb[y0:y1, x0:x1] * (1 - al) + col * al
+    if 'clear' in spec:
+        rgb = clear_sky(rgb, *spec['clear'])
     return rgb
 
 
@@ -470,11 +513,14 @@ def main():
     o = ap.parse_args()
     os.makedirs(o.out, exist_ok=True)
     only = set(o.only.split(',')) if o.only else None
-    manifest = {'h': H, 'plates': {}}
     mpath = os.path.join(o.out, 'hi.json')
-    if only and os.path.exists(mpath):
+    manifest = {}
+    if os.path.exists(mpath):
         with open(mpath) as f:
-            manifest = json.load(f)
+            manifest = json.load(f)  # (gods.py keeps its `gods` in it)
+    manifest['h'] = H
+    if not only:
+        manifest['plates'] = {}
     total = 0
     cache = {}
     for name, district in PAIRS:
@@ -484,8 +530,9 @@ def main():
         if name not in cache:
             cache[name] = (far_source(o.src, spec), mid_source(o.src, spec))
         far_rgb, (mid_rgb, mid_a) = cache[name]
-        far = grade(far_rgb, 'far', district)
-        mid = grade(mid_rgb, 'mid', district, mid_a)
+        far = soften(grade(far_rgb, 'far', district), district, 'far')
+        mid = soften(grade(mid_rgb, 'mid', district, mid_a), district, 'mid', mid_a)
+        far, mid = redden(far, KEYS[district]['red']), redden(mid, KEYS[district]['red'])
         fkey, mkey = f'far-{name}-{district}', f'mid-{name}-{district}'
         fs, far = save_unred(os.path.join(o.out, fkey + '.webp'), far, None)
         ms, mid = save_unred(os.path.join(o.out, mkey + '.webp'), mid, mid_a)
@@ -493,7 +540,7 @@ def main():
         # the red share is measured on the shipped (lossy, chroma-subsampled) files: WebP drifts hues near the line
         fs_rgb = np.asarray(Image.open(os.path.join(o.out, fkey + '.webp')).convert('RGB'), dtype=np.float32) / 255
         ms_im = np.asarray(Image.open(os.path.join(o.out, mkey + '.webp')).convert('RGBA'), dtype=np.float32) / 255
-        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'scale': spec.get('farScale', 1), 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'hero': round(hero_red_share(fs_rgb), 5), 'bytes': fs}
+        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'scale': spec.get('farScale', 1), 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'hero': round(hero_red_share(fs_rgb), 5), 'bytes': fs}
         meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'scale': spec.get('midScale', 1), 'red': round(red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'hero': round(hero_red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'bytes': ms}
         if mid_a is not None:
             rows = np.where((mid_a >= 0.5).any(1))[0]

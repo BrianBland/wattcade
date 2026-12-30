@@ -7,6 +7,7 @@
 //   window/door/banner/pipe/spikes: (x, y) = bottom-left, w x h the size
 //   chain/bell: (x, y) = anchor, h = length;  torch: (x, y) = the flame;  gap: [x, x + w] has no floor.
 import type { Feature, LevelChunk, Solid, Tower } from '../run/types';
+import { SIGN_UP } from '../run/types';
 import type { TileName } from './art';
 import type { Look } from './palette';
 import { tile, tilePattern } from './tiles';
@@ -134,7 +135,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     minY = Math.min(minY, standing.has(b) ? b.bottom - 0.2 : shows ? b.bottom - (b.kind === 'ledge' || b.kind === 'bridge' ? DEPTH : 0.5) : tmin - DEPTH);
   }
   for (const f of chunk.features)
-    if (f.kind === 'window' || f.kind === 'pipe' || f.kind === 'spikes') maxY = Math.max(maxY, f.y + f.h + 0.3);
+    if (f.kind === 'window' || f.kind === 'sign' || f.kind === 'pipe' || f.kind === 'spikes') maxY = Math.max(maxY, f.y + f.h + 0.3);
   if (!Number.isFinite(maxY)) {
     maxY = 1;
     minY = 0;
@@ -195,7 +196,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
       yield;
     }
   for (const f of chunk.features)
-    if (f.kind === 'window') {
+    if (f.kind === 'window' || f.kind === 'sign') {
       window_(c, f);
       yield;
     }
@@ -1068,9 +1069,21 @@ function window_(c: Ctx, f: Feature) {
     base = c.Y(f.y),
     w = Math.max(6, Math.round(f.w * uc)),
     h = Math.max(10, Math.round(f.h * uc));
+  const stands = f.kind === 'sign';
+  if (stands) {
+    // two posts, braced, down to the platform
+    const foot = c.Y(f.y - SIGN_UP),
+      pw = Math.max(2, Math.round(uc * 0.07));
+    for (const px of [x + 1, x + w - pw - 1]) {
+      rect(g, look.trim[0], px, base - 2, pw, foot - base + 2);
+      rect(g, look.trim[1], px, base - 2, 1, foot - base + 2);
+    }
+    rect(g, look.trim[0], x + 1, base + Math.round((foot - base) * 0.4), w - 2, 2);
+  }
   // the cult's temple inside the god is the one place stained glass survives
   if (look.key === 'cathedral') return templeGlass(c, f, x, base, w, h);
-  const v = f.variant % 3;
+  // (a block of windows needs its wall)
+  const v = stands ? 1 + (f.variant % 2) : f.variant % 3;
   const n = look.signs.length;
   // the district's lead on every other one, a contrasting colour on the rest
   const col = f.id % 2 ? look.signs[0] : look.signs[1 + (f.variant % (n - 1))],
@@ -1079,7 +1092,7 @@ function window_(c: Ctx, f: Feature) {
     // a glyph sign on a bracket. A narrow one fills its box; a wide one is a blade sign down the side of a lit block
     rect(g, look.trim[0], x + w / 2 - 1, base - h - 4, 2, 4);
     const slim = Math.min(w, Math.max(9, Math.round(uc * 0.5)));
-    if (w > slim * 1.7) {
+    if (w > slim * 1.7 && !stands) {
       rect(g, mix(look.stone[1], look.abyss, 0.35), x, base - h, w, h);
       rooms(g, look, x + slim + 3, base - h + 3, w - slim - 5, h - 4, uc, f.id, 0.12, 0.5);
       sign(g, look, x, base - h, slim, h, col, col2, f.id % 3 ? 'panel' : 'duo', f.id);
@@ -1089,10 +1102,8 @@ function window_(c: Ctx, f: Feature) {
     return;
   }
   if (v === 2) {
-    // a holo billboard on posts: a picture in two colours, sometimes the cult's own (the dead god's skull)
+    // a holo billboard: a picture in two colours, sometimes the cult's own (the dead god's skull)
     screen(g, look, x, base - h, w, h, col, col2, f.id);
-    rect(g, look.trim[0], x + 2, base + 2, 2, Math.round(uc * 0.4));
-    rect(g, look.trim[0], x + w - 4, base + 2, 2, Math.round(uc * 0.4));
     c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.5, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.7 + 0.5), c: col, k: 0.6, kind: 'window', seed: f.id });
     return;
   }
@@ -1210,6 +1221,7 @@ function feature(c: Ctx, f: Feature) {
       c.out.anims.push({ kind: f.kind, x: f.x, y: f.y, w: f.w, h: f.h, variant: f.variant, seed: f.id });
       break;
     case 'window':
+    case 'sign':
     case 'gap':
       break;
   }

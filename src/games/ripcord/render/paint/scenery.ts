@@ -12,8 +12,9 @@ export type Scene = {
   look: Look;
   set: PlateSet;
   near: NearStyle;
-  /** Parallax factors (x) of far, mid and near layers; the level is 1, the foreground > 1. */
-  par: { far: number; mid: number; near: number; fore: number };
+  /** Parallax factors (x) of the sky, the distant skyline, the city and the near silhouettes; the level is 1, the
+   *  foreground > 1. (The dead god drifts by hires.ts godPlace, between the first two.) */
+  par: { far: number; line: number; mid: number; near: number; fore: number };
 };
 
 const BASE: Record<DistrictKey, { set: PlateSet; near: NearStyle }> = {
@@ -42,7 +43,7 @@ export function sceneOf(district: string | undefined, theme?: string): Scene {
       look: LOOKS[d],
       set: b.set,
       near: b.near,
-      par: indoor ? { far: 0.08, mid: 0.28, near: 0.6, fore: 1.55 } : { far: 0.025, mid: 0.24, near: 0.55, fore: 1.6 },
+      par: indoor ? { far: 0.012, line: 0.09, mid: 0.26, near: 0.6, fore: 1.55 } : { far: 0.006, line: 0.08, mid: 0.24, near: 0.55, fore: 1.6 },
     };
     cache.set(key, s);
   }

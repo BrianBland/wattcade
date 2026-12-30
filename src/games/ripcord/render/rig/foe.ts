@@ -4,7 +4,7 @@
 // through `drawFoeFx` (back = decals, front = halves/pieces/confetti). Run calls both layers once per frame.
 import type { FoePlace, RunFrame } from '../run/types';
 import { foeHold } from '../run/strikes';
-import { bodyArt, flashMode, hasArt, holdMode, isBig, rawArt } from './foeArt';
+import { bodyArt, flashMode, hasArt, holdMode, isBig, rawArt, type ArtMode } from './foeArt';
 import type { Part } from './foeParts';
 import { Gore, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
@@ -298,6 +298,9 @@ function exhaust(g: G, spr: Sprite, ax: number, u: number, t: number, id: number
   }
 }
 
+/** An enemy's line: bright from the start of his wind-up until his blow has landed. */
+const lineOf = (f: FoePlace): ArtMode => (f.reaction === 'attack' && f.reactionS < 0.42 ? 'ready' : 'foe');
+
 function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number, flash: boolean, ally: boolean, dir: number, armor = true, first = false) {
   const c = CUT[look]!;
   const spec = SPECS[look];
@@ -311,7 +314,7 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   const white = flash && (big ? first : foe.reactionS < (w >= 2 ? 0.066 : 0.034));
   const hurt = flash && !white;
   const name0 = bodyArt(look, armor);
-  const mode = white ? flashMode(name0) : ally ? 'ally' : hurt ? holdMode(name0) : 'plain';
+  const mode = white ? flashMode(name0) : ally ? 'ally' : hurt ? holdMode(name0) : lineOf(foe);
   const spr = artSprite(name0, u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
   const ax = spr.ax;
   g.save();
@@ -335,7 +338,7 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   g.scale(foe.facing, 1);
   // the hurt pose bends it back at the joints
   const puppet = hurt && motion ? hurtPose(dir * foe.facing, 1) : null;
-  if (puppet && drawPuppet(g, name0, u, ally ? 'ally' : hurt ? holdMode(look) : 'plain', puppet)) {
+  if (puppet && drawPuppet(g, name0, u, ally ? 'ally' : hurt ? holdMode(look) : lineOf(foe), puppet)) {
     g.restore();
     telegraph(g, foe, spec.head, u);
     return;

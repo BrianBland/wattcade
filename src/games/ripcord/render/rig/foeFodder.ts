@@ -57,7 +57,7 @@ function shadow(g: G, w: number) {
 /** Draw a live fodder body or prop at the origin (feet), `u` art px per world unit, y down. False: art not loaded. */
 export function drawFodderRig(g: G, f: FodderBody, u: number, motion: number): boolean {
   const name = fodderArt(f);
-  const spr = artSprite(name, u, 'plain');
+  const spr = artSprite(name, u, f.prop ? 'plain' : f.reaction === 'attack' ? 'ready' : 'foe');
   if (!spr) return false;
   const m = Math.max(0, Math.min(1, motion));
   g.save();

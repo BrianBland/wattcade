@@ -46,12 +46,6 @@ export interface Painter {
 
 type PainterOptions = { motion?: number };
 
-/** The ride's progress, 0 at the first stage and 1 at the last: the god looms with it. */
-function rideProgress(s: { stage: { index: number; count?: number } }) {
-  const n = s.stage.count ?? 12;
-  return n > 1 ? Math.max(0, Math.min(1, s.stage.index / (n - 1))) : 0;
-}
-
 /** Evidence probe (off unless a capture script sets `globalThis.__ripcordProbe = []`): each painted frame appends
  *  [painter clock, shakeX, shakeY, zoom] and `__ripcordStage` holds the unshaken pixel stage, so frame
  *  diffs can be told apart from the present-time camera shake. */
@@ -97,8 +91,8 @@ export const roomId = (c: Pick<LevelChunk, 'seed' | 'x0' | 'tower'>) => c.seed +
 /** On a zoom step the old bake stands in (scaled) while the new one bakes at this budget instead of all at once. */
 const SWAP_BUDGET_MS = 3;
 const MAX_CHUNKS = 10;
-/** Plates made ahead: far, mid and the first lower levels under it (hires.ts depthPlan). */
-const PLATES = 5;
+/** Plates made ahead (hires.ts drawHi): far, god, skyline, city and its first lower levels. */
+const PLATES = 7;
 const FADE_S = 0.9;
 /** Longest a district change waits for its plates before it crossfades to the look's flat sky instead. */
 const WAIT_S = 2.5;
@@ -165,11 +159,13 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   let want: Scene | null = null,
     wantSince = 0;
   /** What under() draws: the last back()'s scenes, crossfade and camera. */
-  let hiFrame: { camX: number; camY: number; progress: number; k: number; hz: Horizon } | null = null;
+  let hiFrame: { camX: number; camY: number; k: number; hz: Horizon } | null = null;
+  /** The camera's x (art px) where each district on screen began: its god drifts by the way made since. */
+  const began = new Map<string, number>();
+  const gone = (sc: Scene, camX: number) => camX - (began.get(sc.key) ?? camX);
   /** Rite's Afterimage sky (pixels) belongs between the far plate and the mid skyline, so the hi-res pass draws it
    *  from a stage-sized layer, handed to Rite through a proxy that notes whether anything was drawn (an idle hook
-   *  costs no clear and no blit) and the box it covered (`skyBox`; the horizon Temple's small silhouette clears and
-   *  blits only its own rect, v5b). `gradeC` holds the stage's alpha for its colour grade. */
+   *  costs no clear and no blit) and the box it covered (`skyBox`: only that is cleared and blitted). `gradeC` holds the stage's alpha for its colour grade. */
   let gradeC: HTMLCanvasElement | null = null;
   let skyC: HTMLCanvasElement | null = null,
     skyProxy: G | null = null,
@@ -453,9 +449,9 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       const f = hiFrame;
       if (!stage || !scene || !f) return;
       const ph = playH(stage);
-      if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, f.progress, 1, null, f.hz);
+      if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, gone(prev, f.camX), 1, null, f.hz);
       const sky = skyDirty ? skyC : null;
-      drawHi(g, stage, ph, f.camX, f.camY, scene, f.progress, prev ? f.k : 1, sky, f.hz, skyWas);
+      drawHi(g, stage, ph, f.camX, f.camY, scene, gone(scene, f.camX), prev ? f.k : 1, sky, f.hz, skyWas);
     },
     stats: () => ({ bakes, bakeMaxMs: bakeMax, bakeMeanMs: bakes ? bakeSum / bakes : 0, chunks: chunks.size, stepMaxMs: stepMax }),
     back(g, frame, s, toScreen, plate) {
@@ -489,7 +485,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       } else want = null;
       if (!hiOf(scene.set, scene.district)) void loadHi(scene.set, scene.district);
       const hi = !!hiOf(scene.set, scene.district);
-      const progress = s?.stage ? rideProgress(s as { stage: { index: number; count?: number } }) : 0;
       const k = prev && fadeAt >= 0 ? Math.min(1, (t - fadeAt) / FADE_S) : 1;
       if (prev && (k >= 1 || !m)) {
         prev = null;
@@ -512,7 +507,11 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       // Camera's framing seam (RunFrame.framing): where the city band's foot and the floor line sit this frame
       const horizon = horizonOf(playH(stage), frame.framing);
       const fv = farView(frame, v);
-      hiFrame = { camX: fv.cx - fv.ox, camY: fv.oy - fv.cy, progress, k, hz: horizon };
+      hiFrame = { camX: fv.cx - fv.ox, camY: fv.oy - fv.cy, k, hz: horizon };
+      if (!began.has(scene.key)) {
+        for (const key of began.keys()) if (key !== prev?.key) began.delete(key);
+        began.set(scene.key, hiFrame.camX);
+      }
       if (prev) {
         // the stage's part of the two backdrops (near silhouettes, or the flat sky while plates decode) crossfades
         fade = layer(fade, stage);

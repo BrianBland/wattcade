@@ -4,171 +4,244 @@
   "far-roofs-bellyard": {
    "w": 2000,
    "h": 1120,
-   "god": [
-    0.3,
-    0.22
-   ],
    "scale": 1,
-   "horizon": "#111616",
-   "red": 0.01487,
+   "horizon": "#121818",
+   "red": 0.0,
    "hero": 0.0,
-   "bytes": 124704
+   "bytes": 35536
   },
   "mid-roofs-bellyard": {
    "w": 2000,
    "h": 1120,
    "keyed": true,
    "scale": 1,
-   "red": 0.01506,
-   "hero": 8e-05,
-   "bytes": 207864,
+   "red": 0.00549,
+   "hero": 0.0,
+   "bytes": 99140,
    "top": 69,
    "solid": 919,
-   "base": "#282923"
+   "base": "#29312d"
   },
   "far-maglev-kennel": {
    "w": 2000,
    "h": 1120,
-   "god": [
-    0.42,
-    0.24
-   ],
    "scale": 1,
-   "horizon": "#34434e",
-   "red": 0.04802,
-   "hero": 3e-05,
-   "bytes": 234854
+   "horizon": "#344351",
+   "red": 0.00145,
+   "hero": 0.0,
+   "bytes": 86818
   },
   "mid-maglev-kennel": {
    "w": 2000,
    "h": 1120,
    "keyed": true,
    "scale": 1,
-   "red": 0.02589,
-   "hero": 0.00014,
-   "bytes": 222950,
+   "red": 0.01172,
+   "hero": 0.0,
+   "bytes": 102382,
    "top": 15,
    "solid": 929,
-   "base": "#1e1f24"
+   "base": "#20252e"
   },
   "far-market-market": {
    "w": 2000,
    "h": 1120,
-   "god": null,
    "scale": 1,
-   "horizon": "#595a65",
-   "red": 0.00503,
+   "horizon": "#60575d",
+   "red": 0.07468,
    "hero": 0.0,
-   "bytes": 85088
+   "bytes": 40350
   },
   "mid-market-market": {
    "w": 2000,
    "h": 1120,
    "keyed": true,
    "scale": 1,
-   "red": 0.18531,
-   "hero": 0.00052,
-   "bytes": 229406,
+   "red": 0.17584,
+   "hero": 1e-05,
+   "bytes": 110874,
    "top": 12,
    "solid": 1120,
-   "base": "#2f2321"
+   "base": "#352521"
   },
   "far-foundry-foundry": {
    "w": 2000,
    "h": 1120,
-   "god": [
-    0.55,
-    0.46
-   ],
    "scale": 1,
-   "horizon": "#da6c45",
-   "red": 0.39843,
+   "horizon": "#cc6d46",
+   "red": 0.31277,
    "hero": 0.0,
-   "bytes": 165144
+   "bytes": 55088
   },
   "mid-foundry-foundry": {
    "w": 2000,
    "h": 1120,
    "keyed": true,
    "scale": 1,
-   "red": 0.0877,
-   "hero": 0.0004,
-   "bytes": 229476,
+   "red": 0.05442,
+   "hero": 0.0,
+   "bytes": 120308,
    "top": 0,
    "solid": 976,
-   "base": "#1d1614"
+   "base": "#211914"
   },
   "far-scrapyard-ossuary": {
    "w": 2000,
    "h": 1120,
-   "god": [
-    0.385,
-    0.25
-   ],
    "scale": 0.74,
-   "horizon": "#32374b",
-   "red": 0.00075,
+   "horizon": "#353750",
+   "red": 2e-05,
    "hero": 0.0,
-   "bytes": 296604
+   "bytes": 104556
   },
   "mid-scrapyard-ossuary": {
    "w": 2000,
    "h": 1120,
    "keyed": true,
    "scale": 0.68,
-   "red": 0.01959,
-   "hero": 0.00011,
-   "bytes": 258958,
+   "red": 0.00316,
+   "hero": 0.0,
+   "bytes": 131160,
    "top": 368,
    "solid": 1120,
-   "base": "#3b3131"
+   "base": "#3b3240"
   },
   "far-heart-cathedral": {
    "w": 2000,
    "h": 1120,
-   "god": null,
    "scale": 1,
-   "horizon": "#354749",
-   "red": 0.10712,
-   "hero": 2e-05,
-   "bytes": 220852
+   "horizon": "#40434e",
+   "red": 0.08369,
+   "hero": 0.0,
+   "bytes": 91026
   },
   "mid-heart-cathedral": {
    "w": 2000,
    "h": 1120,
    "keyed": true,
    "scale": 1,
-   "red": 0.02809,
-   "hero": 0.00015,
-   "bytes": 296590,
+   "red": 0.02799,
+   "hero": 0.0,
+   "bytes": 159022,
    "top": 0,
    "solid": 1045,
-   "base": "#251f1e"
+   "base": "#2d1e28"
   },
   "far-roofs-daybreak": {
    "w": 2000,
    "h": 1120,
-   "god": [
-    0.3,
-    0.22
-   ],
    "scale": 1,
-   "horizon": "#373c40",
-   "red": 1e-05,
+   "horizon": "#3d3d3d",
+   "red": 0.0,
    "hero": 0.0,
-   "bytes": 96664
+   "bytes": 31906
   },
   "mid-roofs-daybreak": {
    "w": 2000,
    "h": 1120,
    "keyed": true,
    "scale": 1,
-   "red": 0.01505,
-   "hero": 9e-05,
-   "bytes": 182720,
+   "red": 0.00728,
+   "hero": 0.0,
+   "bytes": 88350,
    "top": 69,
    "solid": 919,
-   "base": "#2c2b29"
+   "base": "#393632"
+  }
+ },
+ "gods": {
+  "bellyard": {
+   "w": 1400,
+   "h": 801,
+   "tall": 0.74,
+   "foot": 0.22,
+   "bytes": 95634
+  },
+  "foundry": {
+   "w": 1400,
+   "h": 591,
+   "tall": 0.62,
+   "foot": 0.05,
+   "bytes": 98492
+  },
+  "market": {
+   "w": 1400,
+   "h": 1382,
+   "tall": 0.92,
+   "foot": 0.12,
+   "bytes": 142672
+  },
+  "kennel": {
+   "w": 1400,
+   "h": 802,
+   "tall": 0.72,
+   "foot": 0.12,
+   "bytes": 97012
+  },
+  "cathedral": {
+   "w": 1400,
+   "h": 571,
+   "tall": 0.62,
+   "foot": -0.1,
+   "bytes": 106526
+  },
+  "daybreak": {
+   "w": 1400,
+   "h": 561,
+   "tall": 0.5,
+   "foot": 0.14,
+   "bytes": 68962
+  }
+ },
+ "lines": {
+  "roofs-bellyard": {
+   "w": 1000,
+   "h": 560,
+   "top": 35,
+   "foot": 532,
+   "bytes": 23732
+  },
+  "maglev-kennel": {
+   "w": 1000,
+   "h": 560,
+   "top": 8,
+   "foot": 532,
+   "bytes": 28830
+  },
+  "market-market": {
+   "w": 1000,
+   "h": 560,
+   "top": 6,
+   "foot": 532,
+   "bytes": 43214
+  },
+  "foundry-foundry": {
+   "w": 1000,
+   "h": 560,
+   "top": 0,
+   "foot": 532,
+   "bytes": 29576
+  },
+  "scrapyard-ossuary": {
+   "w": 1000,
+   "h": 560,
+   "top": 184,
+   "foot": 532,
+   "bytes": 42656
+  },
+  "heart-cathedral": {
+   "w": 1000,
+   "h": 560,
+   "top": 0,
+   "foot": 532,
+   "bytes": 65534
+  },
+  "roofs-daybreak": {
+   "w": 1000,
+   "h": 560,
+   "top": 35,
+   "foot": 532,
+   "bytes": 22780
   }
  }
 }

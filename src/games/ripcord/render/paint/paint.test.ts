@@ -73,7 +73,8 @@ describe('districts', () => {
       expect(L.sky.length).toBeGreaterThanOrEqual(4);
       const sc = sceneOf(d);
       expect(HI.plates[`far-${sc.set}-${d}`], d).toBeTruthy();
-      expect(sc.par.far).toBeLessThan(sc.par.mid);
+      expect(sc.par.far).toBeLessThan(sc.par.line);
+      expect(sc.par.line).toBeLessThan(sc.par.mid);
       expect(sc.par.mid).toBeLessThan(sc.par.near);
       expect(sc.par.near).toBeLessThan(1);
       expect(sc.par.fore).toBeGreaterThan(1);

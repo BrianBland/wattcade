@@ -8,7 +8,6 @@
 // Roofs, kennel = Maglev Kennels, market = Night Market, foundry = Bone Foundry, ossuary = Scrapyard,
 // cathedral = The Heart, daybreak = the escape at dawn).
 
-import { mix } from './kit';
 
 export type DistrictKey = 'bellyard' | 'kennel' | 'market' | 'foundry' | 'ossuary' | 'cathedral' | 'daybreak';
 export const DISTRICTS: readonly DistrictKey[] = ['bellyard', 'kennel', 'market', 'foundry', 'ossuary', 'cathedral', 'daybreak'];
@@ -260,10 +259,4 @@ export function districtOf(...names: Array<string | undefined | null>): District
     for (const [re, k] of RULES) if (re.test(n)) return k;
   }
   return 'bellyard';
-}
-
-/** The colour the War Temple on the horizon fades into: the district's fog, a step into its dark. */
-export function giantHaze(...names: Array<string | undefined | null>): string {
-  const l = LOOKS[districtOf(...names)];
-  return mix(l.fog, l.stone[2], 0.6);
 }

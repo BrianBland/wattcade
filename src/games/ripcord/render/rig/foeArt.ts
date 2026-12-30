@@ -270,9 +270,13 @@ const PALE_EDGE = [255, 226, 210];
 
 /**
  * plain · flash (small bodies' white hit frame) · tint (big bodies' hit frame: a lighter tint inside a white outline)
- * · edge (a big body's hold: own colours inside a pale outline) · ally (a thrall: charred, burning Maw amber).
+ * · edge (a big body's hold: own colours inside a pale outline) · ally (a thrall: charred, burning Maw amber) · foe (a
+ * live enemy: own colours inside an ember line, so he stands out of any city) · ready (the same inside a bright yellow
+ * line: his blow is coming).
  */
-export type ArtMode = 'plain' | 'flash' | 'tint' | 'edge' | 'ally';
+export type ArtMode = 'plain' | 'flash' | 'tint' | 'edge' | 'ally' | keyof typeof LINE;
+/** The line round a live enemy, in place of the ink. Nothing else on the road wears these. */
+export const LINE = { foe: [236, 92, 58], ready: [255, 226, 74] } as const;
 
 /** Output px per source px from which a cutout resamples by majority vote (the fine sprite layer: art at 112–128 px
  *  per unit drawn at ~74–92). The coarse PX-2 stage (~37 px per unit) keeps the blended, re-quantised path. */

@@ -33,6 +33,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          filter: blob:none # the whole history, but file contents only of the commits it checks out
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -41,5 +42,11 @@ jobs:
         continue-on-error: true
         # one report per test machine, each in a folder of its own
         run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -p "ci-metrics-$RUN_ID-$RUN_ATTEMPT-test-*" -D .guard
+      - name: Level pictures of an earlier version
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/td-previews
+          key: td-previews-${{ runner.os }}-newest
+          restore-keys: td-previews-${{ runner.os }}-
       - name: Bisect and revert
         run: scripts/ci/guard.sh "$FAILED_SHA" "$RUN_ID" "$RUN_ATTEMPT" .guard

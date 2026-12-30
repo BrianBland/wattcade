@@ -19,8 +19,8 @@
   ordering was checked for identity preservation, unknown files, cached failures,
   live timings, empty input and multiple projects.
 - Dynamo's level pictures (`scripts/td-previews.ts`) take minutes to draw without a GPU, so only CI's `check` job draws a
-  changed set, and caches it for Deploy. `TD_PREVIEWS=reuse` (Live) settles for the newest earlier pictures and draws only
-  a level that has none; restore them with `reuse: 'true'` on `.github/actions/cache-td-previews`, which then saves nothing.
+  changed set, and caches it for Deploy. `TD_PREVIEWS=reuse` (Live, and main-guard unless the build is what failed) settles
+  for the newest earlier pictures and draws only a level that has none; restore them with `reuse: 'true'` on `.github/actions/cache-td-previews`, which then saves nothing.
 - Baselines, qualification limits and rollback: `../../docs/CI_AUDIT.md`.
 - `check-fast.sh` (`npm run check:fast`; typecheck, build and invariants side by side): the pre-push check (`.githooks/pre-push`, installed by `npm ci` via
   `prepare`, only for pushes to main). `vitest --changed` reruns everything when package.json or test config change.

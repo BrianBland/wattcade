@@ -4,9 +4,9 @@ import { ProgramSync } from '../clock';
 /** The shell's loop at `fps`, whose picture freezes for `stallS` while the music plays on; frames of up to 0.25 s are played out. */
 function afterStall(fps: number, stallS: number) {
   const sync = new ProgramSync(), rows: { t: number; behindS: number; trim: number }[] = []; let audio = 10, sim = 10;
-  for (let f = 0; f < 10 * fps; f++) { audio += 1 / fps; sim += sync.update(audio, sim, true) / fps; } // in step
+  for (let f = 0; f < 10 * fps; f++) { audio += 1 / fps; sim += sync.update(audio, sim, true, 1 / fps) / fps; } // in step
   let dt = stallS;
-  for (let t = 0; t < 30; t += dt) { audio += dt; const trim = sync.update(audio, sim, true); sim += trim * Math.min(0.25, dt); dt = 1 / fps; rows.push({ t, behindS: audio - sim, trim }); }
+  for (let t = 0; t < 30; t += dt) { audio += dt; const frameS = Math.min(0.25, dt), trim = sync.update(audio, sim, true, frameS); sim += trim * frameS; dt = 1 / fps; rows.push({ t, behindS: audio - sim, trim }); }
   return rows;
 }
 

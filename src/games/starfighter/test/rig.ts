@@ -1,4 +1,4 @@
-import { createGameSession, testProfile, NullInput, TuningRegistry } from '../../../core';
+import { createGameSession, testProfile, NullInput, TuningRegistry, type InputSource } from '../../../core';
 import { synthTimeline } from '../../../media/synth/queue';
 import { module } from '../index';
 import type { SfSave, SfSnapshot } from '../sim/types';
@@ -6,7 +6,7 @@ import type { MediaTimeline } from '../../../contracts';
 
 export const longMusic = () => synthTimeline({ style: 'mixed', songs: 20, seed: 1 });
 /** A Starfighter session past its hangar, with short ways to step it and look at it. */
-export function rig(opts: Record<string, unknown> = {}, script = 'z2', timeline?: MediaTimeline, raw?: Record<string, unknown>, input = new NullInput()) {
+export function rig(opts: Record<string, unknown> = {}, script = 'z2', timeline?: MediaTimeline, raw?: Record<string, unknown>, input: InputSource = new NullInput()) {
   const profile = testProfile(); if (raw) profile.gameData.starfighter = raw;
   let saved: SfSave | undefined;
   const tuning = new TuningRegistry({ profileId: profile.id, storage: null });

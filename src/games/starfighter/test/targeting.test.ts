@@ -1,8 +1,22 @@
 import { describe, it, expect } from 'vitest';
 import { TimelineInput } from '../../../core';
+import { TestPad } from '../../../core/testPad';
 import { longMusic, rig } from './rig';
 
 describe('musical locks and paddle targeting', () => {
+  it.each(['paddleL', 'paddleR'] as const)('moves one flank per direction with %s alone', side => {
+    const input = new TestPad();
+    const r = rig({}, 'z2', undefined, undefined, input);
+    r.seconds(12);
+    const start = r.snap().station, dir = start <= 0 ? 1 : -1;
+    input[side] = side === 'paddleL' ? -dir : dir;
+    r.s.step(10);
+    expect(r.snap().station).toBe(start + dir);
+    input[side] *= -1;
+    r.s.step(10);
+    expect(r.snap().station).toBe(start);
+    expect(r.s.recorder.events.filter(e => e.type === 'flank' && e.data?.rider)).toHaveLength(2);
+  });
   it('automatically acquires and releases bounded volleys without beat analysis', () => {
     const r = rig(); let sawLocks = false, sawLasers = false;
     for (let i = 0; i < 400; i++) {

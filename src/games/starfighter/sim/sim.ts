@@ -1,5 +1,6 @@
 import type { Button, ControlHint, GameContext, GameHud, GameSim, MediaTimeline } from '../../../contracts';
 import { fastCadence } from '../../../core/feel';
+import { leftPaddleX } from '../../../core/inputs';
 import { after, clamp, createDirector } from './director';
 import { createDrive, DRIVE, rank, DRIVES, spanDistance, timeAtDistance, type Drive, type DriveSpan } from './drive';
 import { craftName, escortAvailable, gunshipAvailable, strikerAvailable, migrateSave } from './save';
@@ -390,12 +391,16 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       const ampMul = clamp(1 + 0.9 * (amp - ampMean), 0.7, 1.35);
       coverLeft = Math.max(0, coverLeft - dt); rejoinLeft = Math.max(0, rejoinLeft - dt);
       if (pressed.has('a') || pressed.has('y') || pressed.has('powerUpR')) nova();
-      // Retarget: arrow keys / d-pad, or a firm squeeze of an analog paddle (re-arms when it relaxes).
+      // Arm each direction separately so a quick reversal works even when
+      // the controller skips the neutral packet between push and pull.
       const input = ctx.input();
-      if (pressed.has('left') || paddleArmed.L && input.paddleL > 0.6) flankMove(-1);
-      if (pressed.has('right') || paddleArmed.R && input.paddleR > 0.6) flankMove(1);
-      paddleArmed.L = input.paddleL > 0.6 ? false : input.paddleL < 0.3 ? true : paddleArmed.L;
-      paddleArmed.R = input.paddleR > 0.6 ? false : input.paddleR < 0.3 ? true : paddleArmed.R;
+      const leftX = leftPaddleX(input);
+      const left = Math.max(-leftX, -input.paddleR);
+      const right = Math.max(leftX, input.paddleR);
+      if (pressed.has('left') || paddleArmed.L && left > 0.6) flankMove(-1);
+      if (pressed.has('right') || paddleArmed.R && right > 0.6) flankMove(1);
+      paddleArmed.L = left > 0.6 ? false : left < 0.3 ? true : paddleArmed.L;
+      paddleArmed.R = right > 0.6 ? false : right < 0.3 ? true : paddleArmed.R;
       // Z / left power: snap to an elite or the flagship.
       if (pressed.has('z') || pressed.has('powerUpL')) actions.push({ type: 'snap' });
       for (const a of actions.splice(0)) {

@@ -5,25 +5,25 @@ import type { CoachChip } from './coach';
 import { gold, ivory, red } from './art';
 import { artOf, dim, gridBand, inked, label, layerRes, mint, outlined, setFloor, textW, unitAfter, unitsOf } from './hudKit';
 import { bannerOf, deathTitle, digits, focus, healthArt, hudTime, medallionArt, offerOf, offerTray, riteFrames, riteOf, stripArt, type HudState, type HudWorld, type RiteHint } from './hud';
-import { REEL_ORDER, type LeanLayout, type Rect } from './layout';
+import { REEL_ORDER, type Layout, type Rect } from './layout';
 import { DECK_SS, anySpinning, drawCabinet, gemOf, handPunch, reelLook, type SocketState } from './reels';
 import { deckWash, drawReelWorld } from './reelWorld';
 import { HAZARD, IRON, PixelLayer, STEEL, mix, px } from './reelsArt';
 import { colorOf, drawSigil } from './sigils';
 import { HEAT, keyArt, keyText, pedalArt, pedalText, platesArt, raceArt, riteSparks, strainArt, trackStrain } from './v8Hud';
-import { askParts, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, v8Of, type AskPart } from './v8View';
+import { askParts, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, type AskPart } from './v8View';
 
-// RIPCORD's HUD under the v8 rules: no bands. The world runs to every edge and these parts float on it, each one only
+// RIPCORD's HUD. No bands: the world runs to every edge and these parts float on it, each one only
 // while it says something. Always up: the effort strip, the ask (the Demand's sigil, its clock and the suit after it,
 // live watts and cadence against the target, the strain tag while a hand loads you), the ride's clock, the race and the
 // four reels with their bank. Only when they matter: the health bar (after a hit, until it is whole again), one line of
 // words under the ask (a warning, a lesson, where you are), the hand's name as it lands, L, and the Rite's recipe.
-// layout.leanLayout places them, v8View.ts decides what they say.
+// layout.ts places them, v8View.ts decides what they say.
 
 type G = CanvasRenderingContext2D;
 const topLayer = new PixelLayer(),
   footLayer = new PixelLayer();
-export function disposeLean() {
+export function disposeOverlay() {
   topLayer.release();
   footLayer.release();
 }
@@ -73,8 +73,8 @@ function sayOf(s: HudState, verb: string): { text: string; sub: string } | null 
 }
 const whole = { at: -9 };
 
-function top(g: G, s: HudState, l: LeanLayout, power: number, chip: CoachChip | null, motion: number, quiet: boolean) {
-  const v = v8Of(s)!;
+function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null, motion: number, quiet: boolean) {
+  const v = s.v8;
   const b = gridBand(l, 0, 0);
   const h = Math.max(l.ask.y + l.ask.h, l.health.y + l.health.h, l.race.y + l.race.h) + 6;
   const band = artOf(b, { x: 0, y: 0, w: l.W, h });
@@ -190,7 +190,7 @@ function top(g: G, s: HudState, l: LeanLayout, power: number, chip: CoachChip | 
 /* ------------------------------------------------------------------ the foot */
 
 /** A held Rite's recipe, clockwise, beside the medallion: lit where a sigil already sits. */
-export function recipeChips(l: LeanLayout, rite: RiteHint): Rect[] {
+export function recipeChips(l: Layout, rite: RiteHint): Rect[] {
   const size = 24,
     gap = 9,
     n = rite.recipe.length,
@@ -201,8 +201,8 @@ export function recipeChips(l: LeanLayout, rite: RiteHint): Rect[] {
   return rite.recipe.map((_, k) => ({ x: x0 + k * (size + gap), y, w: size, h: size }));
 }
 
-function foot(g: G, s: HudState, l: LeanLayout, motion: number) {
-  const v = v8Of(s)!;
+function foot(g: G, s: HudState, l: Layout, motion: number) {
+  const v = s.v8;
   // (room round the parts for the sets' rings and the medallion's teeth)
   const region: Rect = { x: l.foot.x - 14, y: l.foot.y - 34, w: l.foot.w + 28, h: l.H - l.foot.y + 34 };
   const b = gridBand(l, region.x, region.y);
@@ -216,8 +216,6 @@ function foot(g: G, s: HudState, l: LeanLayout, motion: number) {
     const spinning = reelLook(s, i).spinning;
     return {
       can: s.canRoll[i] || (!spinning && !jp && !s.offer && s.cue.moving && s.reserves > 0),
-      odds: 0,
-      placing: null,
       struck: s.active === i && s.pulse < 0.18 && !spinning,
       seal: seals[i],
     };
@@ -244,7 +242,7 @@ function foot(g: G, s: HudState, l: LeanLayout, motion: number) {
     medallionArt(p, s, md, motion, jp, rite);
     riteSparks(p, md, v, s.t, motion);
     if (s.ready) keyArt(p, key.x, key.y, rite?.ready ? HAZARD : STEEL[3]);
-    shakes = drawCabinet(p, s, { box: artOf(b, l.cabinet), windows, order: REEL_ORDER, slim: true }, sockets, motion);
+    shakes = drawCabinet(p, s, { box: artOf(b, l.cabinet), windows, order: REEL_ORDER }, sockets, motion);
     if (rite && !jp) riteFrames(p, rite, windows, shakes);
     footLayer.blit(g, b.ox, b.oy, (band.w + band.x) / b.k, (band.h + band.y) / b.k);
   }
@@ -304,10 +302,10 @@ function foot(g: G, s: HudState, l: LeanLayout, motion: number) {
 }
 
 /** The whole HUD over the presented world. `power` is the rider's own (3 s). */
-export function leanOverlay(g: G, state: State, l: LeanLayout, power: number, motion: number, chip: CoachChip | null = null, world?: HudWorld) {
+export function overlay(g: G, state: State, l: Layout, power: number, motion: number, chip: CoachChip | null = null, world?: HudWorld) {
   const s = (world ? { ...state, t: hudTime(state, world.t) } : state) as HudState;
   setFloor(l.minFont);
-  trackStrain(v8Of(s), s.t);
+  trackStrain(s.v8, s.t);
   const offer = offerOf(s);
   // The reels' answer in the world goes under the parts: nothing dims or covers a number.
   drawReelWorld(g, s, l, motion, world?.hero ?? null);

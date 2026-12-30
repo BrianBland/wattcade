@@ -13,7 +13,7 @@ function paired(pilot: Pilot, seed: number, erg = false) {
     // Flow: metres ÷ free run, averaged over the ride's districts (gates are too coarse for a few 20-minute rides).
     const by = new Map<number, number>();
     const rec = ride({ minutes: 20, seed, erg, curve: true, every: 15, ...(pilot === 'none' ? {} : { autopilot: pilot }) }, (s) => {
-      const g = s.v8!.gate;
+      const g = s.v8.gate;
       if (g) by.set(g.district, g.flow);
     });
     ridden.set(key, (r = { flow: mean([...by.values()]), sum: rec.gameSummary }));
@@ -24,7 +24,7 @@ const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 const sd = (a: number[]) => Math.sqrt(mean(a.map((x) => (x - mean(a)) ** 2)));
 const part = (v: number | string) => String(v).split('/').map(Number);
 
-describe('RIPCORD v8 paired rides', () => {
+describe('RIPCORD paired rides', () => {
   it('the boost rider runs farther than the demand rider, by more than the seed spread', () => {
     const [boost, demand, none] = (['boost', 'demand', 'none'] as const).map((p) => SEEDS.map((seed) => paired(p, seed).flow));
     expect(mean(boost) - mean(demand)).toBeGreaterThan(Math.max(sd(boost), sd(demand)));

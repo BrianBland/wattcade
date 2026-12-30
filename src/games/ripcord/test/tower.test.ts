@@ -278,10 +278,4 @@ describe('RIPCORD towers: a ride through them', () => {
     const [kennelmaster] = shots.filter((s) => s.st.stage.nextBoss);
     expect(kennelmaster).toBeTruthy();
   });
-
-  it('leaves a ride without the new rules on the ground', () => {
-    const old = ride({ to: 90, v8: false });
-    expect(old.folds).toHaveLength(0);
-    expect(old.shots.every((s) => !s.f.turn && !s.f.ground && !s.f.doors && !s.f.hero.cord)).toBe(true);
-  });
 });

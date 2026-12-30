@@ -1,4 +1,4 @@
-// v8 heavies on the road (owner: Run): the sim marks a heavy 2 s ahead, plants it, and holds the hero until his blade
+// Heavies on the road (owner: Run): the sim marks a heavy 2 s ahead, plants it, and holds the hero until his blade
 // or a Rite breaks it, or it shoulders past (sim/v8.ts). Here it gets a body: the level is cut open where he will meet
 // it (level.clearing), it stands there behind a shield in the Demand's suit, he runs up and stops (choreo's `halt`),
 // and every cut the sim lands is a swing on the shield. Pure and deterministic: no DOM, no canvas (standDraw.ts paints).
@@ -97,7 +97,7 @@ type StandIn = {
   /** Where `len` u of flat ground can be cut out of sight at or after `x`, or `floor` u found on a tower's floor
    *  (run/tower.ts). */
   seat(x: number, len: number, floor: number): number;
-  /** v8 towers: the floor at run x, and whether a point of the run is in the picture: there it comes in by a door. */
+  /** Towers: the floor at run x, and whether a point of the run is in the picture: there it comes in by a door. */
   storey?(x: number): Storey | null;
   seen?(x: number, y: number): boolean;
   /** Contact of the swing that breaks it (the planner's `deathAt`). */

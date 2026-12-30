@@ -96,7 +96,7 @@ export type MusicView = {
   faction: string | undefined;
   boss: boolean;
   calm: boolean;
-  /** 0–1 while a surge or trial is held, else -1. */
+  /** 0–1 while a surge is held, else -1. */
   tension: number;
   /** The count-in plays only when a change is coming before the ride ends. */
   countIn: boolean;
@@ -201,7 +201,7 @@ export function score(v: MusicView, g: Grid, k: number): Note[] {
         vol: 0.03,
       });
   }
-  // Tension riser while a surge or trial is held: one rising sweep per beat, climbing with progress.
+  // Tension riser while a surge is held: one rising sweep per beat, climbing with progress.
   if (v.tension >= 0 && i % 4 === 0) {
     const p = Math.min(1, v.tension);
     const f = 300 * 2 ** (p * 2.5);
@@ -239,7 +239,6 @@ const RANK: Record<string, number> = {
   boss: 0,
   objective: 1,
   pick: 1,
-  trial: 1,
   roll: 1,
   card: 2,
   knock: 2,

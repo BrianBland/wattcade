@@ -1,4 +1,4 @@
-// v8 towers (owner: Run): the road goes up. A tower is a stretch of the run folded into floors: he runs right along the
+// Towers (owner: Run): the road goes up. A tower is a stretch of the run folded into floors: he runs right along the
 // first, climbs, runs back left along the next, climbs, runs right again and leaps off the roof to the street. Or the
 // other way about: his cord hauls him onto the roof and he fights down through the floors and out of the door.
 //

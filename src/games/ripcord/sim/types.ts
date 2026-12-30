@@ -56,7 +56,6 @@ export type Stage = {
   faction: Soul;
   theme: SetPieceId; // Renderers key their look on this.
   segments: readonly Segment[]; // contiguous, cover [0, len)
-  trialAt?: number;
   draftAt?: number;
   offer?: OfferKind;
   boss?: BossId;
@@ -75,7 +74,7 @@ export interface Course {
   at(t: number): CourseAt;
   window(t: number, aheadS: number): CourseWindow;
 }
-export type CourseOptions = { minutes: 12 | 20 | 32 | 45; rng: () => number };
+export type CourseOptions = { minutes: 20 | 32 | 45; rng: () => number };
 
 // ---------- ride cue (sim/ride.ts RideCue extends it) ----------
 export type Cue = {
@@ -116,7 +115,7 @@ export type Strike = {
   soul: Soul;
   power: number;
   tags: readonly StrikeTag[];
-  source: 'pulse' | 'roll' | 'echo' | 'card' | 'sacrifice' | 'trial' | 'rip' | 'rite' | 'burn';
+  source: 'pulse' | 'roll' | 'echo' | 'card' | 'sacrifice' | 'rip' | 'rite';
   scale?: number;
   /** The attack's shape (sim/forms.ts) and what the renderer draws; defaults to `soul`. */
   form?: Rune;
@@ -208,12 +207,10 @@ export type FxKind =
   | 'knock'
   | 'objective'
   | 'card'
-  | 'trial'
   | 'tithe'
   | 'elite'
   | 'detonate'
-  // v4 souls: an opposite burns out, a learned pair fuses, a Maw kill devours (heal, thrall), a Rite is cast
-  | 'burn'
+  // Souls: a learned pair fuses, a Maw kill devours (heal, thrall), a Rite is cast
   | 'fuse'
   | 'devour'
   | 'heal'
@@ -256,7 +253,7 @@ export type StageView = {
   districtName: string;
   name: string;
   boss?: BossId;
-  /** v8: the boss of the stage after this one (the renderer keeps the road to its room open). */
+  /** The boss of the stage after this one (the renderer keeps the road to its room open). */
   nextBoss?: BossId;
   start: number;
   len: number;
@@ -268,9 +265,8 @@ export type SnapshotV3Extra = {
   objective: Objective | null;
   build: BuildView;
   offer: Offer | null;
-  capture: Soul | null; // wild chip; never blocks rerolls
   mixHole: number; // sim time a mix hole starts (rip/sacrifice), -1 none
 };
-/** v8 pilots: `demand` rolls toward the Demand and takes no aspects; `boost` drafts one suit and holds Strain;
+/** Pilots: `demand` rolls toward the Demand and takes no aspects; `boost` drafts one suit and holds Strain;
  *  `boost-slip` drafts the same but rides only the plan (it auto-slips). */
 export type Autopilot = 'triples' | 'random' | 'sacrifice' | 'rites' | 'demand' | 'boost' | 'boost-slip';

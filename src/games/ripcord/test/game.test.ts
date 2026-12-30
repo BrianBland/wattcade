@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, DataHub, runHeadless, testProfile, TimelineInput, type InputSource } from '../../../core';
+import { createGameSession, DataHub, testProfile, TimelineInput, TuningRegistry, type InputSource } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import { createBuild, draw, teeth, sockets, resolve } from '../sim/build';
@@ -27,17 +27,19 @@ describe('RIPCORD', () => {
   it('ERG separates the legs from the load', () => {
     const dataHub = new DataHub();
     dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
-    const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
-    const rooms = new Set<number>();
-    for (let i = 0; i < 720; i++) {
+    const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, simOpts: { minutes: 20 } });
+    let surges = 0;
+    for (let i = 0; i < 1200; i++) {
       s.step(30);
       const snap = s.sim.snapshot() as State;
-      rooms.add(snap.room);
       if (snap.fx.length > 128 || snap.enemies.length > 32) throw new Error('Unbounded combat state');
-      if (i === 283 || i === 292) expect(snap.hooks.powerFtp).toBeCloseTo(0.94);
-      if (i === 292) expect(snap.hooks.cadence).toBeGreaterThan(95);
+      if (snap.cue.push && snap.surge > 0.2) {
+        // a surge asks an ERG rider for legs, not watts
+        surges++;
+        expect(snap.hooks.cadence).toBeGreaterThan(95);
+      }
     }
-    expect(rooms.size).toBe(12);
+    expect(surges).toBeGreaterThan(5);
     expect(s.commands.some((c) => c.mode === 'erg')).toBe(true);
     expect(s.commands.some((c) => c.mode === 'resistance')).toBe(false);
     expect(s.finish().gameSummary.surges).toBe(3);
@@ -54,9 +56,13 @@ describe('RIPCORD', () => {
           }
     expect(counts).toEqual([24, 144, 36, 48, 4]);
   });
-  function play(input: InputSource = new InputHub(), seed = 7) {
+  function play(input: InputSource = new InputHub(), seed = 7, o: { erg?: boolean; tuning?: Record<string, number> } = {}) {
     const events: Array<{ type: string; data?: Record<string, unknown> }> = [];
-    const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' }, simOpts: { minutes: 12 }, onEmit: (e) => events.push(e) });
+    const tuningRegistry = new TuningRegistry({ profileId: 'test', storage: null });
+    const dataHub = new DataHub();
+    if (o.erg) dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
+    const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' }, simOpts: { minutes: 20 }, onEmit: (e) => events.push(e), tuningRegistry, ...(o.erg ? { dataHub } : {}) });
+    for (const [k, v] of Object.entries(o.tuning ?? {})) tuningRegistry.set(k, v);
     const state = () => session.sim.snapshot() as State;
     const tap = (key: string) => {
       session.sim.receive?.(key);
@@ -68,123 +74,45 @@ describe('RIPCORD', () => {
     for (const button of [slot.arrow, slot.face]) {
       it('rerolls only ' + slot.face + ' once when holding ' + button, () => {
         const input = new TimelineInput([{ t: 49, press: button }]);
-        const { session, state, events } = play(input);
+        const { session, state } = play(input);
         session.step(48 * 30);
         const before = state().slots;
         expect(state().reserves).toBe(3);
         session.step(4 * 30);
         expect(state().reserves).toBe(2);
-        // v4: landing beside a held opposite burns both out and they respin free (`ripcord-burn` names the other).
-        const burn = events.find((e) => e.type === 'ripcord-burn');
-        const changed = state().slots.map((v, i) => v !== before[i]);
-        if (burn) expect(changed.every((c, i) => !c || i === index || i === burn.data?.with)).toBe(true);
-        else expect(changed).toEqual(sockets.map((_, i) => index === i));
+        expect(state().slots.map((v, i) => v !== before[i])).toEqual(sockets.map((_, i) => index === i));
         expect(session.finish().gameSummary.rerolls).toBe(1);
       });
     }
-  it('keeps a capture as a wild chip: rerolls still work, the L paddle arms a free placement', () => {
+  it('casts once on a held paddle and keeps draft input separate', () => {
+    // When the charge fills on a ride with no presses: an ERG rider on cue earns a trickle, and a small Rite costs little.
+    const cheap = { erg: true, tuning: { 'ripcord.v8RiteFtpS': 2 } };
+    const plain = play(undefined, 7, cheap);
+    while (!plain.state().ready && plain.state().t < 600) plain.session.step(3);
+    const ready = plain.state().t;
+    expect(ready).toBeLessThan(600);
     const input = new TimelineInput([
-      { t: 302.8, paddleL: -1 },
-      { t: 303.2, paddleL: 0 },
+      { t: ready + 1, paddleR: 1 },
+      { t: ready + 30, paddleR: 0 },
     ]);
-    const { session, state, tap } = play(input);
-    session.step(302 * 30);
-    const { capture, slots, reserves } = state();
-    expect(capture).toBeDefined();
-    expect(reserves).toBeGreaterThan(0);
-    // Never auto-armed: every socket still rerolls.
-    expect(state().placing).toBe(false);
-    expect(state().canRoll.every(Boolean)).toBe(true);
-    const same = slots.findIndex((s) => s === capture);
-    expect(same).not.toBe(-1);
-    tap('store');
-    expect(state().placing).toBe(true);
-    expect(state().canRoll[same]).toBe(false);
-    tap(sockets[same].face);
-    expect(state().reserves).toBe(reserves);
-    expect(state().capture).toBe(capture);
-    tap('store');
-    expect(state().placing).toBe(false);
-    tap(sockets[same].face);
-    expect(state().reserves).toBe(reserves - 1);
-    expect(state().capture).toBe(capture);
-    session.step(30);
-    expect(state().placing).toBe(true);
-    const before = state().slots;
-    const other = before.findIndex((s) => s !== capture);
-    tap(sockets[other].face);
-    expect(state().capture).toBeUndefined();
-    expect(state().slots[other]).toBe(capture);
-    expect(state().reserves).toBe(reserves - 1);
-    expect(session.finish().gameSummary.placed).toBe(1);
-  });
-  it('reserves the killing blow for the final chase and always reaches cooldown', () => {
-    const { session, state } = play();
-    session.step(650 * 30);
-    expect(state().bossHp).toBe(0);
-    expect(state().dead).toBe(false);
-    expect(state().qualified).toBe(false);
-    session.step(9 * 30);
-    expect(state().qualified).toBe(true);
-    expect(state().dead).toBe(true);
-    session.step(2 * 30);
-    expect(state().cue.kind).toBe('easy');
-    session.finish();
-  });
-  it('sacrifices once on a held paddle and keeps draft input separate', () => {
-    const input = new TimelineInput([
-      { t: 61, paddleR: 1 },
-      { t: 110, paddleR: 0 },
-      { t: 188, paddleR: 0.9 },
-      { t: 189, paddleR: 0 },
-    ]);
-    const { session: s, state, tap } = play(input);
-    s.step(60 * 30);
+    const { session: s, state, tap } = play(input, 7, cheap);
+    s.step(Math.round(ready * 30));
     expect(state().ready).toBe(true);
     const first = state().hand.strength;
     s.step(Math.round(2.5 * 30)); // the jackpot's reels land first (1.1–1.5 s), then the finisher fires
     expect(state().fx.find((f) => f.kind === 'shadow')?.power).toBe(first);
     expect(state().ready).toBe(false);
-    s.step(Math.round(123.5 * 30));
-    // The first draft names the build (an aspect), the second brings a relic. The R paddle
-    // takes the right card, a press takes it too, and the legendary is preselected.
+    while (!state().offer && state().t < 1100) s.step(3);
+    // The first draft names the build (an aspect). No socket rolls while it is open, and its direction takes the card.
     const opening = state().offer!;
     expect(opening.kind).toBe('aspect');
-    expect(opening.options).toHaveLength(3);
-    const right = opening.options[2].id;
     expect(state().canRoll.some(Boolean)).toBe(false);
-    s.step(125 * 30);
-    const ids = () => state().build.cards.map((c) => c.id);
-    expect(ids()).toEqual([right]);
-    const second = state().offer!;
-    expect(second.kind).toBe('relic');
+    const casts = state().fx.filter((f) => f.kind === 'shadow').length;
+    const held = state().build.cards.map((c) => c.id);
     tap('right');
-    s.step(180 * 30);
-    expect(state().offer?.kind).toBe('legendary');
-    const prize = state().offer!.options[0].id;
-    s.step(17 * 30);
-    expect(ids()).toEqual([right, second.options[2].id, prize]);
+    s.step(45);
+    expect(state().build.cards.map((c) => c.id)).toEqual([...held, opening.options.at(-1)!.id]);
+    expect(state().fx.filter((f) => f.kind === 'shadow').length).toBe(casts);
     expect(s.finish().gameSummary.sacrifices).toBe(1);
-  });
-  it('changes the bonus during the preview, locks it at the bell and never changes trainer commands', () => {
-    const { session, state, tap } = play();
-    const control = play();
-    session.step(145 * 30);
-    const before = state().trial!;
-    expect(before.soul).toBe('Maw');
-    tap('y');
-    session.step(2 * 30); // the reel lands before the new hand counts
-    expect(state().trial!.soul).not.toBe(before.soul);
-    session.step(4 * 30);
-    const offer = state().trial!;
-    tap('cast');
-    expect(state().trial).toMatchObject({ soul: offer.soul, strength: offer.strength, required: offer.required });
-    session.step(12 * 30);
-    expect(state().trial).toBeNull();
-    control.session.step(163 * 30 + 2);
-    expect(session.commands.length).toBeGreaterThan(1);
-    expect(session.commands).toEqual(control.session.commands);
-    session.finish();
-    control.session.finish();
   });
 });

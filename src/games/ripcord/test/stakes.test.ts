@@ -4,20 +4,16 @@ import { TimelineInput } from '../../../core/inputs';
 import { makeRng } from '../../../core/rng';
 import { SCRIPTS } from '../../../core/scripts';
 import { module as game } from '../index';
-import { SOUL_LIST as souls } from '../sim/souls';
 import { buildCourse } from '../sim/course';
 import type { State } from '../sim/game';
-import { arenaEndingOf, createStakes, endingOf, finaleMult, planBlinds, templeLayers, type BlindPlan, type StakesFrame } from '../sim/stakes';
+import { createStakes as stakesOf, endingOf, planBlinds, templeLayers, type BlindPlan, type StakesFrame } from '../sim/stakes';
 import type { Num, Pace } from '../sim/types';
 
-// Stakes (v5b): health from landed hits, the hanged death, the district blinds and the War Temple's condition. None of
-// it may touch the trainer.
+// Stakes: health from landed hits, the hanged death, the districts' gates and the War Temple's condition. None of it may
+// touch the trainer.
 const num: Num = (_k, d) => () => d;
-const tuned =
-  (over: Record<string, number>): Num =>
-  (k, d) =>
-  () =>
-    over[k] ?? d;
+/** Gates 100 m down the road and a War Temple of two plates. */
+const createStakes = (n: Num, plans: readonly BlindPlan[]) => stakesOf(n, plans, { toll: () => 100, plates: ['a', 'b'] });
 const frame = (t: number, o: Partial<StakesFrame> = {}): StakesFrame => ({
   t,
   dt: 1 / 30,
@@ -29,14 +25,15 @@ const frame = (t: number, o: Partial<StakesFrame> = {}): StakesFrame => ({
 });
 const blind = (o: Partial<BlindPlan> = {}): BlindPlan => ({
   district: 1,
-  name: 'Night Market toll',
+  name: 'Night Market gate',
   order: 0,
   last: false,
   start: 0,
   endsAt: 100,
-  ward: null,
   ...o,
 });
+/** `n` districts of `len` s; the last is the War Temple's (no gate). */
+const districts = (n: number, len: number) => Array.from({ length: n }, (_, i) => blind({ district: i, order: i, last: i === n - 1, start: i * len, endsAt: (i + 1) * len }));
 /** Run the stakes from t0 to t1 at 30 Hz, all with the same frame shape. */
 function ride(s: ReturnType<typeof createStakes>, t0: number, t1: number, o: Partial<StakesFrame> = {}, each?: (t: number) => void) {
   for (let i = Math.round(t0 * 30); i < Math.round(t1 * 30); i++) {
@@ -120,181 +117,93 @@ describe('RIPCORD stakes: health', () => {
   });
 });
 
-describe('RIPCORD stakes: blinds', () => {
-  it('plans one blind per district from its own fork, and none on the one-district cathedral', () => {
-    const rng = makeRng(99);
-    const course = buildCourse({ minutes: 32, rng });
-    const opts = { wardChance: 0.5, wardFrom: 2, souls, name: (d: number) => 'D' + d, skip: (d: number) => d === 6 };
-    const a = planBlinds(course, 1234, opts);
-    expect(planBlinds(course, 1234, opts)).toEqual(a);
+describe('RIPCORD stakes: gates', () => {
+  it('plans one gate per district in order, the War Temple’s last, and none at daybreak', () => {
+    const course = buildCourse({ minutes: 32, rng: makeRng(99) });
+    const a = planBlinds(course, { name: (d) => 'D' + d, skip: (d) => d === 6 });
     expect(a.map((b) => b.district)).toEqual([...new Set(course.stages.map((s) => s.district))].filter((d) => d !== 6));
-    expect(a.at(-1)!.last).toBe(true);
-    expect(a.slice(0, 2).every((b) => !b.ward)).toBe(true);
-    // never on the heart (the last blind), while the others still roll theirs
-    expect(Array.from({ length: 40 }, (_, i) => planBlinds(course, i, opts).at(-1)!.ward).every((w) => !w)).toBe(true);
-    const wards = Array.from({ length: 40 }, (_, i) => planBlinds(course, i, opts).filter((b) => b.ward).length);
-    expect(Math.max(...wards)).toBeGreaterThan(0);
-    expect(Math.min(...wards)).toBeLessThan(a.length - 2);
-    expect(planBlinds(buildCourse({ minutes: 12, rng: () => 0 }), 0, opts)).toEqual([]);
+    expect(a.map((b) => b.last)).toEqual(a.map((_, i) => i === a.length - 1));
+    for (let i = 1; i < a.length; i++) expect(a[i].start).toBe(a[i - 1].endsAt);
   });
 
-  it('clears when the toll is paid, counting a ward', () => {
-    const s = createStakes(tuned({ blindTollPerS: 1 }), [blind({ ward: { soul: souls[0], rule: 'cancel' } })]);
-    s.tick(frame(1, { on: true }));
-    expect(s.view().blind).toMatchObject({ toll: 100, dealt: 0, state: 'open' });
-    s.deal(50, souls[0]); // cancelled
-    expect(s.view().blind!.dealt).toBe(0);
-    s.deal(50, 'blade');
-    s.deal(100, 'blade'); // one hit pays at most blindHitCap (6)
-    expect(s.view().blind!.dealt).toBe(12);
-    for (let i = 0; i < 14; i++) s.deal(6, 'blade');
-    expect(s.drain()).toEqual([]);
-    s.deal(6, 'blade');
-    expect(s.drain()).toEqual([{ type: 'blind-cleared', district: 1, name: 'Night Market toll', layer: 'heart' }]);
-    expect(s.cleared).toBe(1);
-    expect(s.view().cleared).toBe(1); // the ride card reads it from snapshot.stakes
-    const double = createStakes(tuned({ blindTollPerS: 1 }), [blind({ ward: { soul: souls[1], rule: 'double' } })]);
-    double.tick(frame(1, { on: true }));
-    double.deal(5, souls[1]);
-    expect(double.view().blind!.dealt).toBe(10);
-    // Off cue, damage pays only blindOffCue (0.25) of itself.
-    const off = createStakes(tuned({ blindTollPerS: 1 }), [blind()]);
-    off.tick(frame(1));
-    off.deal(4, 'blade');
-    expect(off.view().blind!.dealt).toBe(1);
+  it('opens when its metres are covered, and keeps them through a death', () => {
+    const s = createStakes(num, districts(2, 100));
+    ride(s, 0, 5);
+    expect(s.view().blind).toMatchObject({ toll: 100, dealt: 0, state: 'open', layer: 'armour' });
+    s.advance(60);
+    s.hurt(2, 'slam');
+    s.advance(10); // hanged: nobody covers ground
+    ride(s, 5, 20);
+    expect(s.run).toBe(2);
+    expect(s.view().blind).toMatchObject({ toll: 100, dealt: 60, endsAt: 100 });
+    s.advance(40);
+    expect(s.drain()).toEqual([{ type: 'blind-cleared', district: 0, name: 'Night Market gate', layer: 'armour' }]);
+    expect(s.view()).toMatchObject({ cleared: 1, temple: { layers: 2, max: 3, stripped: ['armour'] } });
   });
 
-  it('never hangs anyone for a missed toll: the War Temple keeps that layer', () => {
-    const s = createStakes(num, [blind()]);
-    const events = ride(s, 0, 101);
-    expect(events).toContainEqual({ type: 'blind-failed', district: 1, name: 'Night Market toll', layer: 'heart' });
+  it('never hangs anyone for a missed gate: the War Temple keeps that layer', () => {
+    const s = createStakes(num, districts(2, 100));
+    expect(ride(s, 0, 101)).toContainEqual({ type: 'blind-failed', district: 0, name: 'Night Market gate', layer: 'armour' });
     expect(s.dying).toBeNull();
     expect(s.deaths).toBe(0);
-    expect(s.view().temple).toEqual({ layers: 1, max: 1, stripped: [] });
-  });
-
-  it('strips one layer per paid blind and decides the ending when the last district ends', () => {
-    const plans = [0, 1, 2, 3].map((i) => blind({ district: i, order: i, last: i === 3, start: i * 10, endsAt: (i + 1) * 10 }));
-    const pay = (paid: number[]) => {
-      const s = createStakes(tuned({ blindTollPerS: 0.1 }), plans);
-      const out: ReturnType<typeof s.drain> = [];
-      for (let i = 0; i <= 40 * 30; i++) {
-        s.tick(frame(i / 30, { on: true }));
-        const d = Math.floor(i / 300);
-        if (paid.includes(d) && i % 300 === 30) s.deal(6, 'blade');
-        out.push(...s.drain());
-      }
-      return { s, out };
-    };
-    const all = pay([0, 1, 2, 3]);
-    expect(all.s.view().temple).toEqual({ layers: 0, max: 4, stripped: ['armour', 'cannons', 'left leg', 'heart'] });
-    expect(all.s.ending).toBe('fallen');
-    expect(all.out.filter((e) => e.type === 'ending')).toEqual([{ type: 'ending', ending: 'fallen', stripped: 4, max: 4 }]);
-    // decided as the last district ends, not when its toll was paid (the horizon Temple's ending beat starts here)
-    expect(all.s.view().last!.at).toBeCloseTo(31, 0);
-    expect(all.s.view().endedAt).toBeCloseTo(40, 1);
-    // v6: paying the War Temple fight (the heart) fells it whatever it still carried (that only made its toll bigger).
-    // Missed: 60 % or more stripped (templeCrippledShare) limps off, fewer walks away whole. Before its end: undecided.
-    expect(pay([0, 1, 3]).s.ending).toBe('fallen');
-    expect(pay([0, 3]).s.ending).toBe('fallen');
-    expect(pay([0, 1, 2]).s.ending).toBe('crippled');
-    expect(pay([0, 1]).s.ending).toBe('whole');
-    const few = pay([1]);
-    expect(few.s.ending).toBe('whole');
-    expect(few.out.filter((e) => e.type === 'blind-failed').map((e) => (e as { layer: string }).layer)).toEqual(['armour', 'left leg', 'heart']);
-    const early = createStakes(num, plans);
-    ride(early, 0, 39);
-    expect(early.ending).toBeNull();
-    expect(early.view().endedAt).toBeNull();
-    expect(createStakes(num, []).view()).toMatchObject({ temple: { layers: 0, max: 0, stripped: [] }, ending: null });
+    expect(s.missedShare).toBe(1);
+    expect(s.view().temple).toEqual({ layers: 3, max: 3, stripped: [] });
   });
 
   it('names the Temple layers outermost first, the heart last', () => {
     expect(templeLayers(1)).toEqual(['heart']);
     expect(new Set(templeLayers(12)).size).toBe(12);
-    expect(endingOf(6, 6, 0.5)).toBe('fallen');
-    expect(endingOf(3, 6, 0.5)).toBe('crippled');
-    expect(endingOf(2, 6, 0.5)).toBe('whole');
-    expect(endingOf(4, 6, 0.6, true)).toBe('fallen');
-    expect(endingOf(5, 6, 0.6, false)).toBe('crippled');
   });
 
-  it('v8: the War Temple fight alone decides the ending; missed gates only report their share', () => {
-    expect(arenaEndingOf(4, 1, true)).toBe('fallen');
-    expect(arenaEndingOf(4, 1, false)).toBe('crippled'); // every plate, but the chase was lost
-    expect(arenaEndingOf(1, 1, false)).toBe('crippled');
-    expect(arenaEndingOf(0, 1, false)).toBe('whole');
-    // Every outer gate missed, one plate broken: crippled. Every gate paid, no plate: whole.
-    const plans = [0, 1, 2, 3].map((i) => blind({ district: i, order: i, last: i === 3, start: i * 10, endsAt: (i + 1) * 10 }));
-    const v8 = (metres: number, plates: number) => {
-      const s = createStakes(num, plans, { toll: () => 10, plates: ['a', 'b'] });
-      for (let t = 0; t <= 41; t += 0.1) {
-        s.tick({ t, dt: 0.1, moving: true, on: true, settling: false, pace: 'tempo' });
-        s.advance(metres);
-        if (Math.abs(t - 35) < 0.05) for (let n = 0; n < plates; n++) s.plate(n, true);
-      }
+  it('the War Temple fight alone decides the ending; missed gates only report their share', () => {
+    expect(endingOf(4, 1, true)).toBe('fallen');
+    expect(endingOf(4, 1, false)).toBe('crippled'); // every plate, but the chase was lost
+    expect(endingOf(1, 1, false)).toBe('crippled');
+    expect(endingOf(0, 1, false)).toBe('whole');
+    const play = (metres: number, plates: number, chase = false) => {
+      const s = createStakes(num, districts(4, 10));
+      ride(s, 0, 35, { on: true }, () => s.advance(metres));
+      expect(s.ending).toBeNull(); // undecided until its district ends
+      for (let n = 0; n < plates; n++) s.plate(n, true);
+      if (chase) s.chase();
+      const endings = ride(s, 35, 41, { on: true }).filter((e) => e.type === 'ending');
+      expect(endings).toHaveLength(1);
+      expect(s.view().endedAt).toBeCloseTo(40, 1);
       return s;
     };
-    const missed = v8(0, 1);
-    expect(missed.missedShare).toBe(1);
-    expect(missed.ending).toBe('crippled');
-    const paid = v8(1, 0);
-    expect(paid.missedShare).toBe(0);
-    expect(paid.ending).toBe('whole');
+    const missed = play(0, 1);
+    expect([missed.missedShare, missed.ending]).toEqual([1, 'crippled']);
+    const paid = play(1, 0);
+    expect([paid.missedShare, paid.ending]).toEqual([0, 'whole']);
+    const fallen = play(1, 2, true);
+    expect(fallen.ending).toBe('fallen');
+    expect(fallen.view().temple).toEqual({ layers: 0, max: 5, stripped: ['armour', 'cannons', 'left leg', 'a', 'b'] });
+    expect(play(1, 2).ending).toBe('crippled');
   });
 
-  it('carries every layer the ride kept into the War Temple fight: its toll grows by blindCarry per layer', () => {
-    expect(finaleMult(1.2, 0.25, 0)).toBeCloseTo(1.2);
-    expect(finaleMult(1.2, 0.25, 2)).toBeCloseTo(1.7);
-    const plans = [0, 1, 2].map((i) => blind({ district: i, order: i, last: i === 2, start: i * 100, endsAt: (i + 1) * 100 }));
-    const toll = (paid: number[]) => {
-      const s = createStakes(tuned({ blindTollPerS: 1, blindCarry: 0.25, blindFinale: 1.2 }), plans);
-      ride(s, 0, 203, { on: true }, (t) => {
-        if (paid.includes(Math.floor(t / 100)) && t % 100 > 1) s.deal(6, 'blade');
-      });
-      return s.view().blind!.toll;
-    };
-    expect(toll([0, 1])).toBe(120); // every outer layer stripped: the bare heart
-    expect(toll([0])).toBe(145);
-    expect(toll([])).toBe(170);
-  });
-
-  it("holds the next toll's meter while a missed blind's title shows (blows in the hold still count)", () => {
-    const plans = [0, 1].map((i) => blind({ district: i, order: i, last: i === 1, start: i * 100, endsAt: (i + 1) * 100 }));
-    const s = createStakes(tuned({ blindHoldS: 2.4 }), plans);
+  it("holds the next gate's meter while a missed one's title shows (metres in the hold still count)", () => {
+    const s = createStakes(num, districts(3, 100));
     ride(s, 0, 100.5);
     expect(s.view().last).toMatchObject({ district: 0, state: 'failed' });
-    expect(s.view().blind).toBeNull(); // "TEMPLE KEEPS ITS ARMOUR" reads alone
-    s.deal(4, 'blade');
+    expect(s.view().blind).toBeNull(); // "Temple keeps its armour" reads alone
+    s.advance(4);
     ride(s, 100.5, 102.3);
     expect(s.view().blind).toBeNull();
     ride(s, 102.3, 103);
-    expect(s.view().blind).toMatchObject({ district: 1, dealt: 1 }); // off cue: 4 × blindOffCue 0.25
-    // a blind paid early holds nothing: the next district's meter opens at its start
-    const early = createStakes(tuned({ blindTollPerS: 0.01 }), plans);
-    ride(early, 0, 10, { on: true }, () => early.deal(6, 'blade'));
+    expect(s.view().blind).toMatchObject({ district: 1, dealt: 4 });
+    // a gate opened early holds nothing: the next district's meter opens at its start
+    const early = createStakes(num, districts(3, 100));
+    ride(early, 0, 10, { on: true }, () => early.advance(6));
     ride(early, 10, 100.1);
     expect(early.view().blind).toMatchObject({ district: 1 });
   });
 
-  it('prorates the toll to the time left after a mid-district death', () => {
-    const s = createStakes(tuned({ blindTollPerS: 1 }), [blind({ endsAt: 200 })]);
-    ride(s, 0, 50);
-    s.deal(6, 'blade');
-    s.hurt(2, 'slam');
-    ride(s, 50, 55);
-    const b = s.view().blind!;
-    expect(b.dealt).toBe(0);
-    expect(b.toll).toBeCloseTo(200 * (200 - 52.4) / 200, -1);
-  });
-
   it('saves and loads', () => {
-    const s = createStakes(num, [blind()]);
+    const s = createStakes(num, districts(2, 100));
     ride(s, 0, 30);
     s.hurt(0.3, 'slam');
-    s.tick(frame(30, { on: true }));
-    s.deal(6, 'blade');
-    const copy = createStakes(num, [blind()]);
+    s.advance(6);
+    const copy = createStakes(num, districts(2, 100));
     copy.load(JSON.parse(JSON.stringify(s.save())));
     copy.tick(frame(30));
     expect(copy.view()).toMatchObject({ health: s.health, run: 1, blind: { dealt: 6 } });
@@ -308,30 +217,10 @@ describe('RIPCORD stakes: in the ride', () => {
   it('never touches the trainer: hangings leave every trainer command as it was', () => {
     const hanged = run32('z2', 7);
     expect(Number(hanged.summary.deaths)).toBeGreaterThan(3); // positive baseline
-    const spared = run32('z2', 7, { 'ripcord.hurtPerHit': 0, 'ripcord.bossSlamHurt': 0, 'ripcord.blindTollPerS': 0.01 });
+    const spared = run32('z2', 7, { 'ripcord.hurtPerHit': 0, 'ripcord.bossSlamHurt': 0 });
     expect(spared.summary.deaths).toBe(0);
     expect(hanged.mixerCommands).toEqual(spared.mixerCommands);
   }, 60_000);
-
-  it('fells the War Temple on the thinnest heart margin too, and a heavier heart toll leaves it crippled', () => {
-    // v6: seed 9 was the thinnest heart margin over seeds 1-10 at 32 min (11 %); seed 7 is golden.test.ts's stakes ride.
-    const thin = run32('follow-cue', 9);
-    expect(thin.summary.blinds).toBe(6);
-    expect(thin.events.filter((e) => /blind-(cleared|failed)/.test(e.type)).at(-1)!.type).toBe('ripcord-blind-cleared');
-    expect(thin.summary.ending).toBe('Fallen');
-    expect(thin.summary.archbishop).toBe('Slain');
-    const boss = thin.events.filter((e) => e.type === 'ripcord-boss');
-    expect(boss).toHaveLength(1);
-    expect(boss[0].t).toBeCloseTo(thin.events.find((e) => e.type === 'ripcord-ending')!.t, 3);
-    // the fight never says "slain" or "limps away" for the War Temple on its own
-    expect(thin.events.some((e) => e.type === 'ripcord-boss-fled' && e.data?.boss === 'archbishop')).toBe(false);
-    // still slain only by paying it: a heavier heart toll leaves it crippled, and no "boss" event fires
-    const heavy = run32('follow-cue', 7, { 'ripcord.blindFinale': 3 });
-    expect(heavy.summary.ending).toBe('Crippled');
-    expect(heavy.summary.archbishop).toBe('Crippled');
-    expect(heavy.events.some((e) => e.type === 'ripcord-boss')).toBe(false);
-    expect(heavy.summary.deaths).toBe(0); // missing the Temple's blind hangs nobody
-  }, 120_000);
 
   it("lands the War Temple's slams on an off-cue rider and lets an on-cue one dodge them", () => {
     // v6: off cue, a slam that can't hurt (just after a hit) rolls over him instead of showing a free dodge
@@ -395,7 +284,7 @@ describe('RIPCORD stakes: in the ride', () => {
   it('clangs off armour off cue and never on cue', () => {
     const fx = (script: string) => {
       const profile = testProfile();
-      const s = createGameSession({ game, profile, input: new TimelineInput(SCRIPTS[script].input), seed: 3, simOpts: { minutes: 12 }, fake: { script } });
+      const s = createGameSession({ game, profile, input: new TimelineInput(SCRIPTS[script].input), seed: 3, simOpts: { minutes: 20 }, fake: { script } });
       let clangs = 0;
       const seen = new Set<number>();
       while (!s.sim.isOver()) {

@@ -17,7 +17,7 @@ export type CamView = {
   bottom: number;
   px: number;
   clearTop?: number;
-  /** v8's lean HUD: the world runs on to `bottom` (the screen's edge), but the hero's ground stays above this CSS y
+  /** Lean HUD: the world runs on to `bottom` (the screen's edge), but the hero's ground stays above this CSS y
    *  (the reels stand under it). Absent: `bottom`. */
   foot?: number;
   /** Units of play height and least width this view shows, and where the shot's middle sits in it (VIEW_H, VIEW_W, FOCUS_AT). */
@@ -47,10 +47,10 @@ type CamInput = {
   boss?: { x: number; y: number; h: number; w: number };
   /** Hitstop: the whole presentation holds (the camera and its shake offset stay where the hit froze them). */
   frozen?: boolean;
-  /** v8: a boss room (run/arena.ts): the shot holds the whole room, its deck where the road was, and only pans when
+  /** A boss room (run/arena.ts): the shot holds the whole room, its deck where the road was, and only pans when
    *  the screen is too narrow for it. `viewH`/`viewW`: the units it has to show. */
   room?: { x0: number; x1: number; y: number; viewH: number; viewW: number };
-  /** v8: a tower (run/tower.ts): the shot holds its width, `k` 0..1 of the way there, and climbs with him. */
+  /** A tower (run/tower.ts): the shot holds its width, `k` 0..1 of the way there, and climbs with him. */
   hall?: { cx: number; half: number; k: number };
   /** Motion scale: at 0 the cut to a room's zoom is not eased. */
   motion?: number;
@@ -70,7 +70,7 @@ const FOLLOW_K = 6;
 const FOCUS_AT = 0.6;
 /** The least screen fraction the hero keeps on his left when a boss pulls the frame forward. */
 const HERO_MIN = 0.14;
-/** v8 boss rooms: how fast the shot settles on the room (1/s), and how long its change of zoom takes (s). */
+/** Boss rooms: how fast the shot settles on the room (1/s), and how long its change of zoom takes (s). */
 const ROOM_K = 3.2,
   PULL_S = 0.9;
 /** Hero height plus the hood/halo above it (u). */

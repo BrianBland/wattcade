@@ -1,6 +1,6 @@
 // RIPCORD's bespoke synth: impacts, rising roll, cash-out stings, the v4 souls and stakes, and the drum backing.
 // Call tick() every render. Everything is one-shot and locked to the sim state: no timers, no loops.
-// Nothing but the countdown sounds unless the rider is pedaling.
+// Nothing sounds unless the rider is pedaling.
 import { ambientDucked, claimAudioVoice, sfxGraph } from '../../../audio/sfx';
 import type { State } from '../sim/game';
 import {
@@ -20,7 +20,7 @@ import {
 } from './music';
 import { jackpotNotes, reelNotes, setSize } from './reelAudio';
 import { BEATS, SPLIT, KNEEL } from './rite/afterimage';
-import { createHeavyWatch, createStrainWatch, v8Of, type HeavyBeat, type StrainBeat } from './v8View';
+import { createHeavyWatch, createStrainWatch, type HeavyBeat, type StrainBeat } from './v8View';
 
 type Effect = State['fx'][number];
 type Bus = {
@@ -198,7 +198,7 @@ function rip(chain: number, end: number): Note[] {
   ];
 }
 
-/** A short rising fanfare: relics, objectives and won trials. `big` adds a bell and a fifth above. */
+/** A short rising fanfare: relics and objectives. `big` adds a bell and a fifth above. */
 function stinger(big: boolean): Note[] {
   const line = big ? [293.66, 440, 587.33, 880] : [293.66, 440, 587.33];
   return [
@@ -215,7 +215,7 @@ function stinger(big: boolean): Note[] {
 
 /**
  * v4 voices (souls and stakes): armour turning a blade, the hero hurt and healed, a devour and the thrall rising, an
- * opposite burning out, a fusion, the hanged death and the new run, a blind paid or missed, a Rite. Null for any
+ * fusion, the hanged death and the new run, a blind paid or missed, a Rite. Null for any
  * other kind. Cyber-metal timbres: struck steel, sub drops, filtered saw, no church bells.
  */
 export function v4Voice(kind: string, power = 1): { gap: number; priority: boolean; notes: Note[] } | null {
@@ -258,17 +258,6 @@ export function v4Voice(kind: string, power = 1): { gap: number; priority: boole
           { wave: 'sine', f: 220, to: 330, dur: 0.5, vol: 0.022, atk: 0.2 },
           { wave: 'triangle', f: 233.08, to: 349.23, dur: 0.5, vol: 0.012, atk: 0.25, at: 0.04 },
           hiss(1600, 0.025, 0.4, 0, 3200, 2),
-        ],
-      };
-    case 'burn': // an opposite burns out: a short circuit sizzling down
-      return {
-        gap: 0.2,
-        priority: true,
-        notes: [
-          { ...hiss(4200, 0.08, 0.45, 0, 700, 2), atk: 0.01 },
-          { wave: 'square', filter: 'lowpass', f: 196, to: 82, dur: 0.3, vol: 0.04, q: 5 },
-          thud(70, 0.16, 0.2),
-          ...[0.05, 0.11, 0.2].map((at): Note => hiss(2600, 0.04, 0.025, at, undefined, 6)),
         ],
       };
     case 'fuse': // two souls become one: two lines converge on a unison, a struck-steel ring on the merge
@@ -379,7 +368,6 @@ function voiceOf(f: Effect, legendary: boolean): { key: string; gap: number; pri
     case 'pick':
       return { ...base, priority: true, notes: stinger(legendary) };
     case 'objective':
-    case 'trial':
       return { ...base, priority: true, notes: stinger(f.power >= 2) };
     case 'knock':
       return {
@@ -440,7 +428,7 @@ function voiceOf(f: Effect, legendary: boolean): { key: string; gap: number; pri
   }
 }
 
-/** v8, the load on the legs: a ratchet that climbs as each notch bites, a hiss when it eases, a dead clunk when it
+/** The load on the legs: a ratchet that climbs as each notch bites, a hiss when it eases, a dead clunk when it
  *  slips, two rising clicks when it re-arms. */
 export function strainNotes(b: StrainBeat): Note[] {
   if (b.kind === 'notch') {
@@ -459,7 +447,7 @@ export function strainNotes(b: StrainBeat): Note[] {
   ];
 }
 
-/** v8, a heavy in the road: its shield slammed down, a cut ringing off hard light, the slab bursting, and the rush of
+/** A heavy in the road: its shield slammed down, a cut ringing off hard light, the slab bursting, and the rush of
  *  one that gets past. Timed to land with the swing on screen (a light cut's wind-up, a heavy one's). */
 export function heavyNotes(b: HeavyBeat): Note[] {
   if (b === 'plant') return [thud(62, 0.26, 0.26), thud(118, 0.12, 0.12), hiss(900, 0.09, 0.2, 0.01, 260, 1.4)];
@@ -484,7 +472,6 @@ export class RipAudio {
   private step = Number.NaN;
   /** AudioContext time minus sim time, so the score keeps an even grid between render frames. */
   private anchor = 0;
-  private count = 0;
   private moving = false;
   private dead = false;
   /** AudioContext time the current mix hole ends. */
@@ -500,12 +487,8 @@ export class RipAudio {
     // The first frame and any jump in sim time only mark history, so nothing replays.
     const seek = this.t < 0 || s.t < this.t || s.t - this.t > 0.5;
     this.t = s.t;
-    // Only the trial preview counts down in seconds; changes of load get the musical count-in.
-    const count = s.warning === 'trial' ? Math.ceil(s.countdown) : 0;
-    const newCount = !seek && count > 0 && count <= 4 && count !== this.count;
-    this.count = count;
-    const load = this.strain(v8Of(s), s.t),
-      heavy = this.heavy(v8Of(s), s.t);
+    const load = this.strain(s.v8, s.t),
+      heavy = this.heavy(s.v8, s.t);
     const after = this.seen;
     this.seen = s.fx.reduce((max, f) => Math.max(max, f.id), seek ? 0 : this.seen);
 
@@ -531,15 +514,6 @@ export class RipAudio {
     this.moving = moving;
     bus.act.gain.setTargetAtTime(moving ? (ducked ? 0.4 : 1) : 0, now, 0.015);
 
-    if (newCount) {
-      const f = [587.33, 440, 440, 440][count - 1]!;
-      this.sound(
-        [{ wave: 'triangle', f, dur: count === 1 ? 0.2 : 0.09, vol: 0.085 }, hiss(2500, 0.055, 0.025, 0, undefined, 8)],
-        0,
-        true,
-        true,
-      );
-    }
     if (!moving) {
       this.step = Number.NaN;
       return;
@@ -593,8 +567,6 @@ export class RipAudio {
   }
 
   private view(s: State): MusicView {
-    const trial = s.trial;
-    const trialLive = !!trial && !trial.won && s.sec >= trial.start && s.sec < trial.end;
     const held = !!s.cue.push && !!s.cue.on;
     return {
       pace: s.seg.pace,
@@ -603,7 +575,7 @@ export class RipAudio {
       faction: s.prey,
       boss: !!s.stage.boss && !s.dead,
       calm: !!s.offer,
-      tension: trialLive ? trial.progress : held ? s.surge : -1,
+      tension: held ? s.surge : -1,
       countIn: true,
     };
   }

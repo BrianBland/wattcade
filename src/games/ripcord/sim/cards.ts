@@ -54,7 +54,7 @@ export const ASPECTS: readonly CardDef[] = [
   aspect('Maw', 'maul', 'Maul', ['Bites tear open wounds', 'Bites tear deep wounds', 'Bites tear savage wounds']),
   aspect('Maw', 'herd', 'Herd', ['Jaws drag foes in chains', 'Dragging jaws hit +50%', 'Dragging jaws hit +75%']),
   aspect('Blood', 'jaws', 'Serrate', ['Blood kills saw another foe', 'Blood kills saw twice', 'Blood kills saw thrice']),
-  aspect('Blood', 'leech', 'Leech', ['Blood kills feed Afterimage', 'Blood kills feed it more', 'Blood kills gorge Afterimage']),
+  aspect('Blood', 'leech', 'Leech', ['Blood kills charge the Rite', 'Blood kills charge it more', 'Blood kills gorge the Rite']),
   aspect('Blood', 'tide', 'Tide', ['Wounds splash to neighbours', 'Wounds splash harder', 'Wounds flood the rank']),
   aspect('Volt', 'fork', 'Fork', ['Arcs fork 3 ways', 'Arcs fork 4 ways', 'Arcs fork 5 ways']),
   aspect('Volt', 'magnet', 'Magnet', ['Arcs rip armor off', 'Arcs hit +60%', 'Arcs hit double']),

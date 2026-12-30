@@ -1,4 +1,4 @@
-// v8: his ripcord thrown at a hook over a roof or in the head of a shaft (owner: Run; the choreographer's 'zip'). A
+// His ripcord thrown at a hook over a roof or in the head of a shaft (owner: Run; the choreographer's 'zip'). A
 // braided cord in his blade's colour with a grapnel on it: slack and coiling while it flies, dead straight once it holds
 // him, whipping back when he lets go. Drawn under him on the fine layer.
 import type { Soul } from '../../sim/types';

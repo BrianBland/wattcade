@@ -45,7 +45,7 @@ const UNDER = 0.8;
 const AIR_COST = 2.6;
 /** A wall-run crests the lip this fast (u/s): enough to pop onto the top, not to sail over it. */
 const POP_VY = 4.6 * LIFT;
-/** v8: his cord's throw, and its snap back (s). */
+/** His cord's throw, and its snap back (s). */
 const CORD_S = 0.16;
 /** Chain swings: the pendulum's gravity (× GRAV: a quick sweep, not a lazy hang), the longest release flight (s). */
 export const SWING_G = 2.3 / LIFT,
@@ -91,7 +91,7 @@ export type Seg = {
   peak?: number;
   /** Hand-plant vault: x the hips must pass before the drop starts. */
   xc?: number;
-  /** Swing: anchor, feet radius and θ samples every `sdt` seconds. Zip (v8: his cord hauls him in): anchor, x1/y1 where
+  /** Swing: anchor, feet radius and θ samples every `sdt` seconds. Zip (his cord hauls him in): anchor, x1/y1 where
    *  it lets go, vx/vy the pace there, `v0` the pace it starts at. */
   v0?: number;
   ax?: number;
@@ -99,9 +99,9 @@ export type Seg = {
   r?: number;
   th?: number[];
   sdt?: number;
-  /** v8: he swings on his own cord, not a chain. */
+  /** He swings on his own cord, not a chain. */
   cord?: boolean;
-  /** v8: thrown clear by his cord: no attack bends it short of the far side. */
+  /** Thrown clear by his cord: no attack bends it short of the far side. */
   sure?: boolean;
   spin0: number;
   spin1: number;
@@ -131,7 +131,7 @@ export type Drive = {
    *  The speedrun degrades with it: no flips, wall pops or swings, mistimed take-offs, jumps that fall short of a lip
    *  and scramble up its face, heavy landings, trips on open ground and a flailing air. */
   slop?: number;
-  /** v8: something stands in the road (a heavy). No move is planned past `x`; he runs up to it on the clear deck that
+  /** Something stands in the road (a heavy). No move is planned past `x`; he runs up to it on the clear deck that
    *  starts at `x0`, `y` high, and stands there until it is lifted. */
   halt?: Halt;
 };
@@ -792,7 +792,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       }
     }
 
-    // 3b) v8: his cord. It catches a hook over a roof or up a shaft and hauls him over the lip.
+    // 3b) His cord. It catches a hook over a roof or up a shaft and hauls him over the lip.
     for (const f of level.features(xa - 0.5, xa + 15)) {
       if (f.kind !== 'hook' || f.variant !== 0) continue;
       const lip = f.x - f.w,

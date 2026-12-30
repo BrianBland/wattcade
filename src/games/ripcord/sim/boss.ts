@@ -1,16 +1,13 @@
 import { ELITE_NAMES } from './course';
 import type { BossId, Num, Pace, Segment, Stage } from './types';
 
-// Bosses and elites. Every phase is keyed to the stage segment the rider is already
-// riding: bosses read the cue and never send trainer commands. Progress needs work on cue
-// (`cue.on`, which ERG checks against cadence), so an idle rider cracks nothing, while phases
-// still follow the clock so a fight can never stall. The Archbishop's death stays in combat
-// (armor, sustained work, the final chase surge); this module stages the phases around it and
-// adds the optional Afterimage window bonus. Elites live here entirely.
-// v6: on rides with blinds there is one War Temple and its fight is the ending. Combat never slays it mid-fight;
-// when its district ends the stakes decide its fate and `conclude()` closes the fight with it: fallen → `slain`,
-// crippled or whole → `fled` (no "slain" or "limps away" line of its own: the ending scene says it). Its view then
-// stays up through daybreak so the renderer can stage that fate on the same giant.
+// Bosses and elites. Every phase is keyed to the stage segment the rider is already riding: bosses read the course and
+// never send trainer commands, and phases follow the clock so a fight can never stall. The fight itself is a race across
+// a room (sim/arena.ts): the game sets the boss's armour from its broken plates (`armorTo`) and slays an elite at its
+// finisher surge (`slay`). This module stages what surrounds that: the phases, the telegraphed attacks and the scars.
+// There is one War Temple and its fight is the ending: between its boss stages it steps back (no view), and when its
+// district ends the stakes decide its fate and `conclude()` closes the fight with it: fallen → `slain`, crippled or whole
+// → `fled`. Its view then stays up through daybreak so the renderer can stage that fate on the same giant.
 
 type BossPhase = 'approach' | 'knees' | 'nave' | 'organ' | 'chase' | 'first' | 'second' | 'slain' | 'fled';
 type Scar = { boss: BossId; mark: string };
@@ -20,16 +17,8 @@ type BossAttack = { kind: AttackKind; n: number; at: number; hit: number; end: n
 export type BossView = {
   id: BossId;
   phase: BossPhase;
-  /** 0..1 armor. Archbishop: combat's plates. Elites: their own. */
+  /** 0..1: its plates still standing (sim/arena.ts). */
   armor: number;
-  knees: number;
-  kneesMax: number;
-  /** 0..1 how far the cathedral has slumped onto its cracked knees. */
-  slump: number;
-  /** 0..1 progress up the nave. */
-  climb: number;
-  pipes: number;
-  pipesMax: number;
   /** 0..1 how exposed the heart is. */
   heart: number;
   /** Sim time the boss fell (-1 alive) or limped away (`fledAt`). */
@@ -37,20 +26,13 @@ export type BossView = {
   fledAt: number;
   /** The current attack (until its punish window closes), null between attacks. */
   attack?: BossAttack | null;
-  /** v6: the ride's ending closed this fight (War Temple only): how, and the view stays up after its stages. */
+  /** The ride's ending closed this fight (War Temple only): how, and the view stays up after its stages. */
   fate?: 'fallen' | 'crippled' | 'whole';
 };
 export type BossInput = {
   t: number;
-  dt: number;
   stage: Stage;
   seg: Segment;
-  segSec: number;
-  on: boolean;
-  settling: boolean;
-  /** Combat's archbishop armor and death, read defensively. */
-  armor: number;
-  dead: boolean;
   /** The stage surge was earned (game's `qualified`). */
   qualified: boolean;
 };
@@ -93,63 +75,36 @@ const ATTACKS: Record<BossId, readonly [first: readonly AttackKind[], second: re
   'ossuary-queen': [['barrage', 'summon'], ['summon', 'barrage', 'barrage']],
 };
 
-/** The phase a boss stage segment stands for. The legacy course's Last chase (piece `nave`) is the chase. */
-export function phaseOf(stage: Stage, seg: Segment): BossPhase | null {
-  if (seg.surge === 'boss' || stage.piece === 'nave') return 'chase';
+/** The phase a boss stage segment stands for. */
+export function phaseOf(seg: Segment): BossPhase | null {
+  if (seg.surge === 'boss') return 'chase';
   return paceToPhase[seg.pace] ?? null;
 }
 
-/** `story` (v6, rides with blinds): the War Temple's fight runs across its district's boss stages and ends only with
- *  `conclude()`: between them it steps back (no view, no "limps away"), and it keeps its cracked knees and pipes. */
-/** `arena` (v8, sim/arena.ts): plates replace the knees, the nave climb, the pipe bursts, the Afterimage window and
- *  elite armour stripped by work. The phases and attacks still stage the fight; the game sets an elite's armour from
- *  its plates (`armorTo`) and slays it at its finisher surge (`slay`). */
-export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } = {}) {
-  const kneesMax = num('bossKnees', 4, 2, 6, 1),
-    kneeFrac = num('bossKneeFrac', 0.6, 0.3, 0.9, 0.05),
-    kneeS = num('bossKneeS', 5, 3, 12, 0.5),
-    pipesMax = num('bossPipes', 6, 3, 8, 1),
-    windowS = num('bossWindowS', 6, 3, 10, 0.5),
-    windowMult = num('bossWindowMult', 2.5, 1, 4, 0.1),
-    eliteWork = num('eliteArmorPerS', 0.014, 0.005, 0.06, 0.001),
-    eliteHit = num('eliteArmorPerHit', 0.004, 0, 0.03, 0.001),
-    attackS = num('bossAttackS', 7, 3, 15, 0.5),
+export function createBoss(num: Num) {
+  const attackS = num('bossAttackS', 7, 3, 15, 0.5),
     attackDelayS = num('bossAttackDelayS', 4, 1, 10, 0.5),
     windupS = num('bossWindupS', 0.7, 0.3, 1.5, 0.05),
     punishS = num('bossPunishS', 1.2, 0.4, 3, 0.1),
     rage = num('bossRageMult', 0.75, 0.4, 1, 0.05);
   let id: BossId | null = null;
   let phase: BossPhase = 'approach',
-    knees = 0,
-    climb = 0,
-    pipes = 0,
-    window = -1,
     armor = 1,
     slainAt = -1,
     fledAt = -1,
     sealWon = false,
-    work = 0,
-    segRef: Segment | null = null,
-    segOn = 0,
-    segPaid = false,
     stageRef: Stage | null = null,
     attack: BossAttack | null = null,
     attacks = 0,
     nextAttack = Infinity,
     slammed = false;
-  /** The ending that closed the War Temple's fight (v6), null while it is open. */
+  /** The ending that closed the War Temple's fight, null while it is open. */
   let fate: BossView['fate'] | null = null,
-    /** Story rides: the War Temple stepped back between its boss stages (its fight state kept). */
+    /** The War Temple stepped back between its boss stages (its fight state kept). */
     away = false;
   const scars: Scar[] = [];
   const slain = new Set<BossId>();
-  const archScars = () => {
-    const marks: string[] = [];
-    if (knees) marks.push(knees + ' cracked knee' + (knees > 1 ? 's' : ''));
-    if (pipes) marks.push(pipes + ' burst pipe' + (pipes > 1 ? 's' : ''));
-    if (climb >= 0.5) marks.push('scaled spine');
-    return marks;
-  };
+  const archScars = () => (armor < 1 ? ['broken plates'] : []);
   function setPhase(next: BossPhase, out: BossEvent[]) {
     if (next === phase) return;
     phase = next;
@@ -158,8 +113,7 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
   }
   function verbOf() {
     if (!id) return '';
-    // (story rides: no blow kills it, the heart toll does)
-    if (id === 'archbishop') return opts.story && phase === 'chase' ? 'Break its heart' : (archVerb[phase] ?? '');
+    if (id === 'archbishop') return archVerb[phase] ?? '';
     if (phase === 'slain') return 'Slain';
     if (phase === 'fled') return 'Limps away';
     return elites[id].verbs[phase === 'second' ? 1 : 0];
@@ -182,14 +136,13 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
       stageRef = stage;
       return;
     }
-    if (opts.story && !fate && (id === 'archbishop' || away) && (!next || next === 'archbishop')) {
+    if (!fate && (id === 'archbishop' || away) && (!next || next === 'archbishop')) {
       // one fight across the district's boss stages: it steps back to the skyline between them and returns as it was
       stageRef = stage;
       if (!next) {
         if (id) away = true;
         id = null;
         attack = null;
-        window = -1;
         return;
       }
       if (away) {
@@ -204,8 +157,7 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     leave(t, out);
     id = next;
     stageRef = stage;
-    knees = climb = pipes = work = 0;
-    window = slainAt = fledAt = -1;
+    slainAt = fledAt = -1;
     fate = null;
     armor = 1;
     sealWon = false;
@@ -241,88 +193,25 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     if (!id) return out;
     strike(i.t, out);
     if (fate) return out;
-    const working = i.on && !i.settling;
-    const fresh = i.seg !== segRef;
-    if (fresh) {
-      // A just-finished OFF half? The window opens on the OFF itself, below.
-      segRef = i.seg;
-      segOn = 0;
-      segPaid = false;
-    }
     if (id === 'archbishop') {
-      armor = i.armor;
-      if (i.dead) {
-        if (phase !== 'slain') {
-          phase = 'slain';
-          slainAt = i.t;
-          slain.add(id);
-        }
-        return out;
-      }
-      const target = phaseOf(i.stage, i.seg);
+      const target = phaseOf(i.seg);
       if (target && order[target] > order[phase]) setPhase(target, out);
-      if (opts.arena) return out;
-      const overs = i.stage.segments.some((s) => s.pace === 'over');
-      if (working) segOn += i.dt;
-      if (phase === 'knees' && knees < kneesMax()) {
-        // Each over half cracks a knee. Courses without overs crack one per kneeS of work.
-        const crack = overs
-          ? i.seg.pace === 'over' && !segPaid && segOn >= kneeFrac() * i.seg.len
-          : working && (work += i.dt) >= kneeS();
-        if (crack) {
-          if (overs) segPaid = true;
-          else work = 0;
-          knees++;
-          out.push({ type: 'boss-knee', say: 'Knee cracked ' + knees + '/' + kneesMax(), data: { knees } });
-        }
-      }
-      if (phase === 'nave' && working) climb = Math.min(1, climb + i.dt / Math.max(10, i.seg.len));
-      if (phase === 'organ') {
-        if (i.seg.pace === 'vo2on' && !segPaid && segOn >= kneeFrac() * i.seg.len && pipes < pipesMax()) {
-          segPaid = true;
-          pipes++;
-          out.push({ type: 'boss-pipe', data: { pipes } });
-        }
-        // Every OFF half opens an optional, announced Afterimage window. Never required.
-        if (fresh && i.seg.pace === 'vo2off') {
-          window = i.t + windowS();
-          out.push({ type: 'boss-window', say: 'Afterimage window ×' + windowMult(), data: { until: window } });
-        }
-      }
-      if (window >= 0 && i.t >= window) window = -1;
       return out;
     }
-    // Elites: two phases, armor stripped by work on cue and by hits, an optional seal surge.
     if (phase === 'slain') return out;
-    if (opts.arena) {
-      if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge === 'seal')) {
-        sealWon = true;
-        out.push({ type: 'boss-seal', say: ELITE_NAMES[id] + "'s seal broken", data: { boss: id } });
-      }
-      if (phase === 'first' && armor <= 0.5) setPhase('second', out);
-      return out;
-    }
-    if (working) armor = Math.max(0, armor - eliteWork() * i.dt);
-    if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge)) {
+    if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge === 'seal')) {
       sealWon = true;
       out.push({ type: 'boss-seal', say: ELITE_NAMES[id] + "'s seal broken", data: { boss: id } });
     }
     if (phase === 'first' && armor <= 0.5) setPhase('second', out);
-    if (armor <= 0) {
-      phase = 'slain';
-      slainAt = i.t;
-      slain.add(id);
-      out.push({ type: 'boss-slain', say: ELITE_NAMES[id] + ' slain', data: { boss: id } });
-    }
     return out;
   }
-  /** v6: the ride's ending closes the War Temple's fight (sim/stakes.ts decides it when its district ends): fallen
+  /** The ride's ending closes the War Temple's fight (sim/stakes.ts decides it when its district ends): fallen
    *  slays it, crippled or whole sends it off wearing its scars. Silent: the ending scene speaks for it. */
   function conclude(ending: NonNullable<BossView['fate']>, t: number) {
     if (id !== 'archbishop' || fate) return;
     fate = ending;
     attack = null;
-    window = -1;
     if (ending === 'fallen') {
       phase = 'slain';
       slainAt = t;
@@ -333,7 +222,7 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
       fledAt = t;
     }
   }
-  /** v8 arena: an elite dies at its finisher surge, `full` when its plates broke (the lesser reward otherwise). */
+  /** An elite dies at its finisher surge, `full` when its plates broke (the lesser reward otherwise). */
   function slay(t: number, full: boolean): BossEvent[] {
     if (!id || id === 'archbishop' || phase === 'slain' || phase === 'fled') return [];
     armor = 0;
@@ -346,9 +235,9 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     tick,
     conclude,
     slay,
-    /** v8 arena: an elite's armour follows its plates (1 untouched … 0 every plate broken). */
+    /** Its armour follows its plates (1 untouched … 0 every plate broken). */
     armorTo(a: number) {
-      if (id && id !== 'archbishop' && phase !== 'slain') armor = Math.max(0, Math.min(1, a));
+      if (id && phase !== 'slain') armor = Math.max(0, Math.min(1, a));
     },
     /** Close out an unfinished fight at the end of the ride. */
     end(t: number): BossEvent[] {
@@ -356,31 +245,12 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
       leave(t, out);
       return out;
     },
-    /**
-     * A blast or sacrifice landed for `base` armor in combat. Elites lose their own armor;
-     * the Archbishop returns the extra strip owed by an open Afterimage window.
-     */
-    hit(power: number, base: number, t: number): number {
-      if (!id || phase === 'slain' || phase === 'fled') return 0;
-      if (id !== 'archbishop') {
-        if (!opts.arena) armor = Math.max(0, armor - eliteHit() * power);
-        return 0;
-      }
-      return window >= 0 && t < window ? base * (windowMult() - 1) : 0;
-    },
     view(): BossView | null {
       if (!id) return null;
-      const km = kneesMax();
       return {
         id,
         phase,
         armor,
-        knees,
-        kneesMax: km,
-        slump: Math.min(1, knees / km),
-        climb,
-        pipes,
-        pipesMax: pipesMax(),
         heart: id === 'archbishop' ? Math.min(1, Math.max(phase === 'chase' ? 0.7 : 0, 1 - armor)) : 1 - armor,
         slainAt,
         fledAt,

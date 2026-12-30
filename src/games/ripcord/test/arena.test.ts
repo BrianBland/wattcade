@@ -223,7 +223,7 @@ describe('RIPCORD v8 arena rides', () => {
 
   it('a rider with no power data can strain intervals too: the cap never falls under 0.9 × the typical curve', () => {
     let reps = 0;
-    ride({ minutes: 20, autopilot: 'boost' }, (s) => {
+    ride({ minutes: 32, autopilot: 'boost' }, (s) => {
       const v = s.v8!;
       if (!INTERVAL.has(s.seg.pace as never) || s.surgeKind) return;
       expect(v.strain.cap).toBeGreaterThan(0); // a cap of FTP allowed none above threshold

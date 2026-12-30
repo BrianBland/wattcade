@@ -4,7 +4,7 @@ import { shuffle } from './course';
 import { SOUL_LIST } from './souls';
 import type { BossId, Course, Num, Pace, Soul, Stage } from './types';
 
-// RIPCORD v8 boss arena (DESIGN §8, step 3), sim only, behind `ripcord.v8`. Pure: no ctx, no DOM.
+// The boss rooms. Pure: no ctx, no DOM.
 // A boss fight is a distance race inside a fixed room. Each plate sits on one of the fight's existing work segments
 // (the workout never changes): during it the hero drives the boss toward the far wall at run pace × flow, and reaching
 // the wall before the bell breaks the plate. Each plate runs the opposite way across the room from the last. A
@@ -141,15 +141,15 @@ type ArenaTick = {
 };
 
 export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps(): number; offMps(): number; everyS(): number }) {
-  const share = num('v8ArenaShare', 0.66, 0.3, 1.2, 0.01, 'v8: a plate room is this share of its work seconds at the plan pace'),
-    widen = num('v8ArenaMissWiden', 0.25, 0, 0.5, 0.01, "v8: with every gate missed the War Temple's rooms are this much wider (scaled by the share missed)"),
-    exposeS = num('v8ExposeS', 6, 2, 12, 0.5, 'v8: after a plate breaks, a Rite this long pins the boss'),
-    exposeHead = num('v8ExposeHead', 0.4, 0, 0.9, 0.05, 'v8: a pinned boss starts the next assault this far across the room'),
-    rush = num('v8ArenaRush', 0.15, 0, 0.5, 0.01, 'v8: a Rite during an assault (outside the window) drives the boss this share of the room (a recipe Rite twice)'),
-    leanPerS = num('v8ArenaLeanPerS', 0.03, 0, 0.2, 0.005, "v8: on an under, off the plan cue, the hero gives this share of the room per second"),
-    guardHp = num('v8ArenaHp', 16, 2, 80, 1, "v8: the boss's guard: like a heavy, it takes this much Edge × cuts every v8HeavyEveryS run seconds"),
-    guardS = num('v8ArenaHoldS', 14, 2, 20, 0.5, "v8: the boss's guard holds the hero at most this long each time"),
-    leanMax = num('v8ArenaLeanMax', 0.2, 0, 0.5, 0.05, 'v8: most ground the lean-in takes (the next race grows by up to this share)');
+  const share = num('v8ArenaShare', 0.66, 0.3, 1.2, 0.01, 'a plate room is this share of its work seconds at the plan pace'),
+    widen = num('v8ArenaMissWiden', 0.25, 0, 0.5, 0.01, "with every gate missed the War Temple's rooms are this much wider (scaled by the share missed)"),
+    exposeS = num('v8ExposeS', 6, 2, 12, 0.5, 'after a plate breaks, a Rite this long pins the boss'),
+    exposeHead = num('v8ExposeHead', 0.4, 0, 0.9, 0.05, 'a pinned boss starts the next assault this far across the room'),
+    rush = num('v8ArenaRush', 0.15, 0, 0.5, 0.01, 'a Rite during an assault (outside the window) drives the boss this share of the room (a recipe Rite twice)'),
+    leanPerS = num('v8ArenaLeanPerS', 0.03, 0, 0.2, 0.005, "on an under, off the plan cue, the hero gives this share of the room per second"),
+    guardHp = num('v8ArenaHp', 16, 2, 80, 1, "the boss's guard: like a heavy, it takes this much Edge × cuts every v8HeavyEveryS run seconds"),
+    guardS = num('v8ArenaHoldS', 14, 2, 20, 0.5, "the boss's guard holds the hero at most this long each time"),
+    leanMax = num('v8ArenaLeanMax', 0.2, 0, 0.5, 0.05, 'most ground the lean-in takes (the next race grows by up to this share)');
   const states = plans.map((a) => a.plates.map((): PlateState => 'pending'));
   const rooms = plans.map((a) => a.plates.map(() => 0));
   let cur: ArenaPlan | null = null,

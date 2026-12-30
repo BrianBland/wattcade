@@ -1,14 +1,13 @@
 import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
 import { motionScale } from '../../../core/feel';
 import type { State } from '../sim/game';
-import { layout, leanLayout, tapAction, type Layout, type LeanLayout } from './layout';
+import { layout, playBand, tapAction, type Layout } from './layout';
 import { RipAudio } from './audio';
 import { JuiceCamera } from './juice';
 import { createFlashGuard } from './guard';
-import { overlay, offerOf, bannerOf, disposeHud, teaseHalo, type HudState } from './hud';
-import { disposeLean, leanOverlay } from './leanHud';
+import { offerOf, bannerOf, teaseHalo, type HudState } from './hud';
+import { disposeOverlay, overlay } from './leanHud';
 import { drawV8Debug } from './v8Debug';
-import { v8Of } from './v8View';
 import { createCoach, type Coach } from './coach';
 import { Ahead, paintOpening } from './opening';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
@@ -28,7 +27,7 @@ import { drawStand, releaseStand } from './run/standDraw';
 import { PLATE_SCALE } from './run/arena';
 import { drawRoom, drawRoomBursts, releaseArena } from './run/arenaDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
-import { heroU, LEAN, PX } from './run/tune';
+import { heroU } from './run/tune';
 import { fineLayer } from './run/sprites';
 import type { HeroPose, SpriteLayer, Strike } from './run/types';
 import { createRite, type Rite } from './rite';
@@ -65,8 +64,6 @@ export class Renderer implements GameRenderer {
   private view?: Layout;
   /** Options on the open offer (0 = none). */
   private choosing = 0;
-  private hasCapture = false;
-  private v8 = false;
   private debugStats = false;
   private tutor: Coach = createCoach();
   private lobby?: LobbyLayout;
@@ -105,8 +102,6 @@ export class Renderer implements GameRenderer {
       (e.clientX - b.left - l.x) / l.scale,
       (e.clientY - b.top - l.y) / l.scale,
       this.choosing,
-      this.hasCapture,
-      this.v8,
     );
     if (action) this.send?.(action);
   };
@@ -140,30 +135,6 @@ export class Renderer implements GameRenderer {
     const s = snapshot as State;
     if ((snapshot as { phase?: string })?.phase !== 'lobby' && s?.stage) await this.painter?.prepare?.(s);
   }
-  /** The play band for the run camera: under the timeline strip, above the deck and the shell's inset; a boss's head
-   *  stays under the objective panel. */
-  private camView(l: Layout | LeanLayout, w: number, h: number): CamView {
-    // v8: the world runs to the screen's edge under the reels; the road stays above them.
-    if ('lean' in l)
-      return {
-        w,
-        h,
-        top: l.y + (l.ask.y + l.ask.h) * l.scale,
-        bottom: h - this.insets.bottom,
-        px: PX,
-        clearTop: l.y + l.clearTop * l.scale,
-        foot: l.y + (l.foot.y - 4) * l.scale,
-        ...LEAN,
-      };
-    return {
-      w,
-      h,
-      top: l.y + l.world.top * l.scale,
-      bottom: Math.min(h - this.insets.bottom, l.y + l.world.bottom * l.scale),
-      px: PX,
-      clearTop: l.y + (l.objective.y + l.objective.h) * l.scale + 4,
-    };
-  }
   setInsets(i: Insets) {
     this.insets = i;
   }
@@ -181,8 +152,7 @@ export class Renderer implements GameRenderer {
     releaseStand();
     releaseArena();
     releaseFarTemple();
-    disposeHud();
-    disposeLean();
+    disposeOverlay();
     this.canvas.removeEventListener('pointerdown', this.tap);
     this.canvas.remove();
     this.canvas.width = 0;
@@ -215,7 +185,7 @@ export class Renderer implements GameRenderer {
     if (st.resize(view.w, view.h, view.px, view.h - view.bottom)) painter.resize(st.stage);
     const g = st.begin();
     const v = st.view(painted.camera);
-    // v8 (run/arena.ts, run/tower.ts): a boss room or a tower's floor that runs left is played in its mirror image. The
+    // (run/arena.ts, run/tower.ts) A boss room or a tower's floor that runs left is played in its mirror image. The
     // world is painted as it is; the actors draw in their own space, reflected about the middle of the screen.
     const room = painted.room,
       turn = painted.turn;
@@ -298,7 +268,7 @@ export class Renderer implements GameRenderer {
         pose.hitS = b.hit;
         if (boss.id === 'archbishop') Object.assign(pose, templeLook(state.stakes, pose), fin && boss.fate ? finalePose(fin.ending, fin.e) : {});
         if (b.scale !== undefined) {
-          // v8: beaten into the door it goes down; in the air or on its knees it does not swing
+          // beaten into the door it goes down; in the air or on its knees it does not swing
           pose.down = b.down ?? 0;
           pose.slump = Math.max(pose.slump, pose.down);
           if (b.air || pose.down > 0.3 || (b.fell ?? -1) >= 0) pose.attack = undefined;
@@ -308,7 +278,7 @@ export class Renderer implements GameRenderer {
         pose.gait = bossGait.update(b.x, frame.show, pose.facing);
         fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu * (b.scale ?? 1)));
       } else bossGait.reset();
-      // v8: the plate it holds up, and the dust it raises.
+      // The plate it holds up, and the dust it raises.
       if (room?.shield) {
         ag.save();
         ag.scale(1 / L.k, 1 / L.k);
@@ -323,7 +293,7 @@ export class Renderer implements GameRenderer {
       // A boss attack's telegraph on the floor and its slam, under the bodies.
       if (frame.slam) drawSlam(ag, frame.slam, v.u, v.toScreen, this.motion);
       for (const f of frame.foes) fineAt(f.x, f.y, (fg, fu) => drawFoe(fg, f, foeFrame, fu));
-      // v8: the heavy's shield, over its body and under the hero's blade.
+      // The heavy's shield, over its body and under the hero's blade.
       if (frame.stand) {
         const body = frame.foes.find((f) => f.id === frame.stand!.id);
         ag.save();
@@ -447,17 +417,14 @@ export class Renderer implements GameRenderer {
       const g = c.getContext('2d', { alpha: false })!;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.lobby = drawLobby(g, raw as LobbyView, w, h, this.insets, this.motion);
-      this.ahead.step([w, h, dpr, ...Object.values(this.insets)].join(), () => paintOpening(this.stage!, this.painter!, this.camView(layout(w, h, this.insets), w, h), dpr, this.motion));
+      this.ahead.step([w, h, dpr, ...Object.values(this.insets)].join(), () => paintOpening(this.stage!, this.painter!, playBand(layout(w, h, this.insets), w, h, this.insets), dpr, this.motion));
       return;
     }
     if (this.lobby) this.ahead.stop();
     this.lobby = undefined;
-    this.v8 = !!v8Of(state);
-    const lean = this.v8 ? leanLayout(w, h, this.insets) : null;
-    const l = (this.view = lean ?? layout(w, h, this.insets));
+    const l = (this.view = layout(w, h, this.insets));
     const offer = offerOf(state as HudState);
     this.choosing = offer ? offer.options.length : 0;
-    this.hasCapture = !!state.capture;
     const g = c.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.
@@ -466,7 +433,7 @@ export class Renderer implements GameRenderer {
     // Shake lands on the presented contacts (the sim's kill time is the wind-up's start).
     // (the Afterimage's frozen poses are not hits: no beats for them)
     const j = this.juice.frame({ t, fx: juiceBeats(state.fx, (this.lastFrame?.swings ?? []).filter((st) => !isRitePose(st))) }, this.motion, performance.now() / 1000);
-    const view = this.camView(l, w, h);
+    const view = playBand(l, w, h, this.insets);
     const s = {
       ...state,
       t,
@@ -503,20 +470,18 @@ export class Renderer implements GameRenderer {
     const hs = state as HudState;
     const chip = this.tutor.next({
       ...state,
-      // Warnings, pushes, trials and offers have the rider's attention: chips wait.
+      // Warnings, pushes and offers have the rider's attention: chips wait.
       busy: !!offer || !!bannerOf(hs),
     });
     // The deck's tease and payoff reach into the world: it needs the render time and where the hero's hood is.
     // (heroFocus is in device px: he draws on the full-resolution canvas)
     const spx = 1 / dpr;
     const hero = heroFocus.r > 0 ? { x: (heroFocus.x * spx) / l.scale, y: (heroFocus.y * spx) / l.scale, r: (heroFocus.r * spx) / l.scale } : null;
-    if (lean) leanOverlay(g, state, lean, bike.power3s, this.motion, chip, { t, hero });
-    else overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
-    // v8's raw numbers as text, for tuning rides (the profile's debug stats).
-    const v8 = v8Of(state);
-    if (v8 && this.debugStats) {
+    overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
+    // Raw numbers as text, for tuning rides (the profile's debug stats).
+    if (this.debugStats) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawV8Debug(g, v8, state.t, w);
+      drawV8Debug(g, state.v8, state.t, w);
     }
     if (this.endAt) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);

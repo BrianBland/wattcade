@@ -3,7 +3,7 @@
 
 import type { V8View } from '../sim/v8';
 
-type CoachTopic = 'rip' | 'cast' | 'place' | 'roll' | 'match' | 'heat' | 'ease' | 'wild';
+type CoachTopic = 'rip' | 'cast' | 'roll' | 'match' | 'heat' | 'ease' | 'wild';
 export type CoachChip = { text: string; topic: CoachTopic };
 /** The few snapshot fields the coach reads (optional ones may be absent in tests). */
 type CoachView = {
@@ -11,25 +11,21 @@ type CoachView = {
   pending?: boolean;
   ready?: boolean;
   shadow?: number;
-  capture?: string | null;
-  placing?: boolean;
   reserves?: number;
   lastSlot?: number;
-  changedAt?: number;
   warning?: string;
-  /** v8 (sim/v8.ts): the Demand, the sockets and the load. */
-  v8?: V8View;
-  /** Something with the rider's full attention (an offer, a push or a trial). Chips stay quiet. */
+  /** The Demand, the sockets and the load (sim/v8.ts). */
+  v8: V8View;
+  /** Something with the rider's full attention (an offer or a push). Chips stay quiet. */
   busy?: boolean;
 };
 export const COACH_MAX = 24;
-/** Seconds a v8 lesson stands before it gives the slot back. */
+/** Seconds a lesson about the load stands before it gives the slot back. */
 const LESSON_S = 12;
 export const COACH_TEXT = {
   roll: 'Tap a letter to reroll',
-  cast: 'R paddle: Afterimage',
+  cast: 'R paddle: cast the Rite',
   rip: 'Ease off to rip',
-  place: 'L paddle: place the soul',
   match: 'Match the sigil above',
   heat: 'Hot souls ride heavier',
   ease: 'L paddle eases the load',
@@ -39,13 +35,10 @@ export const COACH_TEXT = {
 export function createCoach() {
   let rolled = false,
     cast = false,
-    ripped = false,
-    placed = false;
+    ripped = false;
   let wasPending = false,
-    wasReady = false,
-    hadCapture = false,
-    lastChange = Infinity;
-  // v8's lessons: two sockets on the Demand, a load ridden to its top, an ease, a wild spent.
+    wasReady = false;
+  // The load's lessons: two sockets on the Demand, a load ridden to its top, an ease, a wild spent.
   const learnt = { match: false, heat: false, ease: false, wild: false };
   let wilds = 0,
     shownAt = -1,
@@ -77,23 +70,18 @@ export function createCoach() {
   return {
     /** Call once per rendered frame with the latest snapshot. */
     next(s: CoachView): CoachChip | null {
-      // Learn from transitions: a fresh socket change, a spent charge, a finished release, a placed capture.
-      const changed = (s.changedAt ?? -10) > lastChange;
+      // Learn from transitions: a reroll, a spent charge, a finished release.
       // lastSlot only turns non-negative through a reroll, so it also covers a renderer mounted mid-ride.
       if ((s.lastSlot ?? -1) >= 0) rolled = true;
       if (wasReady && !s.ready && (s.shadow ?? 1) < 0.2) cast = true;
       if (wasPending && !s.pending) ripped = true;
-      if (hadCapture && !s.capture && changed) placed = true;
-      lastChange = s.changedAt ?? -10;
       wasPending = !!s.pending;
       wasReady = !!s.ready;
-      hadCapture = !!s.capture;
       if (s.pending && !ripped) return { text: COACH_TEXT.rip, topic: 'rip' };
-      const v8 = s.v8 ? lesson(s, s.v8) : null;
-      if (v8) return v8;
+      const load = lesson(s, s.v8);
+      if (load) return load;
       if (s.busy) return null;
       if (s.ready && !cast) return { text: COACH_TEXT.cast, topic: 'cast' };
-      if (!s.v8 && s.capture && !s.placing && !placed) return { text: COACH_TEXT.place, topic: 'place' };
       if (!rolled && (s.reserves ?? 0) > 0 && !s.warning) return { text: COACH_TEXT.roll, topic: 'roll' };
       return null;
     },

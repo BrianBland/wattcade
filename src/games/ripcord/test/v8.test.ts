@@ -6,10 +6,9 @@ import { affinity, createV8, planDemands, planHeavies, pipsOf, workSeconds } fro
 import type { Soul } from '../sim/types';
 import { last, LONG, opposedHand, ride } from './v8Ride';
 
-// RIPCORD v8 (sim/v8.ts, DESIGN §9 property tests). The flag is off by default; these rides turn it on with
-// simOpts.v8. Each suppression check is paired with a positive baseline, so none passes vacuously.
+// Ride and roll (sim/v8.ts). Each suppression check is paired with a positive baseline, so none passes vacuously.
 
-describe('RIPCORD v8 rules', () => {
+describe('RIPCORD ride and roll: rules', () => {
   it('affinity reads the opposite ring; a compound is never opposed', () => {
     expect(affinity('Maw', 'Maw')).toBe('aligned');
     expect(affinity('Siren', 'Maw')).toBe('opposed');
@@ -77,30 +76,31 @@ describe('RIPCORD v8 rules', () => {
   });
 });
 
-describe('RIPCORD v8 rides', () => {
-  it('a no-press, no-aspect ride sends the plan exactly (flag on = flag off); a boosted ride does not', () => {
-    const boost: unknown[] = [];
-    ride({ minutes: 12, autopilot: 'boost' }, (_s, sets) => boost.push(last(sets)));
-    const off: unknown[] = [],
-      on: unknown[] = [];
-    ride({ minutes: 12, v8: false }, (_s, sets) => off.push(last(sets)));
-    ride({ minutes: 12 }, (_s, sets) => on.push(last(sets)));
-    expect(on).toEqual(off);
-    expect(boost).not.toEqual(off);
+describe('RIPCORD ride and roll: rides', () => {
+  it('a no-press ride sends the plan exactly; a boosted ride does not', () => {
+    const sent = (o: Parameters<typeof ride>[0]) => {
+      const out: unknown[] = [];
+      ride({ minutes: 20, every: 3, ...o }, (_s, sets) => out.push(last(sets)));
+      return out;
+    };
+    // The plan: a rider who only ever rolls to the suit in demand, so no soul runs hot.
+    const plan = sent({ autopilot: 'demand' });
+    expect(sent({})).toEqual(plan);
+    expect(sent({ autopilot: 'boost' })).not.toEqual(plan);
   }, LONG);
 
   it('an ease lands in the same tick: Slack drops the trainer to the plan at once (ERG)', () => {
     // Find a strained moment on a boosted ERG ride, then squeeze Slack there on the same seed.
     let at = -1;
     ride({ minutes: 20, erg: true, autopilot: 'boost' }, (s) => {
-      if (at < 0 && s.v8!.strain.applied > 0.08) at = s.t;
+      if (at < 0 && s.v8.strain.applied > 0.08) at = s.t;
     });
     expect(at).toBeGreaterThan(0);
     let before: number | undefined, after: number | undefined, plan: number | undefined, done = false;
     ride({ minutes: 20, erg: true, autopilot: 'boost', taps: [[at, 'slack']] }, (s, sets) => {
       const e = last(sets) as { ftpFraction?: number } | undefined;
       if (done) return;
-      if (!s.v8!.strain.slack) before = e?.ftpFraction;
+      if (!s.v8.strain.slack) before = e?.ftpFraction;
       else {
         after = e?.ftpFraction;
         plan = s.cue.plan!.loadFtp;
@@ -114,7 +114,7 @@ describe('RIPCORD v8 rides', () => {
   it('a press never changes the next enemy or heavy (separate streams)', () => {
     const foes = (taps?: [number, string][]) => {
       const seen: string[] = [];
-      ride({ minutes: 12, until: 120, taps }, (s) => {
+      ride({ minutes: 20, until: 120, taps }, (s) => {
         if (s.t > 40 && s.t < 120) for (const e of s.enemies) if (!seen.includes(e.id + e.kind)) seen.push(e.id + e.kind);
       });
       return seen;

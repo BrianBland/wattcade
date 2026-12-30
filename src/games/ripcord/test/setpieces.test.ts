@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createObjective, eligibleSegments, objectiveSpecs, type CueView, type ObjectiveEvent } from '../sim/setpieces';
-import { cathedralCourse } from '../sim/course';
+import { makeRng } from '../../../core/rng';
+import { buildCourse } from '../sim/course';
 import type { Pace, Segment, SetPieceId, Stage } from '../sim/types';
 
 // Objectives read only the ride's judgment (on / settling / fix) and the course segment, so a
@@ -96,8 +97,8 @@ describe('RIPCORD set-piece objectives', () => {
       }
     });
 
-  it('wins every objective on the twelve-minute course while on cue (fallback segments)', () => {
-    for (const s of cathedralCourse.stages) {
+  it('wins every objective on whole courses while on cue', () => {
+    for (const s of [20, 32, 45].flatMap((minutes) => [...buildCourse({ minutes: minutes as 20 | 32 | 45, rng: makeRng(minutes) }).stages])) {
       if (!objectiveSpecs[s.piece]) continue;
       expect(run(s, onCue).view.state, s.piece).toBe('won');
       expect(run(s, () => ({ on: false })).view.state, s.piece).toBe('missed');

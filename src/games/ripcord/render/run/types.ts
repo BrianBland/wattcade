@@ -26,7 +26,7 @@ export type Solid = {
 /** Things the hero interacts with or the painter dresses with: anchors, hazards, breakables. */
 export type FeatureKind =
   | 'chain' // hanging chain/rope the hero swings from (x,y = anchor, h = length)
-  // v8: what his cord catches. variant 0 hauls him up (x,y = anchor, w = how far past the lip it hangs, h = over the
+  // What his cord catches. variant 0 hauls him up (x,y = anchor, w = how far past the lip it hangs, h = over the
   // top); variant 1 hangs over a chasm and he swings on it (h = the cord, from the anchor to his feet)
   | 'hook'
   | 'bell' // hanging bell (bellyard/foundry)
@@ -42,7 +42,7 @@ export type Feature = { id: number; kind: FeatureKind; x: number; y: number; w: 
 /** The way from one floor of a tower to the next, at the end he runs to: up a ladder or stairs, hauled up a shaft on his
  *  cord, or down through a hole in the floor. */
 export type TowerClimb = 'ladder' | 'stairs' | 'hook' | 'drop';
-/** v8: a tower as the painter draws it (run/tower.ts): floors stacked over [x0, x1], from the ground up. `y`: each
+/** A tower as the painter draws it (run/tower.ts): floors stacked over [x0, x1], from the ground up. `y`: each
  *  floor's height, the last one the open roof; `climb[k]`: the way between floor k and the one over it, at its `side`
  *  (1 = the right end); `bays[k]`: which of its five bays hold a door, `doors[k]` the middle of each. `down`: he comes
  *  in over the roof and leaves by the street. `open`: catwalks slung between two pylons, no walls: the city shows
@@ -71,11 +71,11 @@ export type LevelChunk = {
   features: Feature[];
   district: string;
   seed: number;
-  /** v8: a fight's clear ground cut into the room after it was built (`RunLevel.clearing`): the painter re-bakes the
+  /** A fight's clear ground cut into the room after it was built (`RunLevel.clearing`): the painter re-bakes the
    *  room when `rev` changes, and nothing is dressed inside the `clear` spans. */
   rev?: number;
   clear?: readonly (readonly [number, number])[];
-  /** v8: this room is a tower (its floors are 'slab' solids), and the stairs in it (the painter draws its own). */
+  /** This room is a tower (its floors are 'slab' solids), and the stairs in it (the painter draws its own). */
   tower?: Tower;
   flights?: readonly Solid[];
 };
@@ -130,9 +130,9 @@ export type HeroPose = {
    *  off-cue blow landed on him: a short knock-back hop and a stagger, no flip (`k` 1 → 0 through the stagger). */
   /** `dir` (hurt only): +1 thrown forward (struck from behind), -1 thrown back (struck from the front). */
   slop?: { kind: SlopKind; k: number; dir?: number };
-  /** v8: his cord, out to what it has caught (`k` 0..1 of the way: thrown, or 1 while it holds him). */
+  /** His cord, out to what it has caught (`k` 0..1 of the way: thrown, or 1 while it holds him). */
   cord?: { x: number; y: number; k: number };
-  /** Which way he faces when his speed doesn't say (v8 boss rooms: he hops back with his eyes on the boss). */
+  /** Which way he faces when his speed doesn't say (boss rooms: he hops back with his eyes on the boss). */
   face?: 1 | -1;
 };
 /** The way he faces: the pose's own word, else back only while he really runs back. */
@@ -192,7 +192,7 @@ export type FoePlace = {
   fodder?: FodderKind;
   /** Presentation-only breakable prop (negative id) standing on a platform top. */
   prop?: PropKind;
-  /** v8 towers: the door it came in by (run x and floor), and when (render time). */
+  /** Towers: the door it came in by (run x and floor), and when (render time). */
   door?: { x: number; y: number; at: number };
 };
 

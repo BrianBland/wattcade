@@ -46,7 +46,7 @@ export type DirState = {
     ending?: Ending | null;
     endedAt?: number | null;
   } | null;
-  /** v8: the heavy ahead or in his way, and a boss fight's room (absent or null with the flag off). */
+  /** The heavy ahead or in his way, and a boss fight's room (absent in the lobby and small tests). */
   v8?: (StandSim & { arena?: ArenaView | null }) | null;
 };
 export type DirOpts = {
@@ -75,12 +75,12 @@ export type DirFrame = RunFrame & {
   /** Where the boss stands (boss stages), and `hit`: show-clock seconds since its last presented blow (-1 = none
    *  within 0.8 s). Its rig's shake, kneel and chips age on it, so a hitstop holds them with the rest of the stage. */
   boss?: { x: number; y: number; hit: number } & Partial<ArenaBoss>;
-  /** v8: the boss room. Hero, foes, boss and camera are in its local space; `room.flip` mirrors them on screen. */
+  /** The boss room. Hero, foes, boss and camera are in its local space; `room.flip` mirrors them on screen. */
   room?: ArenaStage & { shield: StandView | null };
-  /** v8: hero, foes and camera are in local space (his way is always +x); `flip`: mirrored about `cx` on screen, in a
+  /** Hero, foes and camera are in local space (his way is always +x); `flip`: mirrored about `cx` on screen, in a
    *  boss room that runs left or on a tower's floor that does. */
   turn?: { cx: number; flip: boolean };
-  /** v8: the doors of a tower the mob is coming out of, in view space. */
+  /** The doors of a tower the mob is coming out of, in view space. */
   doors?: readonly Door[];
   /** The level in local space as he runs it, and as the mob and their dead lie on it, all floors of a tower at once
    *  (`level` is the one painted); and the walls about him in there. */
@@ -93,7 +93,7 @@ export type DirFrame = RunFrame & {
   death?: DeathView;
   /** A boss attack's telegraph and slam (`run/slam.ts`), and the hero's answer to it. */
   slam?: SlamView;
-  /** v8: the heavy standing in the road, for its shield (`run/standDraw.ts`); its body is in `foes`. */
+  /** The heavy standing in the road, for its shield (`run/standDraw.ts`); its body is in `foes`. */
   stand?: StandView & { turned?: boolean };
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
    *  the whole world holds on a heavy contact). */
@@ -189,12 +189,12 @@ export function slopStep(prev: { off: number; slop: number }, cue: DirState['cue
   const slop = off ? Math.max(prev.slop, want) : cue.settling || !cue.moving ? 0 : Math.max(0, prev.slop - SLOP_DRAIN * dt);
   return { off: offS, slop };
 }
-/** v8: no tower goes up with a boss or a district's gate this close (s): it is built well ahead of him, and takes him
+/** No tower goes up with a boss or a district's gate this close (s): it is built well ahead of him, and takes him
  *  some seven seconds to climb. */
 const TOWER_LEAD = 16;
 /** A deck is cut at least this far (u) past the right edge of the view. */
 const UNSEEN = 0.8;
-/** v8 boss rooms: the id his cuts on the boss carry through the strike planner (never drawn), and every how many of
+/** Boss rooms: the id his cuts on the boss carry through the strike planner (never drawn), and every how many of
  *  them lands heavy (it staggers). */
 const BOSS_ID = 2_000_000,
   HEAVY_EVERY = 5;
@@ -252,16 +252,16 @@ export function createDirector(seed = SEED): Director {
   /** Show-clock time of each blow the boss took, keyed by sim fx id, presented when its swing connects. */
   const bossHits = new Map<number, number>();
   const crash = createCrash();
-  /** v8: the heavy in the road, and the ground (u) the run did not cover while it was held: the sim's travel scrolls
+  /** The heavy in the road, and the ground (u) the run did not cover while it was held: the sim's travel scrolls
    *  on, the stage stands still, and the mob closes on him at the speed the ground would have. */
   const stand = createStand();
   let back = 0;
-  /** v8: the boss room; the cuts on the boss counted, and the last one shown landing. */
+  /** The boss room; the cuts on the boss counted, and the last one shown landing. */
   const arena = createArenaStage(seed);
   let cuts = 0,
     bossCut = -Infinity;
   const landedCuts = new Set<number>();
-  /** v8 towers: the stretch of the run the camera is on (its x is local there). */
+  /** Towers: the stretch of the run the camera is on (its x is local there). */
   const ROAD: Section = { off: 0, odd: false, cx: 0, fold: null, k: 0 };
   let sec = ROAD;
   /** Option C: seconds off the cue and the slop it built; seconds a surge has been held on the cue; the last clang. */
@@ -399,7 +399,7 @@ export function createDirector(seed = SEED): Director {
       }
       pt = Math.max(pt, t - holdAcc);
       const live = foes.filter((f) => f.reaction !== 'dead');
-      // v8: towers go up on the road ahead while no boss, gate or ending is near.
+      // Towers go up on the road ahead while no boss, gate or ending is near.
       const until = (at?: number) => (at === undefined ? Infinity : at - t);
       level.towers =
         !!s.v8 && !s.stage.boss && s.stage.theme !== 'escape' && !fin && !(s.stage.nextBoss && until((s.stage.start ?? 0) + (s.stage.len ?? 0)) < TOWER_LEAD) && until(s.stakes?.blind?.endsAt) > TOWER_LEAD;
@@ -414,7 +414,7 @@ export function createDirector(seed = SEED): Director {
         return Math.abs(viewX(sectionAt(level.folds, x), x) - shotX) < half + 0.5 && y > camera.y - o.view.bottom / 2 / zoom - 2 && y < camera.y + (o.view.bottom / 2 - o.view.top) / zoom + 0.5;
       };
       const cut = (x: number, len: number, floors?: number) => seat(level.folds, x, len, { right: edge + UNSEEN, floors });
-      // v8: a marked heavy gets its ground ahead of the view, and holds the run from the moment it plants.
+      // A marked heavy gets its ground ahead of the view, and holds the run from the moment it plants.
       const past = stand.step(
         {
           t,
@@ -440,7 +440,7 @@ export function createDirector(seed = SEED): Director {
         },
       );
       if (past && !dying) choreo.dodge('hop'); // it shoulders past: he goes up and lets it through under him
-      // v8: a boss stage's room. He runs into it; then the ground stops and the duel has him until the fight is over.
+      // A boss stage's room. He runs into it; then the ground stops and the duel has him until the fight is over.
       const stage_ = arena.step(
         {
           show,
@@ -921,7 +921,7 @@ export function createDirector(seed = SEED): Director {
       punch *= Math.max(0, Math.min(1, o.motion));
       // Through the beat the shot holds where he died (he leaves out of the top); the respawn frames the run again.
       const held = death && death.phase !== 'respawn' && deathPose;
-      // v8 towers: from here on x is local to his stretch of the run (run/tower.ts); at a turn the shot stays put.
+      // Towers: from here on x is local to his stretch of the run (run/tower.ts); at a turn the shot stays put.
       const shot = held ? deathPose! : hero;
       const h = sectionAt(level.folds, shot.x);
       if (h.odd !== sec.odd) camera.mirror(h.fold ? h.cx : sec.cx);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng } from '../../../core/rng';
-import { PACES, PUSH, RECOVERY } from '../sim/archetypes';
-import { audit, buildCourse, cathedralCourse, PIECES, surgeCount } from '../sim/course';
-import type { Course, Segment, Stage } from '../sim/types';
+import { PACES, PUSH } from '../sim/archetypes';
+import { audit, buildCourse, PIECES, surgeCount } from '../sim/course';
+import type { Course, Segment } from '../sim/types';
 
 const lengths = [20, 32, 45] as const;
 const seeds = Array.from({ length: 100 }, (_, i) => i + 1);
@@ -23,12 +23,6 @@ describe('RIPCORD course director', () => {
           expect(stage.start).toBe(clock);
           clock += stage.len;
           expect(stage.segments.reduce((n, s) => n + s.len, 0)).toBe(stage.len);
-          // Trials: never in a recovery, never with a surge (one per stage by type).
-          if (stage.trialAt !== undefined) {
-            const seg = stage.segments.find((s) => stage.trialAt! >= s.at && stage.trialAt! < s.at + s.len)!;
-            expect(RECOVERY.has(seg.pace)).toBe(false);
-            expect(stage.segments.some((s) => s.surge)).toBe(false);
-          }
         }
         // One seal per district elite, one boss surge per boss phase.
         const surges = stages.flatMap((s) => s.segments.filter((g) => g.surge).map((g) => ({ stage: s, kind: g.surge })));
@@ -39,7 +33,6 @@ describe('RIPCORD course director', () => {
         }
         expect(stages.filter((s) => s.boss === 'archbishop').map((s) => s.piece)).toEqual(['archbishop', 'archbishop']);
         expect(stages.at(-1)!.piece).toBe('escape');
-        expect(stages.filter((s) => s.trialAt !== undefined).length).toBeGreaterThanOrEqual(Math.floor(minutes / 10));
       }
     });
 

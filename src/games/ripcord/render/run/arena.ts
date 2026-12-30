@@ -1,4 +1,4 @@
-// v8 boss arena, staged (owner: Run). The sim runs the fight as a race across a room (sim/arena.ts); this builds the
+// Boss arena, staged (owner: Run). The sim runs the fight as a race across a room (sim/arena.ts); this builds the
 // room. When a boss stage starts a flat deck is cut into the level ahead of the view, the hero runs in and the ground
 // stops: the camera holds the whole room, a door shuts at each end, and the boss (drawn far bigger than on the road)
 // drops in. He drives it toward the lit door as the race goes; a broken plate slams it into the door and leaves it

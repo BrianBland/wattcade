@@ -7,7 +7,7 @@ import type { State } from '../sim/game';
 // never straight after another pick, and times out on `choiceS`.
 describe('RIPCORD card tray: timing in the ride', () => {
   it('lets every toll play first and never stacks two trays', () => {
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32 } });
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'demand' } });
     const opens: { at: number; kind: string }[] = [];
     const closes: number[] = [];
     const tolls: number[] = [];

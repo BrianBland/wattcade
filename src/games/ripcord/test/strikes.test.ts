@@ -247,7 +247,7 @@ describe('ripcord strike planner', () => {
       const game = getGame('ripcord')!;
       const session = createGameSession({
         game, profile: testProfile({ color: '#f0f' }), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7,
-        simOpts: { minutes: 12, autopilot: 'triples' },
+        simOpts: { minutes: 20, autopilot: 'triples' },
       });
       session.step(30 * 200);
       const p = createStrikePlanner();

@@ -18,7 +18,7 @@ import type { Effect, Pace, SetPieceId, Soul, Stage, Strike, SurgeKind } from '.
 const DT = 1 / 30;
 
 function headless(script: string, seed = 3) {
-  const base = scenarios.find((s) => s.name === 'cathedral-' + script)!;
+  const base = scenarios.find((s) => s.name === 'ride20-' + script)!;
   return rideOnce(game, { ...base, seed });
 }
 const rate = (s: Record<string, number | string>) => Number(s.objectives) / Math.max(1, Number(s.setPieces));
@@ -66,16 +66,16 @@ describe('RIPCORD combat: scripted riders', () => {
   it('ERG-only riders on cue win the objectives too', () => {
     const dataHub = new DataHub();
     dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
-    const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
-    for (let i = 0; i < 720; i++) s.step(30);
+    const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, simOpts: { minutes: 20 } });
+    for (let i = 0; i < 1200; i++) s.step(30);
     const summary = s.finish().gameSummary;
     expect(rate(summary)).toBeGreaterThanOrEqual(0.8);
   });
 
   it('publishes the objective and knock fx in the snapshot', () => {
-    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), seed: 3, fake: { script: 'z2' }, simOpts: { minutes: 12 } });
+    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), seed: 3, fake: { script: 'z2' }, simOpts: { minutes: 20 } });
     const seen = { objective: false, knock: false, weight: false };
-    for (let i = 0; i < 720 * 30; i += 15) {
+    for (let i = 0; i < 1200 * 30; i += 15) {
       s.step(15);
       const snap = s.sim.snapshot() as State;
       if (snap.objective) {
@@ -174,17 +174,15 @@ describe('RIPCORD combat: module', () => {
     expect(spawned(stopped)).toBe(0);
   });
 
-  it('off-cue cuts never break armor; on-cue cuts and a matching soul do', () => {
+  it('off-cue cuts never break armor; on-cue cuts and souls do', () => {
     const h = harness([room('foundry', 'tempo')]);
     const knight = { id: 999, x: 0.3, hp: 5, armor: true, hit: -1, bleed: 0, kind: 'knight' as const };
     (h.combat.enemies as typeof knight[]).push(knight);
     h.cue.on = false;
     h.combat.blade(10, h.cue, { ...frameOf(), burning: false });
     expect(knight.hp).toBe(5);
-    h.combat.apply([{ soul: 'Volt', power: 3, tags: [], source: 'pulse' }]);
-    expect(knight.hp).toBe(5); // Volt doesn't match a knight
     h.combat.apply([{ soul: 'Siren', power: 1, tags: [], source: 'pulse' }]);
-    expect(knight.hp).toBeLessThan(5); // Siren does (its ring falls off with distance)
+    expect(knight.hp).toBeLessThan(5);
     expect(knight.hp).toBeGreaterThan(0);
     h.cue.on = true;
     expect(h.combat.blade(2, h.cue, frameOf())).toHaveLength(1);

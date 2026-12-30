@@ -1,10 +1,10 @@
 import { makeRng } from '../../../core/rng';
 import type { State } from '../sim/game';
 import type { Soul } from '../sim/types';
-import { clamp01, ivory, red as DANGER } from './art';
+import { clamp01, ivory } from './art';
 import { colorOf } from './sigils';
 import type { Layout, Rect } from './layout';
-import { BURN_S, burnsOf, decidingOf, dreadOf, landingOf, payoffTier, tickPulse, type Landing } from './reels';
+import { decidingOf, landingOf, payoffTier, tickPulse, type Landing } from './reels';
 import { DECK_PX, IRON, PixelLayer, mix } from './reelsArt';
 
 // The world answers the reels (deck-owned). Nothing is drawn from the HUD into the world: the tease
@@ -120,21 +120,13 @@ export function haloDrive(s: Pick<State, 't' | 'reels' | 'slots'>, motion: numbe
     }
   }
   if (land?.kind === 'miss' && land.age >= 0 && land.age < 0.4) return { tint: { c: DEAD, k: 1 - land.age / 0.4 }, tick: null };
-  // v4: a burn sears the halo orange; an opposite crossing a crawling payline turns it to danger red (hope and dread
-  // trade places rune by rune).
-  const burn = burnsOf(s)[0];
-  if (burn) return { tint: { c: rgbOf('#ff5a1a'), k: 1 - burn.age / BURN_S }, tick: null };
-  let dread = 0;
-  for (let i = 0; i < 4; i++) dread = Math.max(dread, dreadOf(s, i)?.k ?? 0);
   if (dec && !dec.landed) {
     const c = rgbOf(colorOf(dec.reel.match as Soul));
     const pulse = tickPulse(dec.reel, s.t);
     const tick = motion ? dec.reel.id * 64 + Math.min(39, pulse.n) : null;
-    if (dread > 0.3) return { tint: { c: rgbOf(DANGER), k: Math.max(dread, dec.d) }, tick };
     // Lifted toward ivory so the teeth are the brightest soul colour on him, hotter on each tick.
     return { tint: { c: mixRgb(c, IVORY, 0.2 + 0.4 * pulse.k), k: dec.d * (0.8 + 0.2 * pulse.k) }, tick };
   }
-  if (dread > 0.3) return { tint: { c: rgbOf(DANGER), k: dread }, tick: null };
   return { tint: null, tick: null };
 }
 
@@ -267,7 +259,7 @@ function motes(p: G, list: readonly Mote[], c: string) {
   p.globalAlpha = 1;
 }
 
-/** Draw the world's answer to the reels (after the HUD bands). No-op when nothing is happening. */
+/** Draw the world's answer to the reels (after the HUD). No-op when nothing is happening. */
 export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: Layout, motion: number, hero: HeroMark | null) {
   if (!worldActive(s)) return;
   const k = l.scale / DECK_PX;
@@ -276,7 +268,7 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
   const p = layer.ensure(W, H);
   if (!p) return;
   const art = (r: Rect): Rect => ({ x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k });
-  const band = { x: 0, y: Math.round(l.world.top * k), w: W, h: Math.round(l.world.bottom * k) - Math.round(l.world.top * k) };
+  const band = { x: 0, y: 0, w: W, h: H };
   const h = hero ? { x: hero.x * k, y: hero.y * k, r: Math.max(5, hero.r * k) } : null;
   // His halo sits behind the hood.
   const halo = h ? { x: h.x, y: h.y - 0.15 * h.r, r: Math.max(4, Math.round(0.42 * h.r)) } : null;

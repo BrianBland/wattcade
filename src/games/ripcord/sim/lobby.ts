@@ -19,7 +19,7 @@ import {
 // before the first pedal stroke of the ride; once the ride starts it never returns.
 // Headless runs that pass simOpts.minutes (or a resume) skip the lobby.
 
-type Minutes = 12 | 20 | 32 | 45;
+type Minutes = 20 | 32 | 45;
 type Ride = ReturnType<typeof createRide>;
 type RideMeta = { rideId: number; minutes: Minutes; oath: OathId; firstRide: boolean };
 /** What `checkpoint()` hands to the next sim: the lobby (start fresh) or a ride at a district boundary. */
@@ -49,7 +49,7 @@ export type LobbyView = {
 
 export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
   const num = ctx.tuning.num.bind(ctx.tuning);
-  const useLobby = num('lobby', 1, 0, 1, 1, 'Pre-ride lobby with the 20/32/45 bells (0 = straight into 12 minutes)');
+  const useLobby = num('lobby', 1, 0, 1, 1, 'Pre-ride lobby with the 20/32/45 bells (0 = straight into 20 minutes)');
   const startS = num('lobbyStartS', 10, 2, 20, 0.5, 'Lobby: seconds of spinning that start the ride');
   const startRpm = num('lobbyStartRpm', 50, 20, 90, 1, 'Lobby: cadence that fills the start meter');
   const paddle = num('paddle', 0.6, 0.3, 0.9, 0.05);
@@ -114,7 +114,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
   const resume = opts?.resume;
   const given = opts?.minutes;
   if (resume && 'meta' in resume) start(resume.meta.minutes, resume.meta.oath, resume.meta.firstRide, resume);
-  else if (given || !useLobby()) start(given ?? 12, opts?.oath ?? 'none', !!opts?.firstRide);
+  else if (given || !useLobby()) start(given ?? 20, opts?.oath ?? 'none', !!opts?.firstRide);
 
   function ring(next: number) {
     const i = Math.max(0, Math.min(offered.length - 1, next));
@@ -160,7 +160,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
   }
   const playControls: ControlHint[] = [
     ...sockets.map(({ face }) => ({ button: face, label: 'Reroll a soul', active: true })),
-    { button: 'paddles', label: 'L • Place capture / R • Sacrifice', active: true },
+    { button: 'paddles', label: 'L • Ease the load / R • Rite', active: true },
   ];
 
   // ---------- meta from the ride ----------
@@ -205,7 +205,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
     },
     summary: () =>
       ride
-        ? { ...ride.summary(), ...(rideMeta && rideMeta.minutes !== 12 ? { minutes: rideMeta.minutes } : {}) }
+        ? { ...ride.summary(), ...(rideMeta ? { minutes: rideMeta.minutes } : {}) }
         : { score: 0, kills: 0 },
     checkpoint(): Resume | null {
       if (!ride) return { lobby: true };

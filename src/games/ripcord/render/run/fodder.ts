@@ -148,7 +148,7 @@ type FodderInput = {
   viewLeft: number;
   viewRight: number;
   viewTop: number;
-  /** v8 towers: the floor at run x (null on the road). Whatever scurries at him there comes out of its doors. */
+  /** Towers: the floor at run x (null on the road). Whatever scurries at him there comes out of its doors. */
   storey?(x: number): Storey | null;
   /** The towers in or near the picture (run x): dressed whole before they scroll in, and kept until they are gone. */
   hall?: readonly [number, number] | null;
@@ -203,7 +203,7 @@ export interface Fodder {
   body(id: number): FodderPlace | undefined;
   /** Render times of contacts made so far (deaths), for tests and metrics. */
   readonly made: readonly number[];
-  /** Take the bodies out of a fight's ground, before it scrolls in (v8 heavies and arenas). */
+  /** Take the bodies out of a fight's ground, before it scrolls in (heavies and arenas). */
   clear(x0: number, x1: number): void;
   reset(): void;
 }

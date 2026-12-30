@@ -4,13 +4,13 @@ import { makeRng } from '../../../core/rng';
 import { module as game } from '../index';
 import { createBuild, sockets, type Build } from '../sim/build';
 import { CATALOG, cardDef } from '../sim/cards';
-import { cathedralCourse } from '../sim/course';
+import { buildCourse } from '../sim/course';
 import { draftKind } from '../sim/offers';
 import type { KillEvent, OfferKind, Soul, Strike } from '../sim/types';
 
 const tuning = { num: (_k: string, d: number) => () => d };
 const make = (unlocks: string[] = []) => createBuild({ tuning, unlocks });
-const stages = cathedralCourse.stages;
+const stages = buildCourse({ minutes: 20, rng: makeRng(3) }).stages;
 const kill = (by: KillEvent['by'], armored = false): KillEvent => ({ id: 1, kind: 'monk', x: 0.5, armored, by, threaded: false });
 const MAX = 8;
 
@@ -171,8 +171,11 @@ describe('RIPCORD build engine', () => {
   it('names the build with its first aspect, then a relic', () => {
     expect(draftKind(stages[3], { aspects: 0, relics: 0, drafts: 0 })).toBe('aspect');
     expect(draftKind(stages[3], { aspects: 1, relics: 0, drafts: 1 })).toBe('relic');
-    expect(draftKind(stages[3], { aspects: 1, relics: 1, drafts: 2 })).toBe('mutation');
-    expect(draftKind(stages[8], { aspects: 0, relics: 0, drafts: 2 })).toBe('legendary');
+    // Named and with a relic, the course's own slot counts; without one the kinds take turns.
+    const open = { ...stages[3], offer: undefined };
+    expect(draftKind({ ...open, offer: 'mutation' }, { aspects: 1, relics: 1, drafts: 3 })).toBe('mutation');
+    expect([3, 4, 5].map((drafts) => draftKind(open, { aspects: 1, relics: 1, drafts }))).toEqual(['aspect', 'mutation', 'relic']);
+    expect(draftKind({ ...open, offer: 'legendary' }, { aspects: 0, relics: 0, drafts: 2 })).toBe('legendary');
   });
 
   it('holds its safety rails over 500 random builds', { timeout: 60_000 }, () => {
@@ -234,20 +237,21 @@ describe('RIPCORD build engine', () => {
     expect(offers).toBeGreaterThan(1000);
   });
 
-  it('never changes trainer commands: every card, in random builds', { timeout: 60_000 }, () => {
+  it('never changes trainer commands but through the load: every card, in random builds', { timeout: 60_000 }, () => {
     const rng = makeRng(99), pool = CATALOG.map((c) => c.id), builds: string[][] = Array.from({ length: 8 }, () => []);
     for (let n = 0; pool.length; n++) builds[n % builds.length].push(...pool.splice(Math.floor(rng() * pool.length), 1));
-    const base = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12 } });
+    const base = runHeadless({ game, script: 'follow-cue', minutes: 20, seed: 3, simOpts: { minutes: 20 } });
     for (const [n, build] of builds.entries()) {
       const autopilot = (['triples', 'random', 'sacrifice', undefined] as const)[n % 4];
-      const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, build, autopilot } });
+      // (a cap of no load at all: whatever a card does, it never touches the plan)
+      const run = runHeadless({ game, script: 'follow-cue', minutes: 20, seed: 3, simOpts: { minutes: 20, build, autopilot }, tuning: { 'ripcord.v8StrainMax': 0 } });
       expect(run.mixerCommands, build.join(' ')).toEqual(base.mixerCommands);
     }
   });
 
   it('keeps the best build within the kill budget', { timeout: 60_000 }, () => {
     const ceiling = 1.5; // the best build's kills stay within this × a plain build's;
-    const plain = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, drafts: false } }).summary.kills);
+    const plain = Number(runHeadless({ game, script: 'follow-cue', minutes: 20, seed: 3, simOpts: { minutes: 20, drafts: false } }).summary.kills);
     const strong = [
       ['maw-brood', 'maw-brood', 'maw-brood', 'broodmother', 'fangs', 'glass-reliquary', 'thunderhead', 'patron-of-strays'],
       ['volt-fork', 'volt-fork', 'volt-fork', 'thunder-god', 'dynamo', 'glass-reliquary', 'black-mass', 'tithe-box'],
@@ -257,7 +261,7 @@ describe('RIPCORD build engine', () => {
     let best = 0;
     for (const build of strong)
       for (const autopilot of [undefined, 'triples'] as const) {
-        const kills = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, build, autopilot, drafts: false } }).summary.kills);
+        const kills = Number(runHeadless({ game, script: 'follow-cue', minutes: 20, seed: 3, simOpts: { minutes: 20, build, autopilot, drafts: false } }).summary.kills);
         best = Math.max(best, kills);
       }
     console.log(`kill budget: plain ${plain}, best ${best} (${(best / plain).toFixed(2)}×, ceiling ${ceiling}×)`);
@@ -270,7 +274,7 @@ describe('RIPCORD build engine', () => {
     const builds: string[][] = [];
     const names = new Map<string, number>();
     for (let seed = 1; seed <= SEEDS; seed++) {
-      const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed, simOpts: { minutes: 12, autopilot: 'triples' } });
+      const run = runHeadless({ game, script: 'follow-cue', minutes: 20, seed, simOpts: { minutes: 20, autopilot: 'triples' } });
       const ids = run.events.filter((e) => e.type === 'ripcord-card').map((e) => String(e.data?.id)).filter((id) => id !== 'leave');
       builds.push(Array.from(new Set(ids)));
       const name = String(run.summary.build);
@@ -280,7 +284,8 @@ describe('RIPCORD build engine', () => {
     for (const b of builds) for (const id of b) rate.set(id, (rate.get(id) ?? 0) + 1);
     const rows = [...rate.entries()].sort((a, b) => b[1] - a[1]);
     expect(builds.every((b) => b.length >= 2)).toBe(true);
-    for (const [id, n] of rows) expect(n, cardDef(id)!.name).toBeLessThanOrEqual(SEEDS * 0.35);
+    // (a tome only turns up while there is something left to learn, so the three of them come round more often)
+    for (const [id, n] of rows) expect(n, cardDef(id)!.name).toBeLessThanOrEqual(SEEDS * (cardDef(id)!.teaches ? 0.6 : 0.35));
     expect(names.size).toBeGreaterThanOrEqual(SEEDS * 0.75);
   });
 });

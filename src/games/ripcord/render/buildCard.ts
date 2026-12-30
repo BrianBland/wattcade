@@ -1,5 +1,5 @@
 // The ride card the renderer shows at the end: a gunmetal plate with a hazard band, the final four
-// sigils, the build, the tallies and the stakes (runs, deaths, blinds cleared). Canvas 2D, renderer only.
+// sigils, the build, the tallies and the stakes (runs, deaths, gates cleared). Canvas 2D, renderer only.
 import type { Rune } from '../sim/types';
 import { colorOf, drawSigil } from './sigils';
 import { HAZARD, STEEL } from './reelsArt';
@@ -32,9 +32,9 @@ export function buildCardRect(w: number, h: number, bottomInset: number) {
   return { x: (w - cw) / 2, y: Math.max(8, (ah - ch) / 2), w: cw, h: ch };
 }
 
-/** The stakes line: "Run 3 · 2 deaths · 1 blind cleared". */
+/** The stakes line: "Run 3 · 2 deaths · 1 gate cleared". */
 export function stakesLine(c: Pick<BuildCard, 'runs' | 'deaths' | 'blinds'>): string {
-  return ['Run ' + c.runs, c.deaths === 0 ? 'never hanged' : c.deaths + (c.deaths === 1 ? ' death' : ' deaths'), c.blinds + (c.blinds === 1 ? ' blind' : ' blinds') + ' cleared'].join('  ·  ');
+  return ['Run ' + c.runs, c.deaths === 0 ? 'never hanged' : c.deaths + (c.deaths === 1 ? ' death' : ' deaths'), c.blinds + (c.blinds === 1 ? ' gate' : ' gates') + ' cleared'].join('  ·  ');
 }
 
 export const font = (weight: number, px: number) => `${weight} ${Math.max(18, Math.round(px))}px ${FONT}`;
@@ -142,7 +142,7 @@ export function drawBuildCard(g: CanvasRenderingContext2D, w: number, h: number,
   g.font = font(800, 24 * u);
   g.fillText(c.kills + ' slain', r.x + r.w * 0.3, r.y + 282 * u);
   g.fillText(Math.round(c.score).toLocaleString('en-US') + ' pts', r.x + r.w * 0.7, r.y + 282 * u);
-  // The stakes: runs, deaths, blinds cleared.
+  // The stakes: runs, deaths, gates cleared.
   g.fillStyle = c.deaths > 0 ? '#ff6b7d' : STEEL[4];
   g.font = font(700, 19 * u);
   g.fillText(stakesLine(c), cx, r.y + 322 * u, r.w - 50);

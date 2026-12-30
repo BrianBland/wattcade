@@ -1,4 +1,4 @@
-// v8 boss room, painted (owner: Run): a bulkhead at each end that drops shut out of its housing, the lit one he is
+// Boss room, painted (owner: Run): a bulkhead at each end that drops shut out of its housing, the lit one he is
 // driving the boss to (the plate's suit on its housing, its light down the inner edge), the strip of floor lights
 // between the boss and that door (what is left of the race), and the dust and sparks when the giant lands or is beaten
 // into the steel. World space: the renderer draws this unmirrored, under the actors. Fine art px (1 CSS px each).

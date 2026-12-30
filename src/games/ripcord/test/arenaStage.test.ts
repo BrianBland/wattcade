@@ -178,12 +178,6 @@ describe('RIPCORD boss room: the War Temple', () => {
     }
   });
 
-  it('stages no room with v8 off', () => {
-    const shots = ride({ from: 500, to: 510, v8: false });
-    expect(shots.some((s) => s.f.boss)).toBe(true);
-    expect(shots.some((s) => s.f.room)).toBe(false);
-    expect(shots.every((s) => s.f.pull === 1)).toBe(true);
-  });
 });
 
 describe('RIPCORD boss room: its measures', () => {

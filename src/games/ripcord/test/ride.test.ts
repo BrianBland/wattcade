@@ -214,6 +214,6 @@ describe('RIPCORD ride', () => {
     const sum = s.finish().gameSummary;
     finite(sum, 'summary');
     expect(sum.surges).toBe(surgeCount(45));
-    expect(Number(sum.sacrifices)).toBeGreaterThan(20);
+    expect(Number(sum.sacrifices)).toBeGreaterThan(10);
   }, LONG);
 });

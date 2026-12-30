@@ -42,8 +42,6 @@ const rosters: Record<SetPieceId, Roster> = {
   nave: { mix: ['hound', 'brute'], prop: { kind: 'masonry', everyS: 6 } },
   escape: { mix: ['hound', 'monk', 'wraith'], every: 1.6 },
 };
-/** The soul that cuts through each armored kind. */
-const weakness: Partial<Record<Kind, Soul>> = { knight: 'Siren', brute: 'Blood', monk: 'Volt' };
 /** Objective props and hazards: no blade or soul hurts them. */
 const props: readonly Kind[] = ['cage', 'mirror', 'masonry'];
 /** Paces that scroll faster or slower (visual travel only). */
@@ -72,14 +70,7 @@ type CombatHost = {
   /** Off cue, would a blow hurt now (`hit`), barge past him just after a hit (`gap`), or be blocked (`safe`: recovery,
    *  settling, standstill, respawn grace)? Stakes' fairness gates. */
   exposure?(): 'hit' | 'gap' | 'safe';
-  /** Damage a foe took, overkill included (stakes: the district's blind caps each hit). */
-  dealt?(n: number, by: By): void;
-  /** Can the War Temple fall to the final chase's blow? Rides with blinds say no: there its fate is the ending
-   *  (sim/stakes.ts), decided when its district ends. Absent = yes (the 12-minute cathedral). */
-  mortal?(): boolean;
-  /** v8 retires per-kind armour weaknesses: every soul strike breaks armour. Absent = no. */
-  anyPierce?(): boolean;
-  /** v8: foes draw from their own stream, so a press (a wheel draw) never changes the next enemy. Absent = ctx.rng. */
+  /** Foes draw from their own stream, so a press (a wheel draw) never changes the next enemy. Absent = ctx.rng. */
   rng?: () => number;
 };
 export type Frame = { hand: Hand; slots: readonly Rune[]; mods: readonly Mod[]; burning: boolean; qualified: boolean };
@@ -89,7 +80,6 @@ type By = KillEvent['by'];
 export function createCombat(ctx: GameContext, host: CombatHost) {
   const num = ctx.tuning.num.bind(ctx.tuning);
   const rand = host.rng ?? ctx.rng;
-  const bossS = num('bossHoldS', 79, 45, 98, 1);
   const speed = num('screensPerRev', 0.29, 0.15, 0.5, 0.01);
   const spawnS = num('spawnS', 1.15, 0.5, 3, 0.05, 'Seconds of stage time between foes');
   const maxFoes = num('maxFoes', 16, 6, 24, 1);
@@ -133,16 +123,11 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     escaped = 0,
     combo = 0,
     knocked = -1,
-    armor = 1,
-    bossWork = 0,
-    dead = false,
     clangAt = -Infinity,
     won = 0,
     set = 0;
   let current: Stage | null = null;
   let machine: Machine | null = null;
-  // Elites (sim/boss.ts) fight on their own; only the Archbishop uses combat's armor and death.
-  const boss = () => !dead && host.stage().boss === 'archbishop';
   const hostile = (e: Enemy) => !e.ally && e.hp > 0;
   const isProp = (e: Enemy) => props.includes(e.kind);
   const cap = () => chainCap() + Math.max(0, host.chainBonus?.() ?? 0);
@@ -160,13 +145,12 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     propClock = 2.5;
   }
 
-  /** Damage one foe. Armor turns away blades off cue and souls that don't match, and so does a foe's guard while it
-   *  winds up (v5b: off cue its blow comes through). */
+  /** Damage one foe. Armor turns away blades off cue, and so does a foe's guard while it winds up (off cue its blow
+   *  comes through). Souls cut through both. */
   function hurt(e: Enemy, n: number, by: By = 'blade', pierce = false): KillEvent | null {
     if (!hostile(e) || isProp(e) || n <= 0) return null;
     if ((e.armor || e.atk) && !pierce) return null;
     const armored = e.armor;
-    host.dealt?.(n, by);
     e.hp -= n;
     e.hit = host.now();
     if (e.hp > 0) return null;
@@ -179,9 +163,6 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     host.effect('kill', e.x, armored ? 2 : 1, undefined, e.kind, { weight: armored ? 2 : 1 });
     return { id: e.id, kind: e.kind, x: e.x, armored, by, threaded: thread };
   }
-  const soulPierces = (e: Enemy, s: Strike) =>
-    s.tags.includes('armor') || s.source === 'sacrifice' || s.source === 'trial' || weakness[e.kind] === s.soul || !!host.anyPierce?.();
-
   /** Soul strikes take their form's shape (sim/forms.ts): Maw bites close, Blood wounds a line, Volt arcs, Siren rings. */
   function apply(strikes: readonly Strike[]): KillEvent[] {
     const out: KillEvent[] = [];
@@ -193,21 +174,18 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       const foes = enemies.filter((e) => hostile(e) && !isProp(e));
       for (const h of formHits({ ...s, power }, foes, HERO_X, forms())) {
         const e = h.e;
-        const pierce = soulPierces(e, s);
-        const open = !e.armor || pierce;
         if (h.dmg > 0) {
-          const k = hurt(e, h.dmg, s.soul, pierce);
+          const k = hurt(e, h.dmg, s.soul, true);
           if (k) out.push(k);
-          else if ((h.bleed || tag('bleed')) && open && !e.bleed) e.bleed = host.now() + 0.35;
-        } else if (h.bleed && open) e.bleed = host.now() + 0.35;
+          else if ((h.bleed || tag('bleed')) && !e.bleed) e.bleed = host.now() + 0.35;
+        } else if (h.bleed) e.bleed = host.now() + 0.35;
         if (e.hp > 0 && (h.stun || tag('stun'))) stunned.set(e.id, host.now() + stunS());
-        if (e.hp > 0 && h.push && open) e.x += h.push;
+        if (e.hp > 0 && h.push) e.x += h.push;
       }
       if (tag('ally') && enemies.filter((e) => e.ally && e.hp > 0).length < maxAllies()) {
         enemies.push({ id: host.id(), x: 0.12, hp: 2, armor: false, hit: -1, bleed: 0, kind: s.thrall ?? 'hound', ally: true });
         if (s.thrall) host.effect('thrall', 0.12, 1, 'Maw', s.thrall);
       }
-      if (boss()) armor = Math.max(0, armor - 0.011 * power);
       host.score(Math.round(power * 15));
     }
     return out;
@@ -218,7 +196,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     const kind = roster.mix[Math.floor(rand() * roster.mix.length)];
     const shield = !RECOVERY.has(pace) && (kind === 'knight' || kind === 'brute' || (kind === 'monk' && !!roster.shields));
     const hp = shield ? 5 : roster.fragile ? 1 : 2;
-    enemies.push({ id: host.id(), x: boss() ? 0.7 : 1.045, hp, armor: shield, hit: -1, bleed: 0, kind });
+    enemies.push({ id: host.id(), x: stage.boss === 'archbishop' ? 0.7 : 1.045, hp, armor: shield, hit: -1, bleed: 0, kind });
   }
   function spawnProp(kind: Kind) {
     // Masonry crashes down mid-screen; cages and mirrors roll in from the right.
@@ -400,25 +378,11 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       if (f.mods.includes('Spawn') && f.slots.filter((x) => x === 'Maw').length >= 2 && target)
         out.push(...apply([{ soul: 'Maw', power: 1, tags: [], source: 'card' }]));
       host.effect('slash', target?.x ?? 0.34, target ? 2 : 1);
-      if (boss() && cue.on) armor = Math.max(0, armor - 0.002);
     }
     return out;
   }
 
-  function bossFrame(dt: number, cue: CombatCue, f: Frame) {
-    if (!boss() || !cue.on) return;
-    bossWork += dt;
-    // Only the final chase's surge can land the killing blow.
-    if (bossWork >= bossS() && armor <= 0 && f.qualified && (host.mortal?.() ?? true)) {
-      dead = true;
-      host.score(2000);
-      host.effect('boss', 0.81, 6, undefined, undefined, { weight: 3 });
-      host.say('War Temple slain', 3);
-      host.emit('boss');
-    }
-  }
-
-  /** One combat frame in the original order: tick, blade, then the boss clock. */
+  /** One combat frame: tick, then the blade. */
   function step(dt: number, turns: number, cuts: number, f: Frame): KillEvent[] {
     const cue = host.cue(),
       stage = host.stage();
@@ -427,7 +391,6 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     out.push(...blade(cuts, cue, f));
     enemies = enemies.filter((e) => e.hp > 0);
     for (const id of stunned.keys()) if (!enemies.some((e) => e.id === id)) stunned.delete(id);
-    bossFrame(dt, cue, f);
     return out;
   }
 
@@ -459,9 +422,6 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     step,
     /** Damage everything on screen (sacrifice). */
     hurtAll,
-    breakArmor(n: number) {
-      if (boss()) armor = Math.max(0, armor - n);
-    },
     resetChain() {
       threaded = [];
     },
@@ -506,12 +466,5 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       set += c.setPieces ?? 0;
       knocks += c.knocks ?? 0;
     },
-    get armor() {
-      return armor;
-    },
-    get dead() {
-      return dead;
-    },
-    bossHp: () => (dead ? 0 : Math.max(0, 1 - bossWork / bossS())),
   };
 }

@@ -7,7 +7,7 @@
 import type { SetPieceId } from '../../sim/types';
 import type { Feature, FeatureKind, Level, LevelChunk, Solid, SolidKind } from './types';
 import { makeRng } from '../../../../core/rng';
-import { fr, topAt } from './physics';
+import { topAt } from './physics';
 import { sinHash as h01 } from '../../../kit/sinHash';
 import { buildFold, FLOOR_H, FLOOR_W, shiftRoom, type Fold, type FoldRooms } from './tower';
 import { CHUNK, TIER } from './tune';
@@ -56,13 +56,13 @@ export interface RunLevel extends Level {
   features(x0: number, x1: number): Feature[];
   /** Forget rooms that end before x. */
   prune(x: number): void;
-  /** v8: cut a fight's clear, flat ground into the route over [x0, x1]: one deck at `y` with `head` u of open air over
+  /** Cut a fight's clear, flat ground into the route over [x0, x1]: one deck at `y` with `head` u of open air over
    *  it. What stood in the way is trimmed back to the deck's ends or taken out; lower streets and high lines stay. Cut
    *  it beyond the view: rooms already painted are baked again. Returns the deck's solids, left to right. */
   clearing(x0: number, x1: number, y: number, o?: { head?: number; like?: Solid }): Solid[];
   /** The stage that built the room at x. */
   stageAt(x: number): LevelStage;
-  /** v8: rooms not built yet may go up as towers (run/tower.ts). */
+  /** Rooms not built yet may go up as towers (run/tower.ts). */
   towers: boolean;
   /** The towers so far, in order: how the run folds into the view. */
   readonly folds: readonly Fold[];
@@ -121,7 +121,7 @@ class Room {
     readonly kit: Kit,
     readonly rng: () => number,
     y: number,
-    /** v8: he has his cord (wider chasms, with a hook over them). */
+    /** He has his cord (wider chasms, with a hook over them). */
     readonly cords = false,
   ) {
     this.kind = kit.main;
@@ -238,7 +238,7 @@ const chain: Mod = (b) => {
   b.gap(w, dy);
   b.run(b.r(3, 4.5));
 };
-/** v8: a chasm wider yet and only a hook high over it: he throws his cord, swings across and lets go. */
+/** A chasm wider yet and only a hook high over it: he throws his cord, swings across and lets go. */
 const cord: Mod = (b) => {
   b.run(b.r(2.4, 3.4));
   const w = b.r(8, 10),
@@ -546,7 +546,7 @@ function buildRoom(seed: number, i: number, stage: LevelStage, cords = false): L
   const yL = seamY(seed, i),
     yR = seamY(seed, i + 1);
   const b = new Room(i, x0, x1, F, kit, rng, yL, cords);
-  // (v8: twice as many chasms, now that he can take the wide ones)
+  // (twice as many chasms, now that he can take the wide ones)
   const mods = cords ? kit.mods.map(([w, m]): [number, Mod] => [m === chain ? w * 2 : w, m]) : kit.mods;
   // Entry platform (the left seam), built up from the floor so neighbours meet flush.
   b.open(x0, yL, kit.main === 'floor' ? 'roof' : kit.main, 0);

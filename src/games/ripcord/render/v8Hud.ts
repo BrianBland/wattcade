@@ -7,7 +7,7 @@ import { HAZARD, IRON, STEEL, mix, plate, px } from './reelsArt';
 import { colorOf } from './sigils';
 import { createStrainWatch, type Race, type Seal, type StrainTag, type pedalOf } from './v8View';
 
-// v8 (ripcord.v8): the pixel art of ride and roll. A seal on every reel (keystone: on suit, chevrons: hot, a dead
+// The pixel art of ride and roll. A seal on every reel (keystone: on suit, chevrons: hot, a dead
 // quarter bar: cold), the strain tag, the race bar, an arena's plates, the L plate and the embers that charge the Rite.
 // What each read says is decided in v8View.ts and leanHud.ts lays it out; this file only draws it.
 
@@ -18,7 +18,7 @@ export const HEAT = '#ff6a1f';
 const watch = createStrainWatch();
 /** When the load last eased or slipped (renderer state, for the tag's flash). */
 const beat = { easeAt: -9, slipAt: -9 };
-export function trackStrain(v: V8View | null, t: number) {
+export function trackStrain(v: V8View, t: number) {
   if (t < beat.easeAt || t < beat.slipAt) beat.easeAt = beat.slipAt = -9;
   const b = watch(v, t);
   if (b?.kind === 'ease') beat.easeAt = t;

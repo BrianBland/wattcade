@@ -1,6 +1,5 @@
 import { sockets, type Hand } from './build';
-import { OPPOSITE, parentsOf, RING } from './souls';
-import type { Trial } from './trial';
+import { parentsOf, RING } from './souls';
 import type { Autopilot, Offer, Rune, Soul } from './types';
 import type { V8View } from './v8';
 
@@ -14,15 +13,12 @@ type PilotView = {
   slots: readonly Rune[];
   hand: Hand;
   ready: boolean;
-  capture?: Soul;
-  placing: boolean;
-  canSwitch: boolean;
   canRoll: readonly boolean[];
   /** Rite recipes the build holds (clockwise from any socket), and the Rite that R would cast now. */
   recipes?: readonly (readonly Rune[])[];
   rite?: string | null;
-  /** v8 (sim/v8.ts): Demand, sockets, Strain, the heavy. */
-  v8?: V8View;
+  /** Demand, sockets, Strain, the heavy, the boss room (sim/v8.ts). */
+  v8: V8View;
 };
 
 /** The sockets a recipe wants at its best-matching rotation (null: a socket the recipe leaves free). */
@@ -46,12 +42,12 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
   let nextAt = 0,
     readyAt = -1,
     draftSeen = false;
-  /** v8 boost pilots: the one suit they invest in (the first aspect they take). */
+  /** The boost pilots: the one suit they invest in (the first aspect they take). */
   let suit: Soul | null = null;
-  const v8 = mode === 'demand' || mode === 'boost' || mode === 'boost-slip';
+  const suited = mode === 'demand' || mode === 'boost' || mode === 'boost-slip';
   const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
   /**
-   * v8: on the road cast on a heavy (boost saves it for work where hot souls run cold); in a boss arena demand casts in
+   * On the road cast on a heavy (boost saves it for work where hot souls run cold); in a boss arena demand casts in
    * an assault (a rush) and the boost pilots save it for the expose window (a pin, or a recipe's shatter). Keep the
    * sockets that pay (aligned to the Demand, which in an arena is the lit plate's suit, or the boosted suit), reroll
    * the rest, opposed first: in a counter that rolls toward the next plate.
@@ -95,7 +91,7 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
         return;
       }
       const sides = v.offer.options.length === 3 ? ['left', 'up', 'right'] : ['left', 'right'];
-      if (v8) {
+      if (suited) {
         // demand takes no aspects (the tray's timeout leaves them for tithes); boost takes its suit's aspect,
         // choosing the first one it is offered; other trays take the preselect.
         if (v.offer.kind !== 'aspect') return act(sides[v.offer.preselect]);
@@ -125,12 +121,11 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
       return act(sides[choice]);
     }
     const { lead, count } = v.hand;
-    if (v8 && v.v8) return roll(v, v.v8, act);
+    if (suited) return roll(v, v.v8, act);
     // Rites: cast the Rite the moment its recipe sits in the sockets (a plain finisher after 20 s of waiting),
     // and reroll only the sockets that miss the recipe's best rotation.
     if (mode === 'rites' && v.recipes?.length) {
       if (v.ready && (v.rite || v.t - readyAt > 20)) return act('cast');
-      if (v.placing) return act('store');
       const want = riteAim(v.slots, v.recipes)!;
       const miss = sockets.map((_, i) => i).filter((i) => v.canRoll[i] && want[i] !== null && v.slots[i] !== want[i]);
       return miss.length ? act(sockets[pick(miss)].face) : undefined;
@@ -138,38 +133,12 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
     const burn =
       mode === 'sacrifice' ? true : mode === 'triples' || mode === 'rites' ? count >= 3 || v.t - readyAt > 8 : rng() < 0.05;
     if (v.ready && burn) return act('cast');
-    // A waiting capture: arm it, then drop it where it grows the lead (or breaks the lead's
-    // only rival when it is the lead itself).
-    if (v.capture && v.canSwitch && mode !== 'random') {
-      if (!v.placing) return act('store');
-      const spots = sockets.map((_, i) => i).filter((i) => v.canRoll[i] && v.slots[i] !== lead);
-      const any = sockets.map((_, i) => i).filter((i) => v.canRoll[i]);
-      const at = spots.length ? pick(spots) : any.length ? pick(any) : -1;
-      return act(at < 0 ? 'store' : sockets[at].face);
-    }
-    if (v.placing) return act('store'); // random mode never keeps a placement armed
     const open = sockets.map((_, i) => i).filter((i) => v.canRoll[i]);
     if (!open.length) return;
     if (mode === 'random') return rng() < 0.3 ? act(sockets[pick(open)].face) : undefined;
     if (count === 4) return;
-    // v4: a landing opposite burns a held soul. Reroll the lead's opposite first (the discard never comes
-    // back, so the lead is safe); with a triple and only risky sockets left, hold.
     const off = open.filter((i) => !parentsOf(v.slots[i]).includes(lead));
-    const safe = off.filter((i) => v.slots[i] === OPPOSITE[lead]);
-    if (safe.length) return act(sockets[pick(safe)].face);
     if (count >= 3) return;
     return off.length ? act(sockets[pick(off)].face) : undefined;
   };
-}
-
-/** While a trial is live, the autopilot's rider rides its band (the follow-cue script reads hooks). */
-export function trialHooks(
-  hooks: { powerFtp: number; cadence: number },
-  trial: Trial | null,
-  sec: number,
-  ftp: number,
-) {
-  if (!trial || trial.won || sec < trial.start - 2 || sec >= trial.end) return hooks;
-  const cadence = trial.high ? (trial.low + trial.high) / 2 : Math.max(hooks.cadence, trial.low + 3);
-  return { powerFtp: Math.max(hooks.powerFtp, trial.watts / ftp + 0.01), cadence };
 }

@@ -2,7 +2,7 @@ import type { GameContext } from '../../../contracts';
 import { fastCadence } from '../../../core/feel';
 import { priorK, canObserve, observeK, levelForTarget } from '../../../core/resistanceCal';
 import { PACES, PUSH, PYRAMID_STEPS, RAMP_TO, RECOVERY, TRANSIENT } from './archetypes';
-import type { CourseAt, Cue, Pace, Segment, Stage, SurgeKind } from './types';
+import type { CourseAt, Cue, Pace, Segment, Stage } from './types';
 
 /** The road view of a course position: the current segment and the change after it. */
 export function section(at: CourseAt) {
@@ -23,10 +23,10 @@ export type RideCue = Cue & {
   road: ReturnType<typeof section>;
   seg: Segment;
   push: boolean;
-  /** v8 (sim/v8.ts): the plan's trainer load (×FTP, difficulty applied, unstrained) and the Strain sent on top. */
-  plan?: { loadFtp: number; watts: number; strain: number };
+  /** The plan's trainer load (×FTP, difficulty applied, unstrained) and the Strain sent on top. */
+  plan: { loadFtp: number; watts: number; strain: number };
 };
-/** v8 Strain on top of the plan (sim/v8.ts): a fraction of the plan's load and the notches it carries (SIM felt grade). */
+/** Strain on top of the plan (sim/v8.ts): a fraction of the plan's load and the notches it carries (SIM felt grade). */
 type StrainIn = { strain: number; notches: number };
 
 export function ride(ctx: GameContext) {
@@ -62,7 +62,7 @@ export function ride(ctx: GameContext) {
   // ERG makes the watts, so a surge is all cadence: a tighter floor keeps it a real lift.
   const ergPush = num('ergPushToleranceRpm', 4, 2, 8, 1);
   const ergStep = num('ergStepS', 8, 0, 15, 0.5, 'ERG: low power is not off cue this long into a segment (the trainer is still stepping up)');
-  const notchGrade = num('v8NotchGrade', 0.4, 0, 1.5, 0.05, 'v8: SIM grade % added per notch of Strain, so it is felt');
+  const notchGrade = num('v8NotchGrade', 0.4, 0, 1.5, 0.05, 'SIM grade % added per notch of Strain, so it is felt');
   let k = ctx.load<{ k: number }>()?.k || priorK(),
     rpm = 0,
     goodAt = -10,
@@ -70,7 +70,7 @@ export function ride(ctx: GameContext) {
     steady = 0;
   let previous = '',
     gearMode = false;
-  /** The last trainer command's inputs, so an ease later in the same tick can resend it (v8). */
+  /** The last trainer command's inputs, so an ease later in the same tick can resend it. */
   let sent: { load: number; levelRpm: number; easy: boolean; kind: Pace; erg: boolean; sim: boolean; strain: number; notches: number } | null = null;
 
   /** What a segment asks for at `segSec`: the trainer's load, the cue's watts and rpm, and the
@@ -98,7 +98,7 @@ export function ride(ctx: GameContext) {
     return { load, power, rpm, levelRpm };
   }
 
-  /** One trainer command. Strain (v8) multiplies the plan's load; with none, the plan exactly as before. */
+  /** One trainer command. Strain (sim/v8.ts) multiplies the plan's load; with none, the plan exactly as before. */
   function send(
     c: NonNullable<typeof sent>,
     bike: ReturnType<GameContext['bike']>,
@@ -149,10 +149,10 @@ export function ride(ctx: GameContext) {
     }
   }
   let dt0 = 0,
-    /** v8: the strained resistance level (-1 without Strain). */
+    /** The strained resistance level (-1 without Strain). */
     strainLevel = -1;
 
-  function tick(at: CourseAt, t: number, dt: number, extra?: StrainIn): RideCue {
+  function tick(at: CourseAt, t: number, dt: number, extra: StrainIn): RideCue {
     dt0 = dt;
     const sec = at.sec;
     const caps = ctx.trainerCapabilities?.();
@@ -212,8 +212,8 @@ export function ride(ctx: GameContext) {
     const on = moving && t - goodAt <= lag();
     const settling = sec - road.start < grace();
     if (dt > 0) {
-      const strain = extra && extra.strain > 0 ? extra.strain : 0;
-      sent = { load, levelRpm: goal.levelRpm, easy, kind, erg, sim, strain, notches: strain > 0 ? extra!.notches : 0 };
+      const strain = Math.max(0, extra.strain);
+      sent = { load, levelRpm: goal.levelRpm, easy, kind, erg, sim, strain, notches: strain > 0 ? extra.notches : 0 };
       send(sent, bike, scale, push, moving);
     }
     return {
@@ -234,18 +234,18 @@ export function ride(ctx: GameContext) {
       road,
       seg: at.seg,
       push,
-      ...(extra ? { plan: { loadFtp: erg ? Math.min(ctx.profile.settings.ergCapFtpFraction, load * scale) : load * scale, watts, strain: sent?.strain ?? 0 } } : {}),
+      plan: { loadFtp: erg ? Math.min(ctx.profile.settings.ergCapFtpFraction, load * scale) : load * scale, watts, strain: sent?.strain ?? 0 },
     };
   }
   return {
     tick,
-    /** v8: the plan's trainer load (×FTP, difficulty applied) at a course position. */
+    /** The plan's trainer load (×FTP, difficulty applied) at a course position. */
     planLoad(at: CourseAt) {
       const caps = ctx.trainerCapabilities?.();
       const erg = !!caps?.erg && !caps.resistance;
       return aim(at.stage, at.seg, at.segSec, erg, ctx.bike().sprintFtp).load * (ctx.resistance.difficulty?.() ?? 1);
     },
-    /** v8: an ease later in the tick (a hot socket pressed, Slack) resends the command at the lower Strain at once. */
+    /** An ease later in the tick (a hot socket pressed, Slack) resends the command at the lower Strain at once. */
     ease(strain: number, notches: number) {
       if (!sent || !(strain < sent.strain)) return;
       sent = { ...sent, strain: Math.max(0, strain), notches: strain > 0 ? notches : 0 };

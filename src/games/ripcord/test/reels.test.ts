@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, testProfile } from '../../../core';
+import { createGameSession, testProfile, DataHub } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import { resolve } from '../sim/build';
@@ -118,7 +118,9 @@ describe('RIPCORD reel math', () => {
 });
 
 describe('RIPCORD reels in the sim', () => {
-  function play(simOpts: Record<string, unknown>, seed = 7) {
+  function play(simOpts: Record<string, unknown>, seed = 7, erg = false) {
+    const dataHub = new DataHub();
+    if (erg) dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
     const events: Array<{ t: number; type: string; data?: Record<string, unknown> }> = [];
     const session = createGameSession({
       game,
@@ -126,8 +128,9 @@ describe('RIPCORD reels in the sim', () => {
       input: new InputHub(),
       seed,
       fake: { script: 'follow-cue' },
-      simOpts: { minutes: 12, ...simOpts },
+      simOpts: { minutes: 20, ...simOpts },
       onEmit: (e) => events.push(e as (typeof events)[number]),
+      ...(erg ? { dataHub } : {}),
     });
     const state = () => session.sim.snapshot() as State;
     return { session, state, events };
@@ -202,8 +205,8 @@ describe('RIPCORD reels in the sim', () => {
   });
 
   it('combat and the hand ignore spinning sockets', () => {
-    const { session, state } = play({ taps: [[60, 'y']] });
-    session.step(59 * 30);
+    const { session, state } = play({ taps: [[150, 'y']] });
+    session.step(149 * 30);
     // Fast pulses and a long reel, so the drum discharges while Y spins.
     session.tuning.set('ripcord.pulseRevs', 2);
     session.tuning.set('ripcord.reelS', 1.6);
@@ -229,8 +232,10 @@ describe('RIPCORD reels in the sim', () => {
 
   it('the sacrifice spins every reel up, lands them left to right, then fires the finisher', () => {
     for (const seed of [7, 3, 11]) {
-      const { session, state } = play({}, seed);
-      session.step(150 * 30);
+      // (an ERG rider on cue earns a small Rite without a press)
+      const { session, state } = play({}, seed, true);
+      session.tuning.set('ripcord.v8RiteFtpS', 2);
+      while (!state().ready && state().t < 900) session.step(3);
       expect(state().ready).toBe(true);
       const lead = state().hand.lead;
       session.sim.receive?.('cast');

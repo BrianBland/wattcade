@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GOD_GROW, HI, VEIL, farPlace, horizonOf, midPlace } from './hires';
+import { GOD_GROW, HI, farPlace, horizonOf, midPlace } from './hires';
 import { stageSize, playH } from './stage';
 
 describe('hi-res plates', () => {

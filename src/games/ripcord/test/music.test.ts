@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGameSession, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
-import { cathedralCourse } from '../sim/course';
+import { makeRng } from '../../../core/rng';
+import { buildCourse } from '../sim/course';
 import type { State } from '../sim/game';
 import { RipAudio } from '../render/audio';
 import { freshFx, holeFor, MAX_FX_PER_FRAME, planGrid, score, stepAt, timeOf } from '../render/music';
@@ -69,7 +70,7 @@ vi.mock('../../../audio/sfx', () => ({
   },
 }));
 
-const segments = cathedralCourse.stages.flatMap((st) =>
+const segments = buildCourse({ minutes: 20, rng: makeRng(3) }).stages.flatMap((st) =>
   st.segments.map((seg) => ({
     start: st.start + seg.at,
     end: st.start + seg.at + seg.len,
@@ -180,7 +181,7 @@ describe('RipAudio on a real ride', () => {
       input: new InputHub(),
       profile: testProfile(),
       fake: { script: 'follow-cue' },
-      simOpts: { minutes: 12, ...opts },
+      simOpts: { minutes: 20, ...opts },
     });
 
   it('stays inside the voice budget through a sacrifice-autopilot fx storm', () => {
@@ -201,20 +202,28 @@ describe('RipAudio on a real ride', () => {
     expect(fx).toBeGreaterThan(200); // baseline: the storm really happened
     expect(audio.st.claims).toBeGreaterThan(500);
     expect(audio.st.peak).toBeLessThanOrEqual(20); // the normal ceiling: music never crowds out priority cues
-    expect(perFrame).toBeLessThanOrEqual(MAX_FX_PER_FRAME + 3);
+    expect(perFrame).toBeLessThanOrEqual(MAX_FX_PER_FRAME + 4); // the sim's effects, plus the reels', the room's and the music's own
   });
 
   it('counts into the segment change on the beat and stops new notes when muted', () => {
+    // The first change of effort after 60 s.
+    const look = ride();
+    look.step(60 * 30);
+    const pace = () => (look.sim.snapshot() as State).seg.pace;
+    const from = pace();
+    while (pace() === from) look.step(1);
+    const change = (look.sim.snapshot() as State).t;
+    expect(change).toBeLessThan(300);
     const s = ride();
     const a = new RipAudio();
-    s.step(30 * 30); // mid Puppet march; the change to Roof run is at 96 s
+    s.step(Math.round((change - 66) * 30));
     for (let f = 0; f < 30 * 70; f++) {
       s.step(1);
       audio.st.now = (s.sim.snapshot() as State).t;
       a.tick(s.sim.snapshot() as State);
     }
-    // Clock and sim time match here, so a note started at 96 s is the downbeat of the change.
-    expect(audio.st.starts.some((t) => Math.abs(t - 96) < 0.02)).toBe(true);
+    // Clock and sim time match here, so a note started then is the downbeat of the change.
+    expect(audio.st.starts.some((t) => Math.abs(t - change) < 0.05)).toBe(true);
     const n = audio.st.starts.length;
     expect(n).toBeGreaterThan(100);
     audio.st.muted = true;

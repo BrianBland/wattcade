@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NO_INSETS, type BikeState, type InputState } from '../../../contracts';
 import { createGameSession, testProfile, TimelineInput } from '../../../core';
 import { module } from '../index';
-import { layout } from '../render/layout';
+import { layout, playBand } from '../render/layout';
 import { Ahead, OPENING } from '../render/opening';
 import { Renderer } from '../render/renderer';
 import { createDirector } from '../render/run/director';
@@ -80,8 +80,7 @@ describe('the opening of a ride', () => {
   });
 
   it('is the shot every ride opens on, whatever its length and seed', () => {
-    const l = layout(W, H, insets);
-    const view = { w: W, h: H, top: l.y + l.world.top * l.scale, bottom: l.y + l.world.bottom * l.scale, px: 2 };
+    const view = playBand(layout(W, H, insets), W, H, insets);
     const shot = (s: State) => createDirector().frame(s, s.t, { dt: 0, motion: 1, view });
     const want = shot(OPENING);
     for (const minutes of [20, 32, 45])

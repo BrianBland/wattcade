@@ -5,7 +5,6 @@ import type { State } from '../sim/game';
 import { createBuild, resolve } from '../sim/build';
 import { formHits, FORM_DEFAULTS } from '../sim/forms';
 import { makeOffer } from '../sim/offers';
-import { reelPos } from '../sim/reel';
 import { compoundOf, opposes, recipeAt, soulCounts } from '../sim/souls';
 import type { Enemy, Rune } from '../sim/types';
 
@@ -13,7 +12,7 @@ const tuning = { num: (_k: string, d: number) => () => d };
 const foe = (id: number, x: number): Enemy => ({ id, x, hp: 5, armor: false, hit: -1, bleed: 0, kind: 'monk' });
 
 describe('RIPCORD souls: runes', () => {
-  it('opposes across flesh and machine only; compounds never burn', () => {
+  it('opposes across flesh and machine only; compounds have no opposite', () => {
     expect(opposes('Maw', 'Siren')).toBe(true);
     expect(opposes('Blood', 'Volt')).toBe(true);
     expect(opposes('Maw', 'Blood')).toBe(false);
@@ -118,7 +117,7 @@ describe('RIPCORD souls: tomes, Rites and the codex', () => {
 describe('RIPCORD souls: in a ride', () => {
   const ride = (simOpts: Record<string, unknown>, until: number) => {
     const events: Array<{ t: number; type: string; data?: Record<string, unknown> }> = [];
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 12, ...simOpts }, onEmit: (e) => events.push(e) });
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 20, ...simOpts }, onEmit: (e) => events.push(e) });
     const states: State[] = [];
     for (let t = 0; t < until; t += 1) {
       s.step(30);
@@ -126,44 +125,6 @@ describe('RIPCORD souls: in a ride', () => {
     }
     return { s, events, states };
   };
-  /** The triples ride without tomes, shared by the burn checks and the no-fuse baseline (read only). */
-  let cached: ReturnType<typeof ride> | undefined;
-  const triples = () => (cached ??= ride({ autopilot: 'triples' }, 300));
-  it('a landing beside a held opposite burns out: a burst, both sockets respin free, the reel forecast it', () => {
-    const run = triples();
-    const events = run.events.filter((e) => e.t <= 240),
-      states = run.states.slice(0, 240);
-    const burns = events.filter((e) => e.type === 'ripcord-burn');
-    expect(burns.length).toBeGreaterThan(0);
-    const b = burns[0].data!;
-    expect(b.opposite).toBe({ Maw: 'Siren', Siren: 'Maw', Blood: 'Volt', Volt: 'Blood' }[b.soul as string]);
-    // The free respins never cost a reroll: rerolls count presses only.
-    const frees = events.filter((e) => e.type === 'ripcord-reroll' && e.data?.free).length;
-    expect(frees).toBeGreaterThanOrEqual(2);
-    expect(states.some((st) => st.fx.some((f) => f.kind === 'burn'))).toBe(true);
-  });
-  it('respinBurnS holds a burn\'s free respins still on the window first (0.45 s by default)', () => {
-    const firstFree = (delay?: number) => {
-      const events: Array<{ type: string; t: number }> = [];
-      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 12, autopilot: 'triples' }, onEmit: (e) => events.push(e) });
-      if (delay !== undefined) s.tuning.set('ripcord.respinBurnS', delay);
-      for (let i = 0; i < 240 * 30; i++) {
-        s.step(1);
-        const burn = events.find((e) => e.type === 'ripcord-burn');
-        if (!burn) continue;
-        const st = s.sim.snapshot() as State;
-        const r = st.reels.find((q) => q?.kind === 'free')!;
-        return { lag: r.start - burn.t, pos: reelPos(r, st.t), t: st.t, start: r.start };
-      }
-      throw new Error('no burn');
-    };
-    // Baseline: at 0 the respin starts at the landing.
-    expect(firstFree(0).lag).toBeCloseTo(0, 6);
-    const held = firstFree();
-    expect(held.lag).toBeCloseTo(0.45, 6);
-    expect(held.t).toBeLessThan(held.start);
-    expect(held.pos).toBe(0);
-  });
   it('a learned pair fuses on landing into a compound socket and the freed socket spins free', () => {
     const { events, states } = ride({ autopilot: 'triples', build: ['tome:frenzy', 'tome:grinder', 'tome:banshee', 'tome:feedback'] }, 300);
     const fuse = events.find((e) => e.type === 'ripcord-fuse');
@@ -171,12 +132,16 @@ describe('RIPCORD souls: in a ride', () => {
     expect(states.some((st) => st.slots.some((r) => ['Frenzy', 'Grinder', 'Banshee', 'Feedback'].includes(r)))).toBe(true);
     expect(states.some((st) => st.hand.glow.length === 2)).toBe(true);
     // Positive baseline: the same ride without tomes never fuses.
-    const plain = triples();
+    const plain = ride({ autopilot: 'triples' }, 300);
     expect(plain.events.some((e) => e.type === 'ripcord-fuse')).toBe(false);
   });
   it('emits the read tomes to the codex at the ride end, never on a ride without tomes', () => {
-    const { events } = ride({ build: ['tome:frenzy'], drafts: false }, 721);
-    expect(events.filter((e) => e.type === 'ripcord-codex').map((e) => e.data?.ids)).toEqual(['tome:frenzy']);
-    expect(ride({ drafts: false }, 721).events.some((e) => e.type === 'ripcord-codex')).toBe(false);
+    const { events } = ride({ build: ['tome:frenzy'], drafts: false }, 1201);
+    // (the ride's ending goes into the codex too)
+    const read = (list: typeof events) => list.filter((e) => e.type === 'ripcord-codex').map((e) => String(e.data?.ids)).filter((id) => id.startsWith('tome:'));
+    expect(read(events)).toEqual(['tome:frenzy']);
+    const plain = ride({ drafts: false }, 1201).events;
+    expect(read(plain)).toEqual([]);
+    expect(plain.some((e) => e.type === 'ripcord-codex')).toBe(true); // baseline: its ending
   });
 });

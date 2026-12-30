@@ -24,8 +24,8 @@ describe('meta rules', () => {
     expect(m.k).toBeUndefined(); // no load/watt field moved
     expect(sight(m, ['Copper']).codex).toEqual(['Copper']);
     // Identical trainer commands with and without every unlock on the same seed.
-    const plain = session({ minutes: 12 }),
-      unlocked = session({ minutes: 12, unlocks: ['archbishop-slain', 'seen:Copper', 'seen:Dynamo'] });
+    const plain = session({ minutes: 20 }),
+      unlocked = session({ minutes: 20, unlocks: ['archbishop-slain', 'seen:Copper', 'seen:Dynamo'] });
     plain.step(30 * 300);
     unlocked.step(30 * 300);
     expect(unlocked.mixer.debug()).toEqual(plain.mixer.debug());
@@ -79,7 +79,7 @@ describe('lobby', () => {
 
   it('remembers the last oath and counts a ride when it starts', () => {
     const saves: unknown[] = [];
-    const s = session(undefined, { ripcord: { rides: 2, finished: 2, lastOath: 'wolves', lastMinutes: 12 } }, saves);
+    const s = session(undefined, { ripcord: { rides: 2, finished: 2, lastOath: 'wolves', lastMinutes: 20 } }, saves);
     expect((s.sim.snapshot() as { oaths: { id: string }[]; oath: number }).oath).toBe(1);
     s.step(30 * 20);
     expect(s.sim.inMenu!()).toBe(false);
@@ -122,10 +122,10 @@ describe('checkpoint', () => {
   }, 60_000);
 
   it('a first ride opens on a Maw pair and asks for the first reroll without blocking', () => {
-    const s = session({ minutes: 12, firstRide: true });
+    const s = session({ minutes: 20, firstRide: true });
     expect((s.sim.snapshot() as { slots: string[] }).slots.slice(0, 2)).toEqual(['Maw', 'Maw']);
     s.step(30 * 30);
     expect(s.sim.hud!().cues?.[0]?.id).toBe('ripcord.first-reroll');
-    expect(session({ minutes: 12 }).sim.hud!().cues).toBeUndefined();
+    expect(session({ minutes: 20 }).sim.hud!().cues).toBeUndefined();
   });
 });

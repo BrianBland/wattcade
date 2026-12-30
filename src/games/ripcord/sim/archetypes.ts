@@ -30,8 +30,6 @@ export const RECOVERY: ReadonlySet<Pace> = new Set<Pace>(['easy', 'vo2off', 'flo
 export const TRANSIENT: ReadonlySet<Pace> = new Set<Pace>(['sprint', 'ramp']);
 /** The censer's cadence steps (× pyramidStepRpm above pyramidRpm), one per segment. */
 export const PYRAMID_STEPS = [0, 1, 2, 1] as const;
-/** Paces a soul trial can sit in: steady work the bonus band rides on top of. */
-export const TRIALABLE: ReadonlySet<Pace> = new Set<Pace>(['tempo', 'spin', 'threshold', 'grind']);
 
 export type ArchetypeId =
   | 'easy'

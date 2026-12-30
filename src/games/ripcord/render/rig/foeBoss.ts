@@ -36,7 +36,7 @@ export type BossPose = {
   gait?: number;
   /** The sim's attack (`BossView.attack`): its kind, seconds since the wind-up began and the wind-up's length slam lands at `s = wind`). */
   attack?: { kind: string; s: number; wind: number };
-  /** v8: beaten down, 0..1 (an elite sags onto its legs, head low; the War Temple kneels through `slump`). */
+  /** Beaten down, 0..1 (an elite sags onto its legs, head low; the War Temple kneels through `slump`). */
   down?: number;
 };
 
@@ -55,7 +55,7 @@ export function bossPoseOf(v: BossView, t: number, facing: 1 | -1 = -1, clock = 
   return {
     t: clock,
     armor: v.armor,
-    slump: v.slump,
+    slump: 0,
     hitS: -1,
     // the War Temple's second phase is its organ loft and the chase
     phase: v.phase === 'second' || v.phase === 'organ' || v.phase === 'chase' ? 'second' : 'first',

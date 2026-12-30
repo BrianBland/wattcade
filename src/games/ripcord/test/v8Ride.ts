@@ -19,16 +19,18 @@ export function curveProfile(): Profile {
 }
 
 export type Ride = {
-  autopilot?: string; minutes?: 12 | 20 | 32 | 45; seed?: number; v8?: boolean; erg?: boolean; taps?: [number, string][];
+  autopilot?: string; minutes?: 20 | 32 | 45; seed?: number; erg?: boolean; taps?: [number, string][];
   /** The rider has a power curve on record (else only an FTP). */
   curve?: boolean;
+  /** Tunables set for this ride. */
+  tuning?: Record<string, number>;
   /** Stop at this ride time, s (default the whole ride). */
   until?: number;
   /** Ticks between looks (default every tick). */
   every?: number;
 };
 
-/** A v8 ride that records every effect the sim sets on the trainer (per tick, before the mixer dedupes), with the snapshot. */
+/** A ride that records every effect the sim sets on the trainer (per tick, before the mixer dedupes), with the snapshot. */
 export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => void) {
   let dataHub: DataHub | undefined;
   if (o.erg) {
@@ -36,16 +38,19 @@ export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => voi
     dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
   }
   const minutes = o.minutes ?? 20, every = o.every ?? 1;
+  const tuning = new TuningRegistry({ profileId: 'test', storage: null });
   const s = createGameSession({
     game,
     profile: o.curve ? curveProfile() : testProfile(),
     input: new InputHub(),
     fake: { script: 'follow-cue' },
     seed: o.seed ?? 3,
-    simOpts: { minutes, ...(o.v8 === false ? {} : { v8: true }), ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
-    tuningRegistry: new TuningRegistry({ profileId: 'test', storage: null }),
+    simOpts: { minutes, ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
+    tuningRegistry: tuning,
     ...(dataHub ? { dataHub } : {}),
   });
+  // (a tunable takes a value only once the sim has declared it)
+  for (const [k, v] of Object.entries(o.tuning ?? {})) tuning.set(k, v);
   const res = s.ctx.resistance;
   const set = res.set.bind(res);
   let sets: ResistanceEffect[] = [];

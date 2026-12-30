@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, NullInput, testProfile, TuningRegistry } from '../../../core';
+import { createGameSession, NullInput, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
@@ -7,13 +7,11 @@ import type { SetPieceId } from '../sim/types';
 import { CHUNK, createLevel, seamY } from '../render/run/level';
 import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
-import { createDirector, GATE_KEEP, heldBoss, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
-import { actorClip, baseU, bossU, framingOf, project, RunCamera } from '../render/run/camera';
-import { layout } from '../render/layout';
+import { createDirector, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
+import { actorClip, baseU, bossU, project, RunCamera } from '../render/run/camera';
 import type { HeroPose, Solid } from '../render/run/types';
-import type { Placed } from '../render/run/place';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
-import { bladeReach, GRAV, HERO_DRAW, PX } from '../render/run/tune';
+import { GRAV, PX } from '../render/run/tune';
 import { drawYanks } from '../render/run/yank';
 import type { DirFrame, DirState } from '../render/run/director';
 import { bandOf } from './band';
@@ -299,7 +297,7 @@ describe('RIPCORD run: choreography', () => {
   });
 
   it('nor in a real ride, where strikes and heavies cut his plan short', () => {
-    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, v8: true, autopilot: 'boost' } });
+    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'boost' } });
     const d = createDirector();
     s.step(300 * 30);
     const drawn = (f: DirFrame) => (f.turn?.flip ? 2 * f.turn.cx - f.hero.x : f.hero.x);
@@ -340,7 +338,7 @@ describe('RIPCORD run: director and camera', () => {
       const view = bandOf(w, h);
       // The actors' clip never reaches the HUD inset.
       expect(actorClip(view).h * view.px).toBeLessThanOrEqual(h - 92);
-      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
+      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 20 } });
       s.step(200 * 30);
       const d = createDirector();
       let ms = 0,
@@ -378,21 +376,6 @@ describe('RIPCORD run: director and camera', () => {
       // Real vertical camera travel: the hero moves around the band, not along one line.
       expect(ymax - ymin).toBeGreaterThan(40);
     }
-  });
-
-  it('v5b: shows ~1.6-2x the old 8.4 u across with the hero 1/5-1/6 of the band, and frames a horizon for Paint', () => {
-    const view = bandOf();
-    const f = framingOf(view);
-    expect(f.worldW).toBeGreaterThan(8.4 * 1.6);
-    expect(f.worldW).toBeLessThan(9.6 * 2);
-    const hero = (HERO_DRAW * f.u) / (f.bandBottom - f.bandTop);
-    expect(hero).toBeGreaterThan(1 / 6.5);
-    expect(hero).toBeLessThan(1 / 4.8);
-    // the floor line sits in the lower part of the band, the horizon above it and well inside the band
-    expect(f.groundY).toBeLessThan(f.bandBottom);
-    expect(f.groundY).toBeGreaterThan(f.bandTop + (f.bandBottom - f.bandTop) * 0.55);
-    expect(f.horizonY).toBeLessThan(f.groundY - f.u * 2);
-    expect(f.horizonY).toBeGreaterThan(f.bandTop + (f.bandBottom - f.bandTop) * 0.25);
   });
 
   it('a hitstop frame holds still: camera, shake, zoom punch and reel push (paint3 freeze audit)', () => {
@@ -466,123 +449,16 @@ describe('RIPCORD run: director and camera', () => {
     expect(airRate / airN).toBeGreaterThan(0.9);
   });
 
-  it('the boss holds still through hitstop too', () => {
-    const view = bandOf();
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
-    let simT = 0,
-      pairs = 0,
-      struck = 0,
-      strides = 0,
-      blows = 0,
-      simMoved = 0;
-    // 479 s: the first boss; 1505-1625 s: the Archbishop (two minutes, since the hand's burns move its blows)
-    for (const [at, secs] of [
-      [479, 6],
-      [1505, 120],
-    ]) {
-      s.step(Math.round((at - simT) * 30));
-      simT = at + secs;
-      const d = createDirector();
-      let prev: ReturnType<typeof d.frame> | null = null;
-      let held: State['boss'] | undefined, prevSim: string | undefined, prevDrawn: string | undefined;
-      for (let i = 0; i < secs * 30; i++) {
-        s.step(1);
-        const st = s.sim.snapshot() as State;
-        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-        if (f.boss?.hit === 0) blows++;
-        // The sim view the renderer draws the boss from (heart, armour, slump): held through the freeze too.
-        const drawn = JSON.stringify((held = heldBoss(held ?? undefined, st.boss, f.freeze > 0) ?? undefined));
-        const sim = JSON.stringify(st.boss);
-        if (prev && prev.freeze > 0 && f.freeze > 0 && prevSim && prev.boss) {
-          expect(drawn, `t ${st.t.toFixed(3)} boss view`).toBe(prevDrawn);
-          if (sim !== prevSim) simMoved++;
-        }
-        prevSim = sim;
-        prevDrawn = drawn;
-        if (prev?.boss && f.boss) {
-          if (prev.freeze > 0 && f.freeze > 0) {
-            pairs++;
-            if (f.boss.hit >= 0) struck++;
-            // Everything the renderer draws the boss from: feet and the blow's age (shake, kneel, chips).
-            expect(f.boss, `t ${st.t.toFixed(3)}`).toEqual(prev.boss);
-          } else if (f.boss.x !== prev.boss.x) strides++;
-        }
-        prev = f;
-      }
-    }
-    // Not vacuous: the boss fights (frozen pairs), takes blows inside a freeze, and strides between hits.
-    expect(pairs).toBeGreaterThan(40);
-    expect(struck).toBeGreaterThan(10);
-    expect(blows).toBeGreaterThan(10);
-    expect(simMoved).toBeGreaterThan(5); // the sim's boss changes under a freeze: holding it matters
-    expect(strides).toBeGreaterThan(300);
-  });
 });
 
 describe('RIPCORD run: blade meets victim', () => {
-  it('every blade victim is within reach of the hero at contact (real sim moments)', () => {
-    const view = bandOf();
-    const s = createGameSession({
-      game,
-      profile: testProfile(),
-      input: new NullInput(),
-      fake: { script: 'follow-cue' },
-      seed: 7,
-      simOpts: { minutes: 32, autopilot: 'triples' },
-    });
-    let simT = 0,
-      strikes = 0,
-      blade = 0;
-    const misses: string[] = [];
-    for (const at of [180, 560, 1003]) {
-      s.step(Math.round((at - simT) * 30));
-      simT = at;
-      const d = createDirector();
-      const checked = new Set<number>();
-      let prevT = -1;
-      for (let i = 0; i < 10 * 30; i++) {
-        s.step(1);
-        simT += 1 / 30;
-        const st = s.sim.snapshot() as State;
-        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-        const hero = f.hero;
-        // The swings the hero performs (a planned strike with no body at the blade is skipped, not drawn).
-        for (const k of f.swings) {
-          if (checked.has(k.id) || k.contactAt > st.t || k.contactAt <= prevT) continue;
-          checked.add(k.id);
-          strikes++;
-          const reach = bladeReach(k);
-          for (const vid of k.victims) {
-            const v = f.foes.find((q) => q.id === vid) as Placed | undefined;
-            if (!v) {
-              misses.push(`${at}: #${k.id} victim ${vid} missing`);
-              continue;
-            }
-            // Soul spells strike from afar and allied hounds bite on their own; the yanked come in on the chain.
-            if (v.spell || v.byAlly) continue;
-            blade++;
-            const face = v.x >= hero.x ? 1 : -1;
-            const dx = (v.x - hero.x) * face,
-              dy = v.y - hero.y;
-            if (!(dx >= -0.4 && dx <= reach + 0.45 && dy > -1.25 * HERO_DRAW && dy < HERO_DRAW))
-              misses.push(`${at}: #${k.id} ${k.kind} ${v.kind} dx ${dx.toFixed(2)} dy ${dy.toFixed(2)} reach ${reach}`);
-          }
-        }
-        prevT = st.t;
-      }
-    }
-    expect(misses).toEqual([]);
-    expect(strikes).toBeGreaterThan(10);
-    expect(blade).toBeGreaterThan(8);
-  });
 
   it('a boss stands whole between the HUD panels and the deck', () => {
     for (const [w, h] of [
       [1180, 820],
       [820, 1180],
     ]) {
-      const l = layout(w, h, { top: 0, left: 0, right: 0, bottom: 92 });
-      const view = { ...bandOf(w, h), clearTop: l.y + (l.objective.y + l.objective.h) * l.scale + 4 };
+      const view = bandOf(w, h);
       const cam = new RunCamera();
       // The archbishop as the director stands it: on the arena floor, a few strides ahead of the hero.
       const boss = { x: 24 + 2.3 + 2.4, y: 0, h: 4.3, w: 4.6 };
@@ -596,63 +472,10 @@ describe('RIPCORD run: blade meets victim', () => {
       const [, head] = project(c, view, boss.x, boss.y + boss.h);
       const [, feet] = project(c, view, boss.x, boss.y);
       const [right] = project(c, view, boss.x + boss.w / 2, boss.y);
-      expect(head, `${w}x${h} crown under the objective panel`).toBeGreaterThanOrEqual(view.clearTop - 1);
+      expect(head, `${w}x${h} crown under the objective panel`).toBeGreaterThanOrEqual(view.clearTop! - 1);
       expect(feet, `${w}x${h} feet above the deck`).toBeLessThanOrEqual(view.bottom + 1);
       expect(right).toBeLessThanOrEqual(w + 1);
     }
-  });
-
-  it('keeps the running Archbishop and the bell it swings on screen (seed 7, 1505-1535 s)', () => {
-    // The follow spring lags ~1 u at a run: as a target alone the boss framing left its right side off screen in half
-    // the frames (a third in portrait) and the bell's telegraph in two thirds.
-    for (const [w, h] of [
-      [1180, 820],
-      [820, 1180],
-    ]) {
-      const view = bandOf(w, h);
-      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
-      s.step(1505 * 30);
-      const d = createDirector();
-      let n = 0,
-        body = 0,
-        bell = 0;
-      for (let i = 0; i < 30 * 30; i++) {
-        s.step(1);
-        const st = s.sim.snapshot() as State;
-        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-        if (!f.boss || st.stage.boss !== 'archbishop') continue;
-        n++;
-        // frame.boss is the body's feet (its box is 4.6 u wide); the bell trails about 1 u past its right side.
-        if (project(f.camera, view, f.boss.x + 2.3, f.boss.y)[0] <= w) body++;
-        if (project(f.camera, view, f.boss.x + 3.3, f.boss.y)[0] <= w) bell++;
-        expect(project(f.camera, view, f.hero.x, f.hero.y)[0] / w, `${w}x${h} hero room`).toBeGreaterThan(0.13);
-      }
-      expect(n, `${w}x${h}`).toBeGreaterThan(600);
-      expect(body / n, `${w}x${h} body`).toBeGreaterThan(0.75);
-      expect(bell / n, `${w}x${h} bell`).toBeGreaterThan(0.6);
-    }
-  });
-
-  it('keeps the hero in the left-centre third with the road ahead open (real sim moments)', () => {
-    const view = bandOf();
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
-    let simT = 0;
-    const xs: number[] = [];
-    for (const at of [180, 560, 1003, 1760]) {
-      s.step(Math.round((at - simT) * 30));
-      simT = at + 6;
-      const d = createDirector();
-      for (let i = 0; i < 6 * 30; i++) {
-        s.step(1);
-        const st = s.sim.snapshot() as State;
-        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-        if (i < 30) continue; // the cold start settles
-        xs.push(project(f.camera, view, f.hero.x, f.hero.y)[0] / view.w);
-      }
-    }
-    xs.sort((a, b) => a - b);
-    expect(xs[Math.floor(xs.length / 2)]).toBeLessThan(0.36);
-    expect(xs.filter((x) => x >= 0.22 && x <= 0.42).length / xs.length).toBeGreaterThan(0.9);
   });
 
   it('a yank chain stays in the world: never drawn down past the band into the HUD deck', () => {
@@ -706,127 +529,11 @@ describe('RIPCORD run: crash-through between stages', () => {
   });
 });
 
-describe('RIPCORD run: contact is the rhythm', () => {
-  // The reviewer's moments (seed 7, 32 minutes, autopilot triples): 420 r081–r089 swung at an empty cave (a Blood cast
-  // with nobody in reach), 420 and 1760 showed no foe for 3 s.
-  const MOMENTS = [180, 420, 560, 694, 1003, 1300, 1323.5, 1520, 1760];
-  const view = bandOf();
-  type Run = { at: number; contacts: number[]; swings: number; skipped: number; misses: string[]; fodder: number };
-  let runs: Run[] | null = null;
-  /** One pass over the moments (a fresh director at each, like a capture), fodder on, `secs` of render each. */
-  function rideMoments(secs: number): Run[] {
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
-    let simT = 0;
-    const out: Run[] = [];
-    for (const at of MOMENTS) {
-      s.step(Math.round((at - simT) * 30));
-      simT = at;
-      const d = createDirector();
-      const run: Run = { at, contacts: [], swings: 0, skipped: 0, misses: [], fodder: 0 };
-      const seen = new Set<number>();
-      let prevT = -1;
-      for (let i = 0; i < secs * 30; i++) {
-        s.step(1);
-        simT += 1 / 30;
-        const st = s.sim.snapshot() as State;
-        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-        const hero = f.hero;
-        const swung = new Set(f.swings.map((k) => k.id));
-        for (const k of f.strikes) {
-          if (seen.has(k.id) || k.contactAt > st.t || k.contactAt <= prevT) continue;
-          seen.add(k.id);
-          if (!swung.has(k.id)) {
-            run.skipped++;
-            continue;
-          }
-          run.swings++;
-          const reach = bladeReach(k); // the blade as drawn (the hero is HERO_DRAW × his collision size)
-          let body = !!(k as { boss?: boolean }).boss && !!f.boss;
-          for (const vid of k.victims) {
-            const v = f.foes.find((q) => q.id === vid) as Placed | undefined;
-            if (!v || v.spell || v.byAlly) continue;
-            // Measured in the hero's facing, as the rig draws him (he turns round when running back).
-            const face = hero.vx < -1 ? -1 : 1;
-            const dx = (v.x - hero.x) * face,
-              dy = v.y - hero.y;
-            if (dx >= -0.6 && dx <= reach + 0.75 && dy > -1.25 && dy < 1.0) body = true;
-          }
-          if (body) run.contacts.push(k.contactAt);
-          else run.misses.push(`${at}: #${k.id} ${k.kind} w${k.weight} victims [${k.victims.join(',')}] at ${k.contactAt.toFixed(2)}`);
-        }
-        prevT = st.t;
-      }
-      for (const m of d.fodder.made) {
-        if (m <= at || m > simT + 1e-6) continue;
-        run.fodder++;
-        if (!run.contacts.some((c) => Math.abs(c - m) < 0.25)) run.contacts.push(m);
-      }
-      run.contacts.sort((a, b) => a - b);
-      out.push(run);
-    }
-    return out;
-  }
-  const moments = () => (runs ??= rideMoments(10));
-
-  it('never swings at the air: every swing has a body at the blade when it connects', () => {
-    const rs = moments();
-    expect(rs.flatMap((r) => r.misses)).toEqual([]);
-    // Positive baselines: plenty of real swings, and the soul casts with nobody in reach were held back.
-    expect(rs.reduce((n, r) => n + r.swings, 0)).toBeGreaterThan(20);
-    expect(rs.find((r) => r.at === 420)!.skipped).toBeGreaterThan(0);
-  });
-
-  it('keeps a body on the blade about every 1.5 s (fodder and breakables fill the sim gaps)', () => {
-    const rs = moments();
-    const rows = rs.map((r) => {
-      let gap = 0;
-      for (let i = 1; i < r.contacts.length; i++) gap = Math.max(gap, r.contacts[i] - r.contacts[i - 1]);
-      return { at: r.at, n: r.contacts.length, gap, first: (r.contacts[0] ?? Infinity) - r.at, fodder: r.fodder };
-    });
-    // The rhythm is judged over the whole ride, not one moment: autopilot drift (a trial a few seconds earlier, a held
-    // soul strike whose victim lands out of reach) can open a single long gap, but never a dead stretch.
-    const gaps = rs.flatMap((r) => r.contacts.slice(1).map((c, i) => c - r.contacts[i])).sort((x, y) => x - y);
-    expect(gaps.length).toBeGreaterThan(60);
-    for (const r of rows) {
-      expect(r.n, `${r.at}: contacts in 10 s`).toBeGreaterThanOrEqual(5);
-      expect(r.first, `${r.at}: first contact after a cold start`).toBeLessThan(2.6);
-      expect(r.gap, `${r.at}: longest gap between contacts`).toBeLessThan(3.5);
-    }
-    expect(gaps[Math.floor(gaps.length * 0.9)], 'nine contacts in ten follow within 2 s').toBeLessThan(2);
-    expect(gaps.filter((g) => g >= 2.6).length, 'gaps of 2.6 s or more in the ride').toBeLessThanOrEqual(1);
-    const mean = rows.reduce((a, r) => a + r.n, 0) / rows.length;
-    expect(mean).toBeGreaterThan(6);
-    expect(mean).toBeLessThan(16);
-    expect(rows.reduce((a, r) => a + r.fodder, 0)).toBeGreaterThan(20);
-  });
-
-  it('fodder is presentation-only and deterministic', () => {
-    const go = () => {
-      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
-      s.step(200 * 30);
-      const d = createDirector();
-      const seen: string[] = [];
-      for (let i = 0; i < 8 * 30; i++) {
-        s.step(1);
-        const st = s.sim.snapshot() as State;
-        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-        for (const q of f.foes) if (q.id < 0) seen.push(`${q.id}:${q.fodder ?? q.prop}:${q.x.toFixed(3)}:${q.reaction}`);
-      }
-      return { seen, made: d.fodder.made.length };
-    };
-    const a = go(),
-      b = go();
-    expect(a.seen.length).toBeGreaterThan(30);
-    expect(a.made).toBeGreaterThan(3);
-    expect(b.seen).toEqual(a.seen);
-  });
-});
-
 describe('RIPCORD run: the reel tease', () => {
   it('slows the world to ~0.6x and leans the camera in while the deciding reel crawls (x motion)', () => {
     const view = bandOf();
     const go = (tease: number, motion: number) => {
-      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
+      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 20 } });
       s.step(240 * 30);
       const d = createDirector();
       let f = d.frame(s.sim.snapshot() as State, (s.sim.snapshot() as State).t, { dt: 1 / 30, motion, view });
@@ -929,124 +636,6 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
     expect(ok.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(true);
     // reached early, he is held at its face until the toll resolves (never through a closed gate)
     for (const f of ok) if (f.crash?.kind === 'gate' && f.crash.at < 0) expect(f.hero.x, `t ${f.t.toFixed(2)}`).toBeLessThan(f.crash.x);
-  });
-});
-
-describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', () => {
-  const view = bandOf();
-  const ride = (from: number, secs: number, tuning: Record<string, number> = {}) => {
-    const profile = testProfile();
-    const tuningRegistry = new TuningRegistry({ profileId: profile.id, storage: null });
-    const s = createGameSession({ game, profile, input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32 }, tuningRegistry });
-    for (const [k, v] of Object.entries(tuning)) tuningRegistry.set('ripcord.' + k, v);
-    s.step(from * 30);
-    const d = createDirector();
-    const out: Array<{ f: DirFrame; st: State }> = [];
-    for (let i = 0; i < secs * 30; i++) {
-      s.step(1);
-      const st = s.sim.snapshot() as State;
-      out.push({ f: d.frame(st, st.t, { dt: 1 / 30, motion: 1, view }), st });
-    }
-    return out;
-  };
-  const onScreen = (f: DirFrame) => {
-    const [sx] = project(f.camera, view, f.crash!.x, f.crash!.y0);
-    return sx > 0 && sx < view.w;
-  };
-
-  it('a district cleared early still ends at its gate: up in view 2.4 s before the end, smashed when he reaches it', () => {
-    const fr = ride(230, 12); // district 0 is cleared at 176.4 s and ends at 240 s
-    expect(fr[0].st.stakes!.blind!.state).toBe('cleared');
-    const armed = fr.findIndex((x) => x.f.crash?.kind === 'gate');
-    expect(armed).toBeGreaterThan(0);
-    expect(fr[armed].st.t).toBeGreaterThan(240 - 2.5);
-    expect(onScreen(fr[armed].f), `in view when it goes up: gate ${fr[armed].f.crash!.x.toFixed(2)} cam ${fr[armed].f.camera.x.toFixed(2)} sx ${project(fr[armed].f.camera, view, fr[armed].f.crash!.x, 0)[0].toFixed(0)}`).toBe(true);
-    const smash = fr.find((x) => x.f.crash?.kind === 'gate' && x.f.crash.at >= 0);
-    expect(smash, 'smashed').toBeDefined();
-    // its debris is not replaced by the next district's barrier
-    const after = fr.filter((x) => x.st.t > smash!.st.t && x.st.t < smash!.st.t + 3);
-    expect(after.every((x) => !x.f.crash || x.f.crash.kind === 'gate')).toBe(true);
-  });
-
-  it("the finale's toll is missed at its gate: in view, he is held at its face, it holds a beat, then rolls up (nobody hangs)", () => {
-    // (v6: plain follow-cue pays the War Temple fight on seed 7; a heavier heart toll makes it miss)
-    const fr = ride(1790, 13, { blindFinale: 3 });
-    const armed = fr.filter((x) => x.f.crash?.kind === 'gate' && x.st.t < 1800);
-    expect(armed.length).toBeGreaterThan(60);
-    expect(armed[0].st.t).toBeLessThan(1797.7);
-    const shown = armed.filter((x) => onScreen(x.f)).length / armed.length;
-    expect(shown).toBeGreaterThan(0.9);
-    for (const x of armed) expect(x.f.hero.x, `${x.st.t.toFixed(2)} not through an open gate`).toBeLessThan(x.f.crash!.x);
-    expect(fr.find((x) => x.st.t > 1800.05 && x.st.t < 1800.1)!.st.stakes!.blind ?? null).toBeNull();
-    expect(fr.some((x) => x.f.death || x.st.stakes!.dying)).toBe(false);
-    expect(fr.at(-1)!.st.stakes!.last).toMatchObject({ layer: 'heart', state: 'failed' });
-    const lifted = fr.find((x) => x.f.crash?.kind === 'gate' && x.f.crash.liftAt !== undefined);
-    expect(lifted, 'rolled up').toBeDefined();
-    expect(lifted!.st.t).toBeGreaterThan(1800 + GATE_KEEP - 0.1);
-    expect(lifted!.st.t).toBeLessThan(1800 + GATE_KEEP + 0.5);
-    // he runs on under it
-    const last = fr[fr.length - 1];
-    expect(last.f.hero.x).toBeGreaterThan(lifted!.f.crash!.x + 2);
-  });
-});
-
-describe('RIPCORD run: boss attacks staged (v4)', () => {
-  const view = bandOf();
-  type Seen = { kind: string; n: number; on: boolean; windup: number; atHit?: HeroPose; kick: number; strip?: { x0: number; x1: number; hx: number } };
-  const watch = (from: number, secs: number, motion = 1) => {
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
-    s.step(from * 30);
-    const d = createDirector();
-    const seen = new Map<number, Seen>();
-    for (let i = 0; i < secs * 30; i++) {
-      s.step(1);
-      const st = s.sim.snapshot() as State;
-      const f = d.frame(st, st.t, { dt: 1 / 30, motion, view });
-      const a = st.boss?.attack;
-      if (!a) continue;
-      const e = seen.get(a.n) ?? { kind: a.kind, n: a.n, on: st.cue.on, windup: 0, kick: 0 };
-      seen.set(a.n, e);
-      if (f.slam?.phase === 'windup') {
-        e.windup++;
-        if (f.slam.marks.length === 0) e.strip = { x0: f.slam.x0, x1: f.slam.x1, hx: f.hero.x };
-      }
-      if (t0(a.hit, st.t)) {
-        e.atHit = f.hero;
-        e.on = st.cue.on;
-      }
-      e.kick = Math.max(e.kick, Math.abs(f.camera.shakeY));
-    }
-    return [...seen.values()];
-  };
-  // The first frame at or after the slam.
-  const t0 = (hit: number, t: number) => t >= hit - 1e-6 && t < hit + 1 / 30 - 1e-6;
-
-  it("telegraphs every slam and is clear of it on cue: hops over a stomp, rolls under a barrage", () => {
-    const seen = watch(1500, 42);
-    const stomps = seen.filter((e) => e.kind === 'stomp' && e.on && e.atHit);
-    const volleys = seen.filter((e) => e.kind === 'barrage' && e.on && e.atHit);
-    expect(stomps.length).toBeGreaterThanOrEqual(2);
-    expect(volleys.length).toBeGreaterThanOrEqual(2);
-    for (const e of seen) expect(e.windup, `${e.kind} #${e.n} telegraphed`).toBeGreaterThan(10);
-    // the wave's strip runs from the boss's front to a stride behind him
-    for (const e of stomps) expect(e.strip!.x1).toBeLessThan(e.strip!.hx);
-    // Clear at the slam: off the ground over a wave; off the ground, rolling or sliding under a volley (mid-traversal
-    // counts: he is already out of its way).
-    const over = (e: Seen) => !e.atHit!.grounded;
-    const under = (e: Seen) => over(e) || e.atHit!.move === 'roll' || e.atHit!.move === 'slide';
-    expect(stomps.filter(over).length / stomps.length).toBeGreaterThanOrEqual(0.66);
-    expect(volleys.filter(under).length / volleys.length).toBeGreaterThanOrEqual(0.66);
-    // positive baselines: the answers themselves fire (a hop into a stomp, a roll under a volley)
-    expect(stomps.some((e) => e.atHit!.move === 'jump')).toBe(true);
-    expect(volleys.some((e) => e.atHit!.move === 'roll' || e.atHit!.move === 'slide')).toBe(true);
-    // the slam kicks the camera
-    expect(Math.max(...stomps.map((e) => e.kick))).toBeGreaterThan(1);
-  });
-
-  it('no camera kick at reduced motion', () => {
-    const seen = watch(1500, 12, 0);
-    expect(seen.some((e) => e.kind === 'stomp' && e.atHit)).toBe(true);
-    expect(Math.max(...seen.map((e) => e.kick))).toBe(0);
   });
 });
 

@@ -1,4 +1,4 @@
-// v8 boss rooms (owner: Run): how the hero fights inside one. The road's choreographer runs a level to the right; here
+// Boss rooms (owner: Run): how the hero fights inside one. The road's choreographer runs a level to the right; here
 // the ground stands still and he works a giant's front: he presses, hops back and leaps in, dashes, kicks off the wall
 // behind him, answers its slams, and dives under it when it leaps over him. Everything is in the room's LOCAL space (the
 // boss is always toward +x; run/arena.ts mirrors the picture when the fight runs left), and most moves are measured from

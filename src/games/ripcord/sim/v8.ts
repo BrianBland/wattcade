@@ -5,8 +5,7 @@ import { shuffle } from './course';
 import { isCompound, OPPOSITE, parentsOf, SOUL_LIST } from './souls';
 import type { Course, CourseAt, Num, Pace, Rune, Segment, Soul, Stage } from './types';
 
-// RIPCORD v8 (ride and roll, design: out/ripcord/v8-design/DESIGN.md), sim only, behind `ripcord.v8`. Pure: no ctx,
-// no DOM. Every stage has a Demand suit (the district's home cult, a rival incursion, or the War Temple's four).
+// Ride and roll: the rules that tie the hand to the legs. Pure: no ctx, no DOM. Every stage has a Demand suit (the district's home cult, a rival incursion, or the War Temple's four).
 // Matching it is free; an invested suit (its aspect level = 1–3 pips) sitting off suit runs hot: Strain adds 5 % of
 // the plan per notch (1 neutral, 2 opposed) on steady work and interval efforts (VO2 ONs, overs), holding 2 s and
 // ramping 1.5 %/s, easing in the same tick; the personal ceiling binds per segment.
@@ -153,7 +152,7 @@ type V8Event =
   | { type: 'heavy-broken'; id: number; by: 'cuts' | 'rite' }
   | { type: 'heavy-past'; id: number }
   | ArenaEvent;
-/** snapshot.v8 (renderer seam; the HUD art is step 2). */
+/** snapshot.v8 (the renderer's seam). */
 export type V8View = {
   demand: Soul | null;
   /** This district's suit sequence (work stages in order) and which entry is live (-1 in a recovery). */
@@ -254,37 +253,37 @@ type RideIn = {
 };
 
 export function createV8(num: Num, deps: V8Deps) {
-  const step = num('v8StrainStep', 0.05, 0.01, 0.08, 0.005, 'v8: Strain per notch (share of the plan load)'),
-    strainMax = num('v8StrainMax', 0.25, 0, 0.35, 0.01, 'v8: most Strain on top of the plan'),
-    minSeg = num('v8StrainMinS', 30, 10, 60, 1, 'v8: shortest steady segment Strain may sit on'),
-    holdS = num('v8HoldS', 2, 0, 6, 0.5, 'v8: a rise waits this long before it climbs'),
-    rampPerS = num('v8RampPerS', 0.015, 0.0025, 0.03, 0.0025, 'v8: Strain climbs this much per second'),
-    quietS = num('v8NoRampBeforeHarderS', 8, 0, 15, 1, 'v8: no ramp starts this close to a harder segment'),
-    slipS = num('v8SlipS', 4, 1, 10, 0.5, 'v8: seconds under the strained target before auto-slip'),
-    slipMargin = num('v8SlipMargin', 0.03, 0, 0.1, 0.005, 'v8: under the strained target by this share counts as under'),
-    carry = num('v8StrainCarry', 1, 0, 1, 1, 'v8: Strain carries across back-to-back strainable segments (1, an over-under set) or restarts every segment (0)'),
-    heldOf = num('v8HeldOf', 1, 0, 1, 1, 'v8: the held share is judged against the ramping ask (1) or the whole target (0)'),
-    creditBand = num('v8CreditBand', 0.01, 0, 0.05, 0.005, 'v8: held share ignores this much (×FTP) above the plan');
-  const coldNeutral = num('v8ColdNeutral', 0.5, 0, 1, 0.05, 'v8: an uninvested neutral socket hits this hard'),
-    coldOpposed = num('v8ColdOpposed', 0.25, 0, 1, 0.05, 'v8: an uninvested opposed socket hits this hard'),
-    pipEdge = num('v8PipEdge', 1 / 3, 0, 1, 0.01, 'v8: each investment pip adds this to a socket');
-  const runMps = num('v8RunMps', 4, 1, 10, 0.5, 'v8: metres per work second on the plan cue'),
-    offMps = num('v8OffMps', 1, 0, 4, 0.25, 'v8: metres per work second off cue'),
-    heavyHp = num('v8HeavyHp', 16, 2, 40, 0.5, 'v8: a marked heavy takes this much Edge × cuts'),
-    holdMaxS = num('v8HeavyHoldS', 6, 2, 12, 0.5, 'v8: a heavy shoulders past after this long'),
-    markS = num('v8HeavyMarkS', 2, 0, 4, 0.5, 'v8: a heavy is marked this long before it plants');
-  const riteFtpS = num('v8RiteFtpS', 8, 2, 20, 0.5, 'v8: a full Rite costs this many FTP-seconds of work above the plan'),
-    riteBand = num('v8RiteBand', 0.04, 0, 0.1, 0.005, 'v8: unasked surplus counts above this share of the plan'),
-    riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'v8: most unasked surplus counted (share of the plan)'),
-    ergRpmBand = num('v8ErgRpmBand', 3, 0, 8, 1, 'v8: ERG without a hot hand: rpm over the cue past this earns the Rite'),
-    ergGraceS = num('v8ErgHeldGraceS', 8, 0, 12, 0.5, 'v8: ERG, the first seconds of a segment: on-cue cadence holds the Strain the trainer is ramping to'),
-    ergPlan = num('v8ErgPlanCredit', 0.012, 0, 0.05, 0.001, 'v8: ERG, on cue in work: this share of the plan load charges the Rite (what a resistance rider earns by drifting over the cue)'),
-    ergRpmMax = num('v8ErgRpmMax', 8, 0, 15, 1, 'v8: ERG: most rpm over the cue counted (1 % of the plan each)'),
-    rush = num('v8RiteRush', 0.04, 0, 0.2, 0.01, 'v8: a breach rushes this share of the gate (a recipe Rite twice)');
+  const step = num('v8StrainStep', 0.05, 0.01, 0.08, 0.005, 'Strain per notch (share of the plan load)'),
+    strainMax = num('v8StrainMax', 0.25, 0, 0.35, 0.01, 'most Strain on top of the plan'),
+    minSeg = num('v8StrainMinS', 30, 10, 60, 1, 'shortest steady segment Strain may sit on'),
+    holdS = num('v8HoldS', 2, 0, 6, 0.5, 'a rise waits this long before it climbs'),
+    rampPerS = num('v8RampPerS', 0.015, 0.0025, 0.03, 0.0025, 'Strain climbs this much per second'),
+    quietS = num('v8NoRampBeforeHarderS', 8, 0, 15, 1, 'no ramp starts this close to a harder segment'),
+    slipS = num('v8SlipS', 4, 1, 10, 0.5, 'seconds under the strained target before auto-slip'),
+    slipMargin = num('v8SlipMargin', 0.03, 0, 0.1, 0.005, 'under the strained target by this share counts as under'),
+    carry = num('v8StrainCarry', 1, 0, 1, 1, 'Strain carries across back-to-back strainable segments (1, an over-under set) or restarts every segment (0)'),
+    heldOf = num('v8HeldOf', 1, 0, 1, 1, 'the held share is judged against the ramping ask (1) or the whole target (0)'),
+    creditBand = num('v8CreditBand', 0.01, 0, 0.05, 0.005, 'held share ignores this much (×FTP) above the plan');
+  const coldNeutral = num('v8ColdNeutral', 0.5, 0, 1, 0.05, 'an uninvested neutral socket hits this hard'),
+    coldOpposed = num('v8ColdOpposed', 0.25, 0, 1, 0.05, 'an uninvested opposed socket hits this hard'),
+    pipEdge = num('v8PipEdge', 1 / 3, 0, 1, 0.01, 'each investment pip adds this to a socket');
+  const runMps = num('v8RunMps', 4, 1, 10, 0.5, 'metres per work second on the plan cue'),
+    offMps = num('v8OffMps', 1, 0, 4, 0.25, 'metres per work second off cue'),
+    heavyHp = num('v8HeavyHp', 16, 2, 40, 0.5, 'a marked heavy takes this much Edge × cuts'),
+    holdMaxS = num('v8HeavyHoldS', 6, 2, 12, 0.5, 'a heavy shoulders past after this long'),
+    markS = num('v8HeavyMarkS', 2, 0, 4, 0.5, 'a heavy is marked this long before it plants');
+  const riteFtpS = num('v8RiteFtpS', 8, 2, 20, 0.5, 'a full Rite costs this many FTP-seconds of work above the plan'),
+    riteBand = num('v8RiteBand', 0.04, 0, 0.1, 0.005, 'unasked surplus counts above this share of the plan'),
+    riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'most unasked surplus counted (share of the plan)'),
+    ergRpmBand = num('v8ErgRpmBand', 3, 0, 8, 1, 'ERG without a hot hand: rpm over the cue past this earns the Rite'),
+    ergGraceS = num('v8ErgHeldGraceS', 8, 0, 12, 0.5, 'ERG, the first seconds of a segment: on-cue cadence holds the Strain the trainer is ramping to'),
+    ergPlan = num('v8ErgPlanCredit', 0.012, 0, 0.05, 0.001, 'ERG, on cue in work: this share of the plan load charges the Rite (what a resistance rider earns by drifting over the cue)'),
+    ergRpmMax = num('v8ErgRpmMax', 8, 0, 15, 1, 'ERG: most rpm over the cue counted (1 % of the plan each)'),
+    rush = num('v8RiteRush', 0.04, 0, 0.2, 0.01, 'a breach rushes this share of the gate (a recipe Rite twice)');
   const plan = {
-    every: num('v8HeavyEveryS', 12, 6, 30, 1, 'v8: work seconds between marked heavies')(),
-    first: num('v8HeavyFirstS', 3, 1, 8, 0.5, 'v8: the first heavy plants this far into a work segment')(),
-    jitter: num('v8HeavyJitterS', 1, 0, 3, 0.25, 'v8: heavy schedule jitter')(),
+    every: num('v8HeavyEveryS', 12, 6, 30, 1, 'work seconds between marked heavies')(),
+    first: num('v8HeavyFirstS', 3, 1, 8, 0.5, 'the first heavy plants this far into a work segment')(),
+    jitter: num('v8HeavyJitterS', 1, 0, 3, 0.25, 'heavy schedule jitter')(),
   };
   const { course } = deps;
   const demands = planDemands(course, deps.seed);
@@ -535,6 +534,10 @@ export function createV8(num: Num, deps: V8Deps) {
     /** The medallion is spent (a cast, or the run hanged). */
     spend() {
       charge = 0;
+    },
+    /** Charge a card earned (0..1 of a full Rite). */
+    feed(share: number) {
+      if (share > 0) charge = Math.min(riteFtpS() * deps.ftp, charge + share * riteFtpS() * deps.ftp);
     },
     /** Which sockets a cast re-deals: only the cold ones (the build survives a Rite). */
     keep(): boolean[] {

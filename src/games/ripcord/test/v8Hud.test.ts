@@ -1,17 +1,16 @@
-// v8's lean HUD: the view model (render/v8View.ts), its rectangles and taps (layout.leanLayout) and what it prints.
+// The HUD: the view model (render/v8View.ts), its rectangles and taps (render/layout.ts) and what it prints.
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { V8View } from '../sim/v8';
-import { hudRects, layout, leanLayout, leanRects, tapAction, MENU_CSS, MIN_TEXT_PX, REEL_ORDER, type Rect } from '../render/layout';
-import { overlay } from '../render/hud';
-import { leanOverlay } from '../render/leanHud';
+import { hudRects, layout, tapAction, MENU_CSS, MIN_TEXT_PX, REEL_ORDER, type Rect } from '../render/layout';
+import { overlay } from '../render/leanHud';
 import { heavyNotes, strainNotes } from '../render/audio';
 import { COACH_MAX, COACH_TEXT, createCoach } from '../render/coach';
 import { LONG, ride as v8Ride, type Ride } from './v8Ride';
-import { askParts, createHeavyWatch, createStrainWatch, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, v8Of, wattsOf } from '../render/v8View';
+import { askParts, createHeavyWatch, createStrainWatch, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, wattsOf } from '../render/v8View';
 import { recorder } from './recorder';
 
 const INSETS = { top: 0, left: 0, right: 0, bottom: 92 };
@@ -23,9 +22,9 @@ const SIZES = [
   [820, 1180],
 ] as const;
 
-type Snap = State & { v8: V8View };
-/** A 32-minute v8 ride, looked at every `every` seconds. */
-const ride = ({ every = 3, ...o }: Ride, each: (s: Snap) => void) => v8Ride({ minutes: 32, every: Math.round(every * 30), ...o }, (s) => each(s as Snap));
+type Snap = State;
+/** A 32-minute ride, looked at every `every` seconds. */
+const ride = ({ every = 3, ...o }: Ride, each: (s: Snap) => void) => v8Ride({ minutes: 32, every: Math.round(every * 30), ...o }, (s) => each(s));
 const seen: Snap[] = [];
 ride({ autopilot: 'boost' }, (s) => seen.push(structuredClone(s)));
 ride({ autopilot: 'boost-slip', every: 7 }, (s) => seen.push(structuredClone(s)));
@@ -34,12 +33,12 @@ ride({ autopilot: 'demand', every: 7 }, (s) => seen.push(structuredClone(s)));
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6;
 
 const area = (r: Rect) => r.w * r.h;
-describe('RIPCORD v8 HUD layout', () => {
+describe('RIPCORD HUD layout', () => {
   for (const [w, h] of SIZES)
     for (const insets of [NO_BAR, INSETS])
       it(w + '×' + h + ' over ' + insets.bottom + ' px: small parts, apart, on the screen, and the world keeps the rest', () => {
-        const l = leanLayout(w, h, insets),
-          parts = leanRects(l);
+        const l = layout(w, h, insets),
+          parts = hudRects(l);
         const menu = { x: l.W - MENU_CSS / l.scale, y: 0, w: MENU_CSS / l.scale, h: 58 / l.scale };
         for (const [name, x] of Object.entries(parts)) {
           expect(Math.min(x.w, x.h), name).toBeGreaterThan(4);
@@ -47,12 +46,9 @@ describe('RIPCORD v8 HUD layout', () => {
           if (name !== 'strip') expect(overlaps(x, menu), name + ' under the Menu button').toBe(false);
           for (const [other, y] of Object.entries({ ...parts, words: l.status, caption: l.hand, rite: l.castLabel })) if (other !== name) expect(overlaps(x, y), name + ' × ' + other).toBe(false);
         }
-        // The point of it: the bands took a quarter of the height edge to edge; these parts cover under a ninth.
+        // The screen belongs to the world: the parts cover under a ninth of it.
         const cover = Object.values(parts).reduce((n, r) => n + area(r), 0) / (l.W * l.H);
         expect(cover).toBeLessThan(0.115);
-        const bands = hudRects(layout(w, h, insets)).reduce((n, r) => n + area(r), 0) / (l.W * l.H);
-        expect(cover).toBeLessThan(0.5 * bands);
-        expect(l.world).toMatchObject({ top: 0, bottom: l.H });
         // The road stays over the reels, and the reels keep their order and their size.
         for (const r of [l.cabinet, l.store, l.cast, l.reroll]) expect(r.y).toBeGreaterThanOrEqual(l.foot.y);
         REEL_ORDER.forEach((socket, k) => expect(l.reels[socket]).toBe(l.windows[k]));
@@ -60,21 +56,17 @@ describe('RIPCORD v8 HUD layout', () => {
         for (const r of [...l.slots, l.store, l.cast]) expect(Math.min(r.w, r.h) * l.scale).toBeGreaterThanOrEqual(h > 700 ? 44 : 38);
       });
   it('taps: a reel from just over it to the screen edge, the L plate for the load, the medallion for the Rite', () => {
-    const l = leanLayout(1180, 820, NO_BAR);
+    const l = layout(1180, 820, NO_BAR);
     const mid = (x: Rect) => [x.x + x.w / 2, x.y + x.h / 2] as const;
-    expect(tapAction(l, ...mid(l.store), 0, true, true)).toBe('slack');
-    expect(tapAction(l, ...mid(l.cast), 0, false, true)).toBe('cast');
-    expect(tapAction(l, ...mid(l.reels[0]), 0, false, true)).toBe('y');
-    expect(tapAction(l, l.reels[0].x + 9, l.H - 1, 0, false, true)).toBe('y');
-    expect(tapAction(l, l.W / 2, l.H / 2, 0, false, true)).toBeNull();
-    // The bands' taps are as they were.
-    const old = layout(1180, 820, INSETS);
-    expect(tapAction(old, ...mid(old.store), 0, true)).toBe('store');
-    expect(tapAction(old, ...mid(old.store), 0, false)).toBeNull();
+    expect(tapAction(l, ...mid(l.store), 0)).toBe('slack');
+    expect(tapAction(l, ...mid(l.cast), 0)).toBe('cast');
+    expect(tapAction(l, ...mid(l.reels[0]), 0)).toBe('y');
+    expect(tapAction(l, l.reels[0].x + 9, l.H - 1, 0)).toBe('y');
+    expect(tapAction(l, l.W / 2, l.H / 2, 0)).toBeNull();
   });
 });
 
-describe('RIPCORD v8 HUD reads', () => {
+describe('RIPCORD HUD reads', () => {
   it('seals say what each socket is: aligned, hot by its notches, cold by its power', () => {
     const kinds = new Set<string>();
     for (const s of seen) {
@@ -173,12 +165,12 @@ describe('RIPCORD v8 HUD reads', () => {
   });
   it('prints every state at 18 CSS px or more, inside the screen, and lets go of what has nothing to say', () => {
     for (const [w, h] of SIZES) {
-      const l = leanLayout(w, h, NO_BAR);
+      const l = layout(w, h, NO_BAR);
       let n = 0;
       const step = Math.max(1, Math.floor(seen.length / 160));
       for (let i = 0; i < seen.length; i += step) {
         const { g, texts, fills } = recorder(l.scale);
-        leanOverlay(g, seen[i], l, 200, 1, null);
+        overlay(g, seen[i], l, 200, 1, null);
         const words = texts.map((t) => t.text);
         // Always: his own watts. Only while there is a load to drop or arm: L.
         expect(words).toContain('200');
@@ -198,23 +190,11 @@ describe('RIPCORD v8 HUD reads', () => {
       expect(n).toBeGreaterThan(2000);
     }
   }, LONG);
-  it('flag off, the HUD never reads v8', () => {
-    let n = 0;
-    ride({ v8: false, minutes: 20, every: 60 }, (s) => {
-      expect(v8Of(s)).toBeNull();
-      const l = layout(1180, 820, INSETS);
-      const { g, texts } = recorder(l.scale);
-      overlay(g, s, l, 200, 1, null);
-      expect(texts.some((t) => /POWER ×|^EASE$|^ARM$|TO THE GATE/.test(t.text))).toBe(false);
-      n++;
-    });
-    expect(n).toBeGreaterThan(15);
-  }, LONG);
 });
 
-describe('RIPCORD v8 L paddle', () => {
+describe('RIPCORD L paddle', () => {
   it('does nothing with nothing to ease, and the hint says so', () => {
-    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 20, v8: true } });
+    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 20 } });
     s.step(30 * 30);
     s.sim.receive?.('slack');
     s.step(2);
@@ -223,7 +203,7 @@ describe('RIPCORD v8 L paddle', () => {
     expect(hint().label).not.toMatch(/Ease|Arm/);
     s.finish();
     // The positive baseline: under a loaded hand the squeeze drops it on that tick, and the hint turns to Arm.
-    const hot = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 32, v8: true, autopilot: 'boost' } });
+    const hot = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 32, autopilot: 'boost' } });
     const load = () => (hot.sim.snapshot() as Snap).v8.strain;
     for (let i = 0; i < 32 * 60 * 30 && load().applied < 0.05; i++) hot.step(1);
     const label = () => hot.sim.hud!().controls!.find((c) => c.button === 'paddles')!.label;
@@ -237,7 +217,7 @@ describe('RIPCORD v8 L paddle', () => {
   }, LONG);
 });
 
-describe('RIPCORD v8 beats', () => {
+describe('RIPCORD beats', () => {
   /** One 20-minute ride per rider, every tick, heard by both watches. */
   const rides = new Map<string, ReturnType<typeof listen>>();
   function listen(autopilot?: string) {
@@ -294,9 +274,9 @@ describe('RIPCORD v8 beats', () => {
   });
 });
 
-describe('RIPCORD v8 coach', () => {
+describe('RIPCORD coach', () => {
   const loaded = seen.find((s) => s.v8.strain.target > 0 && s.v8.strain.applied < s.v8.strain.target)!;
-  const base = { t: 1, reserves: 1, lastSlot: 2, changedAt: -10, shadow: 0 };
+  const base = { t: 1, reserves: 1, lastSlot: 2, shadow: 0 };
   it('teaches the load once, offers the way out first, and gives the slot back', () => {
     for (const text of Object.values(COACH_TEXT)) expect(text.length).toBeLessThanOrEqual(COACH_MAX);
     const c = createCoach();
@@ -306,7 +286,5 @@ describe('RIPCORD v8 coach', () => {
     expect(c.next({ ...base, busy: true, v8: slipping })?.topic).toBe('ease');
     // Stands 12 s at most.
     expect(c.next({ ...base, t: 20, v8: slipping })?.topic).not.toBe('ease');
-    // Captures bank themselves: never "place the soul".
-    expect(createCoach().next({ ...base, capture: 'Volt', v8: { ...loaded.v8, strain: { ...loaded.v8.strain, target: 0, loaded: 0 } } })?.topic).not.toBe('place');
   });
 });

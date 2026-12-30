@@ -2,7 +2,7 @@
 // v9: a district's dominant is its lead light over near-neutral steel, set off by contrasting ones (`signs`, `rooms`),
 // as in the concept paintings; it is never a tint over everything.
 // v4 cyber-metal (orchestrator brief): a rainy neon megacity scavenging a dead machine god. Each district has one
-// dominant, and the four cult districts wear their suit's (v8: Maglev Kennels = Volt cyan, Night Market = Blood red,
+// dominant, and the four cult districts wear their suit's (Maglev Kennels = Volt cyan, Night Market = Blood red,
 // Bone Foundry = Maw amber, Scrapyard = Siren violet; Antenna Roofs teal, The Heart crimson/violet biomech). Bright pure red
 // belongs to the hero, blood and danger (paint/NOTES.md, red policy). Internal keys keep their v3 names (bellyard = Antenna
 // Roofs, kennel = Maglev Kennels, market = Night Market, foundry = Bone Foundry, ossuary = Scrapyard,

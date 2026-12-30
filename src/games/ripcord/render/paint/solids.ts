@@ -185,7 +185,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     scaffold: 5,
   };
   const solids = [...valid].sort((a, b) => order[a.kind] - order[b.kind] || a.x0 - b.x0);
-  // v8: a tower's storeys behind it all (its windows are holes: nothing may be under them)
+  // A tower's storeys behind it all (its windows are holes: nothing may be under them)
   if (chunk.tower) towerBack(c, chunk.tower);
   // walls and pillars, then the stained glass set into them, then everything in front
   yield;

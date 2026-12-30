@@ -2,7 +2,6 @@ import {
   ARCHETYPES,
   DEFAULT_TIMING,
   RECOVERY,
-  TRIALABLE,
   askFtp,
   isHard,
   type ArchetypeId,
@@ -17,7 +16,6 @@ import type {
   CourseOptions,
   CourseWindow,
   OfferKind,
-  Pace,
   Segment,
   SetPieceId,
   Soul,
@@ -27,143 +25,8 @@ import type {
 
 // The road, enemy waves and the trainer share one clock. Only the stage segments can request
 // load. Quick jumps, combat RNG and rerolls never do.
-type Row = readonly [at: number, pace: Pace, label: string, surge?: SurgeKind];
-type Room = {
-  name: string;
-  piece: SetPieceId;
-  faction: Soul; // two extra teeth of the local soul. The campaign never edits a held soul.
-  rows: readonly Row[];
-  trialAt?: number;
-  draftAt?: number;
-  offer?: OfferKind;
-  boss?: BossId;
-};
 
-// Today's twelve-minute cathedral, one 60 s stage per room. `pace` is today's band through the
-// ride's legacy table (tempo = pace, threshold = fight, under = chase).
-const cathedral: readonly Room[] = [
-  { name: 'Antenna Roofs', piece: 'bellyard', faction: 'Siren', rows: [[0, 'easy', 'Signal up']] },
-  {
-    name: 'Puppet march',
-    piece: 'rooftops',
-    faction: 'Blood',
-    rows: [
-      [0, 'warm', 'Puppet march'],
-      [36, 'tempo', 'Roof run'],
-    ],
-  },
-  {
-    name: 'Kennel train',
-    piece: 'kennel',
-    faction: 'Maw',
-    trialAt: 30,
-    rows: [
-      [0, 'tempo', 'The kennels'],
-      [22, 'spin', 'Hound rush'],
-      [50, 'warm', 'Underpass'],
-    ],
-  },
-  {
-    name: 'Night market',
-    piece: 'market',
-    faction: 'Volt',
-    draftAt: 3,
-    offer: 'mutation',
-    rows: [
-      [0, 'warm', 'Night market'],
-      [37, 'tempo', 'Gate climb'],
-    ],
-  },
-  {
-    name: 'Riot line',
-    piece: 'procession',
-    faction: 'Maw',
-    trialAt: 14,
-    rows: [
-      [0, 'threshold', 'Shield wall'],
-      [45, 'threshold', 'Soul hunt', 'capture'],
-    ],
-  },
-  {
-    name: 'Bone ferry',
-    piece: 'ferry',
-    faction: 'Blood',
-    draftAt: 7,
-    offer: 'mutation',
-    rows: [[0, 'easy', 'Bone ferry']],
-  },
-  {
-    name: 'Holo hall',
-    piece: 'mirror',
-    faction: 'Volt',
-    trialAt: 30,
-    rows: [
-      [0, 'tempo', 'Holo panels'],
-      [20, 'spin', 'Twin blades'],
-      [50, 'tempo', 'Broken glass'],
-    ],
-  },
-  {
-    name: 'Crane foundry',
-    piece: 'foundry',
-    faction: 'Siren',
-    rows: [
-      [0, 'grind', 'Iron ascent'],
-      [45, 'grind', 'Sealed core', 'seal'],
-    ],
-  },
-  {
-    name: 'Cult march',
-    piece: 'censer',
-    faction: 'Maw',
-    draftAt: 7,
-    offer: 'legendary',
-    rows: [[0, 'easy', 'Cult march']],
-  },
-  {
-    name: 'War Temple',
-    piece: 'archbishop',
-    faction: 'Siren',
-    boss: 'archbishop',
-    trialAt: 30,
-    rows: [
-      [0, 'under', 'Pursuit'],
-      [23, 'threshold', 'Siege'],
-      [50, 'tempo', 'Cross the spine'],
-    ],
-  },
-  {
-    name: 'Last chase',
-    piece: 'nave',
-    faction: 'Blood',
-    boss: 'archbishop',
-    trialAt: 14,
-    rows: [
-      [0, 'under', 'Last chase'],
-      [45, 'under', 'Soul hunt', 'capture'],
-    ],
-  },
-  { name: 'Daybreak', piece: 'escape', faction: 'Volt', rows: [[0, 'easy', 'Daybreak']] },
-];
-
-function stages(rooms: readonly Room[], len = 60): Stage[] {
-  return rooms.map(({ rows, ...room }, index) => ({
-    ...room,
-    index,
-    start: index * len,
-    len,
-    district: 0,
-    districtName: 'Clockwork cathedral',
-    theme: room.piece,
-    segments: rows.map(([at, pace, label, surge], i): Segment => {
-      const seg: Segment = { at, len: (rows[i + 1]?.[0] ?? len) - at, pace, label };
-      if (surge) seg.surge = surge;
-      return seg;
-    }),
-  }));
-}
-
-/** A course over contiguous stages. The 1e-6 slack matches the original room clock. */
+/** A course over contiguous stages. 1e-6 of slack keeps a boundary on its own tick. */
 export function makeCourse(list: readonly Stage[]): Course {
   const last = list[list.length - 1];
   const duration = last.start + last.len;
@@ -278,7 +141,6 @@ const DISTRICT_LABELS: Record<string, string> = {
   Foundry: 'Bone Foundry',
   Ossuary: 'Scrapyard',
   Cathedral: 'The Heart',
-  'Clockwork cathedral': 'The Heart',
   Daybreak: 'Daybreak',
 };
 export const districtLabel = (stage: Pick<Stage, 'districtName'>) => DISTRICT_LABELS[stage.districtName] ?? stage.districtName;
@@ -300,8 +162,7 @@ const PLANS: Record<20 | 32 | 45, { entry: number; kinds: readonly Kind[]; coold
   },
 };
 /** How many surge finishes a ride of this length holds: one per elite, one per boss phase. */
-export function surgeCount(minutes: 12 | 20 | 32 | 45) {
-  if (minutes === 12) return 3;
+export function surgeCount(minutes: 20 | 32 | 45) {
   const kinds = PLANS[minutes].kinds;
   return kinds.filter((k) => k === 'elite' || k === 'boss').length + 2;
 }
@@ -393,18 +254,6 @@ function permutations(n: number): number[][] {
   return (permuted[n] ??= Array.from({ length: n }, (_, i) => permutations(n - 1).map((o) => [i, ...o.map((j) => (j < i ? j : j + 1))])).flat());
 }
 
-/** Small D: a trial needs a long work segment (≥ 30 s of a trialable pace); at most one per segment. */
-const TRIAL_MIN_S = 30;
-/** Where a trial fits: a whole preview + window inside one steady work segment of at least `minS`. */
-function trialSpot(stage: Draft, minS = TRIAL_MIN_S): number | undefined {
-  if (stage.segments.some((s) => s.surge)) return;
-  for (const seg of stage.segments) {
-    if (!TRIALABLE.has(seg.pace) || seg.len < Math.max(minS, 7 + 12 + 2)) continue;
-    const at = seg.len >= 60 ? seg.at + 30 : seg.at + 14;
-    if (at - 7 >= seg.at && at + 12 <= seg.at + seg.len) return at;
-  }
-}
-
 function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draft[] | null {
   const plan = PLANS[minutes];
   const work = bag(WORK, rng),
@@ -425,7 +274,6 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
   const warm = entry.filter((s) => s.segments[0].pace === 'warm').pop()!;
   warm.draftAt = 7;
   warm.offer = 'aspect';
-  for (const s of entry) s.trialAt = trialSpot(s);
   out.push(...entry);
   let sealed = false,
     last: District | undefined;
@@ -490,10 +338,6 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
       if (fits.length) chosen = [...fits[Math.floor(rng() * fits.length)], ...(end ? [end] : [])];
     }
     if (!chosen) return null;
-    // v3 drew one trial per district here. The draw stays (same condition, one rng call) so the course
-    // stream and every later stage are unchanged; small D then offers a trial in every long work segment.
-    if (chosen.some((s) => trialSpot(s, 0) !== undefined)) rng();
-    for (const s of chosen) s.trialAt = trialSpot(s);
     for (const s of chosen) state = walk(state, s) ?? state;
     out.push(...chosen);
   }
@@ -552,12 +396,6 @@ export function audit(stages: readonly Stage[], minutes: number): string[] {
     const next = walk(w, stage);
     if (!next) fail.push(stage.name + ' follows hard work without 30 s of recovery');
     w = next ?? { rest: 0, hard: true };
-    if (stage.trialAt !== undefined) {
-      const seg = stage.segments.find((s) => stage.trialAt! >= s.at && stage.trialAt! < s.at + s.len)!;
-      if (stage.segments.some((s) => s.surge)) fail.push(stage.name + ' mixes a trial and a surge');
-      if (!TRIALABLE.has(seg.pace) || stage.trialAt - 7 < seg.at || stage.trialAt + 12 > seg.at + seg.len)
-        fail.push(stage.name + ' trial leaves its steady segment');
-    }
   }
   for (const n of new Set(stages.map((s) => s.district)))
     if (!stages.some((s) => s.district === n && s.segments.every((g) => RECOVERY.has(g.pace) || g.pace === 'warm')))
@@ -586,17 +424,13 @@ function direct(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Stage
   return best;
 }
 
-/** `minutes: 12` is the original cathedral, byte for byte. Other lengths are directed from `rng`
- * (its draws happen here, before the ride starts) and segment `timing` tunables. */
+/** A ride directed from `rng` (its draws happen here, before the ride starts) and segment `timing` tunables. */
 export function buildCourse(o: CourseOptions & { timing?: Timing }): Course {
-  if (o.minutes === 12) return makeCourse(stages(cathedral));
   return makeCourse(direct(o.minutes, o.rng, o.timing ?? DEFAULT_TIMING));
 }
 /** The Archbishop's own stages (elites carry other boss ids). */
 export const archbishop = (stage: Stage) => stage.boss === 'archbishop';
 
-/** The original twelve-minute course, for renderers and tests that need it without a sim. */
-export const cathedralCourse = buildCourse({ minutes: 12, rng: () => 0 });
 /** A finish is a stage with a surge segment: the push that captures a soul or cracks a seal. */
 export const surgeOf = (stage: Stage) => stage.segments.find((s) => s.surge)?.surge;
 /** Kills feed the Rip chain in finish stages and boss stages. */

@@ -1,10 +1,8 @@
 import type { Soul } from '../sim/types';
 import type { V8View } from '../sim/v8';
 
-// v8 (ripcord.v8): what the HUD says about ride and roll, as plain data from the snapshot's `v8` (sim/v8.ts). No canvas,
-// no art: v8Hud.ts draws these, the coach and the sound read them too.
-
-export const v8Of = (s: object): V8View | null => (s as { v8?: V8View }).v8 ?? null;
+// What the HUD says about ride and roll, as plain data from the snapshot's `v8` (sim/v8.ts). No canvas, no art: v8Hud.ts
+// draws these, the coach and the sound read them too.
 
 /**
  * A reel's seal. `aligned`: the Demand's own soul, full power, no load. `hot`: an invested soul off suit, `n` chevrons
@@ -134,8 +132,7 @@ export type StrainBeat = { kind: 'notch'; n: number } | { kind: 'ease' } | { kin
  */
 export function createStrainWatch() {
   let last: { t: number; applied: number; notch: number; slack: boolean; slip: number } | null = null;
-  return (v: V8View | null, t: number): StrainBeat | null => {
-    if (!v) return (last = null);
+  return (v: V8View, t: number): StrainBeat | null => {
     const s = v.strain;
     const step = s.notches > 0 && s.target > 0 ? s.target / s.notches : 0;
     const was = last;
@@ -155,8 +152,7 @@ export type HeavyBeat = 'plant' | 'hew' | 'break' | 'past';
 /** The heavy's beats off consecutive snapshots: it plants, a cut lands on its shield, it breaks or shoulders past. */
 export function createHeavyWatch() {
   let last: { t: number; id: number; landed: number; felled: number } | null = null;
-  return (v: V8View | null, t: number): HeavyBeat | null => {
-    if (!v) return (last = null);
+  return (v: V8View, t: number): HeavyBeat | null => {
     const was = last;
     last = { t, id: v.heavy?.id ?? 0, landed: v.heavy?.landed ?? 0, felled: v.felled?.id ?? 0 };
     if (!was || t < was.t || t - was.t > 0.5) return null;

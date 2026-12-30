@@ -82,7 +82,7 @@ function rideOnce(r: Rider, seed: number, min: 20 | 32 | 45, trainer: string, ov
     input: new InputHub(),
     fake: { script: r.script },
     seed,
-    simOpts: { minutes: min, v8: true, ...(r.autopilot ? { autopilot: r.autopilot } : {}) },
+    simOpts: { minutes: min, ...(r.autopilot ? { autopilot: r.autopilot } : {}) },
     tuningRegistry: tuning,
     ...(dataHub ? { dataHub } : {}),
   });

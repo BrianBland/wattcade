@@ -1,4 +1,4 @@
-// v8: what a heavy carries (owner: Run). Its shield is a slab of hard light in the Demand's suit: the suit's sigil on
+// What a heavy carries (owner: Run). Its shield is a slab of hard light in the Demand's suit: the suit's sigil on
 // dark glass inside a bright frame, so the rider reads which suit it asks for from across the street. Every blow on it
 // flashes and rings, cracks spread as its armour goes, and it bursts into shards when it breaks. While it is still out
 // of view a tag on the right edge says what is coming. Fine art px (1 CSS px each), drawn over the heavy's body.

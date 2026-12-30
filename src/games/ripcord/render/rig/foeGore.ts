@@ -163,7 +163,7 @@ export class Gore {
   dying: Dying[] = [];
   private lastT = NaN;
   motion = 1;
-  /** v8: the boss room the fight is in (run/arena.ts), while its doors are shut. */
+  /** The boss room the fight is in (run/arena.ts), while its doors are shut. */
   room: GoreRoom | null = null;
   /** The stage scale sprites are cut at (kept current by kill/draw: the sprite cache is per scale). */
   private u = 32;

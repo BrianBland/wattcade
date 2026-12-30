@@ -121,7 +121,7 @@ type BuildRules = {
   chainBonus: number;
 };
 export type Build = BuildEngine & {
-  /** v8 arena: the wheel's two local teeth switch to a plate's suit at its bell (nothing else about the stage resets). */
+  /** Arena: the wheel's two local teeth switch to a plate's suit at its bell (nothing else about the stage resets). */
   setLocal(soul: Soul): void;
   /** Restore a `save()` (live checkpoints). */
   load(data: unknown): void;
@@ -137,7 +137,7 @@ export type Build = BuildEngine & {
   reward(source: 'objective' | 'elite' | 'rip', base?: number): number;
   /** A seal was cracked: its family's legendary waits for the next legendary offer. */
   crackSeal(family: Soul): void;
-  /** Afterimage charge earned by cards since the last call (0..1). */
+  /** Rite charge earned by cards since the last call (0..1). */
   drainCharge(): number;
   /** A short name for the build ("Volt Fork · Rusted Rosary"). */
   name(): string;

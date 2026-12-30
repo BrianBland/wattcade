@@ -41,9 +41,9 @@ type PlaceInput = {
   /** The director's verdict on a swing's victim: true = a spell or hound delivers it where it stands, false = the
    *  blade does (lunge, leap or chain), undefined = decide here. Keeps the hero's swings and the victims agreeing. */
   spell?(foeId: number, strikeId: number): boolean | undefined;
-  /** v8: the boss room he fights in. Its doors are shut: the mob drops in over the walls and stays inside them. */
+  /** The boss room he fights in. Its doors are shut: the mob drops in over the walls and stays inside them. */
   room?: { x0: number; x1: number; y: number };
-  /** v8 towers: the floor at run x (null on the road), and whether it is in the picture. Nobody appears on a floor in
+  /** Towers: the floor at run x (null on the road), and whether it is in the picture. Nobody appears on a floor in
    *  view, and nobody comes at him through one: they step out of a door on it. */
   storey?(x: number): Storey | null;
   seen?(x: number, y: number): boolean;

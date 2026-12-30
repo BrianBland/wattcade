@@ -64,7 +64,7 @@ const FODDER_COMMIT = 0.32;
 export const FODDER_GAP = 0.6;
 /** An upcoming fodder or breakable contact (render s): `fodderContacts()`, or a test's own list. */
 export type FodderHit = { id: number; at: number; prop?: boolean };
-/** v8: a cut the sim landed on the heavy holding him (run/stand.ts): a swing on its shield, or the one that breaks it. */
+/** A cut the sim landed on the heavy holding him (run/stand.ts): a swing on its shield, or the one that breaks it. */
 export type Hew = { at: number; foe: number; weight: 1 | 2 | 3; dead: boolean };
 
 /** Hero heights ahead of his feet (see bladeReach) where each kind connects (Run can magnetise victims there). */

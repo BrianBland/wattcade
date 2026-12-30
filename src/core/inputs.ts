@@ -1,5 +1,11 @@
 import type { Button, InputState, Seconds } from '../contracts';
 
+/** Horizontal steering, positive right. A gamepad stick already reports X.
+ * The Ride's left paddle and scripted pulls are positive toward the left. */
+export function leftPaddleX(input: Readonly<InputState>): number {
+  return input.source === 'gamepad' ? input.paddleL : -input.paddleL;
+}
+
 /** Structural input source (InputHub satisfies it). */
 export interface InputSource {
   beginTick(dt: Seconds): void;

@@ -92,7 +92,6 @@ export const ROAD_LENGTH = G0.roadLength;
 export const roadAt = G0.roadAt;
 export const flightLength = G0.flightLength;
 export const flightAt = G0.flightAt;
-export const AIM_LIMIT = 1.45;
 
 export const PADS = G0.pads;
 /** The workshop's pseudo-pad for the base (repair). */

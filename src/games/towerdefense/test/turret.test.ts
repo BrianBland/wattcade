@@ -1,4 +1,6 @@
 import { LEVEL_0 } from '../sim/level';
+import { CAMPAIGN } from '../sim/campaign';
+import { levelFor } from '../sim/levelCache';
 import { describe, it, expect } from 'vitest';
 import { createGameSession, testProfile } from '../../../core';
 import type { Button, InputState } from '../../../contracts';
@@ -9,7 +11,7 @@ import { Pad } from './pad';
 
 const snap = (s: { sim: { snapshot(): unknown } }) => s.sim.snapshot() as TdSnapshot;
 const cand = (id: number, eta: number, element: TargetCand['element'] = 'blue', o: Partial<TargetCand> = {}): TargetCand =>
-  ({ id, element, eta, dist: 4 * eta + 8, angle: 0.2, flying: false, ...o });
+  ({ id, element, eta, dist: 4 * eta + 8, flying: false, ...o });
 const opts = (o: Partial<TargetOpts> = {}): TargetOpts => ({ element: 'blue', reach: 999, groundOnly: false, lock: null, current: 0, stickS: 3, ...o });
 
 describe('turret targeting (pure)', () => {
@@ -56,6 +58,18 @@ function toGatlingWave(s: ReturnType<typeof session>) {
   for (let i = 0; i < 30 * 60 * 10 && !(snap(s).weapon === 'gatling' && snap(s).lull === 0); i++) s.step(1);
   expect(snap(s).weapon).toBe('gatling');
 }
+
+it('turns its barrel to aliens on both routes of a fork, which reach the turret from beside it', () => {
+  const level = levelFor(CAMPAIGN.find((c) => c.roadStyle === 'fork')!);
+  const s = createGameSession({ game: module, profile: testProfile(), input: new Pad(), fake: { script: 'idle' }, seed: 2, simOpts: { skipGarage: true, level, baseHp: 1e6 } });
+  const aimedAt = new Set<number>(); // routes whose last stretch, past 86° to one side, the turret aimed along
+  for (let i = 0; i < 30 * 240 && aimedAt.size < 2; i++) {
+    s.step(1);
+    const v = snap(s), e = v.enemies.find((x) => x.id === v.targetId);
+    if (e && !e.flying && Math.abs(e.angle) > 1.5 && Math.abs(v.aimAngle - e.angle) < 0.1) aimedAt.add(e.lane!);
+  }
+  expect([...aimedAt].sort()).toEqual([0, 1]);
+});
 
 describe('input map (#120)', () => {
   it('all four shifters step the intensity tier on both hoods and trigger no game action', () => {

@@ -8,7 +8,7 @@ import { suggestBuild, type BuildSuggestion } from './construction';
 import { LEVEL_0, levelGeometry, type TdLevel } from './level';
 import { CAMPAIGN, INTENSITIES, LEVELS_PER_STYLE, INTENSITY_NAME, QUICK_MINUTES, bossCount, campaignOpen, estimateMinutes, levelWaves, quickRide, endlessMap, starsFor, type Intensity, type LevelSpec, type LevelWave } from './campaign';
 import {
-  AIM_LIMIT, ELEMENTS, ELEMENT_NAME, ELEMENT_WEAPON, KINDS, LEVEL_DMG, LEVEL_RANGE, MATCHUP, upgradeStats,
+  ELEMENTS, ELEMENT_NAME, ELEMENT_WEAPON, KINDS, LEVEL_DMG, LEVEL_RANGE, MATCHUP, upgradeStats,
   TOWERS, TOWER_KINDS, TOWER_MAX_LEVEL, TOWER_WEAPON, WEAPON_ELEMENT, WEAPON_NAME, WEAPONS, towerBuildCost, towerUpgradeCost,
   type Element, type Matchup, type Kind, type TowerKind, type Weapon,
 } from './defs';
@@ -110,7 +110,9 @@ const WORKSHOP_IDLE_S = 10;
 const WEAPON_BUTTONS = (['gatling', 'flame', 'rail'] as const).map((w) => [WEAPON_BUTTON[w], w] as const) satisfies ReadonlyArray<readonly [Button, Weapon]>;
 const REPAIR_HP = 25;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const angDiff = (a: number, b: number) => Math.abs(a - b);
+/** The turn from angle `b` to `a`, the short way round (-π..π). */
+const turnTo = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const angDiff = (a: number, b: number) => Math.abs(turnTo(a, b));
 type NewFx = Fx extends infer F ? (F extends Fx ? Omit<F, 'id' | 't0'> : never) : never;
 
 /** The level select's fixed facts per campaign level (stars and locks are added per snapshot). */
@@ -846,7 +848,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const lock = (): Lock | null => (lockLeft > 0 && lockId > 0 ? { id: lockId, k: lockLeft / lockS() } : null);
   const reachOpts = () => ({ reach: weapon === 'flame' ? flameRange() : turretRange(), groundOnly: weapon === 'flame' });
   const candidates = (): TargetCand[] => enemies.filter((e) => !e.dead).map((e) => ({
-    id: e.id, element: elementOf(e), eta: (e.len - e.d) / Math.max(0.1, travelSpeed(e)), dist: e.dist, angle: e.angle, flying: e.route >= 0,
+    id: e.id, element: elementOf(e), eta: (e.len - e.d) / Math.max(0.1, travelSpeed(e)), dist: e.dist, flying: e.route >= 0,
   }));
   /** Paddles / D-pad ◀▶ step a lock one alien closer (-1) or further (+1) from the current target. */
   function stepLock(dir: -1 | 1) {
@@ -859,7 +861,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   function autoTarget(): Enemy | null {
     // An opening is a concrete sprint opportunity: aim at the boss while its armour is open.
     const exposedBoss = enemies.find((e) => !e.dead && e.boss?.exposed && e.dist < 130 &&
-      Math.abs(e.angle) <= AIM_LIMIT && (weapon !== 'flame' || e.dist <= flameRange() + radiusOf(e)));
+      (weapon !== 'flame' || e.dist <= flameRange() + radiusOf(e)));
     if (exposedBoss) return exposedBoss;
     const id = chooseTarget(candidates(), {
       element: WEAPON_ELEMENT[weapon], ...reachOpts(), lock: lock(), current: targetId, stickS: targetStick(),
@@ -1468,7 +1470,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     const tgt = autoTarget();
     targetId = tgt?.id ?? 0;
     if (tgt) {
-      const d = tgt.angle - aim, step = turnRate() * dt;
+      const d = turnTo(tgt.angle, aim), step = turnRate() * dt;
       aim = Math.abs(d) <= step ? tgt.angle : aim + Math.sign(d) * step;
     }
 

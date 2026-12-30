@@ -63,12 +63,14 @@ function cards(W: number, top: number, portrait: boolean) {
   };
 }
 
+/** A held card's badge in the build strip. */
+export const BADGE = 38;
 /**
- * No bands: the world runs to all four edges and the HUD is a handful of small parts over it: the effort strip along the
- * very top, the ask in a pill under it, the ride's clock (and the health bar, while it says something) on the left, the
- * race on the right beside the shell's Menu button, and the four reels at the foot with the bank, the L plate and the
- * Rite medallion against their sides. `foot` is where the hero's ground must stop, so the reels only ever cover what is
- * under the road.
+ * No bands: the world runs to all four edges and the HUD is a handful of parts over it. Along the top: what the legs do
+ * (`ask`: power, the effort's clock, cadence, sized to read from the saddle), the zone's soul on the left with the
+ * health bar under it while it says something, the ride's clock and the gate on the right beside the shell's Menu
+ * button. At the foot: the four reels with the bank, the L plate and the Rite medallion against their sides, and the
+ * upgrades he holds. `foot` is where the hero's ground must stop, so the reels only ever cover what is under the road.
  */
 export function layout(width: number, height: number, insets: Insets) {
   const w = Math.max(1, width - insets.left - insets.right),
@@ -78,36 +80,42 @@ export function layout(width: number, height: number, insets: Insets) {
   const W = w / scale,
     H = h / scale;
   const menu = MENU_CSS / scale;
-  const strip = rect(0, 0, W, 6);
-  const row = 11,
-    askH = 38;
-  // The pill grows out of its left end; `ask` is the room it may take.
-  const ask = portrait ? rect(PAD, row, W - 2 * PAD - menu, askH) : rect(W / 2 - 236, row, 472, askH);
+  const strip = rect(0, 0, W, 8);
+  const row = 14,
+    askH = 64,
+    mid = 104;
+  const ask = portrait ? rect(PAD, row, W - 2 * PAD - menu, askH) : rect(W / 2 - 252, row, 504, askH);
+  const side = (ask.w - mid) / 2;
   const row2 = portrait ? row + askH + 8 : row;
-  const clock = rect(PAD, row2, 84, 24);
-  const health = portrait ? rect(PAD + 92, row2 + 6, 180, 12) : rect(PAD, row2 + 28, 180, 12);
-  const raceW = 176,
-    raceX = W - PAD - raceW - (portrait ? 0 : menu - PAD);
-  // (portrait: under the Menu button, which is taller than the pill's row)
-  const raceY = portrait ? Math.max(row2, 58 / scale + 2) : row;
-  const gap = rect(raceX, raceY, 70, 32);
-  const race = rect(raceX + 76, raceY + 11, raceW - 76, 10);
-  const statusY = (portrait ? Math.max(row2 + 24, raceY + 32) : row + askH) + 6;
-  const status = rect(W / 2 - (portrait ? 340 : 260), statusY, portrait ? 680 : 520, 30);
+  const zone = rect(PAD, row2, portrait ? 226 : Math.min(240, ask.x - PAD - 12), 52);
+  const health = rect(PAD, row2 + 58, 180, 12);
+  const rideW = 140,
+    rideX = W - PAD - rideW - (portrait ? 0 : menu - PAD);
+  const clock = rect(rideX, row2, rideW, 24);
+  const gate = rect(rideX, row2 + 26, rideW, 26);
+  const gateBar = rect(rideX, row2 + 56, rideW, 6);
+  // A boss's bar (his name over his plates) and the line of words under it.
+  const boss = portrait ? rect(zone.x + zone.w + 14, row2, rideX - 28 - zone.x - zone.w, 40) : rect(W / 2 - 190, row + askH + 6, 380, 40);
+  const statusY = portrait ? row2 + 74 : row + askH + 6;
+  const line = (y: number) => rect(W / 2 - (portrait ? 340 : 260), y, portrait ? 680 : 520, 30);
+  const status = line(statusY),
+    bossStatus = portrait ? status : line(boss.y + boss.h + 4);
 
-  // The reels: four near-square windows in a thin frame, centred at the foot.
+  // The reels: four near-square windows in a thin frame, centred at the foot (over the build strip in portrait).
   const winW = portrait ? 84 : 76,
     winH = portrait ? 80 : 74,
     gapW = 6,
     edge = 5;
   const cabW = 2 * edge + 4 * winW + 3 * gapW,
     cabH = winH + 2 * edge;
-  const cabY = H - cabH - 12;
+  const under = portrait ? BADGE + 10 : 0;
+  const cabY = H - cabH - 12 - under;
   const cab = cabinet(W / 2 - cabW / 2, cabY, winW, winH, gapW, edge, edge, edge);
-  // (a reel is tapped anywhere from a little above it to the screen's edge)
-  const slots = cab.slots.map((r) => rect(r.x, cabY - 10, r.w, H - cabY + 10));
+  // (a reel is tapped anywhere from a little above it to the screen's edge, or to the strip under it)
+  const slots = cab.slots.map((r) => rect(r.x, cabY - 10, r.w, H - cabY + 10 - (under ? under + 6 : 0)));
   const bank = rect(cab.box.x - 20, cabY + 2, 14, cabH - 4);
   const pedal = rect(bank.x - 8 - 66, cabY + Math.round((cabH - 58) / 2), 66, 58);
+  const build = portrait ? rect(PAD, H - 10 - BADGE, W - 2 * PAD, BADGE) : rect(PAD, cabY, pedal.x - 12 - PAD, cabH);
   const m = portrait ? 68 : 64;
   const cast = rect(cab.box.x + cab.box.w + 10, cabY + Math.round((cabH - m) / 2), m, m);
   const castLabel = portrait ? rect(W - PAD - 220, cabY - 34, 220, 28) : rect(cast.x + m + 10, cast.y, Math.min(190, W - PAD - (cast.x + m + 10)), m);
@@ -123,8 +131,16 @@ export function layout(width: number, height: number, insets: Insets) {
     /** Smallest font in design units so text never drops under MIN_TEXT_PX CSS px. */
     minFont: MIN_TEXT_PX / scale + 0.01,
     ask,
-    status,
+    /** The ask's three cells: power, the effort's clock, cadence. */
+    watts: rect(ask.x, ask.y, side, ask.h),
+    effort: rect(ask.x + side, ask.y, mid, ask.h),
+    rpm: rect(ask.x + side + mid, ask.y, side, ask.h),
+    zone,
     health,
+    status,
+    boss,
+    /** Where the line of words goes while a boss's bar is up. */
+    bossStatus,
     timeline: strip,
     /** What the reels' light washes over: the cabinet alone. */
     deck: cab.box,
@@ -137,14 +153,15 @@ export function layout(width: number, height: number, insets: Insets) {
     hand,
     cast,
     castLabel,
+    build,
     ...cards(W, statusY - 4, portrait),
     clock,
-    gap,
-    race,
+    gate,
+    gateBar,
     /** Everything along the foot of the screen; the road stays above its top edge. */
     foot,
-    /** The top parts end here (a boss's head stays under it). */
-    clearTop: statusY,
+    /** The play band starts here: the sky runs on behind the top parts. */
+    playTop: 50,
   };
 }
 export type Layout = ReturnType<typeof layout>;
@@ -154,10 +171,9 @@ export type Layout = ReturnType<typeof layout>;
 export const playBand = (l: Layout, w: number, h: number, insets: Insets): CamView => ({
   w,
   h,
-  top: l.y + (l.ask.y + l.ask.h) * l.scale,
+  top: l.y + l.playTop * l.scale,
   bottom: h - insets.bottom,
   px: PX,
-  clearTop: l.y + l.clearTop * l.scale,
   foot: l.y + (l.foot.y - 4) * l.scale,
   ...LEAN,
 });
@@ -166,30 +182,49 @@ export const playBand = (l: Layout, w: number, h: number, insets: Insets): CamVi
 export const hudRects = (l: Layout): Record<string, Rect> => ({
   strip: l.timeline,
   ask: l.ask,
-  clock: l.clock,
+  zone: l.zone,
   health: l.health,
-  gap: l.gap,
-  race: l.race,
+  clock: l.clock,
+  gate: l.gate,
+  gateBar: l.gateBar,
   cabinet: l.cabinet,
   bank: l.reroll,
   pedal: l.store,
   medallion: l.cast,
+  build: l.build,
 });
+
+/** The badges of `n` held cards in the build strip, and how many of them fit (the last place counts the rest). */
+export function badgeRects(l: Pick<Layout, 'build' | 'portrait'>, n: number): { at: Rect[]; more: number } {
+  const step = BADGE + 7,
+    cols = Math.max(1, Math.floor((l.build.w + 7) / step)),
+    rows = l.portrait ? 1 : 2,
+    room = cols * rows,
+    shown = n > room ? room - 1 : n;
+  const used = Math.min(n, room);
+  const x0 = l.portrait ? l.build.x + (l.build.w - (Math.min(used, cols) * step - 7)) / 2 : l.build.x;
+  // (one row sits at the foot; the second grows over it)
+  const base = l.build.y + l.build.h - BADGE;
+  const at = Array.from({ length: used }, (_, i) => rect(x0 + (i % cols) * step, base - (l.portrait ? 0 : (Math.ceil(used / cols) - 1 - Math.floor(i / cols)) * (BADGE + 6)), BADGE, BADGE));
+  return { at, more: n - shown };
+}
 
 /** Offer directions by card position: left / up / right for three options, left / right for two. */
 export const offerDirections = (n: number) =>
   n >= 3 ? (['left', 'up', 'right'] as const) : (['left', 'right'] as const);
 
-/** What a tap at design-unit (x, y) sends: an offer direction, the L plate, the Rite or a socket letter. */
-export function tapAction(l: Layout, x: number, y: number, choosing: number): string | null {
+/** What a tap at design-unit (x, y) sends: an offer direction, the L plate, the Rite, the build sheet or a socket letter. */
+export function tapAction(l: Layout, x: number, y: number, choosing: number, sheet = false): string | null {
   const inside = (r: Layout['cast']) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
   if (choosing) {
     const n = Math.min(3, choosing);
     const i = l.choicesFor(n).findIndex(inside);
     return i >= 0 ? offerDirections(n)[i] : null;
   }
+  if (sheet && y < l.foot.y - 10) return 'build'; // (a tap over the open sheet puts it away)
   if (inside(l.store)) return 'slack'; // the L plate eases or arms the load
   if (inside(l.cast)) return 'cast';
+  if (inside(l.build)) return 'build';
   const i = l.slots.findIndex(inside);
   return i >= 0 ? sockets[i].face : null;
 }

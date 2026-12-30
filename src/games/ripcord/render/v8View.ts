@@ -1,11 +1,12 @@
 import type { Soul } from '../sim/types';
 import type { V8View } from '../sim/v8';
+import { OPPOSITE } from '../sim/souls';
 
 // What the HUD says about ride and roll, as plain data from the snapshot's `v8` (sim/v8.ts). No canvas, no art: v8Hud.ts
 // draws these, the coach and the sound read them too.
 
 /**
- * A reel's seal. `aligned`: the Demand's own soul, full power, no load. `hot`: an invested soul off suit, `n` chevrons
+ * A reel's seal. `aligned`: the Demand's own soul, full power, no load. `hot`: an invested soul off suit, `n` notches
  * of load (`live` once it is on the trainer, `held` the share being ridden). `cold`: uninvested off suit, `quarters` of
  * full power. `even`: a Rainbow, every socket full.
  */
@@ -19,6 +20,14 @@ export function sealsOf(v: V8View, hand: string): (Seal | null)[] {
     if (k.pips > 0 && !v.strain.slack) return { ...base, kind: 'hot', n: k.affinity === 'opposed' ? 2 : 1, live: k.hot, held: k.held };
     return { ...base, kind: 'cold', quarters: Math.max(1, Math.min(3, Math.round(k.factor * 4))) };
   });
+}
+
+/** A reel's seal in one word: does this soul help here, load his legs, or hit soft. */
+export const sealWord = (s: Seal) => (s.kind === 'hot' ? 'Heavy' : s.kind === 'cold' ? 'Weak' : 'Boost');
+/** The same for a soul he could roll, before he rolls it (`pips`: his aspect level in it). */
+export function soulWord(v: V8View, soul: Soul, pips: number): 'Boost' | 'Heavy' | 'Weak' | '' {
+  if (!v.demand) return '';
+  return soul === v.demand ? 'Boost' : pips > 0 && !v.strain.slack ? 'Heavy' : 'Weak';
 }
 
 /** The strain tag: `text` is the ask, `fill` how much of it the trainer carries, `held` how much of that is ridden. */
@@ -47,45 +56,59 @@ export function pedalOf(v: V8View): { word: 'Ease' | 'Arm'; watts: string; lit: 
   return { word: 'Ease', watts: text(Math.round(s.planW * s.target)), lit: s.target > 0 };
 }
 
-/** Whole seconds with a sign; level is plain 0 (never "−0"). */
-const signed = (n: number) => (Math.round(n) === 0 ? '0' : (n < 0 ? '−' : '+') + Math.min(99, Math.abs(Math.round(n))));
-/** The race: on the road the toll against the par marker, in an arena the room. `good` null: nothing to race right now. */
-export type Race = {
-  arena: boolean;
-  /** The big number (`unit` after it, small), or a word. */
-  text: string;
-  unit: string;
-  good: boolean | null;
-  /** What an arena's phase asks (the road needs no words). */
-  verb: string;
-  /** Road: distance and par, 0..1 of the toll. */
-  k: number;
-  par: number;
-  /** Arena: hero and boss across the room, the wall the boss is driven at, the plate's suit and every plate. */
-  hero: number;
-  boss: number;
-  dir: 1 | -1;
-  suit: Soul | null;
-  plates: readonly { suit: Soul; state: 'pending' | 'broken' | 'missed' }[];
-};
-export function raceOf(v: V8View, gateState: 'open' | 'cleared' | 'failed' = 'open', ready = false): Race | null {
-  const base = { arena: false, unit: '', k: 0, par: 0, hero: 0, boss: 1, dir: 1 as const, suit: null, plates: [], good: null, verb: '' };
-  const a = v.arena;
-  if (a && a.phase !== 'done') {
-    const room = { ...base, arena: true, hero: a.heroAt, boss: a.bossAt, dir: a.dir, suit: a.suit, plates: a.plates };
-    if (a.phase === 'assault') return { ...room, text: signed(a.bellS - a.wallS), unit: 's', good: Math.round(a.bellS - a.wallS) >= 0, verb: 'Break the plate' };
-    if (a.phase === 'expose') return { ...room, text: String(Math.ceil(a.expose)), unit: 's', good: null, verb: ready ? 'Rite: cast it now' : 'Plate broken' };
-    if (a.phase === 'under') return { ...room, text: '', verb: 'Hold your ground' };
-    if (a.phase === 'chase') return { ...room, text: '', verb: 'Final chase' };
-    return { ...room, text: '', verb: 'Next plate' };
-  }
+/** Whole seconds with a sign; level says so. */
+const signed = (n: number) => (Math.round(n) === 0 ? 'Even' : (n < 0 ? '−' : '+') + Math.min(99, Math.abs(Math.round(n))) + ' sec');
+/** The gate at the district's end: seconds ahead of its pace (or behind), and how far along he is. Null in an arena. */
+export type Gate = { text: string; good: boolean; k: number };
+export function gateOf(v: V8View, state: 'open' | 'cleared' | 'failed' = 'open'): Gate | null {
   const g = v.gate;
-  if (!g) return null;
-  const k = Math.max(0, Math.min(1, g.metres / Math.max(1, g.toll))),
-    par = Math.max(0, Math.min(1, g.par / Math.max(1, g.toll)));
-  if (gateState === 'cleared' || k >= 1) return { ...base, k: 1, par, text: 'Open', good: true };
-  if (gateState === 'failed') return { ...base, k, par, text: 'Shut', good: false };
-  return { ...base, k, par, text: signed(g.gapS), unit: 's', good: Math.round(g.gapS) >= 0 };
+  if (!g || roomOf(v)) return null;
+  const k = Math.max(0, Math.min(1, g.metres / Math.max(1, g.toll)));
+  if (state === 'cleared' || k >= 1) return { text: 'Open', good: true, k: 1 };
+  if (state === 'failed') return { text: 'Shut', good: false, k };
+  return { text: signed(g.gapS), good: Math.round(g.gapS) >= 0, k };
+}
+const roomOf = (v: V8View) => (v.arena && v.arena.phase !== 'done' ? v.arena : null);
+/** The boss fight in words and plates: his plates are his health, `k` is how far the live one is broken. */
+export type Fight = {
+  boss: NonNullable<V8View['arena']>['boss'];
+  plates: readonly { suit: Soul; state: 'pending' | 'broken' | 'missed'; k: number }[];
+  /** The live plate's index (−1 between plates). */
+  live: number;
+  /** What to do now, and the seconds it hangs on ("" when there is no clock). */
+  say: string;
+  clock: string;
+  good: boolean;
+};
+export function fightOf(v: V8View, ready = false): Fight | null {
+  const a = roomOf(v);
+  if (!a) return null;
+  const live = a.phase === 'assault' ? a.plate : -1;
+  const margin = Math.round(a.bellS - a.wallS);
+  const base = {
+    boss: a.boss,
+    plates: a.plates.map((p, i) => ({ suit: p.suit, state: p.state, k: p.state === 'broken' ? 1 : i === live ? Math.max(0, Math.min(1, a.progress)) : 0 })),
+    live,
+    clock: '',
+    good: true,
+  };
+  if (a.phase === 'assault') return { ...base, say: 'Drive it to the wall', clock: signed(margin), good: margin >= 0 };
+  if (a.phase === 'expose') return { ...base, say: ready ? 'Cast the Rite now' : 'Plate broken', clock: Math.ceil(a.expose) + ' sec' };
+  if (a.phase === 'under') return { ...base, say: 'Hold your ground' };
+  if (a.phase === 'chase') return { ...base, say: 'Final chase' };
+  return { ...base, say: 'Next plate' };
+}
+
+/** The zone: the soul that rides free here, the one that rides heaviest, and the next zone once it is near. */
+export type Zone = { suit: Soul; word: string; avoid: Soul; next: { suit: Soul; inS: number } | null };
+/** Seconds ahead of a change the next zone is named. */
+const NEXT_S = 12;
+export function zoneOf(v: V8View, stageLeft: number): Zone | null {
+  if (!v.demand) return null;
+  const n = nextSuits(v),
+    inS = n.inS ?? stageLeft;
+  const next = n.suits[0] && n.suits[0] !== v.demand && inS <= NEXT_S ? { suit: n.suits[0], inS } : null;
+  return { suit: v.demand, word: v.demand + (roomOf(v) ? ' plate' : ' zone'), avoid: OPPOSITE[v.demand], next };
 }
 
 /** The suits the Demand turns to next (three at most), and the seconds to that change when it isn't the stage's end. */
@@ -103,12 +126,15 @@ export function powerOf(v: V8View): { text: string; full?: string } {
 
 /** The ask's watts: one number. Under a steady or interval effort it is the plan plus the Strain the trainer carries. */
 export function wattsOf(v: V8View, c: { minW: number; maxW: number }, easy: boolean): string {
-  if (easy) return '≤' + c.maxW + ' W';
-  return v.strain.eligible ? v.strain.targetW + ' W' : c.minW + '+ W';
+  if (easy) return '≤' + c.maxW;
+  return v.strain.eligible ? String(v.strain.targetW) : c.minW + '+';
 }
 
-/** One number of the ask: what the rider does now, what is asked, and which way to move it (0: leave it). */
-export type AskPart = { live: string; target: string; move: -1 | 0 | 1 };
+/**
+ * One number of the ask: what the rider does now, what is asked, which way to move it (0: leave it) and the word for
+ * that. `now`, `lo` and `hi` place it on its gauge (null: open on that side).
+ */
+export type AskPart = { live: string; target: string; move: -1 | 0 | 1; word: string; now: number; lo: number | null; hi: number | null };
 type AskCue = { on: boolean; fix: string; rpm: number; low: number; high: number | null; minW: number; maxW: number };
 /**
  * The ask as two live numbers. The sim's own verdict picks the one to move (its tolerances, never a second opinion
@@ -118,10 +144,14 @@ export function askParts(v: V8View, c: AskCue, power: number, easy: boolean): { 
   const letGo = strainTagOf(v)?.state === 'under';
   const w = c.fix === 'Push' ? 1 : c.fix === 'Ease off' ? -1 : 0,
     r = c.fix === 'Spin up' || c.fix === 'Pedal' ? 1 : c.fix === 'Slow spin' ? -1 : 0;
+  const watts = Math.max(0, Math.round(power || 0)),
+    rpm = Math.max(0, Math.round(c.rpm || 0));
+  const mw = c.on ? (letGo ? 1 : 0) : w,
+    mr = c.on ? 0 : r;
   return {
     on: c.on && !letGo,
-    watts: { live: String(Math.max(0, Math.round(power || 0))), target: wattsOf(v, c, easy), move: c.on ? (letGo ? 1 : 0) : w },
-    rpm: { live: String(Math.max(0, Math.round(c.rpm || 0))), target: c.low + (c.high ? '–' + c.high : '+'), move: c.on ? 0 : r },
+    watts: { live: String(watts), target: wattsOf(v, c, easy), move: mw, word: mw > 0 ? 'Push' : mw < 0 ? 'Relax' : '', now: watts, lo: easy ? null : v.strain.eligible ? v.strain.targetW : c.minW, hi: easy ? c.maxW : null },
+    rpm: { live: String(rpm), target: c.low + (c.high ? '–' + c.high : '+'), move: mr, word: c.fix === 'Pedal' && mr ? 'Pedal' : mr > 0 ? 'Faster' : mr < 0 ? 'Slower' : '', now: rpm, lo: c.low, hi: c.high },
   };
 }
 

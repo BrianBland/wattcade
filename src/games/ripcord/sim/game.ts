@@ -63,6 +63,8 @@ export const weightFor = (kind: FxKind, power: number, foe?: Kind): Effect['weig
 };
 /** The War Temple's fate as the summary reads it (`none`: the ride ended before its district did). */
 const ENDING_NAMES = { fallen: 'Fallen', crippled: 'Crippled', whole: 'Whole', none: 'Unfinished' } as const;
+/** Seconds the build sheet stays up when nobody puts it away. */
+const SHEET_S = 14;
 const counters = [
   'reserves', 'fill', 'shadow', 'drafts', 'score', 'rolls', 'surges', 'casts', 'rips', 'onS',
   'quads', 'stolen', 'earned', 'kills',
@@ -271,6 +273,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   // Live checkpoints open for a few seconds after a district boundary. Kills before a resume are carried as a base.
   let boundary = -Infinity,
     killsBase = 0;
+  let sheetEnd = -1;
   let banner = '',
     bannerEnd = 0,
     immolation = 0;
@@ -577,7 +580,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     build.take(card.id);
     effect('card', 0.22, card.rarity + 1, card.family);
     emit('card', { id: card.id, kind: offer.kind, name: card.name });
-    say(card.id === 'leave' ? card.short : card.name + ' taken');
+    if (card.id === 'leave') say(card.short);
     offer = null;
     armed = false;
     unlockAt = t + rollGap();
@@ -756,6 +759,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         rite: riteNow()?.id ?? null,
         v8: viewV8(),
       });
+    if (tap === 'build') {
+      // The build sheet is only a view: it opens over the ride for a while, and shuts on a second tap.
+      sheetEnd = t < sheetEnd ? -1 : t + SHEET_S;
+      tap = undefined;
+    }
     const l = armed && Math.abs(paddleL) > paddle(),
       r = armed && Math.abs(paddleR) > paddle();
     if (l || r) armed = false;
@@ -1093,6 +1101,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       /** Every card's name, for the ending's build card (meta.buildName finds the mutations). */
       mods: build.view(slots).cards.map((c) => c.name),
       build: build.view(slots),
+      /** The build sheet is open (tapped open from the strip or Pause). */
+      sheet: t < sheetEnd && !offer,
       offer,
       hand,
       chain: combat.chain,
@@ -1141,6 +1151,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     receive(action: unknown) {
       tap = action;
     },
+    menuActions: () => (t < duration ? [{ id: 'build', label: 'Your build and souls', action: 'build' }] : []),
     hud() {
       const controls: ControlHint[] = offer
         ? [

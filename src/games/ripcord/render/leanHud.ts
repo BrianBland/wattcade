@@ -1,24 +1,26 @@
 import type { State } from '../sim/game';
 import * as build from '../sim/build';
-import type { Rune } from '../sim/types';
+import { ELITE_NAMES } from '../sim/course';
+import type { Pace, Rune } from '../sim/types';
 import type { CoachChip } from './coach';
 import { gold, ivory, red } from './art';
-import { artOf, dim, gridBand, inked, label, layerRes, mint, outlined, setFloor, textW, unitAfter, unitsOf } from './hudKit';
-import { bannerOf, deathTitle, digits, focus, healthArt, hudTime, medallionArt, offerOf, offerTray, riteFrames, riteOf, stripArt, type HudState, type HudWorld, type RiteHint } from './hud';
+import { buildSheet, buildStrip, cardColor, gainedOf } from './buildHud';
+import { artOf, gridBand, inked, label, layerRes, mint, outlined, setFloor, textW, unitsOf } from './hudKit';
+import { PACE, bannerOf, deathTitle, digits, focus, healthArt, hudTime, medallionArt, offerOf, offerTray, riteFrames, riteOf, stripArt, type HudState, type HudWorld, type RiteHint } from './hud';
 import { REEL_ORDER, type Layout, type Rect } from './layout';
 import { DECK_SS, anySpinning, drawCabinet, gemOf, handPunch, reelLook, type SocketState } from './reels';
 import { deckWash, drawReelWorld } from './reelWorld';
 import { HAZARD, IRON, PixelLayer, STEEL, mix, px } from './reelsArt';
 import { colorOf, drawSigil } from './sigils';
-import { HEAT, keyArt, keyText, pedalArt, pedalText, platesArt, raceArt, riteSparks, strainArt, trackStrain } from './v8Hud';
-import { askParts, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, type AskPart } from './v8View';
+import { HEAT, SEAL_H, backing, fightArt, gaugeArt, keyArt, keyText, pedalArt, pedalText, riteSparks, sealInk } from './v8Hud';
+import { askParts, fightOf, gateOf, pedalOf, powerOf, sealWord, sealsOf, strainTagOf, zoneOf, type AskPart } from './v8View';
 
-// RIPCORD's HUD. No bands: the world runs to every edge and these parts float on it, each one only
-// while it says something. Always up: the effort strip, the ask (the Demand's sigil, its clock and the suit after it,
-// live watts and cadence against the target, the strain tag while a hand loads you), the ride's clock, the race and the
-// four reels with their bank. Only when they matter: the health bar (after a hit, until it is whole again), one line of
-// words under the ask (a warning, a lesson, where you are), the hand's name as it lands, L, and the Rite's recipe.
-// layout.ts places them, v8View.ts decides what they say.
+// RIPCORD's HUD. No bands: the world runs to every edge and these parts float on it. It answers four questions, each in
+// one place: what do my legs do (the plate in the middle: power, the effort's clock, cadence, big enough to read from
+// the saddle, and a word when a number has to move), which soul does this zone want (top left, and BOOST, HEAVY or WEAK
+// on every reel), am I on time (top right: the ride's clock and the gate), and what do I hold (the build strip). Only
+// when they matter: the health bar (after a hit, until it is whole again), a boss's bar, one line of words under the
+// plate, the hand's name as it lands, L, and the Rite's recipe. layout.ts places them, v8View.ts decides what they say.
 
 type G = CanvasRenderingContext2D;
 const topLayer = new PixelLayer(),
@@ -35,156 +37,169 @@ const HAND_S = 3,
 
 /* ------------------------------------------------------------------ the top */
 
-const NUM = 27,
-  SMALL = 18,
-  ARROW_W = 16;
+const NUM = 44,
+  WORD = 19,
+  GOAL = 22;
+/** What the effort is called on the plate. */
+const EFFORT: Record<Pace, string> = {
+  easy: 'Easy',
+  warm: 'Warm',
+  tempo: 'Tempo',
+  threshold: 'Hard',
+  vo2on: 'Max',
+  vo2off: 'Easy',
+  sprint: 'Sprint',
+  float: 'Easy',
+  grind: 'Grind',
+  spin: 'Spin',
+  over: 'Hard',
+  under: 'Tempo',
+  ramp: 'Ramp',
+  pyramid: 'Steps',
+};
 /** A solid arrow (which way to move a number), in design units. */
 function arrow(g: G, x: number, y: number, dir: 1 | -1, c: string) {
   for (const [dy, col] of [[2, IRON[0]], [0, c]] as const) {
     g.fillStyle = col;
     g.beginPath();
-    g.moveTo(x, y + dy + 6 * dir);
-    g.lineTo(x + 12, y + dy + 6 * dir);
-    g.lineTo(x + 6, y + dy - 6 * dir);
+    g.moveTo(x, y + dy + 7 * dir);
+    g.lineTo(x + 14, y + dy + 7 * dir);
+    g.lineTo(x + 7, y + dy - 7 * dir);
     g.fill();
   }
 }
-/** "152/148 W": the live number large, then the target; off it, an arrow takes the slash's place. */
-function part(g: G, a: AskPart, x: number, cy: number, slot: number, on: boolean, tail: string) {
-  const c = a.move ? (on ? red : gold) : on || a.live === '' ? mint : ivory;
-  inked(g, a.live, x + slot, cy, NUM, c, slot, 'right');
-  const tx = x + slot + 2;
-  if (a.move) arrow(g, tx + 2, cy, a.move, c);
-  else if (tail.startsWith('/')) inked(g, '/', tx + 3, cy + 1, SMALL, ivory, ARROW_W, 'left');
-  inked(g, tail.replace(/^\//, ''), tx + (tail.startsWith('/') || a.move ? ARROW_W : 4), cy + 1.5, SMALL, a.move ? c : ivory, 200, 'left');
+/** What a number wears: right, to be moved, or still settling. */
+const partColor = (a: AskPart, on: boolean) => (a.move ? (on ? red : gold) : on ? mint : ivory);
+const gaugeRect = (r: Rect): Rect => ({ x: r.x + 12, y: r.y + r.h - 13, w: r.w - 24, h: 6 });
+/** One number of the plate: live and large, beside it its unit (or the word that puts it right) over its target. */
+function part(g: G, a: AskPart, r: Rect, unit: string, on: boolean) {
+  const c = partColor(a, on),
+    slot = textW(g, '000', NUM),
+    x = r.x + 12 + slot + 10,
+    max = r.x + r.w - 6 - x;
+  inked(g, a.live, r.x + 12 + slot, r.y + 28, NUM, c, slot, 'right');
+  inked(g, a.word || unit, x, r.y + 15, WORD, a.word ? c : STEEL[2], max, 'left');
+  if (a.move) arrow(g, x, r.y + 38, a.move, c);
+  inked(g, a.target, x + (a.move ? 19 : 0), r.y + 38, GOAL, a.move ? c : ivory, max - (a.move ? 19 : 0), 'left');
 }
 
-/** What the top says once when it changes: the place on arriving, an arena's phase as it turns (renderer state). */
-const said = { key: '', at: -9 };
-function sayOf(s: HudState, verb: string): { text: string; sub: string } | null {
-  const place = s.stage.label;
-  const key = s.stage.index + '|' + verb;
-  if (key !== said.key || s.t < said.at) {
-    said.key = key;
+/** The place's name, said once on arriving (renderer state). */
+const said = { stage: -1, at: -9 };
+function sayOf(s: HudState): { text: string; sub: string } | null {
+  if (s.stage.index !== said.stage || s.t < said.at) {
+    said.stage = s.stage.index;
     said.at = s.t;
   }
-  if (s.t - said.at >= SAY_S) return null;
-  return verb ? { text: verb, sub: '' } : { text: place, sub: s.objective?.verb ?? '' };
+  return s.t - said.at < SAY_S ? { text: s.stage.label, sub: s.objective?.verb ?? '' } : null;
 }
 const whole = { at: -9 };
+/** Two runs of text on one line, centred together. */
+function pair(g: G, r: Rect, a: string, b: string, ca: string, cb: string) {
+  const w1 = Math.min(textW(g, a, 22), r.w * (b ? 0.55 : 1)),
+    w2 = b ? Math.min(textW(g, b, 19), r.w - w1 - 14) : 0,
+    x = r.x + r.w / 2 - (w1 + (w2 ? 14 + w2 : 0)) / 2,
+    y = r.y + r.h / 2;
+  outlined(g, a, x, y, 22, ca, w1, 'left');
+  if (w2) outlined(g, b, x + w1 + 14, y + 1, 19, cb, w2, 'left');
+}
 
 function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null, motion: number, quiet: boolean) {
-  const v = s.v8;
+  const v = s.v8,
+    cue = s.cue,
+    stakes = s.stakes;
+  const ask = askParts(v, cue, power, cue.kind === 'easy' || s.seg.pace === 'easy'),
+    zone = zoneOf(v, s.stage.len - s.sec),
+    gate = gateOf(v, stakes.blind?.state ?? 'open'),
+    fight = fightOf(v, s.ready);
   const b = gridBand(l, 0, 0);
-  const h = Math.max(l.ask.y + l.ask.h, l.health.y + l.health.h, l.race.y + l.race.h) + 6;
-  const band = artOf(b, { x: 0, y: 0, w: l.W, h });
+  const band = artOf(b, { x: 0, y: 0, w: l.W, h: Math.max(l.boss.y + l.boss.h, l.health.y + l.health.h) + 6 });
   const p = topLayer.ensure(band.w + band.x, band.h + band.y, layerRes(g, b, 1));
-  const cue = s.cue;
-  const easy = cue.kind === 'easy' || s.seg.pace === 'easy';
-  const ask = askParts(v, cue, power, easy),
-    tag = strainTagOf(v),
-    next = nextSuits(v),
-    stakes = s.stakes,
-    race = raceOf(v, stakes.blind?.state ?? 'open', s.ready);
 
-  // The pill's parts, measured left to right. Its left end stays put: only the target of a number to move, the tag and
-  // the next suit change its length.
-  const y = l.ask.y + l.ask.h / 2;
-  const clock = digits(next.inS ?? s.stage.len - s.sec),
-    after = next.suits[0] ?? null;
-  const wTail = (ask.watts.target.startsWith('≤') ? ' ' : '/') + ask.watts.target,
-    rTail = ask.rpm.move ? '/' + ask.rpm.target : ' rpm';
-  const wSlot = textW(g, '000', NUM),
-    rSlot = textW(g, ask.rpm.live.length > 2 ? '000' : '00', NUM);
-  const tailW = (t: string, move: number) => 2 + (t.startsWith('/') || move ? ARROW_W : 4) + textW(g, t.replace(/^\//, ''), SMALL);
-  const sig = 30;
-  let x = 7 + (v.demand ? sig + 7 : 5);
-  const at = { clock: x, after: 0, watts: 0, tag: 0, rpm: 0 };
-  x += Math.max(textW(g, '0:00', 20), textW(g, clock, 20)) + 4;
-  at.after = x;
-  x += (after ? 34 : 0) + 12;
-  at.watts = x;
-  x += wSlot + tailW(wTail, ask.watts.move) + 10;
-  if (tag) {
-    at.tag = x;
-    x += 66 + 10;
-  }
-  at.rpm = x + 2;
-  const still = at.rpm + rSlot + tailW(' rpm', 0) + 12;
-  const full = at.rpm + rSlot + tailW(rTail, ask.rpm.move) + 12;
-  const x0 = l.portrait ? l.ask.x : Math.max(l.ask.x, Math.min(l.W / 2 - still / 2, l.ask.x + l.ask.w - full));
-  const pill: Rect = { x: x0, y: l.ask.y, w: Math.min(full, l.ask.w), h: l.ask.h };
+  // The zone's plate is as wide as its words.
+  const sig = 42,
+    zx = l.zone.x + sig + 12;
+  const second = zone ? (zone.next ? { word: 'Next', suit: zone.next.suit, after: digits(zone.next.inS) } : { word: 'Avoid', suit: zone.avoid, after: '' }) : null;
+  const secondW = second ? textW(g, second.word, 18) + 28 + (second.after ? textW(g, second.after, 18) + 4 : 0) : 0;
+  const zoneW = zone ? Math.min(l.zone.w, sig + 22 + Math.max(textW(g, zone.word, 21), secondW)) : 0;
 
   if (stakes.dying || stakes.health < 0.995) whole.at = s.t;
   else if (s.t < whole.at) whole.at = -9;
-  const hurt = s.t - whole.at < WHOLE_S;
   if (p) {
     stripArt(p, s, l, b);
-    const r = artOf(b, pill);
-    const rim = ask.on ? '#5fbf98' : ask.watts.move && cue.on ? red : gold;
-    p.globalAlpha = 0.78;
-    px(p, r.x + 1, r.y, r.w - 2, r.h, IRON[0]);
-    px(p, r.x, r.y + 1, r.w, r.h - 2, IRON[0]);
-    p.globalAlpha = 1;
-    px(p, r.x + 2, r.y + r.h - 1, r.w - 4, 1, rim);
-    px(p, r.x + 1, r.y + r.h - 2, 1, 1, rim);
-    px(p, r.x + r.w - 2, r.y + r.h - 2, 1, 1, rim);
-    if (tag) strainArt(p, artOf(b, { x: x0 + at.tag, y: y - 13, w: 66, h: 26 }), tag, s.t, motion);
-    if (hurt) healthArt(p, s, stakes, artOf(b, l.health), motion);
-    if (race) {
-      raceArt(p, artOf(b, l.race), race, s.t, motion);
-      if (race.arena && !race.text) platesArt(p, artOf(b, l.gap), race);
+    const rim = ask.on ? '#5fbf98' : (ask.watts.move || ask.rpm.move) && cue.on ? red : gold;
+    backing(p, artOf(b, l.ask), rim);
+    for (const [a, r] of [[ask.watts, l.watts], [ask.rpm, l.rpm]] as const) {
+      const c = partColor(a, cue.on);
+      if (a.move) {
+        // The cell to act on is tinted whole: it reads before the number does.
+        const q = artOf(b, r);
+        p.globalAlpha = 0.26;
+        px(p, q.x, q.y + 1, q.w, q.h - 2, c);
+        p.globalAlpha = 1;
+      }
+      gaugeArt(p, artOf(b, gaugeRect(r)), a, c);
     }
+    if (zone) backing(p, artOf(b, { ...l.zone, w: zoneW }), colorOf(zone.suit));
+    if (s.t - whole.at < WHOLE_S) healthArt(p, s, stakes, artOf(b, l.health), motion);
+    if (gate) {
+      const r = artOf(b, l.gateBar),
+        c = gate.good ? mint : HAZARD;
+      px(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, IRON[0]);
+      px(p, r.x, r.y, Math.round(r.w * gate.k), r.h, c);
+      px(p, r.x + r.w - 2, r.y - 1, 2, r.h + 2, ivory);
+    }
+    if (fight) fightArt(p, artOf(b, { x: l.boss.x, y: l.boss.y + 23, w: l.boss.w, h: 14 }), fight, s.t, motion);
     topLayer.blit(g, b.ox, b.oy, (band.w + band.x) / b.k, (band.h + band.y) / b.k);
   }
-  if (v.demand) drawSigil(g, v.demand, x0 + 7 + sig / 2, y, sig, { tier: 'bold' });
-  inked(g, clock, x0 + at.clock, y + 0.5, 20, gold, 70, 'left');
-  if (after) {
-    g.fillStyle = dim;
-    g.beginPath();
-    g.moveTo(x0 + at.after, y - 5);
-    g.lineTo(x0 + at.after + 6, y);
-    g.lineTo(x0 + at.after, y + 5);
-    g.fill();
-    drawSigil(g, after, x0 + at.after + 20, y, 22, { tier: 'bold', crop: 'screen' });
-  }
-  part(g, ask.watts, x0 + at.watts, y, wSlot, cue.on, wTail);
-  part(g, ask.rpm, x0 + at.rpm, y, rSlot, cue.on, rTail);
-  if (tag) inked(g, tag.text, x0 + at.tag + 33, y - (tag.fill > 0 ? 1 : 0), 19, tag.state === 'slack' ? STEEL[3] : ivory, 60);
 
-  outlined(g, digits(s.duration - s.t), l.clock.x, l.clock.y + l.clock.h / 2, 20, ivory, l.clock.w, 'left');
-  if (race?.text) {
-    const c = race.good === false || race.good === null ? HAZARD : mint;
-    const uw = race.unit ? textW(g, race.unit, 18) + 2 : 0,
-      nw = Math.min(textW(g, race.text, 26), l.gap.w - uw),
-      gx = l.gap.x + l.gap.w - uw - nw,
-      gy = l.gap.y + l.gap.h / 2;
-    outlined(g, race.text, gx, gy, 26, c, nw, 'left');
-    if (race.unit) unitAfter(g, race.unit, gx + nw + 2, gy + 3, 18, c);
+  part(g, ask.watts, l.watts, 'Watts', cue.on);
+  part(g, ask.rpm, l.rpm, 'Rpm', cue.on);
+  const mx = l.effort.x + l.effort.w / 2,
+    pace = cue.push ? 'sprint' : s.seg.pace;
+  inked(g, digits(s.seg.left), mx, l.effort.y + 23, 34, ivory, l.effort.w - 8);
+  inked(g, EFFORT[pace], mx, l.effort.y + 49, WORD, mix(PACE[pace], ivory, 0.35), l.effort.w - 8);
+
+  if (zone && second) {
+    drawSigil(g, zone.suit, l.zone.x + 6 + sig / 2, l.zone.y + l.zone.h / 2 - 1, sig, { tier: 'bold' });
+    inked(g, zone.word, zx, l.zone.y + 15, 21, colorOf(zone.suit), zoneW - sig - 18, 'left');
+    const y = l.zone.y + 37,
+      w1 = textW(g, second.word, 18);
+    inked(g, second.word, zx, y, 18, second.after ? gold : STEEL[3], w1, 'left');
+    drawSigil(g, second.suit, zx + w1 + 15, y - 1, 22, { tier: 'bold', crop: 'screen' });
+    if (second.after) inked(g, second.after, zx + w1 + 30, y, 18, gold, 60, 'left');
   }
 
-  // One line of words: a warning or a prize, else a lesson, else where he is and what is asked of him there.
-  const say = sayOf(s, race?.arena ? race.verb : '');
+  const right = l.clock.x + l.clock.w;
+  outlined(g, digits(s.duration - s.t), right, l.clock.y + l.clock.h / 2, 20, ivory, l.clock.w, 'right');
+  if (gate) {
+    const c = gate.good ? mint : HAZARD,
+      y = l.gate.y + l.gate.h / 2,
+      w = textW(g, gate.text, 24);
+    outlined(g, gate.text, right, y, 24, c, l.gate.w * 0.6, 'right');
+    outlined(g, 'Gate', right - w - 8, y + 1, 18, ivory, l.gate.w - w - 8, 'right');
+  }
+  if (fight) outlined(g, ELITE_NAMES[fight.boss], l.boss.x + l.boss.w / 2, l.boss.y + 10, 19, ivory, l.boss.w);
+
+  // One line of words: a warning or a prize, else a new upgrade, a lesson, the fight, or where he is.
   if (quiet) return;
-  const banner = bannerOf(s),
-    cx = l.status.x + l.status.w / 2,
-    cy = l.status.y + l.status.h / 2;
+  const at = fight ? l.bossStatus : l.status,
+    banner = bannerOf(s),
+    fresh = gainedOf(s),
+    cx = at.x + at.w / 2,
+    cy = at.y + at.h / 2;
+  const say = sayOf(s);
   if (banner) {
-    outlined(g, banner.text, cx, cy, 22, banner.color, l.status.w);
+    outlined(g, banner.text, cx, cy, 22, banner.color, at.w);
     if (banner.fill !== undefined) {
       g.fillStyle = IRON[0];
       g.fillRect(cx - 82, cy + 15, 164, 7);
       g.fillStyle = mint;
       g.fillRect(cx - 80, cy + 17, 160 * Math.max(0, Math.min(1, banner.fill)), 3);
     }
-  } else if (chip) outlined(g, chip.text, cx, cy, 20, gold, l.status.w);
-  else if (say) {
-    const w1 = Math.min(textW(g, say.text, 22), l.status.w * 0.6),
-      w2 = say.sub ? Math.min(textW(g, say.sub, 18), l.status.w * 0.38) : 0,
-      sx = cx - (w1 + (w2 ? 14 + w2 : 0)) / 2;
-    outlined(g, say.text, sx, cy, 22, ivory, w1, 'left');
-    if (w2) outlined(g, say.sub, sx + w1 + 14, cy + 1, 18, gold, w2, 'left');
-  }
+  } else if (fresh) pair(g, at, fresh.card.name, fresh.card.short, cardColor(fresh.card), ivory);
+  else if (chip) outlined(g, chip.text, cx, cy, 20, gold, at.w);
+  else if (fight) pair(g, at, fight.say, fight.clock, ivory, fight.good ? mint : HAZARD);
+  else if (say) pair(g, at, say.text, say.sub, ivory, gold);
 }
 
 /* ------------------------------------------------------------------ the foot */
@@ -251,6 +266,11 @@ function foot(g: G, s: HudState, l: Layout, motion: number) {
     const gem = gemOf({ x: w.x + shakes[k].dx, y: w.y + shakes[k].dy, w: w.w, h: w.h });
     const c = unitsOf(b, gem.x + 0.5, gem.y + 0.5);
     label(g, build.sockets[i].face, c.x, c.y + 1, 17, sockets[i].can ? ivory : '#b8a8bc', 22);
+    const seal = seals[i];
+    if (seal && !reelLook(s, i).spinning) {
+      const q = unitsOf(b, w.x + shakes[k].dx + w.w / 2, w.y + shakes[k].dy + SEAL_H / 2);
+      label(g, sealWord(seal), q.x, q.y + 1, 16, sealInk(seal)[1], l.windows[k].w - 4);
+    }
   });
   if (pedal?.lit) pedalText(g, b, l.store, pedal);
   if (s.ready) keyText(g, b, key.x, key.y, 'R');
@@ -305,14 +325,15 @@ function foot(g: G, s: HudState, l: Layout, motion: number) {
 export function overlay(g: G, state: State, l: Layout, power: number, motion: number, chip: CoachChip | null = null, world?: HudWorld) {
   const s = (world ? { ...state, t: hudTime(state, world.t) } : state) as HudState;
   setFloor(l.minFont);
-  trackStrain(s.v8, s.t);
   const offer = offerOf(s);
   // The reels' answer in the world goes under the parts: nothing dims or covers a number.
   drawReelWorld(g, s, l, motion, world?.hero ?? null);
   const titled = deathTitle(g, s, l, motion);
-  top(g, s, l, power, chip, motion, titled || !!offer);
+  top(g, s, l, power, chip, motion, titled || !!offer || s.sheet);
   foot(g, s, l, motion);
+  buildStrip(g, s, l, motion);
   focus(g, s, l);
   deckWash(g, s, l, motion);
   if (offer) offerTray(g, s, offer, l, motion);
+  else if (s.sheet) buildSheet(g, s, l);
 }

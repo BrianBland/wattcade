@@ -18,7 +18,6 @@ export type CamView = {
   top: number;
   bottom: number;
   px: number;
-  clearTop?: number;
   /** Lean HUD: the world runs on to `bottom` (the screen's edge), but the hero's ground stays above this CSS y
    *  (the reels stand under it). Absent: `bottom`. */
   foot?: number;

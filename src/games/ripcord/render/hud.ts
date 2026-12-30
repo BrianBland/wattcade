@@ -148,7 +148,7 @@ function progressRing(g: G, cx: number, cy: number, r: number, n: number, on: st
 
 /* ------------------------------------------------------------------ top bar + strip */
 
-const PACE: Record<Pace, string> = {
+export const PACE: Record<Pace, string> = {
   easy: '#2f7d6a',
   float: '#2f7d6a',
   vo2off: '#2f7d6a',

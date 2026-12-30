@@ -451,14 +451,14 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       pay = q < 0 ? { rune: fusion.stays } : { rune: fusion.into, scale: motion ? 1 + 0.35 * Math.exp(-q / 0.07) : 1, variant: q < 0.05 ? 'flash' : 'normal' };
     }
     drawDrum(g, w, drumLook, held, motion, glow, missed ? 'miss' : inSet ? 'hit' : 'plain', pay);
-    // The seal. A cold drum goes dark behind its dead bar; a hot or aligned one stays lit.
+    // The seal: its strip (BOOST, HEAVY or WEAK). A weak soul's drum goes dark behind it.
     if (st.seal && !look.spinning) {
       if (st.seal.kind === 'cold' && !inSet) {
         g.globalAlpha = 0.45;
         px(g, w.x, w.y, w.w, w.h, IRON[0]);
         g.globalAlpha = 1;
       }
-      drawSeal(g, w, st.seal, t, motion);
+      drawSeal(g, w, st.seal);
     }
     // Payline pointers on both sides.
     const py = Math.round(w.y + w.h / 2);

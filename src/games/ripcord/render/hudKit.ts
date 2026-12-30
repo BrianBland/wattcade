@@ -47,16 +47,6 @@ export function outlined(g: G, text: string, x: number, y: number, size: number,
   g.strokeText(text.toUpperCase(), x, y + 1, max);
   label(g, text, x, y, size, c, max, align);
 }
-/** A unit after a number: small, lower case, on the number's foot ("+14 s" never reads as 145). */
-export function unitAfter(g: G, text: string, x: number, y: number, size: number, c: string) {
-  g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
-  g.textAlign = 'left';
-  g.textBaseline = 'middle';
-  g.fillStyle = IRON[0];
-  g.fillText(text, x, y + 2);
-  g.fillStyle = c;
-  g.fillText(text, x, y);
-}
 export const textW = (g: G, text: string, size: number) => {
   g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
   return g.measureText(text.toUpperCase()).width;

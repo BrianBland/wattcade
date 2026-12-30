@@ -1,3 +1,4 @@
+import { COMPOUND_LIST } from '../sim/souls';
 import type { IconId, Soul } from '../sim/types';
 import { colors, disc, gold, ink, ivory, line, poly, red, rune } from './art';
 import { drawSigil } from './sigils';
@@ -192,6 +193,9 @@ const families: Array<[RegExp, Soul]> = [
 
 /** The drawer for an IconId, or null to use the fallback. Exported for tests. */
 export function iconDrawer(id: IconId): Draw | null {
+  // A fusion's tome wears the fusion's own sigil, so four tomes are four pictures.
+  const into = COMPOUND_LIST.find((c) => id === 'tome-' + c.toLowerCase());
+  if (into) return (g) => void drawSigil(g, into, 0, 0, 36);
   const key = id.toLowerCase().replace(/[^a-z]+/g, ' ');
   for (const [re, draw] of drawers) if (re.test(key)) return draw;
   for (const [re, soul] of families)

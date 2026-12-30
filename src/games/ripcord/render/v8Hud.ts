@@ -1,167 +1,84 @@
 import type { V8View } from '../sim/v8';
-import { ivory, gold, red } from './art';
-import { artOf, inked, mint, skull, unitsOf, type Band } from './hudKit';
+import { ivory } from './art';
+import { artOf, inked, mint, unitsOf, type Band } from './hudKit';
 import type { Rect } from './layout';
 import type { Win } from './reels';
-import { HAZARD, IRON, STEEL, mix, plate, px } from './reelsArt';
+import { IRON, STEEL, mix, plate, px } from './reelsArt';
 import { colorOf } from './sigils';
-import { createStrainWatch, type Race, type Seal, type StrainTag, type pedalOf } from './v8View';
+import type { AskPart, Fight, Seal, pedalOf } from './v8View';
 
-// The pixel art of ride and roll. A seal on every reel (keystone: on suit, chevrons: hot, a dead
-// quarter bar: cold), the strain tag, the race bar, an arena's plates, the L plate and the embers that charge the Rite.
-// What each read says is decided in v8View.ts and leanHud.ts lays it out; this file only draws it.
+// The pixel art of ride and roll: the plates the numbers sit on, their gauges, a boss's bar, the word strip on every
+// reel, the L plate and the embers that charge the Rite. What each read says is decided in v8View.ts and leanHud.ts
+// lays it out; this file only draws it.
 
 type G = CanvasRenderingContext2D;
-/** Strain's one colour, on the chevrons, the tag and the L plate: no soul, button or toll wears it. */
+/** Strain's one colour, on the reels' HEAVY and the L plate: no soul, button or toll wears it. */
 export const HEAT = '#ff6a1f';
 
-const watch = createStrainWatch();
-/** When the load last eased or slipped (renderer state, for the tag's flash). */
-const beat = { easeAt: -9, slipAt: -9 };
-export function trackStrain(v: V8View, t: number) {
-  if (t < beat.easeAt || t < beat.slipAt) beat.easeAt = beat.slipAt = -9;
-  const b = watch(v, t);
-  if (b?.kind === 'ease') beat.easeAt = t;
-  if (b?.kind === 'slip') beat.slipAt = t;
-  return beat;
+/** A dark plate over the world, its corners nicked and `rim` along its foot. */
+export function backing(p: G, r: Win, rim: string, alpha = 0.8) {
+  p.globalAlpha = alpha;
+  px(p, r.x + 1, r.y, r.w - 2, r.h, IRON[0]);
+  px(p, r.x, r.y + 1, 1, r.h - 2, IRON[0]);
+  px(p, r.x + r.w - 1, r.y + 1, 1, r.h - 2, IRON[0]);
+  p.globalAlpha = 1;
+  px(p, r.x + 1, r.y + r.h - 1, r.w - 2, 1, rim);
 }
 
-const CHEVRON = ['....#....', '...###...', '..#####..', '.###.###.', '###...###', '##.....##'];
-function chevron(g: G, x: number, y: number, c: string) {
-  CHEVRON.forEach((row, j) => {
-    for (let i = 0; i < row.length; i++) if (row[i] === '#') px(g, x + i, y + j, 1, 1, c);
-  });
+/** Where `n` sits on a part's gauge, 0..1: half the ask at the left end, half as much again at the right. */
+export function gaugeAt(a: Pick<AskPart, 'lo' | 'hi'>, n: number) {
+  const mid = Math.max(1, a.lo ?? a.hi ?? 1);
+  return Math.max(0, Math.min(1, (n / mid - 0.5) / 1));
 }
-/** A window's bezel under a seal: [outer, inner, highlight], or null to keep the brass. */
+/** A part's gauge: the window he should be in, lit, and a needle where he is. */
+export function gaugeArt(p: G, r: Win, a: AskPart, c: string) {
+  px(p, r.x, r.y, r.w, r.h, IRON[4]);
+  const x0 = a.lo === null ? 0 : Math.round(gaugeAt(a, a.lo) * r.w),
+    x1 = a.hi === null ? r.w : Math.round(gaugeAt(a, a.hi) * r.w);
+  px(p, r.x + x0, r.y, Math.max(2, x1 - x0), r.h, a.move ? '#24584a' : '#3c9a78');
+  px(p, r.x + x0, r.y, Math.max(2, x1 - x0), 1, mint);
+  const nx = r.x + Math.min(r.w - 2, Math.round(gaugeAt(a, a.now) * r.w));
+  px(p, nx - 1, r.y - 2, 4, r.h + 4, IRON[0]);
+  px(p, nx, r.y - 1, 2, r.h + 2, c);
+}
+
+/** A window's bezel under a seal: [outer, inner, highlight]. */
 export function sealRim(s: Seal): [string, string, string] {
-  if (s.kind === 'aligned') {
-    const c = colorOf(s.suit);
-    return [mix(c, IRON[0], 0.45), c, mix(c, ivory, 0.55)];
-  }
-  if (s.kind === 'hot') return s.live ? [mix(HEAT, IRON[0], 0.4), HEAT, '#ffc08a'] : [mix(HEAT, IRON[0], 0.75), mix(HEAT, IRON[0], 0.55), mix(HEAT, IRON[0], 0.4)];
+  if (s.kind === 'hot') return s.live ? [mix(HEAT, IRON[0], 0.4), HEAT, '#ffc08a'] : [mix(HEAT, IRON[0], 0.6), mix(HEAT, IRON[0], 0.4), mix(HEAT, IRON[0], 0.25)];
   if (s.kind === 'cold') return [IRON[1], IRON[3], IRON[4]];
-  return [STEEL[1], STEEL[3], ivory];
+  return [mix(mint, IRON[0], 0.45), mix(mint, IRON[0], 0.15), mint];
 }
-/** The seal's tab hanging from the top of a window (art px), and the investment pips in its bottom-right corner. */
-export function drawSeal(g: G, w: Win, s: Seal, t: number, motion: number) {
-  const cx = Math.round(w.x + w.w / 2);
-  if (s.kind === 'aligned') {
-    // A keystone in the Demand's colour: this reel carries the arch.
-    const c = colorOf(s.suit);
-    for (let j = 0; j < 9; j++) {
-      const half = 9 - Math.floor(j / 2);
-      px(g, cx - half - 1, w.y + j, 2 * half + 3, 1, IRON[0]);
-      px(g, cx - half, w.y + j, 2 * half + 1, 1, j === 0 ? mix(c, ivory, 0.6) : j > 6 ? mix(c, IRON[0], 0.35) : c);
-    }
-    px(g, cx - 4, w.y + 9, 9, 1, IRON[0]);
-    px(g, cx - 1, w.y + 2, 3, 4, mix(c, IRON[0], 0.55));
-    px(g, cx, w.y + 2, 1, 4, IRON[0]);
-  } else {
-    const wide = 27,
-      x = cx - 13;
-    px(g, x - 1, w.y, wide + 2, 11, IRON[0]);
-    px(g, x, w.y, wide, 10, s.kind === 'hot' ? (s.live ? '#3a1206' : '#1d0f0a') : IRON[1]);
-    if (s.kind === 'hot') {
-      // Chevrons are the load: each one is a notch. They burn while it is ridden, and only outline until it is on.
-      const lit = s.live ? mix(HEAT, ivory, motion && s.held > 0.5 ? 0.25 + 0.2 * Math.sin(t * 7) : 0.1) : mix(HEAT, IRON[1], 0.45);
-      if (s.n >= 2) {
-        chevron(g, cx - 10, w.y + 2, lit);
-        chevron(g, cx + 2, w.y + 2, lit);
-      } else chevron(g, cx - 4, w.y + 2, lit);
-    } else
-      for (let k = 0; k < 4; k++) {
-        // Cold: a dead bar, a quarter of the power per cell. A Rainbow fills it.
-        const on = k < s.quarters;
-        px(g, x + 2 + k * 6, w.y + 2, 5, 6, on ? (s.kind === 'even' ? ivory : STEEL[2]) : IRON[0]);
-        if (on) px(g, x + 2 + k * 6, w.y + 2, 5, 1, s.kind === 'even' ? '#ffffff' : STEEL[3]);
-      }
-  }
-  for (let k = 0; k < s.pips; k++) {
-    const x = w.x + w.w - 6 - k * 5,
-      y = w.y + w.h - 6;
-    px(g, x - 1, y - 1, 5, 5, IRON[0]);
-    px(g, x, y, 3, 3, gold);
-    px(g, x, y, 2, 1, '#fff2b0');
-  }
+/** The strip across a window's top that carries its word (BOOST, HEAVY, WEAK: leanHud.ts prints it): its ground and ink. */
+export const sealInk = (s: Seal): [string, string] => (s.kind === 'hot' ? [HEAT, '#1a0600'] : s.kind === 'cold' ? [IRON[4], STEEL[3]] : [mint, '#04150d']);
+export const SEAL_H = 11;
+export function drawSeal(g: G, w: Win, s: Seal) {
+  const c = sealInk(s)[0];
+  px(g, w.x, w.y, w.w, SEAL_H, c);
+  px(g, w.x, w.y, w.w, 1, mix(c, ivory, 0.45));
+  px(g, w.x, w.y + SEAL_H, w.w, 1, IRON[0]);
 }
 
-/** The strain tag's plate: the ask fills it as the ramp climbs; its foot shows how much of the load is being ridden. */
-export function strainArt(p: G, r: Win, tag: StrainTag, t: number, motion: number) {
-  const eased = t - beat.easeAt < 0.45,
-    slipped = t - beat.slipAt < 0.9;
-  const blink = motion ? Math.floor(t * 6) % 2 === 0 : true;
-  const rim = eased ? mint : slipped || (tag.state === 'under' && blink) ? red : tag.state === 'slack' ? STEEL[1] : HEAT;
-  px(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, IRON[0]);
-  px(p, r.x, r.y, r.w, r.h, rim);
-  px(p, r.x + 1, r.y + 1, r.w - 2, r.h - 2, eased ? '#1d4a3a' : slipped ? '#4a0c18' : IRON[1]);
-  if (tag.fill > 0) {
-    const w = Math.round((r.w - 2) * tag.fill);
-    px(p, r.x + 1, r.y + 1, w, r.h - 2, '#7a2c0a');
-    px(p, r.x + 1, r.y + 1, w, 1, HEAT);
-    if (tag.state === 'ramp') px(p, r.x + w, r.y + 1, 1, r.h - 2, '#ffb27a');
-    // Ridden: mint along the foot. Letting it go: the foot drains red toward the slip.
-    const foot = tag.state === 'under' ? 1 - tag.slip : tag.held;
-    px(p, r.x + 1, r.y + r.h - 3, r.w - 2, 2, IRON[0]);
-    px(p, r.x + 1, r.y + r.h - 3, Math.round((r.w - 2) * foot), 2, tag.state === 'under' ? red : mint);
-  }
-}
-
-/** The race bar (art px). Road: distance filled to a skull, a notch for par, the gate at the end. Arena: the room. */
-export function raceArt(p: G, r: Win, race: Race, t: number, motion: number) {
-  px(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, IRON[0]);
-  px(p, r.x, r.y, r.w, r.h, '#10151d');
-  const mid = r.y + Math.floor((r.h - 4) / 2);
-  if (!race.arena) {
-    const c = race.good ? mint : HAZARD;
-    const end = r.w - 3,
-      w = Math.round(end * race.k),
-      par = r.x + Math.round(end * race.par);
-    px(p, r.x, r.y, w, r.h, mix(c, IRON[0], 0.35));
-    px(p, r.x, r.y, w, 1, c);
-    // Par: where an even pace would be. The skull ahead of it is time won.
-    px(p, par - 1, r.y - 1, 3, r.h + 2, IRON[0]);
-    px(p, par, r.y - 1, 1, r.h + 2, ivory);
-    px(p, r.x + end, r.y - 1, 3, r.h + 2, race.k >= 1 ? mint : HAZARD);
-    for (let y = 0; y < r.h; y += 3) px(p, r.x + end, r.y + y, 3, 1, IRON[0]);
-    if (race.k < 1) skull(p, Math.max(r.x, Math.min(r.x + end - 5, r.x + w - 3)), mid, red);
-    return;
-  }
-  // The room: both walls, the one he is driven at lit in the plate's suit, the hero's skull and the boss's horns.
-  const c = colorOf(race.suit);
-  const at = (k: number) => r.x + 3 + Math.round((r.w - 13) * Math.max(0, Math.min(1, k)));
-  const hx = at(race.hero),
-    bx = at(race.boss);
-  px(p, Math.min(hx, bx) + 3, mid + 2, Math.abs(bx - hx), 1, mix(c, IRON[0], 0.4));
-  px(p, r.x, r.y - 1, 2, r.h + 2, race.dir < 0 ? c : STEEL[1]);
-  px(p, r.x + r.w - 2, r.y - 1, 2, r.h + 2, race.dir > 0 ? c : STEEL[1]);
-  if (race.good !== null && motion && Math.floor(t * 4) % 2) px(p, race.dir < 0 ? r.x + 2 : r.x + r.w - 3, r.y, 1, r.h, c);
-  px(p, bx, mid, 7, 4, c);
-  px(p, bx, mid - 1, 2, 1, c);
-  px(p, bx + 5, mid - 1, 2, 1, c);
-  px(p, bx + 1, mid + 1, 2, 1, IRON[0]);
-  px(p, bx + 4, mid + 1, 2, 1, IRON[0]);
-  skull(p, hx, mid, red);
-}
-/** The plates of an arena as studs where the gap number sits when there is nothing to race. */
-export function platesArt(p: G, r: Win, race: Race) {
-  const n = race.plates.length,
-    w = 7,
-    gap = 1,
-    x0 = r.x + Math.floor((r.w - (n * (w + gap) - gap)) / 2),
-    y = r.y + Math.floor(r.h / 2) - 5;
-  race.plates.forEach((pl, k) => {
-    const x = x0 + k * (w + gap),
-      c = colorOf(pl.suit);
+/** A boss's bar: a cell per plate in its soul's colour. The live one empties as he is driven back; a missed one stays. */
+export function fightArt(p: G, r: Win, f: Fight, t: number, motion: number) {
+  const n = f.plates.length,
+    gap = 3,
+    w = Math.floor((r.w - gap * (n - 1)) / n);
+  f.plates.forEach((pl, i) => {
+    const x = r.x + i * (w + gap),
+      c = colorOf(pl.suit),
+      live = i === f.live;
+    px(p, x - 1, r.y - 1, w + 2, r.h + 2, live && (!motion || Math.floor(t * 3) % 2 === 0) ? ivory : IRON[0]);
+    px(p, x, r.y, w, r.h, '#1a1016');
     if (pl.state === 'broken') {
-      // Snapped in two, the halves knocked apart.
-      px(p, x, y, w - 1, 4, mix(c, IRON[1], 0.55));
-      px(p, x + 1, y + 6, w - 1, 4, mix(c, IRON[1], 0.55));
-      px(p, x, y, w - 1, 1, mint);
+      // Snapped: two dull stubs with a gap between them.
+      px(p, x, r.y + r.h - 2, Math.round(w * 0.4), 2, mix(c, IRON[0], 0.55));
+      px(p, x + Math.round(w * 0.62), r.y + r.h - 2, Math.round(w * 0.38), 2, mix(c, IRON[0], 0.55));
       return;
     }
-    px(p, x, y, w, 10, pl.state === 'pending' ? mix(c, IRON[0], 0.5) : IRON[3]);
-    px(p, x + 1, y + 1, w - 2, 8, pl.state === 'pending' ? c : IRON[1]);
-    if (pl.state === 'missed') px(p, x, y + 4, w, 2, red);
+    const full = Math.round(w * (1 - pl.k));
+    px(p, x, r.y, full, r.h, pl.state === 'missed' ? mix(c, IRON[1], 0.45) : c);
+    px(p, x, r.y, full, 1, mix(c, ivory, 0.55));
+    if (live && full > 1 && pl.k > 0) px(p, x + full - 1, r.y, 1, r.h, ivory);
   });
 }
 

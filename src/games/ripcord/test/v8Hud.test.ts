@@ -5,12 +5,17 @@ import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { V8View } from '../sim/v8';
+import { ELITE_NAMES } from '../sim/course';
+import { OPPOSITE } from '../sim/souls';
+import type { Soul } from '../sim/types';
 import { hudRects, layout, tapAction, MENU_CSS, MIN_TEXT_PX, REEL_ORDER, type Rect } from '../render/layout';
 import { overlay } from '../render/leanHud';
 import { heavyNotes, strainNotes } from '../render/audio';
 import { COACH_MAX, COACH_TEXT, createCoach } from '../render/coach';
 import { LONG, ride as v8Ride, type Ride } from './v8Ride';
-import { askParts, createHeavyWatch, createStrainWatch, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, wattsOf } from '../render/v8View';
+import { badgeRects } from '../render/layout';
+import { gainedOf } from '../render/buildHud';
+import { askParts, createHeavyWatch, createStrainWatch, fightOf, gateOf, nextSuits, pedalOf, powerOf, sealWord, sealsOf, soulWord, strainTagOf, wattsOf, zoneOf } from '../render/v8View';
 import { recorder } from './recorder';
 
 const INSETS = { top: 0, left: 0, right: 0, bottom: 92 };
@@ -44,11 +49,11 @@ describe('RIPCORD HUD layout', () => {
           expect(Math.min(x.w, x.h), name).toBeGreaterThan(4);
           expect([x.x >= 0, x.y >= 0, x.x + x.w <= l.W + 1e-6, x.y + x.h <= l.H + 1e-6], name).toEqual([true, true, true, true]);
           if (name !== 'strip') expect(overlaps(x, menu), name + ' under the Menu button').toBe(false);
-          for (const [other, y] of Object.entries({ ...parts, words: l.status, caption: l.hand, rite: l.castLabel })) if (other !== name) expect(overlaps(x, y), name + ' × ' + other).toBe(false);
+          for (const [other, y] of Object.entries({ ...parts, words: l.status, caption: l.hand, rite: l.castLabel, ...(name === 'gate' || name === 'gateBar' ? {} : { boss: l.boss, fight: l.bossStatus }) })) if (other !== name) expect(overlaps(x, y), name + ' × ' + other).toBe(false);
         }
-        // The screen belongs to the world: the parts cover under a ninth of it.
-        const cover = Object.values(parts).reduce((n, r) => n + area(r), 0) / (l.W * l.H);
-        expect(cover).toBeLessThan(0.115);
+        // The screen belongs to the world: with ten upgrades held the parts cover under a sixth of it (a little more upright).
+        const cover = [...Object.entries(parts).flatMap(([name, r]) => (name === 'build' ? [] : [r])), ...badgeRects(l, 10).at].reduce((n, r) => n + area(r), 0) / (l.W * l.H);
+        expect(cover).toBeLessThan(l.portrait ? 0.185 : 1 / 6);
         // The road stays over the reels, and the reels keep their order and their size.
         for (const r of [l.cabinet, l.store, l.cast, l.reroll]) expect(r.y).toBeGreaterThanOrEqual(l.foot.y);
         REEL_ORDER.forEach((socket, k) => expect(l.reels[socket]).toBe(l.windows[k]));
@@ -79,7 +84,7 @@ describe('RIPCORD HUD reads', () => {
         if (s.hand.name === 'Rainbow') return expect(seal!.kind).toBe('even');
         expect(seal!.kind === 'aligned').toBe(k.affinity === 'aligned');
         if (seal!.kind === 'hot') expect(seal!.n).toBe(k.affinity === 'opposed' ? 2 : 1);
-        // The chevrons that burn are the load on the trainer: they sum to its notches.
+        // The hot souls that are live are the load on the trainer: they sum to its notches.
         expect(seal!.live).toBe(k.hot);
       });
       if (s.hand.name !== 'Rainbow') expect(sealsOf(v, s.hand.name).reduce((n, x) => n + (x?.live ? x.n : 0), 0)).toBe(v.strain.notches);
@@ -101,7 +106,7 @@ describe('RIPCORD HUD reads', () => {
         expect(tag.text).toBe('+' + Math.round(x.target * 100) + '%');
         expect(tag.fill).toBeGreaterThanOrEqual(0);
         expect(tag.fill).toBeLessThanOrEqual(1);
-        expect(wattsOf(v, { minW: 1, maxW: 2 }, false)).toBe(x.targetW + ' W');
+        expect(wattsOf(v, { minW: 1, maxW: 2 }, false)).toBe(String(x.targetW));
       }
       // The plate is up exactly when a squeeze does something.
       expect(!!pedal).toBe(x.slack || x.loaded > 0);
@@ -109,25 +114,75 @@ describe('RIPCORD HUD reads', () => {
     }
     for (const k of ['none', 'ramp', 'on', 'slack']) expect([...states], k).toContain(k);
   });
-  it('the race reads the gap in whole seconds on the road and the margin to the wall in a room', () => {
-    const texts = new Set<string>();
-    let rooms = 0,
-      roads = 0;
+  it('one place each: the gate on the road, the plates in a room, the zone and what to avoid in both', () => {
+    const gates = new Set<string>(),
+      says = new Set<string>();
+    let next = 0;
     for (const s of seen) {
-      const race = raceOf(s.v8, s.stakes?.blind?.state ?? 'open', s.ready);
-      if (!race) continue;
-      expect(race.text).toMatch(/^(|0|[+−]?\d{1,2}|Open|Shut)$/);
-      if (race.arena) rooms++;
-      else roads++;
-      if (!race.arena && race.unit) {
-        texts.add(race.good ? 'ahead' : 'behind');
-        expect(race.good).toBe(Math.round(s.v8.gate!.gapS) >= 0);
+      const v = s.v8,
+        gate = gateOf(v, s.stakes?.blind?.state ?? 'open'),
+        fight = fightOf(v, s.ready),
+        zone = zoneOf(v, s.stage.len - s.sec);
+      expect(!!(gate && fight)).toBe(false);
+      if (gate) {
+        expect(gate.text).toMatch(/^(Open|Shut|Even|[+−]\d{1,2} sec)$/);
+        expect(gate.k >= 0 && gate.k <= 1).toBe(true);
+        if (/sec|Even/.test(gate.text)) expect(gate.good).toBe(Math.round(v.gate!.gapS) >= 0);
+        gates.add(gate.text === 'Open' ? 'open' : gate.good ? 'ahead' : 'behind');
       }
-      for (const k of [race.k, race.par]) expect(k >= 0 && k <= 1).toBe(true);
+      if (fight) {
+        says.add(fight.say);
+        expect(ELITE_NAMES[fight.boss]).toBeTruthy();
+        // His plates are his health: a broken one is empty, only the live one moves.
+        fight.plates.forEach((p, i) => expect(p.k === 0 || p.state === 'broken' || i === fight.live).toBe(true));
+      }
+      expect(!!zone).toBe(!!v.demand);
+      if (!zone) continue;
+      expect([zone.suit, zone.avoid]).toEqual([v.demand, OPPOSITE[v.demand!]]);
+      expect(zone.word).toBe(v.demand + (fight ? ' plate' : ' zone'));
+      if (zone.next) {
+        next++;
+        expect(zone.next.inS).toBeLessThanOrEqual(12);
+        expect(zone.next.suit).not.toBe(zone.suit);
+      }
     }
-    expect(rooms).toBeGreaterThan(20);
-    expect(roads).toBeGreaterThan(200);
-    expect([...texts].sort()).toEqual(['ahead', 'behind']);
+    expect([...gates].sort()).toEqual(['ahead', 'behind', 'open']);
+    for (const k of ['Drive it to the wall', 'Plate broken', 'Next plate']) expect([...says], k).toContain(k);
+    expect(next).toBeGreaterThan(5);
+  });
+  it('a soul reads the same before he rolls it as on the reel', () => {
+    const words = new Set<string>();
+    for (const s of seen) {
+      if (s.hand.name === 'Rainbow') continue;
+      sealsOf(s.v8, s.hand.name).forEach((seal, i) => {
+        const rune = s.slots[i];
+        if (!seal || !(rune in OPPOSITE)) return;
+        words.add(sealWord(seal));
+        expect(soulWord(s.v8, rune as Soul, s.v8.sockets[i].pips)).toBe(sealWord(seal));
+      });
+    }
+    expect([...words].sort()).toEqual(['Boost', 'Heavy', 'Weak']);
+  });
+  it('names an upgrade as it is taken, and keeps a badge of every one', () => {
+    let named = 0;
+    const l = layout(1180, 820, NO_BAR);
+    for (const s of seen) if (gainedOf(s)) named++;
+    expect(named).toBeGreaterThan(3);
+    const all = seen.reduce((a, s) => (s.build.cards.length > a.build.cards.length ? s : a));
+    expect(all.build.cards.length).toBeGreaterThan(5);
+    for (const [w, h] of SIZES)
+      for (const n of [1, 5, 6, 9, 30]) {
+        const m = layout(w, h, NO_BAR),
+          { at, more } = badgeRects(m, n);
+        expect(at.length - (more ? 1 : 0) + more).toBe(n);
+        for (const r of at) expect([r.x >= m.build.x - 1e-6, r.x + r.w <= m.build.x + m.build.w + 1e-6, r.y + r.h <= m.H]).toEqual([true, true, true]);
+      }
+    // The sheet lists each by name with what it does.
+    const { g, texts } = recorder(l.scale);
+    overlay(g, { ...all, offer: null, sheet: true }, l, 200, 1, null);
+    const words = texts.map((t) => t.text);
+    for (const c of all.build.cards) for (const line of [c.name, c.short]) expect(words).toContain(line.toUpperCase());
+    for (const t of texts) expect(t.px, t.text).toBeGreaterThanOrEqual(MIN_TEXT_PX);
   });
   it('previews the suits the Demand turns to next, and they come true', () => {
     const v = seen.map((s) => ({ d: s.stage.district, v: s.v8, arena: !!s.v8.arena })).filter((x) => !x.arena);
@@ -149,6 +204,9 @@ describe('RIPCORD HUD reads', () => {
       return [a.on, a.watts.live, a.watts.move, a.rpm.live, a.rpm.move, a.rpm.target];
     };
     expect(at('')).toEqual([true, '151', 0, '82', 0, '78–90']);
+    // The word says what to do about it, and nothing when there is nothing to do.
+    const word = (fix: string) => [askParts(v, cue(fix), 151, false).watts.word, askParts(v, cue(fix), 151, false).rpm.word];
+    expect(['', 'Push', 'Ease off', 'Spin up', 'Slow spin', 'Pedal'].map(word)).toEqual([['', ''], ['Push', ''], ['Relax', ''], ['', 'Faster'], ['', 'Slower'], ['', 'Pedal']]);
     expect(at('Push')).toEqual([false, '151', 1, '82', 0, '78–90']);
     expect(at('Ease off')).toEqual([false, '151', -1, '82', 0, '78–90']);
     expect(at('Spin up')).toEqual([false, '151', 0, '82', 1, '78–90']);
@@ -156,7 +214,7 @@ describe('RIPCORD HUD reads', () => {
     // Letting the load go: the plan is met, the watts are still asked for.
     const letGo = { ...v, strain: { ...v.strain, slack: false, target: 0.2, applied: 0.2, slip: 0.6 } } as V8View;
     expect(askParts(letGo, cue(''), 120, false)).toMatchObject({ on: false, watts: { move: 1 }, rpm: { move: 0 } });
-    expect(askParts(v, cue(''), 90, true).watts.target).toBe('≤150 W');
+    expect(askParts(v, cue(''), 90, true).watts.target).toBe('≤150');
   });
   it('shows what the hand is worth, and what its load would make of it', () => {
     const lines = seen.map((s) => powerOf(s.v8));

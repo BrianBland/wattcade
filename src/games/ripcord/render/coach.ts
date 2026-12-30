@@ -26,8 +26,8 @@ export const COACH_TEXT = {
   roll: 'Tap a letter to reroll',
   cast: 'R paddle: cast the Rite',
   rip: 'Ease off to rip',
-  match: 'Match the sigil above',
-  heat: 'Hot souls ride heavier',
+  match: "Match the zone's soul",
+  heat: 'Heavy souls cost watts',
   ease: 'L paddle eases the load',
   wild: 'Wild: next roll matches',
 } as const satisfies Record<CoachTopic, string>;

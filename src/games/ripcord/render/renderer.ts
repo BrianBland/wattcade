@@ -65,6 +65,8 @@ export class Renderer implements GameRenderer {
   private view?: Layout;
   /** Options on the open offer (0 = none). */
   private choosing = 0;
+  /** The build sheet is up: a tap over it puts it away. */
+  private sheet = false;
   private debugStats = false;
   private tutor: Coach = createCoach();
   private lobby?: LobbyLayout;
@@ -102,6 +104,7 @@ export class Renderer implements GameRenderer {
       (e.clientX - b.left - l.x) / l.scale,
       (e.clientY - b.top - l.y) / l.scale,
       this.choosing,
+      this.sheet,
     );
     if (action) this.send?.(action);
   };
@@ -412,6 +415,7 @@ export class Renderer implements GameRenderer {
     const l = (this.view = layout(w, h, this.insets));
     const offer = offerOf(state as HudState);
     this.choosing = offer ? offer.options.length : 0;
+    this.sheet = !!(state as HudState).sheet;
     const g = c.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.

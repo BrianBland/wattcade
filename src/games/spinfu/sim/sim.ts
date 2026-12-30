@@ -16,6 +16,11 @@ import {
   FACTORY_PRESS_X,
   FACTORY_RIVAL_GATE_X,
   FACTORY_RIVAL_X,
+  LAUNCH_FLIGHT_S,
+  LAUNCH_RELOAD_S,
+  LAUNCH_RIDER_X,
+  LAUNCH_SLING_X,
+  LAUNCH_TARGET_X,
   PAIRING_BY_ID,
   ROSTER,
   surgeOrbitRadius,
@@ -2371,14 +2376,14 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const setup = launchShotIndex % 3;
     const makeTarget = (
       kind: EnemyId,
-      px: number,
+      dx: number,
       dz: number,
       scale: number,
       variant: number,
     ): EnemyState => newEnemy({
       kind,
       variant,
-      x: px,
+      x: LAUNCH_TARGET_X + dx,
       z: CONVEYOR_Z + dz,
       y: 0.35,
       r: 0.55 * scale,
@@ -2393,16 +2398,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     if (currentPairing.id === 'slingshot_balloons') {
       // Rapid-Fire Swarm Balloon Blitz: 7 festive rainbow balloon targets!
       const coords = [
-        [3.95, 0, 0],
-        [4.45, -0.78, 1],
-        [4.45, 0.78, 2],
-        [4.95, -1.25, 3],
-        [4.95, 0, 4],
-        [4.95, 1.25, 0],
-        [5.45, 0, 1],
+        [-0.7, 0, 0],
+        [-0.2, -0.78, 1],
+        [-0.2, 0.78, 2],
+        [0.3, -1.25, 3],
+        [0.3, 0, 4],
+        [0.3, 1.25, 0],
+        [0.8, 0, 1],
       ] as const;
-      for (const [px, dz, v] of coords) {
-        enemies.push(makeTarget('balloon_animals', px, dz, 1.0, (v + launchShotIndex) % 5));
+      for (const [dx, dz, v] of coords) {
+        enemies.push(makeTarget('balloon_animals', dx, dz, 1.0, (v + launchShotIndex) % 5));
       }
       return;
     }
@@ -2410,36 +2415,36 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     if (setup === 1) {
       // Setup 2: 3-Machine Retro Soda Vending Pyramid!
       const coords = [
-        [4.15, 0, 0],
-        [5.05, -0.82, 1],
-        [5.05, 0.82, 2],
+        [-0.5, 0, 0],
+        [0.4, -0.82, 1],
+        [0.4, 0.82, 2],
       ] as const;
-      for (const [px, dz, v] of coords) {
-        enemies.push(makeTarget('vending', px, dz, 0.78, v));
+      for (const [dx, dz, v] of coords) {
+        enemies.push(makeTarget('vending', dx, dz, 0.78, v));
       }
       return;
     }
 
     if (setup === 2) {
       // Setup 3: Cardboard Duckzilla Target flanked by rubber ducks!
-      if (enemies.length < MAX_ENEMIES) enemies.push(makeTarget('duckzilla', 4.75, 0, 0.68, 0));
-      for (const [px, dz, v] of [[4.05, -0.85, 0], [4.05, 0.85, 1]] as const) {
-        enemies.push(makeTarget('ducks', px, dz, 1.0, v));
+      if (enemies.length < MAX_ENEMIES) enemies.push(makeTarget('duckzilla', 0.1, 0, 0.68, 0));
+      for (const [dx, dz, v] of [[-0.6, -0.85, 0], [-0.6, 0.85, 1]] as const) {
+        enemies.push(makeTarget('ducks', dx, dz, 1.0, v));
       }
       return;
     }
 
     // Setup 1: Classic 6-Pin Bowling Pyramid!
     const coords = [
-      [3.9, 0],
-      [4.55, -0.58],
-      [4.55, 0.58],
-      [5.2, -1.12],
-      [5.2, 0],
-      [5.2, 1.12],
+      [-0.75, 0],
+      [-0.1, -0.58],
+      [-0.1, 0.58],
+      [0.55, -1.12],
+      [0.55, 0],
+      [0.55, 1.12],
     ] as const;
-    for (const [px, dz] of coords) {
-      enemies.push(makeTarget('pins', px, dz, 1.05, 0));
+    for (const [dx, dz] of coords) {
+      enemies.push(makeTarget('pins', dx, dz, 1.05, 0));
     }
   }
 
@@ -2617,15 +2622,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     if (launchFlight > 0) {
-      launchFlight = Math.min(1, launchFlight + dt * 2.1);
+      launchFlight = Math.min(1, launchFlight + dt / LAUNCH_FLIGHT_S);
       if (launchFlight >= 1) {
-        // BOOM!! Giant projectile obliterates the pin cluster on the right (x ≈ +4.6)!
+        // BOOM!! Giant projectile obliterates the pin cluster at the far end of the lane!
         launchFlight = 0;
         launchCharge = 0;
-        launchReloadS = 0.85;
+        launchReloadS = LAUNCH_RELOAD_S;
         launchShotIndex++;
         conveyorCuts++;
-        checkLinearRecordMilestone(4.6, 2.1, CONVEYOR_Z);
+        checkLinearRecordMilestone(LAUNCH_TARGET_X, 2.1, CONVEYOR_Z);
         countHit(6);
         score += midRushRemainingS > 0 ? 640 : 420;
         happyS = Math.max(happyS, 0.95);
@@ -2643,9 +2648,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             e.spinV = (ctx.rng() < 0.5 ? -1 : 1) * 18;
           }
         }
-        spawnDebrisBurst(4.6, 1.4, CONVEYOR_Z, 18, 'confetti', CONFETTI_COLORS, 9.2, 1.25);
-        spawnDebrisBurst(4.6, 1.6, CONVEYOR_Z, 10, 'star', ['#ffd836', '#ff3b7d', '#ffffff'], 7.6, 1.15);
-        spawnImpact(4.6, 2.2, CONVEYOR_Z, 'crash', '#ffd836', {
+        spawnDebrisBurst(LAUNCH_TARGET_X, 1.4, CONVEYOR_Z, 18, 'confetti', CONFETTI_COLORS, 9.2, 1.25);
+        spawnDebrisBurst(LAUNCH_TARGET_X, 1.6, CONVEYOR_Z, 10, 'star', ['#ffd836', '#ff3b7d', '#ffffff'], 7.6, 1.15);
+        spawnImpact(LAUNCH_TARGET_X, 2.2, CONVEYOR_Z, 'crash', '#ffd836', {
           word: midRushRemainingS > 0 ? 'MEGA SHOT!!' : 'STRIKE!!',
           accent: '#ff3b5c',
           ringRadius: 3.4,
@@ -2666,13 +2671,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       sawdustEmitAccum += dt * (2.5 + launchCharge * 4.5);
       if (sawdustEmitAccum >= 1) {
         sawdustEmitAccum -= 1;
-        spawnDebrisBurst(-2.4, 1.5, CONVEYOR_Z, 1, 'sparkle', ['#ffd836', '#ff5c26'], 3.2, 0.75);
+        spawnDebrisBurst(LAUNCH_SLING_X - 0.75, 1.5, CONVEYOR_Z, 1, 'sparkle', ['#ffd836', '#ff5c26'], 3.2, 0.75);
         pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
       }
       if (launchCharge >= 1) {
         launchFlight = 0.02;
         cameraShake = Math.max(cameraShake, 0.22);
-        spawnImpact(-1.8, 2.1, CONVEYOR_Z, 'wind', '#00f0ff', {
+        spawnImpact(LAUNCH_SLING_X - 0.15, 2.1, CONVEYOR_Z, 'wind', '#00f0ff', {
           word: 'FIRE!!',
           accent: '#ffd836',
           ringRadius: 2.0,
@@ -3388,7 +3393,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     surgeReach += (targetSurge - surgeReach) * Math.min(1, dt * (targetSurge > surgeReach ? 7.5 : 4.2));
 
     const linearRiderX = (m: WavePairing['mode']): number =>
-      m === 'orbit' || m === 'balance' ? 0 : m === 'factory' ? -4.35 : m === 'launcher' ? -4.2 : 2.65;
+      m === 'orbit' || m === 'balance' ? 0 : m === 'factory' ? -4.35 : m === 'launcher' ? LAUNCH_RIDER_X : 2.65;
     const riderX = linearRiderX(currentPairing.mode);
     const riderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
 

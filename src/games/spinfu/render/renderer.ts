@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { NO_INSETS, type BikeState, type GameRenderer, type InputState, type Insets, type Profile } from '../../../contracts';
 import type { SpinFuSnapshot, WeaponId } from '../sim/types';
-import { climbLoadY, FACTORY_PRESS_X, PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
+import { climbLoadY, FACTORY_PRESS_X, LAUNCH_RIDER_X, PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
 import { motionScale, volumePreservingXZ } from '../../../core/feel';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
@@ -426,7 +426,7 @@ export class SpinFuRenderer implements GameRenderer {
       rider.root.position.set(FACTORY_PRESS_X - 2.3, 0.14 + riderDropY, 1.45);
       rider.body.rotation.y = Math.PI / 2;
     } else if (snap.conveyor.mode === 'launcher') {
-      rider.root.position.set(-4.2, 0.14 + riderDropY, 1.45);
+      rider.root.position.set(LAUNCH_RIDER_X, 0.14 + riderDropY, 1.45);
       rider.body.rotation.y = Math.PI / 2;
     } else if (snap.conveyor.mode === 'balance') {
       // Tyres sit on the wire and bob with its sag (render/tightrope.ts).

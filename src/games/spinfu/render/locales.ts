@@ -1,6 +1,7 @@
 // Stage scenery for every LocaleId: round and linear floors, landmarks, crowds.
 import * as THREE from 'three';
 import type { LocaleId } from '../sim/types';
+import { LAUNCH_SLING_X } from '../sim/roster';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addToonOutlines, disposeObject, part, type MatFactory } from './models';
 import { buildCrowd, type Crowd, type CrowdMood, type CrowdSeat } from './people';
@@ -1970,12 +1971,17 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
 
     case 'range': {
       // Sunlit Carnival Slingshot Shooting Range: striped fairground fence, spinning giant bullseyes & red-white tents!
-      for (let i = 0; i < 10; i++) {
-        const x = -13.5 + i * 3.0;
-        part(group, new THREE.BoxGeometry(2.8, 2.2, 0.35), mats.toon(i % 2 === 0 ? '#ff3b5c' : '#fff6e0'), x, 1.1, -6.2);
+      // The fence, bunting and crowd run past the edges of the long lane's shot; merged, so the extra length costs no draws.
+      {
+        const panels: THREE.BufferGeometry[][] = [[], []];
+        for (let i = 0; i < 22; i++) {
+          panels[i % 2]!.push(new THREE.BoxGeometry(2.8, 2.2, 0.35).translate(-31.5 + i * 3.0, 1.1, -6.2));
+        }
+        group.add(new THREE.Mesh(mergeGeometries(panels[0]!)!, mats.toon('#ff3b5c')));
+        group.add(new THREE.Mesh(mergeGeometries(panels[1]!)!, mats.toon('#fff6e0')));
       }
       // 3 Giant Spinning Carnival Bullseye Targets along the back horizon!
-      for (const [tx, ty] of [[-7.2, 4.4], [0.2, 4.8], [7.6, 4.4]] as const) {
+      for (const [tx, ty] of [[-10.6, 4.4], [0.2, 4.8], [11.0, 4.4]] as const) {
         const tgt = new THREE.Group();
         tgt.position.set(tx, ty, -6.8);
         for (const [r, c, z] of [[1.6, '#ff2442', 0], [1.1, '#ffffff', 0.08], [0.55, '#ffd836', 0.16]] as const) {
@@ -1987,7 +1993,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
         part(group, new THREE.CylinderGeometry(0.16, 0.2, ty, 8), mats.toon('#fff6e0'), tx, ty / 2, -7.05);
       }
       // Classic Carnival Tent Pavilions on the far left & right!
-      for (const sx of [-12.2, 12.2]) {
+      for (const sx of [-17.4, -5.6, 5.9, 17.6]) {
         const tent = new THREE.Group();
         tent.position.set(sx, 0, -8.5);
         part(tent, new THREE.CylinderGeometry(2.4, 2.6, 3.2, 10), mats.toon('#fff5e0'), 0, 1.6);
@@ -1997,29 +2003,29 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory): Scenery {
       // Fairgoers lined up along the fence, bunting along its top, and hay bales and flower tubs out front.
       {
         const seats: CrowdSeat[] = [];
-        for (let i = 0; i < 18; i++) {
-          if (i === 8 || i === 9) continue; // a gap behind the launcher so it reads against the fence
-          const x = -12.4 + i * 1.45 + Math.sin(i * 2.3) * 0.25;
+        for (let i = 0; i < 26; i++) {
+          const x = -20.4 + i * 1.62 + Math.sin(i * 2.3) * 0.25;
+          if (Math.abs(x - LAUNCH_SLING_X) < 1.3) continue; // a gap behind the fork so it reads against the fence
           seats.push({ x, y: 0, z: -5.35 + Math.cos(i * 1.9) * 0.25, yaw: -x * 0.025 });
         }
         crowds.push(buildCrowd(mats, seats, 37));
         const buntCols = ['#ff3b5c', '#ffd836', '#2d8bff', '#39d98a'];
-        for (let i = 0; i < 26; i++) {
+        for (let i = 0; i < 42; i++) {
           const flag = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.5, 3), mats.toon(buntCols[i % buntCols.length]!));
           flag.rotation.z = Math.PI;
-          flag.position.set(-14.4 + i * 1.15, 2.05 - Math.abs(Math.sin(i * 0.6)) * 0.2, -6.0);
+          flag.position.set(-23.6 + i * 1.15, 2.05 - Math.abs(Math.sin(i * 0.6)) * 0.2, -6.0);
           group.add(flag);
           swayParts.push({ obj: flag, phase: i * 0.6 });
         }
         const hay: THREE.BufferGeometry[] = [];
-        for (const [hx, hz, hy] of [[-6.8, 4.6, 0], [-5.7, 4.9, 0], [-6.25, 4.75, 0.9], [6.4, 4.8, 0], [7.5, 4.6, 0]] as const) {
+        for (const [hx, hz, hy] of [[-10.8, 4.6, 0], [-9.7, 4.9, 0], [-10.25, 4.75, 0.9], [10.4, 4.8, 0], [11.5, 4.6, 0]] as const) {
           const bale = new THREE.CylinderGeometry(0.55, 0.55, 1.1, 12);
           bale.rotateZ(Math.PI / 2);
           bale.translate(hx, 0.55 + hy, hz);
           hay.push(bale);
         }
         group.add(new THREE.Mesh(mergeGeometries(hay)!, mats.toon('#f2c94c')));
-        for (const [fx, fz, col] of [[-3.2, 5.4, '#ff3b7d'], [3.4, 5.6, '#ffd836'], [-9.4, 4.2, '#c75bff'], [10.0, 4.4, '#ff8822']] as const) {
+        for (const [fx, fz, col] of [[-3.6, 5.4, '#ff3b7d'], [3.6, 5.6, '#ffd836'], [-13.4, 4.2, '#c75bff'], [14.0, 4.4, '#ff8822']] as const) {
           part(group, new THREE.CylinderGeometry(0.5, 0.4, 0.55, 10), mats.toon('#b07a45'), fx, 0.28, fz);
           part(group, new THREE.SphereGeometry(0.55, 10, 8), mats.toon(col), fx, 0.75, fz).scale.set(1, 0.7, 1);
         }

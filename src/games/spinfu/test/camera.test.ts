@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { fitCamera, HEADER_SAFE_PX, hudViewOffset, stageFraming, stageViewOffset, type FramingInput } from '../render/camera';
 import { computeLayout } from '../render/layout';
+import { LAUNCH_RIDER_X, LAUNCH_SLING_X, LAUNCH_TARGET_X } from '../sim/roster';
 
 function input(mode: string, extra: Partial<FramingInput['conveyor']> = {}): FramingInput {
   return {
@@ -68,6 +69,13 @@ describe('Spin-Fu fit-to-content camera', () => {
     const lo = fitCamera(stageFraming(input('balance', { balanceStack: 1 })), 1.5).dist;
     const hi = fitCamera(stageFraming(input('balance', { balanceStack: 12 })), 1.5).dist;
     expect(hi).toBeGreaterThan(lo * 1.3);
+  });
+
+  it('sets the slingshot target well down the lane, with the bike and the whole bullseye in shot', () => {
+    expect(LAUNCH_TARGET_X - LAUNCH_SLING_X).toBeGreaterThan(12);
+    const f = stageFraming(input('launcher'));
+    expect(f.cx - f.halfW).toBeLessThan(LAUNCH_RIDER_X - 1);
+    expect(f.cx + f.halfW).toBeGreaterThan(LAUNCH_TARGET_X + 2.1); // the bullseye's radius
   });
 
   it('widens the orbit shot for enemies that have walked in, but ignores the spawn ring', () => {

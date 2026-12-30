@@ -8,7 +8,7 @@
 import type { Insets } from '../../../contracts';
 import { computeLayout } from './layout';
 import { tightropeStackTop } from './tightrope';
-import { climbLoadY, FACTORY_PRESS_X, FACTORY_RIVAL_X, TUG_RIVAL_HOME_X, TUG_TRAVEL } from '../sim/roster';
+import { climbLoadY, FACTORY_PRESS_X, FACTORY_RIVAL_X, LAUNCH_RIDER_X, LAUNCH_TARGET_X, TUG_RIVAL_HOME_X, TUG_TRAVEL } from '../sim/roster';
 
 export interface StageFraming {
   /** World-space center of the content the rider must see. */
@@ -156,7 +156,15 @@ export function stageFraming(s: FramingInput): StageFraming {
       return { cx: 0, cy: top * 0.5 + 0.3, cz: 1.45, halfW: 5.6, halfH: top * 0.5 + 1.2, pitch: 0.34 };
     }
     case 'launcher':
-      return { cx: 0.9, cy: 1.6, cz: 1.45, halfW: 6.6, halfH: 3.0, pitch: 0.48 };
+      // Your bike and the fork at one end, the whole bullseye at the other, and the arc of the shot between them.
+      return {
+        cx: (LAUNCH_RIDER_X - 1.4 + LAUNCH_TARGET_X + 2.3) / 2,
+        cy: 1.9,
+        cz: 1.45,
+        halfW: (LAUNCH_TARGET_X + 2.3 - (LAUNCH_RIDER_X - 1.4)) / 2,
+        halfH: 3.4,
+        pitch: 0.42,
+      };
     case 'tug':
       // Both bikes at full rope travel either way, plus the mud pit between them.
       return { cx: 0, cy: 1.35, cz: 1.45, halfW: TUG_RIVAL_HOME_X + TUG_TRAVEL + 1.0, halfH: 2.5, pitch: 0.4 };

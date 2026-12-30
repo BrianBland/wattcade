@@ -1546,6 +1546,14 @@ export const FACTORY_RIVAL_GATE_X = 4.4;
 /** Radius of the rival's spinning glove arm. */
 export const FACTORY_GLOVE_R = 2.05;
 
+/** Slingshot range (world X): your bike, the Y-fork you wind, and the bullseye far down the lane. */
+export const LAUNCH_RIDER_X = -7.6;
+export const LAUNCH_SLING_X = -5.05;
+export const LAUNCH_TARGET_X = 7.6;
+/** Seconds a shot is in the air, then until the next targets pop up. */
+export const LAUNCH_FLIGHT_S = 0.75;
+export const LAUNCH_RELOAD_S = 0.575;
+
 /** Piano Hoist skyscraper: storey height (world units) and how many storeys stand below the roof crane. */
 export const CLIMB_FLOOR_H = 2.4;
 export const CLIMB_TOWER_FLOORS = 22;

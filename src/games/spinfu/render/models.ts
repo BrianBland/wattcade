@@ -6,7 +6,7 @@ import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId, WeightClass } from '../sim/types';
 import { PLATTER_JIGGLE_MAX, PLATTER_LEAN, PLATTER_X, TIGHTROPE_END_Y, tightropePlatterY, tightropeRiderY, tightropeSagY, WAITER_SHOULDER } from './tightrope';
-import { BALANCE_MAX_STACK, FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X } from '../sim/roster';
+import { BALANCE_MAX_STACK, FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X, LAUNCH_RIDER_X, LAUNCH_SLING_X, LAUNCH_TARGET_X } from '../sim/roster';
 import {
   emitMerged, riderBodyParts, riderCrankParts, riderHeadParts, riderHubParts, riderLegParts, riderWheelParts,
 } from './riderKit';
@@ -3994,34 +3994,39 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   // 6) BIKE-POWERED CARNIVAL SLINGSHOT RIG: Giant Y-Frame + Stretchy Neon Bands + Bike Winch Strap + 5 Cycling Projectiles!
   const launcherProps = new THREE.Group();
   launcherProps.visible = false;
-  // Wooden Carnival Range Lane + Target Bullseye Pad on the right (x = +4.65)!
+  // Wooden Carnival Range Lane + Target Bullseye Pad at its far end!
   // A planked deck on a red skirt with a gold rail, like a fairground stall counter.
-  const lanePlank = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.28, 4.4), mats.toon('#f0c08a', { tex: 'pierWood' }));
-  lanePlank.position.set(0.6, 0.18, 0); // top at 0.32: the bullseye, pins and bike sit on it
+  const laneX = (LAUNCH_RIDER_X + LAUNCH_TARGET_X) / 2 + 0.35;
+  const laneL = LAUNCH_TARGET_X - LAUNCH_RIDER_X + 4.9;
+  const plankGeo = new THREE.BoxGeometry(laneL, 0.28, 4.4);
+  const plankUv = plankGeo.attributes.uv!;
+  for (let i = 0; i < plankUv.count; i++) plankUv.setX(i, plankUv.getX(i) * (laneL / 13.8)); // keep the planks their size
+  const lanePlank = new THREE.Mesh(plankGeo, mats.toon('#f0c08a', { tex: 'pierWood' }));
+  lanePlank.position.set(laneX, 0.18, 0); // top at 0.32: the bullseye, pins and bike sit on it
   lanePlank.receiveShadow = true;
   launcherProps.add(lanePlank);
-  const laneSkirt = new THREE.Mesh(new THREE.BoxGeometry(13.95, 0.2, 4.55), mats.toon('#e8384f'));
-  laneSkirt.position.set(0.6, 0.12, 0);
+  const laneSkirt = new THREE.Mesh(new THREE.BoxGeometry(laneL + 0.15, 0.2, 4.55), mats.toon('#e8384f'));
+  laneSkirt.position.set(laneX, 0.12, 0);
   launcherProps.add(laneSkirt);
-  const laneTrim = new THREE.Mesh(new THREE.BoxGeometry(14.1, 0.07, 4.7), mats.toon('#ffd836'));
-  laneTrim.position.set(0.6, 0.27, 0);
+  const laneTrim = new THREE.Mesh(new THREE.BoxGeometry(laneL + 0.3, 0.07, 4.7), mats.toon('#ffd836'));
+  laneTrim.position.set(laneX, 0.27, 0);
   launcherProps.add(laneTrim);
   for (const [br, bc] of [[2.1, '#ff2442'], [1.4, '#ffffff'], [0.7, '#ff2442']] as const) {
     const bull = new THREE.Mesh(new THREE.CylinderGeometry(br, br, 0.08, 24), mats.toon(bc));
-    bull.position.set(4.65, 0.35 + (2.2 - br) * 0.02, 0);
+    bull.position.set(LAUNCH_TARGET_X, 0.35 + (2.2 - br) * 0.02, 0);
     launcherProps.add(bull);
   }
-  // Giant Crimson & Gold Y-Frame Slingshot anchored at x = -1.65!
+  // Giant Crimson & Gold Y-Frame Slingshot!
   const slingPost = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 1.35, 10), mats.toon('#ff2442'));
-  slingPost.position.set(-1.65, 0.85, 0);
+  slingPost.position.set(LAUNCH_SLING_X, 0.85, 0);
   launcherProps.add(slingPost);
   for (const sz of [-1, 1]) {
     const forkArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 1.3, 6, 10), mats.toon('#ff2442'));
     forkArm.rotation.x = sz * -0.52;
-    forkArm.position.set(-1.65, 2.02, sz * 0.52);
+    forkArm.position.set(LAUNCH_SLING_X, 2.02, sz * 0.52);
     launcherProps.add(forkArm);
     const tipCap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mats.toon('#ffd836'));
-    tipCap.position.set(-1.65, 2.62, sz * 0.94);
+    tipCap.position.set(LAUNCH_SLING_X, 2.62, sz * 0.94);
     launcherProps.add(tipCap);
   }
   // Stretchy Neon-Yellow Elastic Slingshot Bands + Visible Bike-to-Pouch Winch Strap + Leather Pouch!
@@ -4031,7 +4036,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   const winchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1, 8), mats.toon('#eef6ff'));
   launcherProps.add(bandL, bandR, winchStrap);
   const slingPouch = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.65), mats.toon('#6b3f20'));
-  slingPouch.position.set(-1.85, 2.1, 0);
+  slingPouch.position.set(LAUNCH_SLING_X - 0.2, 2.1, 0);
   launcherProps.add(slingPouch);
 
   // 5 Distinct Comic Slingshot Projectiles cycling every shot: Duck -> Bowling Ball -> Piggy Bank -> Alarm Clock -> Swiss Cheese!
@@ -4120,6 +4125,18 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   launcherProps.add(launchProj);
   enableShadows(launcherProps);
   addToonOutlines(launcherProps, mats, 0.034);
+  // Range lines painted across the deck between the fork and the bullseye, so the distance reads (flush: no ink).
+  {
+    const lines: THREE.BufferGeometry[] = [];
+    const from = LAUNCH_SLING_X + 1.6;
+    const to = LAUNCH_TARGET_X - 3.1;
+    for (let i = 0; i < 5; i++) {
+      lines.push(new THREE.BoxGeometry(0.14, 0.02, 4.1).translate(from + ((to - from) * i) / 4, 0.325, 0));
+    }
+    const paint = new THREE.Mesh(mergeGeometries(lines)!, mats.toon('#fff6e0'));
+    paint.receiveShadow = true;
+    launcherProps.add(paint);
+  }
   root.add(launcherProps);
 
   let activeWeapon: WeaponId | null = null;
@@ -4732,12 +4749,12 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         const ch = Math.max(0, Math.min(1, launchCharge));
         const fl = Math.max(0, Math.min(1, launchFlight));
         const drawBack = fl > 0 ? Math.max(0, 1 - fl * 6) : ch;
-        const pouchX = -1.75 - drawBack * 1.55;
+        const pouchX = LAUNCH_SLING_X - 0.1 - drawBack * 1.55;
         const pouchY = 2.45 - drawBack * 0.35;
         slingPouch.position.set(pouchX, pouchY, 0);
         // Stretch both elastic bands cleanly from the Y-fork tips to the sliding pouch!
         const placeBand = (band: THREE.Mesh, tipZ: number) => {
-          ropeP0.set(-1.65, 2.62, tipZ);
+          ropeP0.set(LAUNCH_SLING_X, 2.62, tipZ);
           ropeP1.set(pouchX, pouchY, tipZ * 0.25);
           layRope(band, 0.1, 1 - drawBack * 0.25);
         };
@@ -4745,10 +4762,10 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         placeBand(bandR, 0.94);
         bandMat.emissiveIntensity = 0.25 + drawBack * 0.75;
 
-        // Visible taut winch strap connecting bike frame (-3.8, 0.95) to the slingshot pouch while drawing!
+        // Visible taut winch strap connecting the bike frame to the slingshot pouch while drawing!
         winchStrap.visible = fl <= 0.01;
         if (winchStrap.visible) {
-          ropeP0.set(-3.8, 0.95, 0);
+          ropeP0.set(LAUNCH_RIDER_X + 0.4, 0.95, 0);
           ropeP1.set(pouchX - 0.14, pouchY, 0);
           layRope(winchStrap, 0.1);
         }
@@ -4759,8 +4776,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
           launchVariants[i]!.visible = i === activeProjIdx;
         }
         if (fl > 0) {
-          const px = -1.6 + fl * 6.3;
-          const py = 2.3 + Math.sin(fl * Math.PI) * 3.1 - fl * 0.95;
+          const px = LAUNCH_SLING_X + 0.05 + fl * (LAUNCH_TARGET_X - LAUNCH_SLING_X);
+          const py = 2.3 + Math.sin(fl * Math.PI) * 3.6 - fl * 0.95;
           launchProj.position.set(px, py, 0);
           launchProj.rotation.z = -fl * Math.PI * 5;
         } else {

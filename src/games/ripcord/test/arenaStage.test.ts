@@ -11,7 +11,8 @@ import { createDirector, type DirFrame } from '../render/run/director';
 import { createDuel, exchange } from '../render/run/duel';
 import { DODGE, dangerOf, houndsOf, slamView, type Attack, type AttackKind } from '../render/run/slam';
 import { segsOf } from '../render/run/ward';
-import { blowMove } from '../render/rig/bossMoves';
+import foeArt from '../render/rig/art/foes/manifest.json';
+import { blowMove, stanceAt } from '../render/rig/bossMoves';
 
 /** The lean v8 HUD's band on a landscape iPad (render/v8Hud.ts), and a portrait one. */
 const WIDE: CamView = { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px: 2 };
@@ -250,6 +251,24 @@ describe('RIPCORD boss room: its blows', () => {
       // (no jump between frames but the snap of the blow itself)
       for (let s = 1 / 60; s < W - 0.1; s += 1 / 60) expect(Math.abs(blowMove(kind, s, W).dx - blowMove(kind, s - 1 / 60, W).dx), `${kind} ${s}`).toBeLessThan(0.08);
     }
+  });
+  it('stands in its wind-up painting for nearly all of the warning, and in its strike as the blow lands', () => {
+    for (const W of [0.6, 0.95, 1.4])
+      for (const kind of kinds) {
+        const seen: string[] = [];
+        for (let s = 0; s < W + 3; s += 1 / 60) {
+          const { stance } = stanceAt(kind, s, W);
+          if (seen.at(-1) !== stance) seen.push(stance);
+        }
+        expect(seen, `${kind} ${W}`).toEqual(['idle', 'windup', 'strike', 'idle']);
+        expect(stanceAt(kind, W * 0.25, W).stance).toBe('windup');
+        expect(stanceAt(kind, W - 0.1, W).stance).toBe('windup');
+        expect(stanceAt(kind, W, W).stance).toBe('strike');
+      }
+  });
+  it('has both paintings of every boss that stands on its feet', () => {
+    const names = Object.keys(foeArt.sprites);
+    for (const id of ['kennelmaster', 'market-saint', 'foundry-abbot', 'ossuary-queen']) for (const pose of ['windup', 'strike']) expect(names).toContain(`${id}-${pose}`);
   });
   it('counts its plate down a segment at a time, and never shows it gone before it breaks', () => {
     expect([1, 0.92, 0.5, 0.02, 0].map(segsOf)).toEqual([12, 12, 6, 1, 0]);

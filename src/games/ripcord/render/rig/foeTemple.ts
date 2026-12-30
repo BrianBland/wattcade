@@ -7,7 +7,7 @@
 import { lineOf, type BossPose } from './foeBoss';
 import { drawFx } from './fxAtlas';
 import { artSprite } from './foeSprites';
-import { star, drawWarTemple, setWarTempleMotion, TEMPLE_ANIM, type TempleAnim } from './temple';
+import { drawWarTemple, glow, setWarTempleMotion, TEMPLE_ANIM, TEMPLE_HEART, type TempleAnim } from './temple';
 
 type G = CanvasRenderingContext2D;
 type TempleAttack = 'stomp' | 'barrage' | 'pulse';
@@ -33,13 +33,15 @@ export const setTempleMotion = (m: number) => {
   setWarTempleMotion(m);
 };
 const step = (k: number, n: number) => Math.min(1, Math.floor(k * n + 1e-6) / n); // drawn in n steps
-/** Muzzle ports on its face (fractions of the sprite, facing +x). */
-const PORTS: ReadonlyArray<readonly [number, number]> = [
-  [0.9, 0.3],
-  [0.94, 0.37],
-  [0.9, 0.44],
-];
-const HEART: Record<number, readonly [number, number]> = { 4: [0.5, 0.42], 5: [0.41, 0.59] };
+/** What it fires from per damage state: painted lamps, guns and its open mouth (fractions of the sprite, facing +x). */
+const PORTS: Record<number, ReadonlyArray<readonly [number, number]>> = {
+  1: [[0.72, 0.25], [0.64, 0.31], [0.66, 0.4]],
+  2: [[0.733, 0.209], [0.78, 0.415], [0.64, 0.36]],
+  3: [[0.8, 0.255], [0.64, 0.337], [0.63, 0.545]],
+  4: [[0.91, 0.563], [0.73, 0.377], [0.69, 0.61]],
+  5: [[0.575, 0.38], [0.46, 0.59], [0.5, 0.72]],
+};
+const HEART: Record<number, readonly [number, number]> = { 4: [0.69, 0.5], 5: TEMPLE_HEART };
 
 /** Seconds into an attack on the art's own clock (`wind` s of telegraph): the sim's wind-up is stretched to it so the
  *  slam lands on the sim's `hit`, and the blow plays in real seconds after it. */
@@ -85,7 +87,7 @@ export function drawTemple(g: G, p: BossPose, u: number): void {
   const ox = -spr.ax,
     oy = -spr.ay;
   if (atk.kind === 'barrage') {
-    ports(g, atk.s, ox, oy, spr.w, spr.h, u);
+    ports(g, PORTS[state], atk.s, ox, oy, spr.w, spr.h, u);
   } else {
     const hp = HEART[state] ?? [0.5, 0.45];
     pulseFx(g, atk.s, ox + spr.w * hp[0], oy + spr.h * hp[1], u);
@@ -93,29 +95,21 @@ export function drawTemple(g: G, p: BossPose, u: number): void {
   g.restore();
 }
 
-/** The cannon ports: dim → hot orange through the telegraph (stepped), a white flash on each shot. */
-function ports(g: G, s: number, ox: number, oy: number, W: number, H: number, u: number) {
+/** The cannon ports: light swells in each through the telegraph, then they fire in turn. */
+function ports(g: G, at: (typeof PORTS)[number], s: number, ox: number, oy: number, W: number, H: number, u: number) {
   const A = TEMPLE_ATTACK.barrage;
-  for (const [i, [fx, fy]] of PORTS.entries()) {
-    const x = Math.round(ox + W * fx),
-      y = Math.round(oy + H * fy);
-    // the barrel juts out of the face
-    g.fillStyle = '#2a2224';
-    g.fillRect(x, y - 1, Math.max(3, Math.round(u * 0.16)), 3);
-    const L = x + Math.max(3, Math.round(u * 0.16));
+  for (const [i, [fx, fy]] of at.entries()) {
+    const x = ox + W * fx,
+      y = oy + H * fy;
     if (s < A.wind) {
       const k = step(s / A.wind, 3);
-      g.fillStyle = k < 0.34 ? '#8a3a10' : k < 0.67 ? '#ff7a1a' : '#ffd08a';
-      g.fillRect(L - 1, y - 1, 2, 3);
+      glow(g, x, y, u * (0.14 + 0.2 * k), '255,150,50', 0.3 + 0.6 * k);
+      glow(g, x, y, u * 0.09, '255,240,200', 0.8 * k);
     } else {
-      const a = s - A.wind;
-      const shot = Math.floor(a / 0.18);
-      const f = a - shot * 0.18;
-      if (shot < 5 && shot % 3 === i && f < 0.06 && motion) star(g, L + 2, y, f < 0.033 ? 3 : 2, '#ffb040', 1);
-      else {
-        g.fillStyle = '#ff7a1a';
-        g.fillRect(L - 1, y, 2, 1);
-      }
+      const a = s - A.wind,
+        f = a - i * 0.18;
+      glow(g, x, y, u * 0.3, '255,140,40', 0.5 * Math.max(0, 1 - a / A.act));
+      if (f >= 0 && f < 0.12) glow(g, x, y, u * 0.62, '255,225,170', (motion ? 0.95 : 0.5) * (1 - f / 0.12));
     }
   }
 }

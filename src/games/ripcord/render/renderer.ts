@@ -58,7 +58,9 @@ function mirrored(f: DirFrame, c: number): DirFrame {
 }
 
 /** Seconds before a boss's stage that its cutout is cut to size. */
-const WARM_S = 9;
+const WARM_S = 9,
+  /** Seconds between two of its cutouts. */
+  WARM_GAP = 0.45;
 
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
@@ -272,9 +274,9 @@ export class Renderer implements GameRenderer {
       // (the next stage's boss is cut to size on the road to it, a look a frame)
       const next = state.stage?.nextBoss;
       if (!next) this.warmed = 0;
-      else if (this.warmed < 4 && state.stage.len - state.sec < WARM_S) {
+      else if (this.warmed >= 0 && state.stage.len - state.sec < WARM_S - this.warmed * WARM_GAP) {
         const big = baseU({ ...view, ...roomView(next) }) * L.k * bossScale(next);
-        warmBoss(next as BossLook, big, this.warmed++);
+        this.warmed = warmBoss(next as BossLook, big, this.warmed) ? this.warmed + 1 : -1;
       }
       if (frame.boss && boss && (!state.dead || dying || gone || finaleHolds(state, frame.t))) {
         const b = frame.boss;

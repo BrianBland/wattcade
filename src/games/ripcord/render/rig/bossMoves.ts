@@ -3,6 +3,8 @@
 // warning), then snaps through as the blow lands and hangs in it (the opening) before it stands up again. Pure: offsets in
 // the boss's own units (it stands 2.5 high), forward positive.
 export type BossMove = { dx: number; lift: number; lean: number; sx: number; sy: number };
+/** The painting it wears: standing, drawn back over the wind-up, or thrown into the blow. */
+export type BossStance = 'idle' | 'windup' | 'strike';
 type Blow = {
   /** The draw-back: lean, step and crouch. */
   rear: number;
@@ -28,6 +30,17 @@ const BLOWS: Record<string, Blow> = {
 const PRE = 0.06,
   SNAP = 0.05,
   RISE = 0.4;
+/** Seconds of gathering itself, standing, before it draws back (never more than a quarter of the wind-up). */
+const DRAW = 0.14;
+/** Its stance `s` seconds into an attack, and how long it has held it. */
+export function stanceAt(kind: string, s: number, wind: number): { stance: BossStance; held: number } {
+  const b = BLOWS[kind] ?? BLOWS.stomp,
+    draw = Math.min(DRAW, wind * 0.25),
+    hit = wind - PRE,
+    up = wind + SNAP + b.hang + RISE * 0.35;
+  if (s < draw || s >= up) return { stance: 'idle', held: s < draw ? 1 : s - up };
+  return s < hit ? { stance: 'windup', held: s - draw } : { stance: 'strike', held: s - hit };
+}
 const REST: BossMove = { dx: 0, lift: 0, lean: 0, sx: 1, sy: 1 };
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const smooth = (k: number) => k * k * (3 - 2 * k);

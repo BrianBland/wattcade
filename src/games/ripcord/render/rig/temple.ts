@@ -72,36 +72,36 @@ export const TEMPLE_H = 4.2;
 /** How far the slam's shockwave rolls past its stamping foot (world units). */
 const slamWave = (state: TempleState) => (state <= 3 ? 3.4 : 2.8);
 
-/** The stilt legs per standing state (fractions of the sprite, facing +x): the hip line (y from the top) and the x the
- *  legs part at (the back leg left of it, the front leg right of it). Measured on the shipped cutouts. */
-const LEGS: Partial<Record<TempleState, { hip: number; cx: number }>> = {
-  1: { hip: 0.56, cx: 0.45 },
-  2: { hip: 0.55, cx: 0.5 },
-  3: { hip: 0.6, cx: 0.42 },
+/** The stilt legs per standing state (fractions of the sprite, facing +x): the hip line (y from the top), where the back
+ *  leg ends and the front leg starts (x), and how far down its belly and cables hang between them (y). */
+const LEGS: Partial<Record<TempleState, { hip: number; back: number; front: number; belly: number }>> = {
+  1: { hip: 0.545, back: 0.36, front: 0.7, belly: 0.7 },
+  2: { hip: 0.53, back: 0.22, front: 0.58, belly: 0.71 },
+  3: { hip: 0.61, back: 0.27, front: 0.47, belly: 0.81 },
 };
 /** Red eye / port glints per state (fractions), the bared heart, and the spire tips that vent steam. */
 const EYES: Record<TempleState, ReadonlyArray<readonly [number, number]>> = {
-  1: [[0.63, 0.2]],
-  2: [[0.36, 0.25], [0.3, 0.25]],
-  3: [[0.25, 0.53]],
-  4: [[0.24, 0.36]],
-  5: [[0.38, 0.29]],
+  1: [[0.633, 0.204]],
+  2: [[0.643, 0.209], [0.69, 0.209], [0.733, 0.209]],
+  3: [[0.73, 0.235], [0.627, 0.547]],
+  4: [[0.694, 0.377], [0.73, 0.377], [0.764, 0.377]],
+  5: [[0.556, 0.333]],
 };
-const HEART: Partial<Record<TempleState, readonly [number, number]>> = { 5: [0.41, 0.59] };
+export const TEMPLE_HEART: readonly [number, number] = [0.464, 0.593];
 const VENTS: Record<TempleState, ReadonlyArray<readonly [number, number]>> = {
-  1: [[0.25, 0.02], [0.45, 0.04]],
-  2: [[0.35, 0.05], [0.5, 0.05]],
-  3: [[0.35, 0.03], [0.62, 0.3]],
-  4: [[0.35, 0.03], [0.66, 0.2]],
-  5: [[0.25, 0.08], [0.38, 0.06]],
+  1: [[0.42, 0.06], [0.65, 0.12]],
+  2: [[0.55, 0.06], [0.43, 0.09]],
+  3: [[0.58, 0.05], [0.19, 0.21]],
+  4: [[0.6, 0.07], [0.48, 0.1]],
+  5: [[0.35, 0.08], [0.25, 0.1]],
 };
 /** The plate a lost layer tears off (fractions of the art it is torn from: x0, y0, x1, y1), per state. */
 const PLATE: Record<TempleState, readonly [number, number, number, number]> = {
-  1: [0.5, 0.18, 0.96, 0.44],
-  2: [0.52, 0.3, 0.98, 0.52],
-  3: [0.55, 0.36, 0.98, 0.6],
-  4: [0.5, 0.3, 0.95, 0.55],
-  5: [0.45, 0.4, 0.9, 0.62],
+  1: [0.18, 0.2, 0.76, 0.42],
+  2: [0.18, 0.17, 0.44, 0.44],
+  3: [0.1, 0.24, 0.4, 0.5],
+  4: [0.28, 0.22, 0.5, 0.56],
+  5: [0.12, 0.38, 0.32, 0.56],
 };
 
 type TemplePose = {
@@ -309,7 +309,9 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   const by = -rise + sq; // the body's offset (y down)
   if (legs) {
     const hip = Math.round(H * legs.hip),
-      cx = Math.round(W * legs.cx);
+      back = Math.round(W * legs.back),
+      front = Math.round(W * legs.front),
+      belly = Math.round(H * legs.belly) - hip;
     const L = H - hip;
     const ov = Math.max(2, Math.round(H * 0.03)); // each leg reaches up under the body, so swinging never opens a seam
     const hipY = oy + hip + by;
@@ -324,20 +326,21 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
       g.drawImage(spr.c, x0, hip - ov, w, L + ov, -Math.round(w / 2), -ov, w, len + ov);
       g.restore();
     };
-    leg(0, cx, p.back);
-    leg(cx, W - cx, p.front);
+    leg(0, back, p.back);
+    leg(front, W - front, p.front);
     // the body (tilts about the hips: a shear, so its rows stay whole)
     g.save();
     if (p.tilt) g.transform(1, 0, -p.tilt, 1, p.tilt * hipY, 0);
     g.drawImage(spr.c, 0, 0, W, hip, ox, oy + by, W, hip);
-    body(g, l, state, spr, ox, oy + by, u, q, p);
+    g.drawImage(spr.c, back, hip, front - back, belly, ox + back, oy + by + hip, front - back, belly);
+    body(g, l, state, spr, ox, oy + by, u, p);
     g.restore();
   } else {
     // kneeling: the whole cutout heaves, rears and slams (a shear about its base)
     g.save();
     if (p.tilt) g.transform(1, 0, -p.tilt, 1, 0, 0);
     g.drawImage(spr.c, 0, 0, W, H, ox, oy + by, W, H - Math.round(sq * 0.5));
-    body(g, l, state, spr, ox, oy + by, u, q, p);
+    body(g, l, state, spr, ox, oy + by, u, p);
     g.restore();
     // its broken leg sparks under it
     if (mt > 0)
@@ -345,7 +348,7 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   }
   // limping: the cracked front knee sparks on every weighted step
   if (l.anim === 'limp' && mt > 0 && legs && ((l.gait ?? l.s / TEMPLE_ANIM.limpStep) % 1) < 0.3)
-    star(g, ox + W * (legs.cx + (1 - legs.cx) * 0.5), -Math.round(H * (1 - legs.hip) * 0.5), 2, '#ffe28a', q);
+    star(g, ox + W * (legs.front + (1 - legs.front) * 0.5), -Math.round(H * (1 - legs.hip) * 0.5), 2, '#ffe28a', q);
   // ---- what it throws
   if (l.anim === 'slam') slamFx(g, l.s, ox + W * 0.82, ox + W * 0.2, u, q, state, mt);
   if (l.lost !== undefined && l.lost >= 0 && l.lost < TEMPLE_ANIM.break) torn(g, l, state, ox, oy + by, u, q, mt);
@@ -363,43 +366,32 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   }
 }
 
+/** A light on it (it adds to the paint under it). */
+export function glow(g: G, x: number, y: number, r: number, rgb: string, a: number) {
+  if (a <= 0.01) return;
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  const c = g.createRadialGradient(x, y, 0, x, y, r);
+  c.addColorStop(0, `rgba(${rgb},${a})`);
+  c.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = c;
+  g.fillRect(x - r, y - r, r * 2, r * 2);
+  g.restore();
+}
+
 /** On the body: eye glints, the bared heart, and steam from its burst spire pipes. */
-function body(g: G, l: TempleLook, state: TempleState, spr: Sprite, ox: number, oy: number, u: number, q: number, p: TemplePose) {
+function body(g: G, l: TempleLook, state: TempleState, spr: Sprite, ox: number, oy: number, u: number, p: TemplePose) {
   const W = spr.w,
     H = spr.h;
-  // eyes and ports: a hot core that brightens through the wind-up (stepped, never a ring or a cross)
-  const hot = p.glow > 0.85 ? '#fff0e8' : p.glow > 0.55 ? '#ff7a5a' : '#ff3054';
-  for (const [fx, fy] of EYES[state]) {
-    const x = Math.round(ox + W * fx),
-      y = Math.round(oy + H * fy);
-    if (p.glow <= 0.05) continue;
-    g.fillStyle = '#ff3054';
-    g.fillRect(x - q, y, q * 3, q);
-    g.fillStyle = hot;
-    g.fillRect(x, y, q, q);
-    if (p.glow > 0.85) {
-      g.fillStyle = '#ff8a6a';
-      g.fillRect(x - 2 * q, y, q, q);
-      g.fillRect(x + 2 * q, y, q, q);
-    }
-  }
-  // the heart: a lub-dub, racing while it winds up
-  const hp = HEART[state];
-  if (hp) {
+  // its painted eyes and ports burn brighter through the wind-up
+  if (p.glow > 0.05) for (const [fx, fy] of EYES[state]) glow(g, ox + W * fx, oy + H * fy, u * (0.1 + 0.16 * p.glow), '255,70,50', 0.85 * p.glow);
+  // the bared heart lights its ribs: a lub-dub, racing while it winds up
+  if (state === 5) {
     const hz = l.anim === 'windup' ? 3.4 : 1.9;
     const bp = (l.t * hz) % 1;
     const env = (k: number) => (k >= 0 && k < 0.16 ? 1 - k / 0.16 : 0);
     const pop = Math.max(env(bp), 0.55 * env(bp - 0.24)) * (motion > 0 ? 1 : 0.4);
-    const r = Math.max(2, Math.round(u * 0.16 * (1 + pop * 0.25)));
-    const x = ox + W * hp[0],
-      y = oy + H * hp[1];
-    for (let dy = -r; dy <= r; dy += q)
-      for (let dx = -r; dx <= r; dx += q) {
-        const k = (dx * dx) / (r * r) + (dy * dy) / (r * r * 1.3);
-        if (k > 1) continue;
-        g.fillStyle = k < 0.12 ? (pop > 0.5 ? '#fff0f0' : '#ffb0b8') : k < 0.45 ? '#ff3054' : k < 0.8 ? '#c0143c' : '#6a0a24';
-        g.fillRect(Math.round(x + dx), Math.round(y + dy), q, q);
-      }
+    glow(g, ox + W * TEMPLE_HEART[0], oy + H * TEMPLE_HEART[1], u * (0.42 + 0.2 * pop), '255,70,110', 0.25 + 0.55 * pop);
   }
   // burst pipes steam from its spire tips (dithered puffs that rise, grow and thin), more as it is torn apart
   const vents = VENTS[state];

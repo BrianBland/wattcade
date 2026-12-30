@@ -2,7 +2,7 @@
 import type { ControllerDevice, ControllerRawState } from '../../contracts';
 import { Attempt, ConnectionLifecycle, pickDevice, type ConnectionOptions } from '../bluetooth/lifecycle';
 import {
-  parseRideMessage, identifyRideSide, type RideSide, PolarityDetector, firmwareAtLeast, pickCharacteristics, startsWithRideOn,
+  parseRideMessage, identifyRideSide, rideSideConfidence, type RideSide, PolarityDetector, firmwareAtLeast, pickCharacteristics, startsWithRideOn,
   ZWIFT_SERVICES, RIDE_ON,
 } from './codec';
 
@@ -40,6 +40,10 @@ export class ZwiftRideController implements ControllerDevice {
   private buttons: ControllerRawState['buttons'] = new Set();
   private packets = 0; private lastStatusHex = '';
   private side?: RideSide;
+  private confidence = 0;
+  private peakL = { value: 0, hex: '' };
+  private peakR = { value: 0, hex: '' };
+  private lastPacket = 0;
   private firmware?: string; private battery?: number; private warning?: string;
   private lifecycle: ConnectionLifecycle;
   private cleanups: Array<() => void> = [];
@@ -59,6 +63,15 @@ export class ZwiftRideController implements ControllerDevice {
   onStatus(cb: StatusCb) { this.statusCbs.add(cb); return () => { this.statusCbs.delete(cb); }; }
   onLog(cb: (line: string) => void) { this.logCbs.add(cb); return () => { this.logCbs.delete(cb); }; }
   stats() { return { packets: this.packets, lastStatusHex: this.lastStatusHex }; }
+
+  diagnostics() {
+    const age = this.packets ? Math.round((performance.now() - this.lastPacket) / 1000) + 's ago' : 'never';
+    return [
+      `packets ${this.packets}, last ${age}, last status ${this.lastStatusHex || '--'}`,
+      `peak L ${this.peakL.value} [${this.peakL.hex || '--'}]`,
+      `peak R ${this.peakR.value} [${this.peakR.hex || '--'}]`,
+    ].join(', ');
+  }
 
   async disconnect(): Promise<void> {
     this.device.removeEventListener('gattserverdisconnected', this.onDisconnected);
@@ -101,6 +114,17 @@ export class ZwiftRideController implements ControllerDevice {
     await a.step('starting controller stream', () => this.handshake(rxC));
     await this.readInfo(server, a);
     a.check();
+    // Some bridges can lose a disconnect event. Only trust an observed
+    // true → false transition, never silence from an idle controller.
+    if (this.device.gatt?.connected) {
+      const watch = setInterval(() => {
+        if (this.lifecycle.isReady && this.device.gatt?.connected === false) {
+          this.log('GATT disconnected without an event');
+          this.onDisconnected();
+        }
+      }, 2000);
+      this.cleanups.push(() => clearInterval(watch));
+    }
     this.emitStatus({ connected: true });
   }
 
@@ -162,7 +186,7 @@ export class ZwiftRideController implements ControllerDevice {
   private onData(dv: DataView, from: string) {
     if (this.lifecycle.isClosed) return;
     const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
-    this.packets++;
+    this.packets++; this.lastPacket = performance.now();
     if (from === 'syncTx' || startsWithRideOn(bytes)) { this.log(`${from}: ${hex(bytes)}`); return; }
     const m = parseRideMessage(bytes);
     if (bytes[0] === 0x23) this.lastStatusHex = hex(bytes);
@@ -174,15 +198,25 @@ export class ZwiftRideController implements ControllerDevice {
     }
     // proto3 omits zero values, so a missing paddle entry means 0.
     const s: ControllerRawState = { buttons: this.buttons, paddleL: m.paddles[0] ?? 0, paddleR: m.paddles[1] ?? 0 };
-    if (!this.side) {
-      this.side = identifyRideSide(s);
-      if (this.side && this.lifecycle.isReady) this.emitStatus({ connected: true });
+    // Keep just the strongest packet on each channel for post-ride diagnosis.
+    if (Math.abs(s.paddleL) > Math.abs(this.peakL.value)) this.peakL = { value: s.paddleL, hex: this.lastStatusHex };
+    if (Math.abs(s.paddleR) > Math.abs(this.peakR.value)) this.peakR = { value: s.paddleR, hex: this.lastStatusHex };
+    if (this.confidence < 3) {
+      const side = identifyRideSide(s);
+      const confidence = side ? rideSideConfidence(s) : 0;
+      if (confidence > this.confidence) {
+        const changed = this.side !== side;
+        this.side = side;
+        this.confidence = confidence;
+        if (changed && this.lifecycle.isReady) this.emitStatus({ connected: true });
+      }
     }
     for (const cb of this.stateCbs) cb(s);
   }
 
   private onDisconnected = () => {
     if (this.lifecycle.isClosed) return;
+    if (this.lifecycle.isReady) this.log(`disconnected: ${this.diagnostics()}`);
     const lost = this.lifecycle.disconnected(); this.teardown();
     this.buttons = new Set();
     for (const cb of this.stateCbs) cb({ buttons: this.buttons, paddleL: 0, paddleR: 0 });

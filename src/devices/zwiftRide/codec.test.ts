@@ -106,6 +106,8 @@ it('identifies a hood from unambiguous buttons or deliberate paddle movements on
   const side = (mask: number, paddleL = 0, paddleR = 0) =>
     identifyRideSide({ buttons: buttonsFromMap(~mask), paddleL, paddleR });
   expect(side(0, -2, 0)).toBeUndefined();
+  expect(side(0, -15, 0)).toBeUndefined();
+  expect(side(0, -21, 0)).toBe('left');
   expect(side(0, -75, 50)).toBeUndefined();
   expect(side(0x11)).toBeUndefined();
   expect(side(0x01)).toBe('left');

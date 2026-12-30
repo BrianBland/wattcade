@@ -9,4 +9,5 @@
 - Disconnect clears input state and old notification listeners; group removal emits neutral state.
 - Mock tests cover handshake replay, bounded failure, duplicate disconnects, and closing recovery.
 - Hardware test and verified documentation: `docs/BLUETOOTH.md`.
-- Identify each peripheral from decoded button or deliberate paddle input before merging. Idle and ambiguous input leave the side unknown. Group snapshots include setup-time side, battery and firmware. Offline members can be removed independently.
+- Identify each peripheral from decoded button or deliberate paddle input before merging. D-pad/face buttons override paddle evidence, and a pull outside the stock 15% deadzone overrides a hood/wake guess. Ignore idle and ambiguous packets. Group snapshots include setup-time side, battery and firmware. Offline members can be removed independently.
+- While a link reports connected, check its GATT flag every two seconds for a missed disconnect event. Silence alone never restarts a link. Bluetooth log export includes packet age, last status and the signed peak packet per paddle.

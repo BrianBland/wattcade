@@ -89,3 +89,66 @@ it('ignores a picker that resolves after cancellation and keeps the connected si
     expect(group.ids).toEqual(['a']);
   } finally { vi.unstubAllGlobals(); await group.disconnect(); }
 });
+
+it('corrects a right wake label from the D-pad even with a small left pull', async () => {
+  const left = ride('left'), right = ride('right');
+  const group = new RideControllerGroup();
+  await group.addDevice(right.device); await group.addDevice(left.device);
+  const states = vi.fn(); group.onState(states);
+  notify(right.asyncCh, 0x23, 8, 0xef, 0xff, 3); // A
+  notify(left.asyncCh, 0x23, 8, 0xff, 0xdf, 3); // early right hood bit
+  expect(group.sides.map(s => s.side)).toEqual(['right', 'right']);
+  const changed = vi.fn(); group.onStatus(changed);
+  notify(left.asyncCh, 0x23, 8, 0xfe, 0xff, 3); // D-pad left
+  notify(left.asyncCh, 0x23, 8, 0xff, 0xff, 3, 0x12, 6, 0x0a, 4, 8, 0, 0x10, 19); // -10
+  notify(right.asyncCh, 0x23, 8, 0xff, 0xff, 3, 0x1a, 5, 8, 1, 0x10, 200, 1); // +100
+  expect(group.sides.map(s => s.side)).toEqual(['right', 'left']);
+  expect(changed).toHaveBeenCalledOnce();
+  expect(states).toHaveBeenLastCalledWith({ buttons: new Set(), paddleL: -10, paddleR: 100 });
+  await group.disconnect();
+});
+
+it('retains the signed peak and its wire packet after release, separately from the latest input', async () => {
+  const left = ride('low-range');
+  const group = new RideControllerGroup();
+  await group.addDevice(left.device);
+  notify(left.asyncCh, 0x23, 8, 0xff, 0xdf, 3); // initial right hood bit
+  notify(left.asyncCh, 0x23, 8, 0xff, 0xff, 3, 0x12, 6, 0x0a, 4, 8, 0, 0x10, 41);
+  notify(left.asyncCh, 0x23, 8, 0xff, 0xff, 3);
+  expect(group.sides[0].side).toBe('left');
+  expect(group.stats().lastStatusHex).toEqual(['23 08 ff ff 03']);
+  expect(group.diagnostics()[0]).toContain('peak L -21 [23 08 ff ff 03 12 06 0a 04 08 00 10 29]');
+  await group.disconnect();
+});
+
+it('recovers both silent GATT drops without disconnecting idle controllers', async () => {
+  vi.useFakeTimers();
+  const pair = [ride('l'), ride('r')];
+  const group = new RideControllerGroup();
+  for (const r of pair) {
+    const gatt = r.device.gatt!;
+    const connect = vi.mocked(gatt.connect).getMockImplementation()!;
+    vi.mocked(gatt.connect).mockImplementation(async () => {
+      Object.assign(gatt, { connected: true });
+      return connect();
+    });
+    await group.addDevice(r.device);
+  }
+  await vi.advanceTimersByTimeAsync(30000);
+  for (const r of pair) {
+    expect(r.device.gatt!.connect).toHaveBeenCalledOnce();
+    Object.assign(r.device.gatt!, { connected: false });
+  }
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(group.count).toBe(0);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(group.count).toBe(2);
+  const states = vi.fn(); group.onState(states);
+  for (const r of pair) {
+    expect(r.rx.writeValueWithoutResponse).toHaveBeenCalledTimes(2);
+    notify(r.asyncCh, 0x23, 8, 0xfe, 0xff, 3);
+  }
+  expect(states).toHaveBeenCalledTimes(2);
+  await group.disconnect();
+  expect(vi.getTimerCount()).toBe(0);
+});

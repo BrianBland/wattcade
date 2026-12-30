@@ -88,6 +88,10 @@ export class RideControllerGroup implements ControllerDevice {
   onState(cb: (s: ControllerRawState) => void) { this.stateCbs.add(cb); return () => { this.stateCbs.delete(cb); }; }
   onStatus(cb: (s: Status) => void) { this.statusCbs.add(cb); return () => { this.statusCbs.delete(cb); }; }
   onLog(cb: (line: string) => void) { this.logCbs.add(cb); return () => { this.logCbs.delete(cb); }; }
+  diagnostics() {
+    return this.members.map(({ dev, status }) =>
+      `controller [${dev.device.id}] ${dev.info.side ?? 'unknown'} ${status.connected ? 'connected' : 'offline'}: ${dev.diagnostics()}`);
+  }
   stats() {
     const st = this.members.map((m) => m.dev.stats());
     return {

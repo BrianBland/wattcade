@@ -10,18 +10,27 @@ const RIDE_BUTTON_BITS: Record<Button, number> = {
 const ALL_BUTTONS = Object.keys(RIDE_BUTTON_BITS) as Button[];
 
 export type RideSide = 'left' | 'right';
+// Some full pulls only reach 21. Ignore movement inside the default 15% deadzone.
+const DELIBERATE_PULL = 16;
 
 /** Use a single peripheral's decoded input, before the two streams are merged.
  * Ignore idle paddle noise, releases and packets with conflicting evidence. */
 export function identifyRideSide(state: ControllerRawState): RideSide | undefined {
-  let left = Math.abs(state.paddleL) >= 25;
-  let right = Math.abs(state.paddleR) >= 25;
+  let left = Math.abs(state.paddleL) >= DELIBERATE_PULL;
+  let right = Math.abs(state.paddleR) >= DELIBERATE_PULL;
   for (const button of state.buttons) {
     const bit = RIDE_BUTTON_BITS[button];
     if (bit & 0x0f0f) left = true;  // D-pad and left hood
     if (bit & 0xf0f0) right = true; // face buttons and right hood
   }
   return left === right ? undefined : left ? 'left' : 'right';
+}
+
+/** A D-pad or face button identifies a hood even if its wake packet
+ * suggested the other side. Only promote unambiguous packets. */
+export function rideSideConfidence(state: ControllerRawState): number {
+  for (const button of state.buttons) if (RIDE_BUTTON_BITS[button] & 0xff) return 3;
+  return Math.max(Math.abs(state.paddleL), Math.abs(state.paddleR)) >= DELIBERATE_PULL ? 2 : 1;
 }
 
 type RideMessage =

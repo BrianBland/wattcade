@@ -51,11 +51,24 @@ the saved watch pool retains other household watches, with the last-used first.
 ### Identifying the Ride sides
 
 The first working side is usable immediately. When two devices share the same name,
-squeeze each paddle firmly once. A shifter or other side-specific button works too.
-Wattcade identifies each device before merging its input and remembers the label by
-Bluetooth ID in this browser's saved setup. Neutral input and conflicting packets
-do not establish a label. Clearing site data or changing device IDs can require
-identification again.
+press the D-pad on the left and Y on the right. This can correct an early
+guess from a wake button or paddle. Wattcade identifies each device before
+merging its input and remembers the label by Bluetooth ID in this browser.
+If both devices report the same side, the screen asks for those buttons again.
+
+**Raw pull** shows each paddle's strength before the deadzone or calibration.
+If a full pull consistently falls short of 100 and returns to zero, choose
+**Calibrate paddles** with both controllers connected. Fully squeeze and release
+each paddle twice. Check that the peaks are repeatable, then choose **Save range**.
+The saved peaks count as full travel for this pair in all games and profiles in
+this browser. **Reset both to 100** restores standard travel. A missing or
+erratic signal needs troubleshooting before calibration.
+
+If both controllers stop responding, download the Bluetooth log before reloading.
+It includes each controller's packet count, time since the last notification and
+the status bytes for its strongest pulls. Wattcade checks every two seconds for a
+GATT connection that went from connected to disconnected without an event. A
+controller that simply sends no input while idle stays connected.
 
 If only one side connects, wake the missing side and tap **Retry**. This uses the
 saved device directly. **Choose controller** opens the picker for a replacement.

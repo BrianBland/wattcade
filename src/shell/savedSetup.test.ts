@@ -265,3 +265,29 @@ it('releases queued roles if the browser stalls while listing permissions', asyn
     await s.connectDevice('trainer'); expect(mocks.trainerPicker).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
 });
+
+it('restores calibration only for the same two controller IDs in either order', async () => {
+  rememberDevices('controller', ['left', 'right']);
+  const initial = await import('./services'); await initial.restoreSavedSetup();
+  initial.setPaddleRange({ left: 10, right: 100 });
+  initial.setPaddleRange({ left: 0, right: 0 });
+  vi.resetModules();
+  rememberDevices('controller', ['right', 'left']);
+  const restored = await import('./services'); await restored.restoreSavedSetup();
+  expect(restored.paddleRange()).toEqual({ left: 10, right: 100 });
+  restored.input.setControllerState({ buttons: new Set(), paddleL: -10, paddleR: 100 });
+  restored.input.beginTick(0.03);
+  expect(restored.input.state()).toMatchObject({ paddleL: 1, paddleR: 1 });
+  vi.resetModules();
+  rememberDevices('controller', ['right', 'replacement']);
+  vi.stubGlobal('navigator', { bluetooth: { getDevices: async () => [device('replacement'), device('right')] } });
+  const replacement = await import('./services'); await replacement.restoreSavedSetup();
+  expect(replacement.paddleRange()).toEqual({ left: 100, right: 100 });
+});
+
+it('keeps saved sides while two live controllers report the same side', async () => {
+  rememberDevices('controller', ['right', 'left'], { right: 'right', left: 'left' });
+  mocks.learned.set('left', 'right'); mocks.learned.set('right', 'right');
+  const s = await import('./services'); await s.restoreSavedSetup();
+  expect(readSavedSetup().rideLabels).toEqual({ left: 'left', right: 'right' });
+});

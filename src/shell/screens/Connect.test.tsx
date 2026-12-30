@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   status: { trainer: { connected: false }, controller: { connected: false, error: undefined as string | undefined }, hr: { connected: false, busy: false, detail: '', error: undefined as string | undefined } },
 }));
 vi.mock('../services', () => ({
+  input: { raw: () => ({ paddleL: -72, paddleR: 0 }) },
   downloadBluetoothLog: vi.fn(), retryControllers: m.retry, connectDevice: m.connect, disconnectDevice: m.disconnect,
   hasConnectedController: () => false, controllerSetup: () => ({ sides: m.sides, canRetry: m.canRetry }), controllerInfo: {}, getDeviceStatus: () => m.status, getFake: () => false,
   liveDevices: () => ({ raw: { power: 0, cadence: 0 } }), setFake: vi.fn(), subscribeDevices: () => () => {},
@@ -90,12 +91,24 @@ it('makes retrying the missing side the primary action on touch and controller',
   } finally { m.status.controller = { connected: false, error: undefined }; m.sides = []; m.canRetry = false; }
 });
 
-it('prompts for a paddle squeeze instead of guessing an unknown side', async () => {
+it('shows live pull strength and asks for distinct buttons when two devices claim the right side', async () => {
+  m.status.controller.connected = true; m.sides = [{ side: 'right' }, { side: 'right' }];
+  try {
+    await mount();
+    const card = host.querySelector('[data-connection="connected"]')!;
+    expect(card.textContent).toContain('Two controllers connected');
+    expect(card.textContent).toContain('D-pad, then Y');
+    expect(card.textContent).toContain('Raw pull · L 72 · R 0');
+    expect(card.textContent).not.toContain('Left missing');
+  } finally { m.status.controller.connected = false; m.sides = []; }
+});
+
+it('prompts for a keypad press instead of guessing an unknown side', async () => {
   m.status.controller.connected = true; m.sides = [{}];
   try {
     await mount();
     const card = host.querySelector('[data-connection="partial"]')!;
-    expect(card.textContent).toContain('Squeeze each paddle');
+    expect(card.textContent).toContain('D-pad, then Y');
     expect(card.textContent).not.toMatch(/Left connected|Right connected/);
     await act(() => card.querySelector<HTMLButtonElement>('.device-connect')!.click());
     expect(m.connect).toHaveBeenCalledExactlyOnceWith('controller');

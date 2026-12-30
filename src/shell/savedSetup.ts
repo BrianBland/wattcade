@@ -50,3 +50,21 @@ export function resolveSavedSetup(saved: SavedSetup, granted: BluetoothDevice[])
   }
   return result;
 }
+
+export type PaddleRange = { left: number; right: number };
+const RANGE_KEY = 'wattcade.paddleRange.v1';
+/** Reject noise-only captures and corrupt stored ranges. */
+export function validRange({ left, right }: PaddleRange): boolean {
+  return [left, right].every(n => Number.isInteger(n) && n >= 8 && n <= 100);
+}
+export function readPaddleRange(pair: string): PaddleRange | undefined {
+  try {
+    const range = JSON.parse(localStorage.getItem(RANGE_KEY) ?? 'null');
+    if (range?.pair === pair && validRange(range)) return { left: range.left, right: range.right };
+  } catch { /* Use the standard range. */ }
+}
+export function savePaddleRange(pair: string, range: PaddleRange): void {
+  if (!validRange(range)) return;
+  try { localStorage.setItem(RANGE_KEY, JSON.stringify({ pair, ...range })); }
+  catch { /* Still useful for this ride. */ }
+}

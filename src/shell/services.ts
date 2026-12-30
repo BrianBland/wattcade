@@ -15,7 +15,7 @@ import { lobbyBiomeOf, startBiomeFor, type LobbyExit } from './lobbyHandoff';
 import { getGame, lobbyGame } from '../games/registry';
 import { choosePick, equip, newUnlocks, pendingPicks, unlockHint } from '../cosmetics/unlocks';
 import type { Item, Slot } from '../cosmetics/types';
-import { readSavedSetup, rememberDevices, resolveSavedSetup } from './savedSetup';
+import { readSavedSetup, rememberDevices, resolveSavedSetup, readPaddleRange, savePaddleRange, validRange, type PaddleRange } from './savedSetup';
 import { withTimeout } from '../devices/ftms/steps';
 import { awaitSavedDevice, canHear, discoverSavedDevice, notSeen } from './savedDiscovery';
 import { bluetoothLog, bluetoothLogText, bluetoothError, ConnectionCancelled, type ConnectionOptions } from '../devices/bluetooth/lifecycle';
@@ -116,6 +116,7 @@ const connectionScopes: Partial<Record<DeviceKind, AbortController>> = {};
 const restorationCanceled = new Set<DeviceKind>();
 const deviceOffs: Partial<Record<DeviceKind, Array<() => void>>> = {};
 export function downloadBluetoothLog(): void {
+  for (const line of rideGroup()?.diagnostics() ?? []) bluetoothLog(line);
   const url = URL.createObjectURL(new Blob([bluetoothLogText()], { type: 'text/plain' }));
   const a = document.createElement('a'); a.href = url; a.download = 'wattcade-bluetooth.txt'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -295,6 +296,19 @@ const authorizedSides = new Map<string, BluetoothDevice>();
 const rideLabels = readSavedSetup().rideLabels ?? {};
 const sideFor = (id: string) => rideLabels.left === id ? 'left' : rideLabels.right === id ? 'right' : undefined;
 const rideGroup = (): RideControllerGroup | undefined => devices.controller;
+let ridePair = '';
+let rideRange: PaddleRange | undefined;
+export function paddleRange() { return rideRange ?? { left: 100, right: 100 }; }
+export function setPaddleRange(range: PaddleRange) {
+  if (!validRange(range) || rideGroup()?.count !== 2) return;
+  rideRange = range;
+  input.setRideRange(range.left, range.right);
+  savePaddleRange(ridePair, range);
+}
+/** Capture even short peaks between the Connect screen's live readouts. */
+export function measurePaddles(sample: (left: number, right: number) => void) {
+  return rideGroup()?.onState(s => sample(Math.abs(s.paddleL), Math.abs(s.paddleR)));
+}
 
 function missingControllers() {
   const live = new Set(rideGroup()?.sides.filter(s => s.connected).map(s => s.device.id));
@@ -313,6 +327,12 @@ function updateControllers(group: RideControllerGroup) {
   if (group.count > controllerSides) input.controllerConnected(); // the press that woke a side isn't a menu press
   controllerSides = group.count;
   if (devices.controller !== group) return;
+  const pair = JSON.stringify([...group.ids].sort());
+  if (pair !== ridePair) {
+    ridePair = pair;
+    rideRange = readPaddleRange(pair);
+    input.setRideRange(rideRange?.left, rideRange?.right);
+  }
   const { firmware, battery, warning } = group.status;
   controllerInfo = { firmware, battery, warning };
   const sides = group.sides;
@@ -320,6 +340,9 @@ function updateControllers(group: RideControllerGroup) {
   for (const { device, side } of sides) {
     authorizedSides.set(device.id, device);
     if (!side || sideFor(device.id) === side) continue;
+    // Two matching reports don't tell us which ID owns that side. Keep the
+    // saved pairing intact until the controllers give distinct answers.
+    if (sides.some(other => other.device.id !== device.id && other.side === side)) continue;
     const previous = sideFor(device.id);
     if (previous) delete rideLabels[previous];
     rideLabels[side] = device.id;

@@ -5,18 +5,23 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { DeviceKind, DeviceUiStatus } from '../types';
 import { Btn, Dot } from '../components/Bits';
 import { UiSpinner } from '../../ui';
-import { retryControllers, connectDevice, controllerSetup, controllerInfo, disconnectDevice, getDeviceStatus, getFake, downloadBluetoothLog, liveDevices, setFake, subscribeDevices, savedHrWatches, selectSavedHrWatch } from '../services';
+import { retryControllers, connectDevice, controllerSetup, controllerInfo, disconnectDevice, getDeviceStatus, getFake, downloadBluetoothLog, input, liveDevices, setFake, subscribeDevices, savedHrWatches, selectSavedHrWatch } from '../services';
 import { MediaServerConnection } from '../components/MediaServerConnection';
+import { PaddleCalibration } from './PaddleCalibration';
 import { shellCommit } from '../commitGuard';
 import { useMenuNav } from '../useMenuNav';
 
 const ITEMS: Array<{ kind: DeviceKind; label: string; note: string }> = [
   { kind: 'trainer', label: 'Trainer', note: 'Close Zwift on this iPad first. Pedal to wake your KICKR CORE.' },
-  { kind: 'controller', label: 'Controller', note: 'Wake both sides. Choose one “Zwift SF2” at a time, then squeeze each paddle to identify the sides.' },
+  { kind: 'controller', label: 'Controller', note: 'Choose one “Zwift SF2” at a time. Press the D-pad, then Y to identify the sides. Check each paddle with a full pull.' },
   { kind: 'hr', label: 'Heart rate', note: 'Enable Broadcast Heart Rate on your Garmin and record an Indoor Bike activity.' },
 ];
 
-function live(kind: 'hr' | 'trainer') {
+function live(kind: DeviceKind) {
+  if (kind === 'controller') {
+    const { paddleL, paddleR } = input.raw();
+    return `Raw pull · L ${Math.abs(paddleL)} · R ${Math.abs(paddleR)}`;
+  }
   const b = liveDevices();
   if (kind === 'trainer') return `${Math.round(b.raw.power)} W · ${Math.round(b.raw.cadence)} rpm`;
   return b.raw.hr == null ? '-- bpm' : `${Math.round(b.raw.hr)} bpm`;
@@ -24,6 +29,11 @@ function live(kind: 'hr' | 'trainer') {
 
 type Sides = ReturnType<typeof controllerSetup>['sides'];
 function ControllerSides({ sides, busy }: { sides: Sides; busy?: boolean }) {
+  if (sides.length === 2 && sides[0].side && sides[0].side === sides[1].side) {
+    return <div class="ride-sides" role="status">
+      <span class="identify">Press the D-pad, then Y to identify each side.</span>
+    </div>;
+  }
   const unknown = sides.some(s => !s.side);
   return (
     <div class="ride-sides" role="status">
@@ -35,7 +45,7 @@ function ControllerSides({ sides, busy }: { sides: Sides; busy?: boolean }) {
           {member?.battery != null && ` · ${member.battery}%`}
         </span>;
       })}
-      {unknown && <span class="identify">Squeeze each paddle to identify the sides.</span>}
+      {unknown && <span class="identify">Press the D-pad, then Y to identify each side.</span>}
     </div>
   );
 }
@@ -44,7 +54,7 @@ function deviceState(kind: DeviceKind, s: DeviceUiStatus, partial: boolean) {
   if (s.busy) return s.detail || 'Connecting…';
   if (partial) return 'One side connected';
   if (s.connected) {
-    if (kind === 'controller') return 'Both sides connected';
+    if (kind === 'controller') return 'Two controllers connected';
     return s.detail ? `Connected · ${s.detail}` : 'Connected';
   }
   if (s.error) return 'Connection failed';
@@ -58,6 +68,9 @@ export function Connect({ onDone }: { onDone: () => void }) {
   useEffect(() => { const id = setInterval(() => force((n) => n + 1), 250); return () => clearInterval(id); }, []); // live readings
   const st = getDeviceStatus();
   const { sides, canRetry } = controllerSetup();
+  const [calibrating, setCalibrating] = useState(false);
+  const canCalibrate = sides.length === 2 && !st.controller.busy;
+  useEffect(() => { if (!canCalibrate) setCalibrating(false); }, [canCalibrate]);
   const oneSide = sides.length === 1;
   const missing = oneSide && sides[0].side ? (sides[0].side === 'left' ? 'right' : 'left') : undefined;
   const busy = ITEMS.some(it => st[it.kind].busy);
@@ -76,11 +89,13 @@ export function Connect({ onDone }: { onDone: () => void }) {
     else if (i === 3) list.current?.querySelector<HTMLElement>('.media-server-summary')?.click();
     else if (i === 4) onDone();
     else if (i === 5) setFake(!getFake());
-    else downloadBluetoothLog();
+    else if (i === 6) downloadBluetoothLog();
+    else if (canCalibrate) setCalibrating(true);
   };
   const anyOn = ITEMS.some((it) => st[it.kind].connected);
-  const [idx, setIdx] = useMenuNav(7, [1, 1, 2, 2, 1], act, onDone, true, { initial: 4, isDisabled: blocked }); // default to Ride/Continue so a stray controller press can't disconnect a device
+  const [idx, setIdx] = useMenuNav(canCalibrate ? 8 : 7, [1, 1, 2, 2, canCalibrate ? 2 : 1], act, onDone, !calibrating, { initial: 4, isDisabled: blocked }); // default to Ride/Continue so a stray controller press can't disconnect a device
   useLayoutEffect(() => { list.current?.querySelector<HTMLElement>('.focused')?.scrollIntoView?.({ block: 'nearest' }); }, [idx]);
+  if (calibrating && canCalibrate) return <PaddleCalibration close={() => setCalibrating(false)} />;
   return (
     <div class="screen chrome-ui connect-screen">
       <div class="screen-head chrome-head">
@@ -102,7 +117,7 @@ export function Connect({ onDone }: { onDone: () => void }) {
                 <span class="device-heading">
                   <strong>{it.label}</strong>
                   <span id={`state-${it.kind}`} class="device-state">{deviceState(it.kind, s, partial)}</span>
-                  {s.connected && it.kind !== 'controller' && <span class="device-live">{live(it.kind)}</span>}
+                  {s.connected && <span class="device-live">{live(it.kind)}</span>}
                 </span>
                 <span class="device-status" aria-hidden="true">{s.busy && !s.queued ? <UiSpinner /> : <Dot on={s.connected} />}{action}</span>
               </button>
@@ -131,7 +146,10 @@ export function Connect({ onDone }: { onDone: () => void }) {
             </section>
           );
         })}
-        <Btn class="connection-log" focused={idx === 6} onClick={downloadBluetoothLog}>Download Bluetooth log</Btn>
+        <div class="row">
+          <Btn class="connection-log" focused={idx === 6} onClick={downloadBluetoothLog}>Download Bluetooth log</Btn>
+          {canCalibrate && <Btn small focused={idx === 7} onClick={() => setCalibrating(true)}>Calibrate paddles</Btn>}
+        </div>
       </div>
       <aside class="connection-extras">
         <div class="chrome-eyebrow">MORE WAYS TO RIDE</div>

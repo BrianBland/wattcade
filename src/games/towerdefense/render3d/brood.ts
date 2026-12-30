@@ -253,7 +253,8 @@ export class Broodmother implements Alien {
 
   step(dt: number) {
     for (const sp of this.springs) { sp.v.addScaledVector(sp.p, -90 * dt).multiplyScalar(Math.exp(-9 * dt)); sp.p.addScaledVector(sp.v, dt); }
-    this.sacJ.v += (-120 * this.sacJ.p - 6 * this.sacJ.v) * dt; this.sacJ.p += this.sacJ.v * dt;
+    // damped by a decay, as above: subtracting 6v a step grows without limit below ~14 fps, and she swelled past the camera
+    this.sacJ.v = (this.sacJ.v - 120 * this.sacJ.p * dt) * Math.exp(-6 * dt); this.sacJ.p += this.sacJ.v * dt;
     this.flash = Math.max(0, this.flash - dt * 3); this.daze = Math.max(0, this.daze - dt * 1.2); this.burn = Math.max(0, this.burn - dt);
     if (this.tense > 0) { if (!this.dead) this.stall += dt * Math.min(1, this.tense * 1.6); this.tense = Math.max(0, this.tense - dt * (this.dead ? 1.5 : 2.2)); }
     if (this.dead && (this.deathKind === 'fire' || this.deathKind === 'fireball')) this.char = Math.min(1, this.char + dt * 0.6); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);

@@ -166,14 +166,17 @@ export function createChoreo(level: RunLevel): Choreo {
   }
   const slop = () => clamp(d.slop ?? 0, 0, 1);
 
-  type Way = { xt: number; go(x: number, y: number, v: number): Act[]; move: Move };
+  /** One top runs on into the next: he goes over the seam without a thought. */
+  const joined = (c: Solid, n: Solid) => n.x0 - c.x1 <= 0.12 && Math.abs(topAt(n, n.x0) - topAt(c, c.x1)) <= FLUSH;
+  /** `over`: the near edge of what it takes him to. */
+  type Way = { xt: number; over?: number; go(x: number, y: number, v: number): Act[]; move: Move };
   /** What he does at the end of the ground he is on, and where it starts. */
   function link(r: Route, on: Solid, v: number): Way | null {
     let i = r.main.indexOf(on),
       c = on;
     while (i + 1 < r.main.length) {
       const n = r.main[i + 1];
-      if (n.x0 - c.x1 > 0.12 || Math.abs(topAt(n, n.x0) - topAt(c, c.x1)) > FLUSH) return leave(r, c, n, v);
+      if (!joined(c, n)) return { ...leave(r, c, n, v), over: n.x0 };
       c = n;
       i++;
     }
@@ -187,14 +190,16 @@ export function createChoreo(level: RunLevel): Choreo {
     const w = clamp(d.intensity, 0, 1);
     // ---- his cord ----
     const hoist = r.hooks.find((h) => !h.swing && Math.abs(h.x - n.x0) < 2 && h.y > y1);
-    if (hoist && dy > 1) return { xt: n.x0 - clamp(dy * 0.5, 1.4, 5), move: 'jump', go: (x, y, v0) => haul(x, y, v0, n, hoist) };
+    // (from the ground he is on, however far off the wall stands)
+    const edge = c.x1 - 0.12;
+    if (hoist && dy > 1) return { xt: Math.min(edge, n.x0 - clamp(dy * 0.5, 1.4, 5)), move: 'jump', go: (x, y, v0) => haul(x, y, v0, n, hoist) };
     const over = r.hooks.find((h) => h.swing && h.x > c.x1 && h.x < n.x0);
     if (over) {
       const xg = c.x1 + 0.6;
       return { xt: xg - v * airTime(1.3, 1.2), move: 'jump', go: (x, y, v0) => swing(x, y, v0, Math.max(xg, x + 0.8), n, over) };
     }
     // ---- up a wall ----
-    if (dy > CLIMB) return { xt: n.x0 - HALF - Math.max(0.6, v * 0.16), move: 'jump', go: (x, y, v0) => climb(x, y, v0, n) };
+    if (dy > CLIMB) return { xt: Math.min(edge, n.x0 - HALF - Math.max(0.6, v * 0.16)), move: 'jump', go: (x, y, v0) => climb(x, y, v0, n) };
     // ---- a leap ----
     const drop = gap < 0.2 && dy < -FLUSH;
     let rise = Math.max(dy, 0) + (drop ? 0.12 : dy > 0.3 ? 0.7 : 0.8 + 0.5 * w);
@@ -280,7 +285,7 @@ export function createChoreo(level: RunLevel): Choreo {
     const up = Math.max(0.15, yg - y);
     const T0 = riseT(up) || 0.2;
     const pace = Math.max(7, v * 1.08);
-    const x1 = spot(n, clamp(n.x0 + 1.4, n.x0 + LIP, n.x1 - 0.4)),
+    const x1 = spot(n, clamp(Math.min(n.x0 + 1.4, wallAt() - 0.1), n.x0 + LIP, n.x1 - 0.4)),
       y1 = topAt(n, x1);
     const a1 = -a0 * 0.96,
       xr = hook.x + r * Math.sin(a1),
@@ -299,7 +304,7 @@ export function createChoreo(level: RunLevel): Choreo {
   function climb(x: number, y: number, v: number, n: Solid): Act[] {
     const face = n.x0 - HALF,
       top = topAt(n, n.x0);
-    const T0 = 0.16,
+    const T0 = Math.max(0.16, (face - x) / Math.max(9, v * 1.2)),
       y1 = Math.min(y + 1.2, top - 0.7),
       y2 = top - 0.55;
     return [
@@ -320,9 +325,9 @@ export function createChoreo(level: RunLevel): Choreo {
       if (o.bottom >= y + BODY + 0.35 || h < 0.12 || (h > 1.4 && o.bottom < y + SLIDE_H - 0.02) || Math.abs(topAt(on, clamp(x, on.x0, on.x1)) - y) > 1.2) continue;
       if (x > o.x0 - 0.3) continue; // (on it already: he came down there)
       if (o.bottom > y + SLIDE_H - 0.02)
-        return { xt: o.x0 - 0.5, move: 'slide', go: (a, b, v) => [{ move: 'slide', path: 'ground', T: (o.x1 + 0.35 - a) / Math.max(5, v), x0: a, y0: b, x1: o.x1 + 0.35, y1: b }] };
+        return { xt: o.x0 - 0.5, over: o.x1, move: 'slide', go: (a, b, v) => [{ move: 'slide', path: 'ground', T: (o.x1 + 0.35 - a) / Math.max(5, v), x0: a, y0: b, x1: o.x1 + 0.35, y1: b }] };
       const x1 = o.x1 + 0.45;
-      return { xt: o.x0 - 0.6, move: 'vault', go: (a, b, v) => [{ move: 'vault', path: 'vault', T: (x1 - a) / Math.max(5, v), x0: a, y0: b, x1, y1: topAt(base, x1), rise: Math.max(h * 1.35, h + 0.25) }] };
+      return { xt: o.x0 - 0.6, over: o.x1, move: 'vault', go: (a, b, v) => [{ move: 'vault', path: 'vault', T: (x1 - a) / Math.max(5, v), x0: a, y0: b, x1, y1: topAt(base, x1), rise: Math.max(h * 1.35, h + 0.25) }] };
     }
     return null;
   }
@@ -438,7 +443,9 @@ export function createChoreo(level: RunLevel): Choreo {
       let way = link(r, on, Math.max(4.5, q.v));
       const o = obstacle(r, on, q.x);
       if (o && (!way || o.xt < way.xt)) way = o;
-      if (way && way.xt < wall - 0.3 && x >= way.xt && q.v > 0.6) {
+      // (no leap that would carry him over what holds him: with a crate between them he waits on this side of it)
+      if (way === o && o && o.over! >= wall) x = Math.min(x, Math.max(q.x, o.xt));
+      if (way && way.xt < wall - 0.3 && (way.over ?? -Infinity) < wall && x >= way.xt && q.v > 0.6) {
         const gone = q.v > 0 ? clamp((way.xt - q.x) / q.v, 0, dt) : 0;
         q.x = Math.max(q.x, Math.min(way.xt, x));
         q.y = topAt(ground(r, q.x) ?? on, q.x);
@@ -448,9 +455,12 @@ export function createChoreo(level: RunLevel): Choreo {
         continue;
       }
       const to = ground(r, x) ?? on;
-      if (x > to.x1) {
-        x = to.x1; // (an end with no way on: he waits there)
-        q.v = 0;
+      const after = x > to.x1 ? r.main[r.main.indexOf(to) + 1] : undefined;
+      if (x > to.x1 && !(after && joined(to, after))) {
+        // The end of his ground. With no way on he waits there; stopped at one that has a way on (a heavy held him on
+        // the lip) his legs start again, and the next step takes it.
+        x = to.x1;
+        if (!way) q.v = 0;
       }
       const y = topAt(to, x);
       // (a small step under his feet is eased, not jumped)

@@ -203,6 +203,31 @@ describe('RIPCORD run: the runner', () => {
     expect(c.pose().x).toBeGreaterThan(65);
   });
 
+  it('held anywhere, on a lip or on a seam, he never passes what holds him and runs on when it lets go', () => {
+    for (const { theme, towers, name } of RIDES) {
+      const level = createLevel(7, [{ index: 0, theme }]);
+      level.towers = towers;
+      const c = createChoreo(level);
+      const speed = 8.4;
+      let t = 0;
+      c.reset(0, 20, speed);
+      const run = (s: number, cap?: number) => {
+        const x0 = c.pose().x;
+        for (let i = 0; i < s * 60; i++) c.step((t += 1 / 60), { nominal: x0 + (speed * i) / 60, speed, intensity: 0.8, ...(cap === undefined ? {} : { cap }) });
+        return c.pose().x;
+      };
+      run(0.5);
+      for (let k = 0; k < 40; k++) {
+        // (a leap he is in is let land first)
+        for (let i = 0; i < 180 && c.pose().move !== 'run'; i++) run(1 / 60);
+        const cap = c.pose().x + 7 + (k % 9) * 0.23;
+        const at = run(1.4, cap);
+        expect(at, `${name}: held at ${cap.toFixed(2)}`).toBeLessThan(cap + 1);
+        expect(run(2) - at, `${name}: let go at ${at.toFixed(2)}`).toBeGreaterThan(7);
+      }
+    }
+  });
+
   it('a cold start anywhere finds open ground and keeps moving', () => {
     for (const theme of THEMES) {
       const level = createLevel(7, [{ index: 0, theme }]);
@@ -292,6 +317,21 @@ describe('RIPCORD run: how the shot moves (the first ride on the bike was jitter
     expect((bob / road) * 10, 'times in 10 s the shot goes up and down').toBeLessThan(4);
     // Not nailed to one place either.
     expect(hi - lo).toBeGreaterThan(5);
+  }, 30_000);
+
+  it('he never runs on the spot (a tower where he once stood for nine seconds at a lip)', () => {
+    const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'z2' }, seed: 1, simOpts: { minutes: 32 } });
+    const d = createDirector();
+    let x = -Infinity,
+      since = 0;
+    for (let k = 0; k < 345 * 30; k++) {
+      s.frame(1 / 30);
+      const st = s.sim.snapshot() as State;
+      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view: { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px: 2, viewH: 8, viewW: 10.8, focus: 0.7 } });
+      // (a heavy in his way, a boss room and the hanged beat do hold him)
+      if (Math.abs(f.hero.x - x) > 0.3 || f.room || f.death || f.stand?.phase === 'hold') [x, since] = [f.hero.x, st.t];
+      if (st.t - since > 3) expect.fail(`he stands at ${x.toFixed(1)} from ${since.toFixed(1)} s`);
+    }
   }, 30_000);
 
   const view: CamView = { ...bandOf(), viewH: 8, viewW: 10.8 };

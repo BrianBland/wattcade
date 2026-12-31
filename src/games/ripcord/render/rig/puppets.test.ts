@@ -6,6 +6,7 @@ import { LIMBS } from './foeArt';
 import { KENNELMASTER, kennelPose, kennelPoints } from './kennelmaster';
 import { pointOf, type Placed, type Rig } from './limbs';
 import type { BodyIn } from './puppet';
+import { QUEEN, queenPose, queenPoints } from './queen';
 
 const W = 0.95;
 const deg = (a: number) => (a * 180) / Math.PI;
@@ -35,6 +36,11 @@ const BOSSES: Record<string, Row> = {
     blows: ['whip', 'loose'],
     feet: [['footF', 10], ['footR', 10]],
     moves: [['upperA', 'torso', 8], ['foreA', 'upperA', 15], ['foreB', 'sleeveB', 15], ['head', 'torso', 15], ['whipTip', 'foreA', 15], ['dogJaw', 'dogHead', 6]],
+  }),
+  'the Scrap Queen': row(QUEEN, queenPose, {
+    blows: ['sweep', 'barrage'],
+    feet: [['base', 0]],
+    moves: [['fore', 'seat', 8], ['blade', 'wrist', 15], ['turret', 'seat', 15], ['torso', 'seat', 6], ['head', 'torso', 15], ['foreF', 'upperF', 15], ['shinN', 'thighN', 8], ['dollA', 'seat', 10]],
   }),
 };
 const at = (r: Row, p: Partial<BodyIn>) => r.pose({ t: 0, hitS: -1, dying: -1, ...p });
@@ -172,5 +178,44 @@ describe('RIPCORD the Kennelmaster', () => {
     expect(kennelPoints(hit).barb[0]).toBeGreaterThan(AHEAD * 224 - 90);
     expect(kennelPoints(hit).barb[0]).toBeLessThan(AHEAD * 224 + 10);
     for (const [, y] of line(hit).slice(24)) expect(y).toBeGreaterThan(-40);
+  });
+});
+
+describe('RIPCORD the Scrap Queen', () => {
+  const swing = (kind: string, s: number) => queenPose({ t: 20 + s, hitS: -1, dying: -1, attack: { kind, s, wind: W } });
+  it('never leaves her throne, whatever it does', () => {
+    for (let s = 0; s < 2.3; s += 0.05)
+      for (const p of [swing('sweep', s), swing('barrage', s), queenPose({ t: s * 3, hitS: s % 0.6, dying: -1 }), queenPose({ t: s, hitS: -1, dying: -1, air: 1, rise: 1 }), queenPose({ t: s, hitS: -1, dying: -1, down: 1 })]) {
+        const [x, y] = pointOf(p.seat, 40, -132);
+        expect(Math.hypot(p.torso.x - x, p.torso.y - y)).toBeLessThan(26);
+      }
+  });
+  it('lifts the scythe over her head and lays it on the floor ahead as the sweep lands, then rakes it out', () => {
+    const up = swing('sweep', W * 0.7),
+      hit = swing('sweep', W),
+      out = swing('sweep', W + 0.25);
+    expect(up.blade.y).toBeLessThan(up.head.y - 100);
+    expect(hit.blade.y).toBeCloseTo(-54, -1);
+    expect(out.blade.y).toBeCloseTo(-54, -1);
+    expect(hit.blade.x).toBeGreaterThan(250);
+    expect(out.blade.x).toBeGreaterThan(hit.blade.x + 40);
+    // (and she throws herself after it)
+    expect(out.torso.a).toBeGreaterThan(up.torso.a + 1);
+  });
+  it('turns its gun on him to fire, and each shell kicks it', () => {
+    const muzzle = (s: number) => queenPoints(swing('barrage', s)).muzzle,
+      out = W - 0.5;
+    expect(muzzle(0)[0]).toBeLessThan(swing('barrage', 0).turret.x - 40);
+    expect(muzzle(out - 0.02)[0]).toBeGreaterThan(swing('barrage', out).turret.x);
+    expect(muzzle(out - 0.02)[1]).toBeLessThan(swing('barrage', out).turret.y - 40);
+    for (let i = 0; i < 3; i++) expect(swing('barrage', out + 0.07 * i + 0.005).turret.a, `shell ${i}`).toBeLessThan(swing('barrage', out + 0.07 * i - 0.01).turret.a - 0.15);
+  });
+  it('plants the blade to move: it stays put on the floor while the throne is hauled up to it', () => {
+    const all = Array.from({ length: 120 }, (_, i) => ({ d: i / 60, p: queenPose({ t: 3, hitS: -1, dying: -1, walk: { d: i / 60, v: 1 } }) }));
+    const planted = all.filter(({ p }) => p.blade.y > -56);
+    expect(planted.length).toBeGreaterThan(40);
+    let still = 0;
+    for (let i = 1; i < planted.length; i++) if (planted[i].d - planted[i - 1].d < 0.02 && Math.abs(planted[i].p.blade.x + planted[i].d * 224 - planted[i - 1].p.blade.x - planted[i - 1].d * 224) < 1.2) still++;
+    expect(still / planted.length).toBeGreaterThan(0.8);
   });
 });

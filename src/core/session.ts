@@ -37,6 +37,8 @@ export interface GameSession {
   /** Advance input, devices, bike state and the mixer but not the sim, clock or recording (game intros / countdowns).
    *  Returns every button pressed during the steps taken. */
   idle(realDtS: number): ReadonlySet<Button>;
+  /** The ride so far: what `finish` would give now. The session goes on, and further records have the same id. */
+  record(): SessionRecord;
   finish(): SessionRecord; debugValues(): Record<string, number | string | boolean>;
   media?: SessionMedia;
   /** Live updates: dispose the sim (it persists through ctx.save) and carry on with `game`'s sim, resumed from a checkpoint. */
@@ -127,6 +129,7 @@ export function createGameSession(o: SessionOpts): GameSession {
 
   const loop = new GameLoop(clock, stepOnce, () => (mediaTrim !== null ? mediaTrim : dataHub.hasRealDevices() ? 1 : clock.timeScale));
 
+  const record = () => recorder.finish({ profileId: profile.id, gameId: o.game.id, startedAt, gameSummary: sim.summary() });
   return {
     get sim() { return sim; },
     swapSim: (game, resume) => {
@@ -140,11 +143,8 @@ export function createGameSession(o: SessionOpts): GameSession {
     idle,
     pause: () => { loop.pause(); mixer.panic(true); },
     resume: () => { mixer.panic(false); loop.resume(); },
-    finish: () => {
-      const summary = sim.summary();
-      sim.dispose?.();
-      return recorder.finish({ profileId: profile.id, gameId: o.game.id, startedAt, gameSummary: summary });
-    },
+    record,
+    finish: () => { const r = record(); sim.dispose?.(); return r; },
     ...(o.media ? { media: { timeline: o.media.timeline, positionS: () => mediaPos, started: () => mediaStarted, setTrim: (k: number | null) => { mediaTrim = k; } } } : {}),
     debugValues: () => ({
       ...dbg, ...(o.media ? { 'media.pos': +mediaPos.toFixed(2), 'media.trim': mediaTrim ?? 'free' } : {}), 'core.t': +clock.now().toFixed(2), 'core.mode': bikeStore.get().trainerMode,

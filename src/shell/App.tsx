@@ -95,8 +95,7 @@ export function App() {
   useEffect(() => {
     void restoreSavedSetup();
     void refresh(); void lastProfileId().then(setLastId);
-    const pending = takePendingRide();
-    if (pending) void credit(pending, 'Saved your last ride');
+    takePendingRide((r) => credit(r, 'Saved your last ride'));
     return bindDebugInput();
   }, []);
 

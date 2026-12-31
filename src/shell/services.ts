@@ -30,6 +30,8 @@ import type { AchievementView, AwardView, DeviceKind, DeviceStatusMap, LevelView
 import type { DebugActions, DebugSnapshot } from '../debug/types';
 import { controllerPresent } from './hud/layout';
 import { lateRide, patiently, RideWaits, waiting, type Credit, type FinishedRide } from './saveAgain';
+import { dropRide, dropWarmup, keepRide, keepWarmup } from './keptRides';
+export { takePendingRide } from './keptRides';
 
 export const input = new InputHub({ debounceMs: 90 });
 export const dataHub = new DataHub();
@@ -461,7 +463,23 @@ export function startSession(game: GameModule, profile: Profile, onSave: (d: unk
     // `day` (whole days since 1970) lets a game pick a daily or weekly challenge; sims stay deterministic given their opts
     simOpts: { day: Math.floor(Date.now() / 86400000), ...(lobbyExit ? { lobby: { biome: lobbyExit.biome, v: lobbyExit.v } } : {}) },
   });
+  keepGame();
   return active;
+}
+/** Only real, real-time riding is kept for the next launch and feeds the power profile. */
+const isReal = (s: GameSession): boolean => !s.fakeBike && debugState.timeScale === 1;
+let stopKeeping = (): void => {};
+/** Checkpoint the running game's ride as the warm-up's is, every 20 s and when the page hides, so it is credited at the next launch if the page ends first. */
+function keepGame(): void {
+  stopKeeping();
+  const keep = () => {
+    if (!active || !isReal(active) || active.sim.inMenu?.()) return;
+    const r = active.record(); if (creditable(r)) keepRide(r);
+  };
+  const onVis = () => { if (document.visibilityState === 'hidden') keep(); };
+  const timer = setInterval(keep, 20_000);
+  globalThis.document?.addEventListener('visibilitychange', onVis); globalThis.window?.addEventListener('pagehide', keep);
+  stopKeeping = () => { clearInterval(timer); globalThis.document?.removeEventListener('visibilitychange', onVis); globalThis.window?.removeEventListener('pagehide', keep); };
 }
 
 /** The game rides the demo bike only because nothing was connected when it started, and a trainer that can play it now sends data. */
@@ -591,15 +609,14 @@ input.onPress(wakeOnPress);
 export async function finishSession(profile: Profile): Promise<{ record: SessionRecord; award: AwardView; profile: Profile }> {
   const session = active!;
   try { adoptLobbyBiome(session.sim.snapshot()); } catch { /* best effort */ }
-  const record = session.finish();
-  const real = !session.fakeBike && debugState.timeScale === 1; // only real, real-time riding feeds the power profile
-  session.mixer.panic(true); active = null;
+  const record = session.finish(), real = isReal(session);
+  session.mixer.panic(true); active = null; stopKeeping();
   return (await saveRides({ record, real }, profile))!;
 }
 /** Drop the running game session without saving (left from its intro, before riding). */
 export function abandonSession(): void {
   if (!active) return;
-  active.finish(); active.mixer.panic(true); active = null;
+  dropRide(active.finish().id); active.mixer.panic(true); active = null; stopKeeping();
 }
 /** What the rider would earn if the game ended now (for mid-ride toasts). Nothing is saved. */
 export function previewAward(profile: Profile): { level: number; achievements: Array<{ id: string; name: string; description?: string; bonusXp?: number }>; activeS: number; kj: number } | null {
@@ -621,29 +638,31 @@ export function previewAward(profile: Profile): { level: number; achievements: A
 async function saveRides(ride: FinishedRide | null, latest?: Profile | null): Promise<Credit | null> {
   const again = patiently(), left: FinishedRide[] = [];
   let own: Credit | null = null;
+  if (ride?.real && creditable(ride.record)) keepRide(ride.record); // until it is saved, should the page end first
   for (const r of [...waiting.splice(0), ...(ride ? [ride] : [])]) {
-    const id = r.record.profileId, late = r !== ride;
+    const id = r.record.profileId;
     let credit: Credit | null = null;
     try {
       const p: Profile | undefined = latest?.id === id ? latest : await again(() => profileStore.get(id));
-      if (p) credit = await creditRecord(p, r, again, late);
-    } catch (e) { console.warn('ride not saved', e); left.push(r); } // the next one may still fit
+      if (p) credit = await creditRecord(p, r, again);
+    } catch (e) { console.warn('ride not saved', e); left.push(r); continue; } // the next one may still fit
+    dropRide(r.record.id);
     if (!credit) continue;
     if (latest?.id === id) latest = credit.profile;
-    if (late) lateRide(credit); else own = credit;
+    if (r !== ride) lateRide(credit); else own = credit;
   }
   waiting.unshift(...left);
   if (left.length && (!ride || left.includes(ride))) throw new RideWaits();
   return own;
 }
-/** Save a finished record and apply XP / achievements to `profile`. `late`: an earlier try failed. */
-async function creditRecord(profile: Profile, { record, real }: FinishedRide, again: ReturnType<typeof patiently>, late: boolean): Promise<Credit> {
+/** Save a finished record and apply XP / achievements to `profile`. */
+async function creditRecord(profile: Profile, { record, real }: FinishedRide, again: ReturnType<typeof patiently>): Promise<Credit> {
   await again(() => sessionStore.save(record));
   // A checkpoint may have committed after this snapshot. Award against the stored game slots.
   const stored = await again(() => profileStore.get(profile.id));
   const current = stored ? { ...profile, gameData: stored.gameData } : profile;
-  // A write can land and still be reported as failed. Such a ride is not paid, or counted, twice.
-  const paid = late && current.lastPlayed[record.gameId] === record.startedAt, counted = late && stored?.power?.lastRideAt === record.startedAt;
+  // A write can land and still be reported as failed, or be the last thing its page did. Such a ride is not paid, or counted, twice.
+  const paid = current.lastPlayed[record.gameId] === record.startedAt, counted = stored?.power?.lastRideAt === record.startedAt;
   const r = paid ? { profile: current, xpGained: 0, newAchievements: [] } : awardSession(current, record);
   let next = r.profile;
   // Every real ride, however short, updates the shared power profile (a 1 min ride can still hold your best 5 s).
@@ -664,7 +683,6 @@ async function creditRecord(profile: Profile, { record, real }: FinishedRide, ag
 // ---------- warm-up lobby (the ride behind the menus) ----------
 /** A warm-up counts (lifetime, XP) once it has this much pedalling on real devices. */
 export const WARMUP_CREDIT_S = MIN_AWARD_ACTIVE_S;
-const PENDING_KEY = 'wattcade.pendingRide';
 let lobby: GameSession | null = null;
 let lobbyMeta: { profileId: string | null; startedAt: number } = { profileId: null, startedAt: 0 };
 /** Road position carried across lobby restarts so the scenery never jumps. */
@@ -737,7 +755,7 @@ export function stopLobby(): SessionRecord | null {
   lobbyExit = { biome: snap.biome, v: snap.v, biomeM: snap.biomeM };
   const rec = lobbyRecord();
   lobby.finish(); lobby = null;
-  clearPendingRide();
+  dropWarmup();
   return creditable(rec) ? rec : null;
 }
 /** Warm-up road: rolling hills (trainer grade follows the road) or flat. Saved per rider via the tuning registry. */
@@ -754,26 +772,12 @@ export const lobbyActiveSeconds = (): number => {
   return activeSamplesCount;
 };
 
-/** Credit a warm-up record to its rider (none: only the rides that wait). `latest` is used if it is that rider (avoids a stale read). */
+/** Credit a warm-up or a kept ride to its rider (none: only the rides that wait). `latest` is used if it is that rider (avoids a stale read). */
 export async function creditRide(record: SessionRecord | null, latest?: Profile | null): Promise<Credit | null> {
-  return saveRides(record && { record, real: true }, latest); // warm-up records exist only for real devices (lobbyRecord)
+  return saveRides(record && { record, real: true }, latest); // warm-ups and kept rides exist only for real devices (lobbyRecord, isReal)
 }
 /** Checkpoint the running warm-up so a closed tab still gets credit next launch. */
-export function checkpointLobby(): void {
-  const r = lobbyRecord();
-  if (!creditable(r)) return;
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify(r)); } catch { /* full or unavailable */ }
-}
-function clearPendingRide(): void { try { localStorage.removeItem(PENDING_KEY); } catch { /* ignore */ } }
-/** A warm-up checkpointed by a previous page that never ended cleanly. */
-export function takePendingRide(): SessionRecord | null {
-  try {
-    const raw = localStorage.getItem(PENDING_KEY); if (!raw) return null;
-    localStorage.removeItem(PENDING_KEY);
-    const r = JSON.parse(raw) as SessionRecord;
-    return r && typeof r.profileId === 'string' && Array.isArray(r.samples) ? r : null;
-  } catch { return null; }
-}
+export function checkpointLobby(): void { const r = lobbyRecord(); if (creditable(r)) keepWarmup(r); }
 
 // ---------- trainer test + debug ----------
 export function applyTest(cmd: TrainerCommand): void {

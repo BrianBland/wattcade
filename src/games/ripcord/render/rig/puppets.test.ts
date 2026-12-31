@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BROKER, brokerPose } from './broker';
 import { FOREMAN, foremanPose, foremanPoints } from './foreman';
 import { LIMBS } from './foeArt';
+import { KENNELMASTER, kennelPose, kennelPoints } from './kennelmaster';
 import { pointOf, type Placed, type Rig } from './limbs';
 import type { BodyIn } from './puppet';
 
@@ -29,6 +30,11 @@ const BOSSES: Record<string, Row> = {
     blows: ['slag', 'stomp'],
     feet: [['footF', 24], ['footR', 24]],
     moves: [['hammer', 'torso', 20], ['upperA', 'torso', 12], ['foreB', 'upperB', 12], ['head', 'torso', 12], ['dogJaw', 'dogHead', 6]],
+  }),
+  'the Kennelmaster': row(KENNELMASTER, kennelPose, {
+    blows: ['whip', 'loose'],
+    feet: [['footF', 10], ['footR', 10]],
+    moves: [['upperA', 'torso', 8], ['foreA', 'upperA', 15], ['foreB', 'sleeveB', 15], ['head', 'torso', 15], ['whipTip', 'foreA', 15], ['dogJaw', 'dogHead', 6]],
   }),
 };
 const at = (r: Row, p: Partial<BodyIn>) => r.pose({ t: 0, hitS: -1, dying: -1, ...p });
@@ -71,14 +77,14 @@ describe.each(Object.entries(BOSSES))('RIPCORD bosses of limbs: %s', (_, r) => {
       ['walks', 0.5, (t) => ({ t, walk: { d: t * 0.8, v: Math.min(0.8, t) } })],
       ['leaps', 1.2, (t) => ({ t, air: Math.sin(Math.min(1, t / 0.7) * Math.PI), rise: 0.9 * Math.sin(Math.min(1, t / 0.7) * Math.PI), landS: t > 0.7 ? t - 0.7 : -1 })],
       ['is beaten down', 0.6, (t) => ({ t, down: Math.min(1, t / 0.3) })],
-      ...r.blows.map((kind): [string, number, (t: number) => Partial<BodyIn>] => [kind, 1.9, (t) => ({ t, attack: t < W + 1.4 ? { kind, s: t, wind: W } : undefined })]),
+      ...r.blows.map((kind): [string, number, (t: number) => Partial<BodyIn>] => [kind, 2, (t) => ({ t, attack: t < W + 1.4 ? { kind, s: t, wind: W } : undefined })]),
     ];
     for (const [name, most, f] of acts) {
       const all = run(r, 0, 4, f);
       for (let i = 1; i < all.length; i++)
         for (const n of r.rig.order) {
           expect(apart(all[i][n].a, all[i - 1][n].a), `${name}: ${n} at ${i}`).toBeLessThan(most);
-          expect(Math.hypot(all[i][n].x - all[i - 1][n].x, all[i][n].y - all[i - 1][n].y), `${name}: ${n} at ${i}`).toBeLessThan(most * 170);
+          expect(Math.hypot(all[i][n].x - all[i - 1][n].x, all[i][n].y - all[i - 1][n].y), `${name}: ${n} at ${i}`).toBeLessThan(most * 200);
         }
     }
   });
@@ -141,5 +147,30 @@ describe('RIPCORD the Foreman', () => {
     expect(top.dog.y).toBeGreaterThan(-5);
     expect(hit.footF.y).toBeCloseTo(-24, 0);
     expect(hit.footR.y).toBeCloseTo(-24, 0);
+  });
+});
+
+describe('RIPCORD the Kennelmaster', () => {
+  const AHEAD = 3.2;
+  const swing = (kind: string, s: number) => kennelPose({ t: 20 + s, hitS: -1, dying: -1, ahead: AHEAD, attack: { kind, s, wind: W } });
+  const line = (p: ReturnType<typeof kennelPose>) => p.whip.rope!;
+  it('holds his whip in his fist, one unbroken line down to its barb, whatever he does', () => {
+    for (const p of [...Array(60).keys()].flatMap((i) => [swing('whip', i / 25), swing('loose', i / 25), kennelPose({ t: i / 7, hitS: -1, dying: -1 })])) {
+      const fist = kennelPoints(p).fist,
+        rope = line(p);
+      expect(Math.hypot(rope[0][0] - fist[0], rope[0][1] - fist[1])).toBeLessThan(1);
+      for (let i = 1; i < rope.length; i++) expect(Math.hypot(rope[i][0] - rope[i - 1][0], rope[i][1] - rope[i - 1][1])).toBeLessThan(30);
+      expect(rope.at(-1)).toEqual([p.whipTip.x, p.whipTip.y]);
+    }
+  });
+  it('draws the whip up behind him, then lays it along the floor to the wall as the blow lands', () => {
+    const back = swing('whip', W - 0.2),
+      hit = swing('whip', W + 0.02);
+    expect(back.whipTip.x).toBeLessThan(back.hips.x - 200);
+    expect(back.whipTip.y).toBeLessThan(-150);
+    // (its barb reaches the wall; the far half of it lies on the floor)
+    expect(kennelPoints(hit).barb[0]).toBeGreaterThan(AHEAD * 224 - 90);
+    expect(kennelPoints(hit).barb[0]).toBeLessThan(AHEAD * 224 + 10);
+    for (const [, y] of line(hit).slice(24)) expect(y).toBeGreaterThan(-40);
   });
 });

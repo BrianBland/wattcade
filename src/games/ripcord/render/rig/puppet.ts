@@ -17,6 +17,8 @@ export type BodyIn = {
   air?: number;
   /** How high that is (own units): what does not leap with it stays on the floor. */
   rise?: number;
+  /** How far ahead of it the wall is (own units): as far as a whip can lie. */
+  ahead?: number;
   /** Its walk: how far it has come (own units, the way it faces) and how fast (units a second). */
   walk?: { d: number; v: number };
   /** The last plates: it is shaky. */

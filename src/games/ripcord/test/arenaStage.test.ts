@@ -266,9 +266,9 @@ describe('RIPCORD boss room: its blows', () => {
         expect(stanceAt(kind, W, W).stance).toBe('strike');
       }
   });
-  it('has both paintings of every boss drawn from whole paintings', () => {
+  it('has both paintings of the Scrap Queen', () => {
     const names = Object.keys(foeArt.sprites);
-    for (const id of ['kennelmaster', 'ossuary-queen']) for (const pose of ['windup', 'strike']) expect(names).toContain(`${id}-${pose}`);
+    for (const pose of ['windup', 'strike']) expect(names).toContain(`ossuary-queen-${pose}`);
   });
   it('counts its plate down a segment at a time, and never shows it gone before it breaks', () => {
     expect([1, 0.92, 0.5, 0.02, 0].map(segsOf)).toEqual([12, 12, 6, 1, 0]);

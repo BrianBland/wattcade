@@ -250,7 +250,7 @@ export function drawBlow(g: G, v: SlamView, u: number, to: ToScreen, m: number) 
     if (v.s >= 0) scar(g, to(v.marks[0] - 0.8, 0)[0], x0, y, v.s, u, seed);
     if (v.s >= 0 && v.s < 0.5) chips(g, to(v.marks[0], 0)[0], y, v.s, 8, 5, u, seed);
   } else if (v.kind === 'whip') {
-    lash(g, v, u, to);
+    // (the whip itself is his: rig/kennelmaster.ts lays it to the wall)
     if (v.s >= 0) scar(g, x1 + 0.3 * u, x0, y, v.s, u, seed);
     if (v.s >= 0 && v.s < 0.4) drawFx(g, 'sparks2', x1 + 0.5 * u, y - 0.2 * u, u, { scale: 0.9 + v.s * 2, angle: seed, alpha: 1 - v.s / 0.4 });
   } else if (v.kind !== 'loose' && v.s >= 0) {
@@ -335,31 +335,5 @@ function claws(g: G, x: number, y: number, k: number, u: number) {
       g.quadraticCurveTo((a + b) / 2, oy - 0.5 * u + w * u, a, oy - 0.7 * u);
       g.fill();
     }
-  }
-}
-/** The Kennelmaster's whip: coiled behind it, then laid along the deck to the wall. */
-function lash(g: G, v: SlamView, u: number, to: ToScreen) {
-  if (v.s > 0.26) return;
-  const hand = to(v.x0 + 1 - 0.7 * Math.max(0, Math.min(1, (v.s + 0.08) / 0.12)), v.y + v.top * 0.86),
-    coil = to(v.x0 + 3.6, v.y + v.top * (1.02 + 0.03 * Math.sin(v.s * 40))),
-    lay = to(v.x1 + 0.5, v.y + 0.06);
-  // (the tip comes over the top in the last 0.08 s)
-  const q = Math.max(0, Math.min(1, (v.s + 0.08) / 0.1));
-  const over = to((v.x0 + v.x1) / 2, v.y + v.top * 1.25);
-  const tip: [number, number] = [(1 - q) ** 2 * coil[0] + 2 * q * (1 - q) * over[0] + q * q * lay[0], (1 - q) ** 2 * coil[1] + 2 * q * (1 - q) * over[1] + q * q * lay[1]];
-  const mid: [number, number] = q < 1 ? [(hand[0] + tip[0]) / 2 + 0.6 * u * (1 - q), Math.min(hand[1], tip[1]) - (1 - q) * 0.9 * u] : [(hand[0] * 0.35 + tip[0] * 0.65), tip[1] - 0.1 * u];
-  g.globalAlpha = v.s > 0.12 ? 1 - (v.s - 0.12) / 0.14 : Math.min(1, v.k * 3);
-  g.lineCap = 'round';
-  for (const [c, w] of [
-    ['#1a0610', 0.17],
-    ['#c81e4a', 0.1],
-    ['#ffd9b0', q > 0 ? 0.045 : 0.02],
-  ] as const) {
-    g.strokeStyle = c;
-    g.lineWidth = Math.max(1, w * u);
-    g.beginPath();
-    g.moveTo(...hand);
-    g.quadraticCurveTo(...mid, ...tip);
-    g.stroke();
   }
 }

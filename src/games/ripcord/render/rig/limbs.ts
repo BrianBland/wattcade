@@ -180,7 +180,7 @@ export const limbArt = <L extends string>(rig: Rig<L>, n: L) => `${rig.sheet}/${
 export function drawLimbs<L extends string>(g: G, rig: Rig<L>, at: Readonly<Record<L, Placed>>, u: number, mode: ArtMode, over?: Partial<Record<L, (g: G) => void>>): boolean {
   const { order } = rig,
     k = u / rig.ref;
-  const all = order.map((n) => limbCut(limbArt(rig, n), u, mode));
+  const all = order.map((n) => limbCut(at[n].art ? `${rig.sheet}/${at[n].art}` : limbArt(rig, n), u, mode));
   if (all.some((c) => !c)) return false;
   g.save();
   g.imageSmoothingEnabled = true;
@@ -188,8 +188,11 @@ export function drawLimbs<L extends string>(g: G, rig: Rig<L>, at: Readonly<Reco
     order.forEach((n, i) => {
       const c = all[i]!,
         p = at[n],
-        img = c[layer];
+        img = c[layer],
+        // (a line's canvas is that much bigger all round)
+        o = layer === 'line' ? WIDER : 0;
       if (p.wide === 0) return;
+      if (p.rope) return along(g, c, img, o, p.rope, k);
       g.save();
       g.translate(p.x * k, p.y * k);
       g.rotate(p.a);
@@ -199,9 +202,7 @@ export function drawLimbs<L extends string>(g: G, rig: Rig<L>, at: Readonly<Reco
         g.scale(p.long[0], 1);
         g.rotate(-p.long[1]);
       }
-      // (a line's canvas is that much bigger all round)
-      const o = layer === 'line' ? WIDER : 0,
-        W = c.w + 2 * o,
+      const W = c.w + 2 * o,
         top = c.ay + o;
       if (p.bend) {
         const h = c.h + 2 * o - top;
@@ -217,4 +218,25 @@ export function drawLimbs<L extends string>(g: G, rig: Rig<L>, at: Readonly<Reco
     });
   g.restore();
   return true;
+}
+/** A limb's art laid along a line, over and over, a stretch to each part of it (a whip). */
+function along(g: G, c: Cut, img: HTMLCanvasElement, o: number, line: readonly P2[], k: number) {
+  const W = c.w - 4,
+    H = c.h + 2 * o;
+  let from = 0;
+  for (let i = 1; i < line.length; i++) {
+    const [x0, y0] = line[i - 1],
+      [x1, y1] = line[i],
+      d = Math.hypot(x1 - x0, y1 - y0) * k;
+    if (d < 0.05) continue;
+    if (from + d > W) from = 0;
+    g.save();
+    g.translate(x0 * k, y0 * k);
+    g.rotate(Math.atan2(y1 - y0, x1 - x0));
+    // (a hair longer than its part, so no gap opens where it bends)
+    const w = Math.min(W, d + 1.2);
+    g.drawImage(img, 2 + o + from, 0, w, H, 0, -c.ay - o, Math.max(d + 1.2, w), H);
+    g.restore();
+    from += d;
+  }
 }

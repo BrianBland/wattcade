@@ -11,6 +11,7 @@ import { artHalf, artSprite } from './foeSprites';
 import { blowMove, stanceAt, type BossMove, type BossStance } from './bossMoves';
 import { BROKER, brokerPose, brokerPoints } from './broker';
 import { FOREMAN, foremanPose, foremanPoints } from './foreman';
+import { KENNELMASTER, kennelPose, kennelPoints } from './kennelmaster';
 import { drawLimbs, limbArt, limbCut, type P2, type Placed, type Rig } from './limbs';
 import type { BodyIn } from './puppet';
 import { BossGait } from './foeBossWarp';
@@ -48,6 +49,8 @@ export type BossPose = {
   air?: number;
   rise?: number;
   landS?: number;
+  /** How far ahead of it the wall its blow runs to is (own units). */
+  ahead?: number;
   /** The ground it has covered the way it faces and its speed (own units): what its feet step to. */
   walk?: { d: number; v: number };
 };
@@ -147,11 +150,10 @@ const CHIPS: Record<string, string[]> = {
 /** Where each elite's blow is (fractions of its cutout, facing +x): the light that swells there as it winds up, and goes
  *  out where it lands. */
 const GATHER: Record<string, Record<BossStance, readonly [number, number]>> = {
-  kennelmaster: { idle: [0.93, 0.05], windup: [0.56, 0.08], strike: [0.97, 0.94] }, // the whip's tip
   'ossuary-queen': { idle: [0.42, 0.05], windup: [0.1, 0.14], strike: [0.92, 0.97] }, // the arm over her throne
 };
 /** An elite drawn from its whole paintings. */
-type Painted = Exclude<BossLook, 'archbishop' | 'market-saint' | 'foundry-abbot'>;
+type Painted = Exclude<BossLook, 'archbishop' | 'market-saint' | 'foundry-abbot' | 'kennelmaster'>;
 /** The painting it wears now, and for how long (s). One that is down, or running, stands. */
 function stanceOf(look: BossLook, p: BossPose): { stance: BossStance; held: number; name: string } {
   const a = p.attack;
@@ -202,7 +204,6 @@ function eliteMove(look: BossLook, p: BossPose, st = stanceOf(look, p)): BossMov
 /** The middle of each boss's chest (fractions of its cutout, facing +x), and the radius the plate it wears there has (own
  *  units; run/ward.ts). */
 const CHEST: Record<Painted, { r: number } & Record<BossStance, readonly [x: number, y: number]>> = {
-  kennelmaster: { r: 0.21, idle: [0.62, 0.4], windup: [0.5, 0.44], strike: [0.25, 0.42] },
   'ossuary-queen': { r: 0.23, idle: [0.44, 0.74], windup: [0.4, 0.76], strike: [0.2, 0.78] },
 };
 /** The War Temple's, per damage state: over its grille, its split hull, and last its heart. */
@@ -368,6 +369,14 @@ const DOLLS: Partial<Record<BossLook, Doll>> = {
     plate: 0.24,
     cracks: ['torso', -30, -120],
     lamps: (at, a) => [[foremanPoints(at).hammer, 0.5, a.wind], [foremanPoints(at).furnace, 0.42, a.wind]],
+  }),
+  kennelmaster: doll({
+    rig: KENNELMASTER,
+    pose: kennelPose,
+    chest: (at) => kennelPoints(at).chest,
+    plate: 0.21,
+    cracks: ['torso', -40, -50],
+    lamps: (at, a) => [[kennelPoints(at).barb, 0.4, a.wind], [kennelPoints(at).fist, 0.24, a.wind - 0.1]],
   }),
 };
 const bodyOf = (p: BossPose): BodyIn => ({ ...p, second: p.phase === 'second', motion });

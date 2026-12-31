@@ -6,7 +6,6 @@ import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
 import { M, Pix } from './foePix';
 import { bossHitMode, bossPoseOf, tintFrames } from './foeBoss';
-import { TEMPLE_ATTACK, templeAttackOf, templeState } from './foeTemple';
 import type { BossView } from '../../sim/boss';
 
 const solids: Solid[] = [
@@ -323,34 +322,16 @@ describe('gore world', () => {
 });
 
 describe('boss pose', () => {
-  it('picks the damage state of the War Temple', async () => {
-    expect(templeState({ armor: 1, slump: 0, heart: 0 })).toBe(1);
-    expect(templeState({ armor: 0.5, slump: 0, heart: 0 })).toBe(2);
-    expect(templeState({ armor: 0.2, slump: 0.1, heart: 0 })).toBe(3);
-    expect(templeState({ armor: 0.3, slump: 0.25, heart: 0.7 })).toBe(3); // the sim's heart is 1 - armor: still standing
-    expect(templeState({ armor: 0.2, slump: 0.6, heart: 0.8 })).toBe(4);
-    expect(templeState({ armor: 0.2, slump: 0.6, heart: 0.8, phase: 'second' })).toBe(5);
-    expect(templeState({ armor: 0.05, slump: 0.25, heart: 0.95 })).toBe(5);
-  });
   it('plays the sim\'s attack event when it sends one, and only for the attack\'s length', async () => {
     const v = { id: 'archbishop', armor: 1, slump: 0, phase: 'first', slainAt: -1, fledAt: -1, knees: 0, kneesMax: 3, pipes: 0, pipesMax: 4, heart: 0, attack: { kind: 'barrage', n: 1, at: 9.5, hit: 10.2, end: 11.4 } } as unknown as BossView;
     const p = bossPoseOf(v, 10, -1, 1); // the show clock alone would be idle
     expect(p.attack).toEqual({ kind: 'barrage', s: expect.closeTo(0.5), wind: expect.closeTo(0.7) });
-    // the sim's 0.7 s wind-up plays on the art's telegraph, so the volley leaves on the sim's slam
-    expect(templeAttackOf(p, 1)).toEqual({ kind: 'barrage', s: expect.closeTo((0.5 / 0.7) * TEMPLE_ATTACK.barrage.wind) });
-    expect(templeAttackOf(bossPoseOf(v, 10.2, -1, 1), 1)?.s).toBeCloseTo(TEMPLE_ATTACK.barrage.wind);
-    const late = bossPoseOf(v, 10.2 + TEMPLE_ATTACK.barrage.act + 0.05, -1, 1);
-    expect(late.attack).toBeDefined(); // the punish window is still open
-    expect(templeAttackOf(late, 1)).toBeNull(); // but the volley is over
+    // (still open once it has landed, gone when its punish window closes)
+    expect(bossPoseOf(v, 11.2, -1, 1).attack?.s).toBeCloseTo(1.7);
     expect(bossPoseOf(v, 11.5, -1, 1).attack).toBeUndefined();
-    // a sweep is the heart's pulse once it kneels
-    const sw = { ...v, attack: { kind: 'sweep', n: 2, at: 9.5, hit: 10.2, end: 11.4 } } as unknown as BossView;
-    expect(templeAttackOf(bossPoseOf(sw, 10, -1, 1), 5)?.kind).toBe('pulse');
-    expect(templeAttackOf(bossPoseOf(sw, 10, -1, 1), 1)?.kind).toBe('stomp');
     // no event: no blow
     const { attack: _a, ...bare } = v as unknown as Record<string, unknown>;
     expect(bossPoseOf(bare as unknown as BossView, 10, -1, 1).attack).toBeUndefined();
-    expect(templeAttackOf(bossPoseOf(bare as unknown as BossView, 10, -1, 2.3), 1)).toBeNull();
   });
   it('steps its legs with its world motion, holds them in hitstop and drops teleports', async () => {
     const { BossGait, GAIT } = await import('./foeBossWarp');

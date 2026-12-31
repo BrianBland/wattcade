@@ -352,7 +352,8 @@ for r, spec in enumerate(GIBS):
 # ---- elites (the rider's Midjourney lineup mj/18, cut onto green by Astra: mj/cut/elite-*.png; the wind-up and the
 # strike painted to match by Astra: mj/cut2). Ids stay: kennelmaster, market-saint = the Broker, foundry-abbot = the
 # Foreman, ossuary-queen = the Scrap Queen. One source scale for all four (327 source px per unit, from the lineup's
-# shared floor), flipped to face +x, at the density a boss room draws them (2.6x a road foe's). Their reds leave red (the
+# shared floor), flipped to face +x, at the density a boss room draws them (2.6x a road foe's). They move limb by limb
+# (limbs.py): one sheet of limbs each ships, cut from all their paintings. Their reds leave red (the
 # hero's, blood's and danger's) except the hot glows (eyes, lamps): the Kennelmaster's whip and the Queen's cables go
 # magenta, the Broker's jets amber, the Foreman's furnace stays fire orange.
 ELITE_PX = 327
@@ -378,17 +379,16 @@ def cut_out(a, poly):
     return np.where(np.asarray(img) > 0, a, 0)
 
 
-# name, source, x of its feet in the trimmed cutout; per pose: its scale to the idle's and the x of the same feet there
-# (so a change of pose never slides it); `plate`: her breastplate per pose; `dog`: the hound at its heel, cut out to sit
-# there while its master swings.
+# name, source; per pose: its scale to the idle's; `plate`: her breastplate per pose; `dog`: the hound at its heel, a
+# painting of its own.
 ELITES = [
-    ('kennelmaster', 'kennel', 165, {'windup': (0.43, 800), 'strike': (0.43, 1966)}, {},
+    ('kennelmaster', 'kennel', {'windup': 0.43, 'strike': 0.43}, {},
      [(147, 622), (176, 575), (202, 595), (246, 582), (319, 580), (333, 595), (385, 655), (403, 673), (432, 713), (507, 677), (509, 749), (304, 749), (348, 730), (290, 699), (275, 692), (257, 688), (249, 724), (202, 721), (198, 684), (173, 682), (180, 633)]),
-    ('market-saint', 'broker', 244, {'windup': (0.56, 562), 'strike': (0.56, 1119)}, {}, None),
-    ('foundry-abbot', 'foreman', 287, {'windup': (0.43, 632), 'strike': (0.43, 1445)}, {},
+    ('market-saint', 'broker', {'windup': 0.56, 'strike': 0.56}, {}, None),
+    ('foundry-abbot', 'foreman', {'windup': 0.43, 'strike': 0.43}, {},
      [(536, 623), (594, 584), (620, 575), (634, 550), (656, 550), (671, 597), (675, 645), (697, 729), (733, 747), (711, 674), (737, 714), (737, 791), (719, 826), (554, 826), (587, 805), (554, 776), (562, 747), (569, 692), (558, 685), (543, 630)]),
     # (her blow is painted smaller than the rest of her: 0.73 of it)
-    ('ossuary-queen', 'queen', 218, {'windup': (0.43, 462), 'strike': (0.585, 1364)},
+    ('ossuary-queen', 'queen', {'windup': 0.43, 'strike': 0.585},
      {'idle': (0.41, 0.33, 0.63, 0.44), 'windup': (0.56, 0.26, 0.79, 0.47), 'strike': (0.6, 0.38, 0.8, 0.57)}, None),
 ]
 
@@ -400,54 +400,46 @@ def trimmed(path, min_px):
     return rgb[y0:y1, x0:x1], np.where(m, a, 0)[y0:y1, x0:x1]
 
 
-for name, src, feet, poses, plate, dog in ELITES:
+def save_limbs(name, baked, ref):
+    out, mask, at = cut_limbs(RIGS[name], baked)
+    save_indexed(f'{name}-limbs', out, mask)
+    manifest['limbs'][name] = {'ref': ref, 'at': at}
+
+
+for name, src, poses, plate, dog in ELITES:
     kind = 'elite-' + src
     baked = {}
 
     def bake_elite(rgb, a, k):
         H, W = a.shape
         q = k * ELITE_REF / ELITE_PX
-        return bake(rgb[:, ::-1], a[:, ::-1], round(W * q), round(H * q), kind, 56)
+        return bake(rgb[:, ::-1], a[:, ::-1], round(W * q), round(H * q), kind, 56)[:2]
 
     rgb, a = trimmed(os.path.join(args.mj, 'cut', f'elite-{src}.png'), 30)
-    W = a.shape[1]
     if 'idle' in plate:
         rgb = plated(rgb, a, plate['idle'])
-    out, mask, ax = bake_elite(rgb, a, 1)
-    baked['idle'] = out, mask
-    if name not in RIGS:
-        save_png(name, out, mask, ax, manifest, ref=ELITE_REF)
-    q = ELITE_REF / ELITE_PX
-    lead = (W - feet) * q - ax  # how far its feet stand ahead of the anchor
+    baked['idle'] = bake_elite(rgb, a, 1)
     if dog:
         da = cut_out(a, dog)
         xs = np.nonzero((da >= 0.5).any(0))[0]
         ys = np.nonzero((da >= 0.5).any(1))[0]
         x0, x1, y0, y1 = xs[0], xs[-1] + 1, ys[0], ys[-1] + 1
-        out, mask, _ = bake_elite(rgb[y0:y1, x0:x1], da[y0:y1, x0:x1], 1)
-        baked['dog'] = out, mask
-        if name not in RIGS:
-            save_png(f'{name}-dog', out, mask, round(ax - (W - x1) * q), manifest, ref=ELITE_REF)
-    for pose, (k, at) in poses.items():
+        baked['dog'] = bake_elite(rgb[y0:y1, x0:x1], da[y0:y1, x0:x1], 1)
+    for pose, k in poses.items():
         rgb, a = trimmed(os.path.join(args.mj, 'cut2', f'{src}-{pose}.png'), 120)
         if pose in plate:
             rgb = plated(rgb, a, plate[pose])
-        out, mask, _ = bake_elite(rgb, a, k)
-        baked[pose] = out, mask
-        if name not in RIGS:
-            save_png(f'{name}-{pose}', out, mask, round((a.shape[1] - at) * k * q - lead), manifest, ref=ELITE_REF)
-    if name in RIGS:  # it moves limb by limb (limbs.py): one sheet of them ships in place of its paintings
-        out, mask, at = cut_limbs(RIGS[name], baked)
-        save_indexed(f'{name}-limbs', out, mask)
-        manifest['limbs'][name] = {'ref': ELITE_REF, 'at': at}
+        baked[pose] = bake_elite(rgb, a, k)
+    save_limbs(name, baked, ELITE_REF)
 
-# ---- the War Temple (mj/14, five damage states finished and cut by Astra: mj/cut2): a walking skull-faced cult tower. The
-# states share one source scale; plating reds go deep crimson, its glowing eyes, vents and heart stay danger red.
+# ---- the War Temple (mj/14, its five forms finished and cut by Astra: mj/cut2): a walking skull-faced cult tower, a
+# sheet of limbs per form. They share one source scale; plating reds go deep crimson, its glowing eyes, vents and heart
+# stay danger red.
 for i in range(1, 6):
     rgb, a = trimmed(os.path.join(args.mj, 'cut2', f'temple-{i}.png'), 200)
     q = 4.2 * TEMPLE_REF / 1620  # temple-1 is 1620 source px tall: 4.2 u (its face stays under the HUD)
-    out, mask, ax = bake(rgb[:, ::-1], a[:, ::-1], round(a.shape[1] * q), round(a.shape[0] * q), 'temple', 56)
-    save_png(f'temple-{i}', out, mask, ax, manifest, ref=TEMPLE_REF)
+    out, mask, _ = bake(rgb[:, ::-1], a[:, ::-1], round(a.shape[1] * q), round(a.shape[0] * q), 'temple', 56)
+    save_limbs(f'temple-{i}', {'stand': (out, mask)}, TEMPLE_REF)
 
 manifest['sprites'] = dict(sorted(manifest['sprites'].items()))
 with open(os.path.join(OUT, 'manifest.json'), 'w') as f:

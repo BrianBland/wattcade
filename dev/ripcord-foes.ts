@@ -10,9 +10,9 @@
 //   ...&walk=5.7                       its legs on the gait clock as if striding +x at 5.7 u/s (backing away)
 //   &px=3&u=36                         screen px per art px, art px per world unit
 //   &bg=lilac                          mid-lilac backdrop (value-separation check)
-//   ?temple=1                          the v6 War Temple rig (render/rig/temple.ts): five damage states side by side
-//   ...&anim=walk|windup|slam|break|fall|limp|strideOff|stand|blow   one anim looping (blow = windup → slam)
-//   ?temple=sheet                      every anim × state at fixed seconds (a contact sheet)
+//   ?temple=1                          the War Temple's five forms (render/rig/temple.ts) side by side
+//   ...&anim=stand|walk|stomp|sweep|barrage|limp|strideOff|fall   one of them looping
+//   ?temple=sheet                      every anim × form at fixed seconds (a contact sheet)
 //   ?fodder=1                          Run's fodder (ledge) and breakables (floor) alive, then struck down in turn
 //                                      (odd ones trampled, no strike); &fodder=perf adds them to the perf count
 //   ?bench=cathedral                   every kind standing beside the hero on a district's plates (ferry, market,
@@ -24,10 +24,9 @@ import { drawFoe, drawFoeFx, drawHero, heroReady } from '../src/games/ripcord/re
 import { gore, litter } from '../src/games/ripcord/render/rig/foe';
 import { FRAMES, type Anim, type Look } from '../src/games/ripcord/render/rig/foeKinds';
 import { artSprite, foeSprite, foeSpriteCount } from '../src/games/ripcord/render/rig/foeSprites';
-import { drawBossRig, type BossLook } from '../src/games/ripcord/render/rig/foeBoss';
+import { drawBossRig, type BossLook, type BossPose } from '../src/games/ripcord/render/rig/foeBoss';
 import { BossGait } from '../src/games/ripcord/render/rig/foeBossWarp';
 import { flashMode, holdMode, loadFoeArt, type ArtMode } from '../src/games/ripcord/render/rig/foeArt';
-import { drawWarTemple, TEMPLE_ANIM, type TempleAnim, type TempleLook, type TempleState } from '../src/games/ripcord/render/rig/temple';
 
 const q = new URLSearchParams(location.search);
 if (!q.get('procedural')) await loadFoeArt();
@@ -369,54 +368,51 @@ function benchFrame(t: number) {
     put(n, x + w / 2, rows[2]);
     x += w + U * 0.15;
   }
-  const arch = artSprite('temple-1', Math.round(U * 0.75));
-  if (arch) {
-    g.setTransform(1, 0, 0, 1, Math.round(x + arch.ax + U * 0.3), rows[2]);
-    g.drawImage(arch.c, -arch.ax, -arch.ay);
-    g.setTransform(1, 0, 0, 1, Math.round(x + arch.w + U * 0.9), rows[2]);
-    drawHero(g, hero, [], { ...rf, hero }, Math.round(U * 0.75));
-  }
+  const small = Math.round(U * 0.75);
+  g.setTransform(1, 0, 0, 1, Math.round(x + U * 0.9), rows[2]);
+  drawBossRig(g, 'archbishop', templePoseOf(1, 'stand', 0), small);
+  g.setTransform(1, 0, 0, 1, Math.round(x + U * 2.4), rows[2]);
+  drawHero(g, hero, [], { ...rf, hero }, small);
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-// ---------- v6 War Temple rig ----------
-const ANIMS = ['stand', 'walk', 'windup', 'slam', 'break', 'fall', 'limp', 'strideOff'];
-function templeLook(state: TempleState, anim: string, tt: number): TempleLook {
-  const lenOf: Record<string, number> = { windup: TEMPLE_ANIM.windup + 0.5, slam: TEMPLE_ANIM.slam + 0.6, break: TEMPLE_ANIM.break + 0.6, fall: TEMPLE_ANIM.fallDust + 0.8, blow: TEMPLE_ANIM.windup + TEMPLE_ANIM.slam + 1 };
-  const L = lenOf[anim] ?? 1e9;
-  let s = tt % L;
-  let a = (anim === 'break' ? 'stand' : anim) as TempleAnim;
-  if (anim === 'blow') {
-    if (s < 0.6) a = 'stand';
-    else if (s < 0.6 + TEMPLE_ANIM.windup) ((a = 'windup'), (s -= 0.6));
-    else ((a = 'slam'), (s -= 0.6 + TEMPLE_ANIM.windup));
-  }
-  return { state, anim: a, s, facing: 1, t: tt, lost: anim === 'break' ? s : undefined };
+// ---------- the War Temple's five forms ----------
+/** Each anim, and the second of it the contact sheet shows. */
+const TEMPLE_ANIMS: Record<string, number> = { stand: 0.5, walk: 0.3, stomp: 0.8, sweep: 1, barrage: 0.5, limp: 0.5, strideOff: 0.4, fall: 1.5 };
+/** What it has lost in each form (temple.ts `templeState`). */
+const LOST = [{ armor: 1 }, { armor: 0.5 }, { armor: 0.2 }, { armor: 0.2, slump: 0.6 }, { armor: 0.05, heart: 0.95 }];
+function templePoseOf(form: number, anim: string, t: number): BossPose {
+  const pace = anim === 'walk' ? 1 : anim === 'limp' ? 0.7 : anim === 'strideOff' ? 1.7 : 0,
+    blow = ['stomp', 'sweep', 'barrage'].includes(anim);
+  return {
+    t, slump: 0, hitS: -1, phase: 'first', facing: 1, ...LOST[form - 1],
+    dying: anim === 'fall' ? t % 4.4 : -1,
+    attack: blow && t % 2.8 < 2.35 ? { kind: anim, s: t % 2.8, wind: 0.95 } : undefined,
+    walk: { d: t * pace, v: pace },
+    leave: anim === 'limp' || anim === 'strideOff' ? anim : undefined,
+  }; // prettier-ignore
 }
 function templeFrame(tt: number) {
   g.fillStyle = '#1a1424';
   g.fillRect(0, 0, stage.width, stage.height);
   const sheetMode = q.get('temple') === 'sheet';
-  const anims: string[] = sheetMode ? ANIMS : [q.get('anim') ?? 'walk'];
-  const rows = anims.length;
-  const rowH = stage.height / rows;
+  const anims = sheetMode ? Object.keys(TEMPLE_ANIMS) : [q.get('anim') ?? 'walk'];
+  const rowH = stage.height / anims.length;
   const tu = sheetMode ? Math.max(6, Math.floor((rowH * 0.8) / 4.4)) : U;
-  for (let r = 0; r < rows; r++) {
+  for (const [r, anim] of anims.entries()) {
     const floor = Math.round(rowH * (r + 1) - (sheetMode ? 4 : stage.height * 0.12));
     g.fillStyle = '#3a2d40';
     g.fillRect(0, floor, stage.width, 2);
-    for (let st = 1 as TempleState; st <= 5; st = (st + 1) as TempleState) {
-      const x = Math.round(stage.width * (0.08 + (st - 1) * (sheetMode ? 0.12 : 0.19)));
-      const sample = sheetMode ? ({ stand: 0.5, walk: 0.3, windup: 0.55, slam: 0.08, break: 0.18, fall: 1.7, limp: 0.25, strideOff: 0.4 } as Record<string, number>)[anims[r]] : tt;
+    for (let form = 1; form <= 5; form++) {
       g.save();
-      g.translate(x, floor);
-      drawWarTemple(g, templeLook(st, anims[r], sample), tu);
+      g.translate(Math.round(stage.width * (0.08 + (form - 1) * (sheetMode ? 0.12 : 0.19))), floor);
+      drawBossRig(g, 'archbishop', templePoseOf(form, anim, sheetMode ? TEMPLE_ANIMS[anim] : tt), tu);
       g.restore();
     }
     if (sheetMode) {
       g.fillStyle = '#d8c8e0';
       g.font = '10px monospace';
-      g.fillText(anims[r], stage.width * 0.66, floor - 6);
+      g.fillText(anim, stage.width * 0.66, floor - 6);
     }
   }
 }

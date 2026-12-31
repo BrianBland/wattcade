@@ -66,7 +66,7 @@ export function finalePose(
 /** The damage look the War Temple fights in, from the stakes alone on a ride with blinds (combat's armour only adds
  *  plate cracks and its knees the kneel): at least what the stripped layers show (templeStateOf: whole 1, cracking 2–3,
  *  kneeling 4 once the crippled share is stripped, heart bared 5 with only the heart left), and its heart bares as
- *  the fight's own toll (the heart blind) fills. Returned as pose overrides for foeTemple's templeState (armour,
+ *  the fight's own toll (the heart blind) fills. Returned as pose overrides for its templeState (armour,
  *  slump, heart): without this combat bares its heart in every chase, even on a Temple that kept every layer. */
 export function templeLook(
   stakes: { temple?: { max: number; stripped: readonly string[] }; blind?: { layer?: string; dealt: number; toll: number } | null } | null | undefined,

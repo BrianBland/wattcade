@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { templeAnimOf, templeState } from '../rig/foeTemple';
+import { templeState } from '../rig/temple';
 import type { BossPose } from '../rig/foeBoss';
 import { FINALE_DELAY, FINALE_S, finaleDrift, finaleHolds, finaleLight, finaleOf, finalePose, templeLook, type Ending } from './finale';
 
@@ -30,11 +30,9 @@ describe('RIPCORD finale: the War Temple plays its fate', () => {
     expect(finalePose('crippled', 1)).toMatchObject({ dying: -1, fled: 1, facing: 1, leave: 'limp' });
     expect(finalePose('whole', 1)).toMatchObject({ dying: -1, fled: 1, facing: 1, leave: 'strideOff' });
     expect(finalePose('fallen', -0.5)).toMatchObject({ dying: -1, fled: -1, facing: -1 });
-    // the poses reach the jointed rig as its fall, limp and stride off (a sim attack mid-swing never overrides them)
+    // (a sim attack mid-swing never overrides them)
     const base: BossPose = { t: 10, armor: 0.5, slump: 0, hitS: -1, phase: 'second', dying: -1, facing: -1, attack: { kind: 'stomp', s: 0.3, wind: 0.6 } };
-    const anim = (k: Ending) => templeAnimOf({ ...base, ...finalePose(k, 2) }, 3).anim;
-    expect(templeAnimOf(base, 3).anim).toBe('windup');
-    expect([anim('fallen'), anim('crippled'), anim('whole')]).toEqual(['fall', 'limp', 'strideOff']);
+    for (const k of ['fallen', 'crippled', 'whole'] as const) expect({ ...base, ...finalePose(k, 2) }.attack).toBeUndefined();
   });
   it('carries the layers the ride kept: its heart bares only from the stakes, never from the chase alone', () => {
     // combat's chase pose bares the heart (phase second, heart 0.7): the cathedral keeps that

@@ -1,4 +1,4 @@
-// What every boss hung from limbs must do, whatever its shape (each one's own moves: broker.test.ts and below).
+// What every boss hung from limbs must do, whatever its shape (each one's own moves: broker.test.ts, temple.test.ts and below).
 import { describe, expect, it } from 'vitest';
 import { BROKER, brokerPose } from './broker';
 import { FOREMAN, foremanPose, foremanPoints } from './foreman';
@@ -7,6 +7,7 @@ import { KENNELMASTER, kennelPose, kennelPoints } from './kennelmaster';
 import { pointOf, type Placed, type Rig } from './limbs';
 import type { BodyIn } from './puppet';
 import { QUEEN, queenPose, queenPoints } from './queen';
+import { TEMPLES, templePose, type TempleState } from './temple';
 
 const W = 0.95;
 const deg = (a: number) => (a * 180) / Math.PI;
@@ -19,8 +20,10 @@ type Row = {
   blows: string[];
   feet: Array<[limb: string, over: number]>;
   moves: Array<[limb: string, on: string, deg: number]>;
+  /** When it has come apart (s). */
+  apart?: number;
 };
-const row = <L extends string>(rig: Rig<L>, pose: (p: BodyIn) => Record<L, Placed>, r: { blows: string[]; feet: Array<[L, number]>; moves: Array<[L, L, number]> }): Row => ({ rig, pose, ...r }) as unknown as Row;
+const row = <L extends string>(rig: Rig<L>, pose: (p: BodyIn) => Record<L, Placed>, r: { blows: string[]; feet: Array<[L, number]>; moves: Array<[L, L, number]>; apart?: number }): Row => ({ rig, pose, ...r }) as unknown as Row;
 const BOSSES: Record<string, Row> = {
   'the Broker': row(BROKER, brokerPose, {
     blows: ['grab', 'barrage'],
@@ -42,6 +45,18 @@ const BOSSES: Record<string, Row> = {
     feet: [['base', 0]],
     moves: [['fore', 'seat', 8], ['blade', 'wrist', 15], ['turret', 'seat', 15], ['torso', 'seat', 6], ['head', 'torso', 15], ['foreF', 'upperF', 15], ['shinN', 'thighN', 8], ['dollA', 'seat', 10]],
   }),
+  ...Object.fromEntries(
+    ([
+      ['whole', [['footF', 22], ['footR', 22]], [['skull', 'tower', 5], ['thighF', 'tower', 8], ['shinF', 'thighF', 15], ['mastA', 'tower', 3]]],
+      ['cracked', [['footF', 25], ['footR', 25]], [['eyes', 'tower', 5], ['gun', 'tower', 2], ['thighF', 'tower', 8], ['shinF', 'thighF', 15], ['mastB', 'tower', 3]]],
+      ['torn open', [['footF', 21], ['footR', 19]], [['horn', 'tower', 5], ['cannon', 'tower', 2], ['thighF', 'tower', 8], ['shinF', 'thighF', 15], ['mast', 'tower', 3]]],
+      ['kneeling', [['shank', 27], ['footF', 14]], [['eyes', 'tower', 5], ['strut', 'tower', 8], ['thigh', 'shank', 4], ['mastB', 'tower', 3]]],
+      ['its heart bared', [['leg', 47], ['footF', 25], ['handN', 35], ['handF', 35]], [['skull', 'torso', 5], ['torso', 'leg', 4], ['foreN', 'upperN', 15], ['foreF', 'armF', 15], ['mastA', 'torso', 3]]],
+    ] as Array<[string, Row['feet'], Row['moves']]>).map(([name, feet, moves], i) => [
+      `the War Temple, ${name}`,
+      row(TEMPLES[i], (p) => templePose((i + 1) as TempleState, p), { blows: ['stomp', 'sweep', 'barrage'], feet, moves, apart: 2.9 }),
+    ]),
+  ),
 };
 const at = (r: Row, p: Partial<BodyIn>) => r.pose({ t: 0, hitS: -1, dying: -1, ...p });
 const run = (r: Row, from: number, to: number, f: (t: number) => Partial<BodyIn>) => Array.from({ length: Math.round((to - from) * 60) + 1 }, (_, i) => at(r, f(from + i / 60)));
@@ -111,7 +126,7 @@ describe.each(Object.entries(BOSSES))('RIPCORD bosses of limbs: %s', (_, r) => {
     for (const [n, over] of r.feet) expect(Math.max(...run(r, 0, 5, (t) => ({ t })).map((p) => p[n].y))).toBeCloseTo(-over, 0);
   });
   it('comes apart and lies on the floor', () => {
-    const end = at(r, { t: 9, dying: 1.75 });
+    const end = at(r, { t: 9, dying: r.apart ?? 1.75 });
     for (const n of r.rig.order) {
       expect(lowest(r, n, end[n]), n).toBeLessThan(5);
       expect(lowest(r, n, end[n]), n).toBeGreaterThan(-60);

@@ -44,10 +44,9 @@ The first ride on a bike called the old version "uncanny ping ponging". These ar
 
 ## Bosses (`render/rig/`)
 
-- Bosses move limb by limb. `tools/ripcord-art/limbs.py` cuts their paintings into limbs with their joints, mending what a painting hides; `limbs.ts` is the joint maths and the drawing (the outline goes under the whole body, so no line crosses a joint); `puppet.ts` is what they share (a blow's, hit's, leap's, walk's and beating's weight, falling apart); each boss's file (`broker`, `foreman`, `kennelmaster`, `queen`) hangs it together and holds its key poses, and `foeBoss.ts` lists them in `DOLLS`. Angles are clockwise from how a limb was painted. Feet are placed and the legs bend to reach them, so they never slide. The Kennelmaster's whip is one line from his fist (`rope`: its art laid along it), sent down it from the fist, on the floor where it falls, to the wall. The Scrap Queen's throne moves by biting the floor with her blade and hauling. `puppets.test.ts` holds them all to the same rules: nothing jumps, nothing goes through the floor, limbs move by themselves between blows.
-- The other three elites are still whole cutouts with idle, wind-up and strike paintings: `bossMoves.ts` turns each sim attack into one motion (`blowMove`) and one painting (`stanceAt`), and `foeBoss.ts` holds where each painting carries its plate and gathers its light. They only lean and squash between paintings, the fault the rider saw in the Broker; the same cut would fix them.
-- The War Temple (`temple.ts`, `foeTemple.ts`) has five paintings by damage; `LEGS`, `PORTS` and the eyes are fractions of each. Change a painting and these must be measured again.
-- Each cutout (or three limbs) is cut to size on the road to the fight, one lot every `WARM_GAP`, so no frame pays for them all.
+- Every boss moves limb by limb, never as a whole painting. `tools/ripcord-art/limbs.py` cuts their paintings into limbs with their joints, mending what a painting hides; `limbs.ts` is the joint maths and the drawing (the outline goes under the whole body, so no line crosses a joint); `puppet.ts` is what they share (a blow's, hit's, leap's, walk's and beating's weight, falling apart); each boss's file (`broker`, `foreman`, `kennelmaster`, `queen`, `temple`) hangs it together and holds its key poses, and `foeBoss.ts` lists them in `DOLLS`. Angles are clockwise from how a limb was painted. Feet are placed and the legs bend to reach them, so they never slide. The Kennelmaster's whip is one line from his fist (`rope`: its art laid along it), sent down it from the fist, on the floor where it falls, to the wall. The Scrap Queen's throne moves by biting the floor with her blade and hauling. `puppets.test.ts` holds them all to the same rules: nothing jumps, nothing goes through the floor, limbs move by themselves between blows.
+- The War Temple (`temple.ts`) has a painting, and a rig, per form: 1 to 3 walk on stilts, 4 kneels, 5 sits with its heart bared; `FORMS` holds each painting's joints, so cut one again and measure them again. Beaten down on its stilts it sinks to where form 4 kneels, so the change of form does not jump. `foeTemple.ts` is its eyes, heart, smoke and dust.
+- A boss's limbs are cut to size on the road to the fight, a few every `WARM_GAP`, so no frame pays for them all.
 
 ## HUD (`leanHud.ts`, `layout.ts`, `v8View.ts`, `buildHud.ts`)
 
@@ -77,5 +76,4 @@ Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed file
 
 - Never measured on an iPad: frame time, speaker levels. One ride so far on the KICKR.
 - The bailing pilot can't slip in ERG, so that rider is untested there.
-- The War Temple is not cut into limbs yet: its legs swing in one piece.
 - The backdrop changes a few seconds after the district does; tower interiors are busier than the street.

@@ -1,61 +1,17 @@
-// RIPCORD v6 Bestiary: the War Temple's art API (the walking, slamming boss of the finale and the skyline giant). The
-// rider's MJ sheet 14 cut into five damage states (`temple-1..5`, bestiary.py): 1–3 standing on two stilt legs as the
-// plating cracks and tears, 4 kneeling on a broken leg, 5 its heart bared. Standing states are a jointed puppet cut
-// from the one cutout at draw time: the body above the hips and two legs that swing on hip pivots (drawn behind it),
-// so it WALKS with its feet planted, REARS and lifts its front leg through a WIND-UP, STAMPS it down in the SLAM (dust,
-// a crack racing ahead, a shockwave rolling at the hero), tears a visible plate off when a
-// layer is lost (`lost`, an overlay over any anim), and plays the three endings: FALL (shudders, buckles, topples and
-// lies), LIMP (lurching on its cracked front leg) and STRIDE OFF (long strides, its back turned). Kneeling states lurch
-// and slam with the whole body. Pure pose maths (`templePose`) is separate from drawing and tested.
-//
-// Drawn at the origin (its feet's anchor), y down, `u` art px per world unit, the cutout facing +x (`facing` flips it).
-import { hash } from '../art';
-import { drawFx } from './fxAtlas';
-import { artBit, artSprite, type Sprite } from './foeSprites';
-import type { ArtMode } from './foeArt';
+// RIPCORD Bestiary: the War Temple (`archbishop`), a walking cult tower, hung together from its own limbs (limbs.ts; cut
+// by tools/ripcord-art/limbs.py out of the rider's five paintings of it). It fights through five forms as its layers go:
+// 1 to 3 it walks on two stilts, whole, cracked and torn open; 4 it kneels, hauling itself along by the one leg it has
+// left; 5 it sits with its heart bared and goes on its hands. So there are three skeletons (`stilts`, `kneel`, `sit`),
+// and each throws the same three blows its own way: a `stomp` comes down from high over its head, a `sweep` rakes along
+// the floor, a `barrage` braces and is kicked back by every shell. Masts whip, guns recoil, its head looks about. Dying
+// it shakes, its legs give, and it comes apart. Pure pose maths; foeBoss.ts draws it, foeTemple.ts its lights and smoke.
+import { clamp, ease, footfall, playBeats, pointOf, type Beat, type Keys, type P2, type Placed, type Rig } from './limbs';
+import { apart, dart, doing, idling, jolt, landing, reach, ticks, toward, type BodyIn, type Bones, type Goes } from './puppet';
 
-type G = CanvasRenderingContext2D;
 export type TempleState = 1 | 2 | 3 | 4 | 5;
-export type TempleAnim = 'stand' | 'walk' | 'windup' | 'slam' | 'fall' | 'limp' | 'strideOff';
-export type TempleLook = {
-  /** The damage-state art. */
-  state: TempleState;
-  anim: TempleAnim;
-  /** Seconds into `anim` (the show clock, so a hitstop holds it). Loops (walk, limp, strideOff, stand) run on. */
-  s: number;
-  /** +1 faces right (the cutout's own way). */
-  facing: 1 | -1;
-  /** Show clock (vents, heart beat, breathing). */
-  t: number;
-  /** Leg cycles for walk / limp / strideOff (feed `bossGait.update(x, …)` so the planted feet never slide); defaults
-   *  from `s`. */
-  gait?: number;
-  /** Seconds since a layer was stripped (undefined or < 0: none): a plate tears off over any anim. */
-  lost?: number;
-  /** Seconds since a blade blow landed (< 0 none). */
-  hitS?: number;
-  /** The line it wears (foeBoss.ts). */
-  line?: ArtMode;
-  /** motionScale (shake, tremble and debris spray scale with it; poses still read at 0). */
-  motion?: number;
-};
-
-/** Seconds per anim: windup → slam is the blow (the slam stamps at its s = 0); `break` the torn plate's overlay; fall plays once
- *  (fall then lies still, its dust settling until `fallDust`); the loops' periods. */
-export const TEMPLE_ANIM = {
-  windup: 0.6,
-  slam: 0.55,
-  break: 0.9,
-  fall: 2.6,
-  fallDust: 3.6,
-  /** fall's beats: shudder until, buckle until, topple until (the impact). */
-  fallShudder: 0.5,
-  fallBuckle: 1.0,
-  fallImpact: 1.9,
-  limpStep: 1.4,
-  strideHz: 0.85,
-  walkHz: 0.7,
-} as const;
+type At = Record<string, Placed>;
+/** A point painted on a limb. */
+type Mark = readonly [limb: string, x: number, y: number];
 
 /** Damage-state art for `layers` stripped of `max`: whole 1, cracking 2–3, kneeling once 60 % of it is gone, its
  *  heart bared when only the heart is left. */
@@ -66,445 +22,465 @@ export function templeStateOf(layers: number, max: number): TempleState {
   if (k >= 0.6) return 4;
   return k >= 0.3 ? 3 : 2;
 }
-
-/** The War Temple's height in world units (state 1; the others keep the art's shared source scale). */
-export const TEMPLE_H = 4.2;
-/** How far the slam's shockwave rolls past its stamping foot (world units). */
-const slamWave = (state: TempleState) => (state <= 3 ? 3.4 : 2.8);
-
-/** The stilt legs per standing state (fractions of the sprite, facing +x): the hip line (y from the top), where the back
- *  leg ends and the front leg starts (x), and how far down its belly and cables hang between them (y). */
-const LEGS: Partial<Record<TempleState, { hip: number; back: number; front: number; belly: number }>> = {
-  1: { hip: 0.545, back: 0.36, front: 0.7, belly: 0.7 },
-  2: { hip: 0.53, back: 0.22, front: 0.58, belly: 0.71 },
-  3: { hip: 0.61, back: 0.27, front: 0.47, belly: 0.81 },
-};
-/** Red eye / port glints per state (fractions), the bared heart, and the spire tips that vent steam. */
-const EYES: Record<TempleState, ReadonlyArray<readonly [number, number]>> = {
-  1: [[0.633, 0.204]],
-  2: [[0.643, 0.209], [0.69, 0.209], [0.733, 0.209]],
-  3: [[0.73, 0.235], [0.627, 0.547]],
-  4: [[0.694, 0.377], [0.73, 0.377], [0.764, 0.377]],
-  5: [[0.556, 0.333]],
-};
-export const TEMPLE_HEART: readonly [number, number] = [0.464, 0.593];
-const VENTS: Record<TempleState, ReadonlyArray<readonly [number, number]>> = {
-  1: [[0.42, 0.06], [0.65, 0.12]],
-  2: [[0.55, 0.06], [0.43, 0.09]],
-  3: [[0.58, 0.05], [0.19, 0.21]],
-  4: [[0.6, 0.07], [0.48, 0.1]],
-  5: [[0.35, 0.08], [0.25, 0.1]],
-};
-/** The plate a lost layer tears off (fractions of the art it is torn from: x0, y0, x1, y1), per state. */
-const PLATE: Record<TempleState, readonly [number, number, number, number]> = {
-  1: [0.18, 0.2, 0.76, 0.42],
-  2: [0.18, 0.17, 0.44, 0.44],
-  3: [0.1, 0.24, 0.4, 0.5],
-  4: [0.28, 0.22, 0.5, 0.56],
-  5: [0.12, 0.38, 0.32, 0.56],
-};
-
-type TemplePose = {
-  /** Leg angles (radians, canvas: negative swings the foot forward/+x) for the back and the front leg. */
-  back: number;
-  front: number;
-  /** Body: rise (fraction of its height, up), tilt (radians, + leans forward), squash (0..). */
-  rise: number;
-  tilt: number;
-  sq: number;
-  /** Whole-body rotation about its front foot (the fall), and screen shake in art px (× motion). */
-  rot: number;
-  shake: number;
-  /** 0..1 eye/port glow, and 0..1 tremble. */
-  glow: number;
-  tremble: number;
-};
-
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-export const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
-const stepped = (k: number, n: number) => Math.min(1, Math.floor(clamp01(k) * n + 1e-6) / n);
-
-/** The rig's pose for a look (pure). `standing` states swing their legs; kneeling ones lurch with the whole body. */
-export function templePose(l: TempleLook): TemplePose {
-  const state = l.state;
-  const standing = state <= 3;
-  const m = l.motion ?? 1;
-  const p: TemplePose = { back: 0, front: 0, rise: 0, tilt: 0, sq: 0, rot: 0, shake: 0, glow: 0.35, tremble: 0 };
-  const s = Math.max(0, l.s);
-  const A = TEMPLE_ANIM;
-  const legSwing = (amp: number, cycles: number) => {
-    const ph = cycles * Math.PI * 2;
-    p.front = -amp * Math.sin(ph);
-    p.back = amp * Math.sin(ph);
-    // a planted foot drops the hips as the legs spread; each footfall lands with a jolt
-    p.rise = -(1 - Math.cos(amp * Math.abs(Math.sin(ph)))) * 0.5 - 0.006 * Math.max(0, Math.cos(ph * 2));
-  };
-  switch (l.anim) {
-    case 'stand':
-      p.rise = 0.004 * Math.sin(l.t * 1.6) * m;
-      break;
-    case 'walk':
-    case 'strideOff': {
-      const hz = l.anim === 'walk' ? A.walkHz : A.strideHz;
-      const cyc = l.gait ?? s * hz;
-      if (standing) legSwing(l.anim === 'walk' ? 0.2 : 0.26, cyc);
-      else {
-        // kneeling: it hauls itself along, a heave and a drag
-        const ph = cyc * Math.PI * 2;
-        p.tilt = 0.05 * Math.sin(ph);
-        p.rise = 0.025 * Math.max(0, Math.sin(ph));
-      }
-      break;
-    }
-    case 'limp': {
-      // a step every limpStep: weight onto the cracked front leg dips it and lists it forward; the back leg swings
-      const q = (l.gait ?? s / A.limpStep) % 1;
-      const dip = q < 0.4 ? Math.sin((q / 0.4) * Math.PI) : 0;
-      p.tilt = 0.06 + 0.07 * dip;
-      p.rise = -0.035 * dip;
-      if (standing) {
-        p.front = -0.06 + 0.1 * dip; // stiff, buckling under the weight
-        p.back = q < 0.4 ? 0.12 * dip : -0.22 * Math.sin(((q - 0.4) / 0.6) * Math.PI);
-      }
-      break;
-    }
-    case 'windup': {
-      const k = smooth(stepped(s / A.windup, 4)); // the telegraph in four held steps
-      p.tremble = s > A.windup * 0.66 ? 1 : 0;
-      p.glow = 0.35 + 0.65 * k;
-      p.rise = 0.05 * k;
-      p.tilt = -0.08 * k; // rears back
-      if (standing) {
-        p.front = -0.75 * k; // the front leg lifts high and forward
-        p.back = 0.12 * k;
-      } else p.rise = 0.07 * k;
-      break;
-    }
-    case 'slam': {
-      // two frames of the leg (or the body) coming down, then the squash rings out and the leg settles back
-      const drop = s < 0.066 ? 1 - s / 0.066 : 0;
-      p.glow = 1 - clamp01(s / A.slam) * 0.65;
-      p.rise = 0.05 * drop;
-      p.tilt = s < 0.066 ? -0.08 * drop + 0.05 * (1 - drop) : 0.05 * (1 - clamp01((s - 0.2) / 0.35));
-      p.sq = s < 0.066 ? 0 : 0.12 * Math.max(0, 1 - (s - 0.066) / 0.28);
-      p.shake = s < 0.35 ? Math.round(Math.sin(s * 70) * 3 * (1 - s / 0.35)) : 0;
-      if (standing) {
-        p.front = s < 0.066 ? -0.75 * drop - 0.22 * (1 - drop) : -0.22 * (1 - clamp01((s - 0.25) / 0.3));
-        p.back = 0.12 * drop;
-      }
-      break;
-    }
-    case 'fall': {
-      if (s < A.fallShudder) {
-        p.shake = Math.floor(s * 24) % 2 ? 2 : -2;
-        p.glow = Math.floor(s * 18) % 3 ? 0.9 : 0.2; // its eyes flicker
-      } else if (s < A.fallBuckle) {
-        const k = smooth((s - A.fallShudder) / (A.fallBuckle - A.fallShudder));
-        if (standing) {
-          p.back = 0.34 * k;
-          p.front = -0.34 * k;
-        }
-        p.rise = -0.1 * k;
-        p.sq = 0.05 * k;
-        p.glow = 0.5 * (1 - k);
-      } else {
-        const k = clamp01((s - A.fallBuckle) / (A.fallImpact - A.fallBuckle));
-        if (standing) {
-          p.back = 0.34;
-          p.front = -0.34;
-        }
-        p.rise = -0.1;
-        p.sq = 0.05;
-        p.glow = 0;
-        // topples forward about its front foot, faster and faster, bounces once on the impact and lies
-        const lie = 1.48;
-        if (s < A.fallImpact) p.rot = lie * k * k;
-        else {
-          const b = s - A.fallImpact;
-          p.rot = lie - (b < 0.35 ? 0.09 * Math.sin((b / 0.35) * Math.PI) : 0);
-          p.shake = b < 0.3 ? Math.round(Math.sin(b * 60) * 3 * (1 - b / 0.3)) : 0;
-        }
-      }
-      break;
-    }
-  }
-  // a blade blow staggers it a little
-  const h = l.hitS ?? -1;
-  if (h >= 0 && h < 0.3) {
-    p.sq += 0.05 * (1 - h / 0.3);
-    p.shake += h < 0.2 ? Math.round(Math.sin(h * 90) * 2 * (1 - h / 0.2)) : 0;
-  }
-  p.shake *= m;
-  p.tremble *= m > 0 ? 1 : 0;
-  return p;
+/** The form it fights in: 1–3 standing (plates cracking with its armour), 4 kneeling once half its knees crack, 5 its
+ *  heart bared from the organ loft on (`phase` second) or when its armour is all but gone. The sim's `heart` is 1 −
+ *  armour, so it alone would skip the cracked and kneeling forms. */
+export function templeState(p: { armor: number; slump: number; heart?: number; phase?: 'first' | 'second' }): TempleState {
+  const heart = p.heart ?? 0;
+  if ((p.phase === 'second' && heart >= 0.6) || heart >= 0.9) return 5;
+  if (p.slump >= 0.5) return 4;
+  return p.armor < 0.35 ? 3 : p.armor < 0.7 ? 2 : 1;
 }
 
-let motion = 1;
-export const setWarTempleMotion = (m: number) => void (motion = m);
-/** Screen px per procedural pixel (stars, cracks, waves): 2 on the fine sprite layer, so details keep their size. */
-const pxOf = (u: number) => Math.max(1, Math.round(u / 40));
-const qa = (a: number) => Math.round(a / 0.02) * 0.02; // angles in steps (no rotation crawl)
+// ---------- the paintings ----------
+/** One form: its rig, where its feet's middle is on its painting, and every joint there (px, as painted). `masts`,
+ *  `heads`, `guns` and `wires` ride on its `trunk`. */
+type Form = {
+  rig: Rig<string>;
+  feet: P2;
+  /** How far it sinks on its legs, against the whole one: they get shorter. */
+  sinks?: number;
+  trunk: string;
+  joint: Record<string, P2>;
+  masts: string[];
+  heads: string[];
+  guns: string[];
+  wires: string[];
+  /** What others need: the middle of the plate it wears, its eyes, what it fires from, and where it smokes. */
+  chest: Mark;
+  eyes: Mark[];
+  ports: Mark[];
+  vents: Mark[];
+};
+const rigOf = (state: TempleState, order: string[], art?: Rig<string>['art']): Rig<string> => ({ sheet: `temple-${state}`, ref: 160, order, art });
+const FORMS: Record<TempleState, Form> = {
+  1: {
+    rig: rigOf(1, ['shinF', 'footF', 'thighF', 'loops', 'mastA', 'mastB', 'mastC', 'tower', 'skull', 'cable', 'shinR', 'footR', 'thighR']),
+    feet: [116, 672],
+    trunk: 'tower',
+    joint: {
+      tower: [120, 330], thighF: [184, 332], shinF: [184, 492], footF: [205, 650], thighR: [64, 324], shinR: [58, 494], footR: [36, 650],
+      loops: [108, 392], cable: [154, 426], mastA: [75, 99], mastB: [103, 100], mastC: [152, 114], skull: [128, 146],
+    }, // prettier-ignore
+    masts: ['mastA', 'mastB', 'mastC'],
+    heads: ['skull'],
+    guns: [],
+    wires: ['loops', 'cable'],
+    chest: ['tower', 140, 269],
+    eyes: [['skull', 148, 137]],
+    ports: [['tower', 156, 172], ['tower', 150, 208], ['tower', 154, 269]],
+    vents: [['mastB', 102, 34], ['mastC', 152, 78]],
+  },
+  2: {
+    rig: rigOf(2, ['shinR', 'footR', 'thighR', 'loops', 'mastA', 'mastB', 'mastC', 'tower', 'eyes', 'gun', 'cable', 'shinF', 'footF', 'thighF']),
+    feet: [109, 655],
+    sinks: 0.85,
+    trunk: 'tower',
+    joint: {
+      tower: [90, 330], thighF: [154, 332], shinF: [166, 493], footF: [184, 630], thighR: [38, 332], shinR: [44, 497], footR: [28, 630],
+      loops: [82, 406], cable: [117, 405], mastA: [93, 99], mastB: [120, 112], mastC: [134, 99], eyes: [121, 139], gun: [166, 255],
+    }, // prettier-ignore
+    masts: ['mastA', 'mastB', 'mastC'],
+    heads: ['eyes'],
+    guns: ['gun'],
+    wires: ['loops', 'cable'],
+    chest: ['tower', 79, 223],
+    eyes: [['eyes', 141, 137], ['eyes', 152, 137], ['eyes', 161, 137]],
+    ports: [['eyes', 161, 137], ['gun', 188, 256], ['tower', 132, 227]],
+    vents: [['mastB', 120, 47], ['mastA', 95, 44]],
+  },
+  3: {
+    rig: rigOf(3, ['shinR', 'footR', 'thighR', 'loops', 'mast', 'tower', 'cannon', 'horn', 'shinF', 'footF', 'thighF']),
+    feet: [109, 593],
+    sinks: 0.45,
+    trunk: 'tower',
+    joint: {
+      tower: [100, 350], thighF: [136, 366], shinF: [167, 482], footF: [192, 572], thighR: [42, 404], shinR: [44, 500], footR: [42, 574],
+      loops: [96, 436], mast: [122, 146], cannon: [130, 201], horn: [147, 156],
+    }, // prettier-ignore
+    masts: ['mast'],
+    heads: ['horn'],
+    guns: ['cannon'],
+    wires: ['loops'],
+    chest: ['tower', 61, 261],
+    eyes: [['horn', 159, 139], ['tower', 137, 324]],
+    ports: [['horn', 177, 151], ['cannon', 146, 200], ['tower', 137, 324]],
+    vents: [['mast', 126, 30], ['tower', 42, 124]],
+  },
+  4: {
+    rig: rigOf(4, ['strut', 'footF', 'loops', 'shank', 'thigh', 'mastA', 'mastB', 'mastC', 'tower', 'eyes', 'gun']),
+    feet: [113, 473],
+    trunk: 'tower',
+    joint: {
+      tower: [118, 352], thigh: [114, 356], shank: [30, 446], strut: [172, 372], footF: [203, 459],
+      loops: [194, 336], mastA: [113, 103], mastB: [142, 104], mastC: [157, 112], eyes: [152, 180], gun: [180, 265],
+    }, // prettier-ignore
+    masts: ['mastA', 'mastB', 'mastC'],
+    heads: ['eyes'],
+    guns: ['gun'],
+    wires: ['loops'],
+    chest: ['tower', 104, 218],
+    eyes: [['eyes', 164, 178], ['eyes', 173, 178], ['eyes', 181, 178]],
+    ports: [['gun', 216, 265], ['eyes', 173, 178], ['tower', 164, 288]],
+    vents: [['mastB', 142, 33], ['mastA', 114, 47]],
+  },
+  5: {
+    // (its far arm ends at the elbow in the painting: it wears its near one's forearm and hand)
+    rig: rigOf(5, ['foreF', 'handF', 'armF', 'thighF', 'shinF', 'footF', 'pipe', 'mastA', 'mastB', 'mastC', 'torso', 'skull', 'leg', 'wires', 'foreN', 'handN', 'upperN'], { foreF: 'foreN', handF: 'handN' }),
+    feet: [188, 431],
+    trunk: 'torso',
+    joint: {
+      leg: [150, 384], torso: [165, 348], thighF: [224, 360], shinF: [278, 292], footF: [324, 406], armF: [228, 206], upperN: [78, 194], foreN: [50, 290], handN: [47, 396],
+      wires: [82, 230], pipe: [72, 164], mastA: [95, 126], mastB: [122, 103], mastC: [144, 98], skull: [164, 142],
+    }, // prettier-ignore
+    masts: ['pipe', 'mastA', 'mastB', 'mastC'],
+    heads: ['skull'],
+    guns: [],
+    wires: ['wires'],
+    chest: ['torso', 164, 267],
+    eyes: [['skull', 196, 144]],
+    ports: [['skull', 196, 168], ['torso', 162, 254], ['torso', 176, 310]],
+    vents: [['mastB', 123, 35], ['pipe', 71, 78]],
+  },
+};
+export const TEMPLES = [1, 2, 3, 4, 5].map((s) => FORMS[s as TempleState].rig);
+export const templeRig = (state: TempleState) => FORMS[state].rig;
 
-export function star(g: G, x: number, y: number, L: number, c: string, q = 1, core = '#ffffff') {
-  x = Math.round(x);
-  y = Math.round(y);
-  g.fillStyle = c;
-  g.fillRect(x - L * q, y, (L * 2 + 1) * q, q);
-  g.fillRect(x, y - L * q, q, (L * 2 + 1) * q);
-  g.fillStyle = core;
-  g.fillRect(x, y, q, q);
+// ---------- the poses ----------
+/** `hx`, `hy`: its hips off their place; `kn`: how far the leg it kneels on is turned about its knee; `t`: its trunk;
+ *  `f`: its front foot off its place and turned, `r`: its rear foot, or the knee it kneels on; `n`, `g`: its near and far
+ *  hand; `head`, `sway` (its masts), `kick` (its guns, px). */
+type C = 'hx' | 'hy' | 'kn' | 't' | 'fx' | 'fy' | 'fa' | 'rx' | 'ry' | 'nx' | 'ny' | 'gx' | 'gy' | 'head' | 'sway' | 'kick';
+const ZERO: Keys<C> = { hx: 0, hy: 0, kn: 0, t: 0, fx: 0, fy: 0, fa: 0, rx: 0, ry: 0, nx: 0, ny: 0, gx: 0, gy: 0, head: 0, sway: 0, kick: 0 };
+type Pose = Partial<Keys<C>>;
+/** How one skeleton stands and strikes. A blow: how it gathers, how far back it goes, how it lands, where it follows
+ *  through to, and what it passes on the way back up. */
+type Blow = readonly [gather: Pose, back: Pose, lands: Pose, through: Pose, home: Pose];
+type Body = { rest: Keys<C>; stomp: Blow; /** Its near hand goes round its shoulder on its way up and down (px), not through it. */ round?: P2; sweep: Blow; braced: Pose; flung: Pose; beaten: Pose; fallen: Pose };
+
+/** On its stilts: a crouch, so its knees have somewhere to go. */
+const STILTS: Body = {
+  rest: { ...ZERO, hy: 30, fx: -10, rx: 14 },
+  // its front leg goes up in front of it, the whole tower leaning back off it, and comes down past its place
+  stomp: [
+    { hx: -34, hy: 22, t: -0.09, fx: 34, fy: -190, fa: -0.3, head: -0.22, sway: -0.08 },
+    { hx: -46, hy: 6, t: -0.14, fx: 48, fy: -236, fa: -0.42, head: -0.34, sway: -0.12 },
+    { hx: 34, hy: 72, t: 0.12, fx: 92, fy: 0, head: 0.3, sway: 0.34 },
+    { hx: 38, hy: 64, t: 0.1, fx: 92, fy: 0, head: 0.16, sway: 0.04 },
+    { hx: 14, hy: 36, t: 0.03, fx: 42, fy: -34 },
+  ],
+  // it goes back behind it and scythes through along the floor
+  sweep: [
+    { hx: 4, hy: 44, t: 0.07, fx: -150, fy: -40, fa: 0.3, head: 0.1, sway: 0.06 },
+    { hx: 12, hy: 50, t: 0.11, fx: -178, fy: -58, fa: 0.4, head: 0.16, sway: 0.1 },
+    { hx: -22, hy: 60, t: -0.1, fx: 74, fy: -10, fa: -0.1, head: -0.2, sway: -0.3 },
+    { hx: -34, hy: 58, t: -0.16, fx: 136, fy: -36, fa: -0.35, head: -0.26, sway: -0.06 },
+    { hx: -8, hy: 40, t: -0.04, fx: 56, fy: -30 },
+  ],
+  braced: { hx: -14, hy: 66, t: -0.09, fx: 16, rx: -16, head: -0.24, sway: -0.08 },
+  flung: { hx: 0, hy: -4, t: -0.1, fx: 40, fy: -84, fa: 0.4, rx: -50, ry: -22, head: -0.3, sway: -0.2 },
+  // (as low as it kneels: it changes into its kneeling form there)
+  beaten: { hx: 6, hy: 178, t: 0.12, fx: 34, rx: -44, head: 0.4, sway: 0.16 },
+  fallen: { hx: 10, hy: 200, t: 0.1, fx: 60, rx: -70, head: 0.5, sway: 0.2 },
+};
+/** On one knee: it rears about it, its other leg a strut that lifts, reaches and hauls. */
+const KNEEL: Body = {
+  rest: { ...ZERO },
+  stomp: [
+    { kn: -0.36, t: -0.12, fx: 30, fy: -96, fa: -0.3, head: -0.3, sway: -0.08 },
+    { kn: -0.5, t: -0.2, fx: 40, fy: -128, fa: -0.45, head: -0.42, sway: -0.14 },
+    { kn: 0.28, t: 0.15, fx: 70, fy: 0, head: 0.4, sway: 0.4 },
+    { kn: 0.24, t: 0.12, fx: 70, fy: 0, head: 0.2, sway: 0.04 },
+    { kn: 0.04, t: 0.03, fx: 34, fy: -22 },
+  ],
+  sweep: [
+    { kn: -0.12, t: 0.09, fx: -70, fy: -34, fa: 0.3, head: 0.1, sway: 0.06 },
+    { kn: -0.16, t: 0.13, fx: -92, fy: -44, fa: 0.4, head: 0.16, sway: 0.1 },
+    { kn: 0.04, t: -0.12, fx: 60, fy: -8, fa: -0.1, head: -0.2, sway: -0.34 },
+    { kn: 0, t: -0.2, fx: 112, fy: -26, fa: -0.3, head: -0.26, sway: -0.06 },
+    { fx: 50, fy: -24, t: -0.05 },
+  ],
+  braced: { kn: 0.1, t: -0.13, fx: 20, head: -0.3, sway: -0.08 },
+  flung: { kn: -0.3, t: -0.16, fx: 26, fy: -60, fa: 0.4, head: -0.3, sway: -0.2 },
+  beaten: { kn: 0.42, t: 0.1, fx: 26, head: 0.5, sway: 0.14 },
+  fallen: { kn: 0.55, t: 0.14, fx: 60, head: 0.6, sway: 0.2 },
+};
+/** Sat on its own folded leg, on its hands. */
+const SIT: Body = {
+  rest: { ...ZERO },
+  // both fists over its head, then the whole of it thrown down on them
+  stomp: [
+    { t: -0.16, nx: 40, ny: -372, gx: 10, gy: -330, head: -0.2, sway: -0.06 },
+    { t: -0.25, nx: 22, ny: -400, gx: -22, gy: -366, head: -0.34, sway: -0.12 },
+    { hx: 16, t: 0.6, nx: 262, ny: 0, gx: 128, gy: 0, fx: 24, head: 0.02, sway: 0.34 },
+    { hx: 18, t: 0.56, nx: 262, ny: 0, gx: 128, gy: 0, fx: 24, head: -0.12, sway: 0.04 },
+    { hx: 6, t: 0.2, nx: 120, ny: -60, gx: 60, gy: -30 },
+  ],
+  round: [-140, 130],
+  // its near hand goes back behind it and rakes the floor in front of it from end to end
+  sweep: [
+    { t: -0.1, nx: -96, ny: -120, head: -0.06, sway: -0.06 },
+    { t: -0.16, nx: -118, ny: -150, head: -0.12, sway: -0.12 },
+    { hx: 8, t: 0.3, nx: 176, ny: -8, gx: 26, head: 0.06, sway: 0.3 },
+    { hx: 16, t: 0.5, nx: 316, ny: -8, gx: 40, head: -0.1, sway: 0.06 },
+    { hx: 6, t: 0.16, nx: 130, ny: -70, gx: 14 },
+  ],
+  braced: { t: -0.17, nx: -14, gx: 14, head: -0.36, sway: -0.1 },
+  flung: { t: -0.24, nx: -60, ny: -250, gx: 90, gy: -210, fx: 20, fy: -40, head: -0.4, sway: -0.2 },
+  beaten: { hx: 6, t: 0.46, nx: 60, gx: 70, fx: 20, head: 0.44, sway: 0.16 },
+  fallen: { hx: 6, t: 0.4, nx: -20, gx: 110, fx: 40, head: 0.5, sway: 0.2 },
+};
+const BODY: Record<TempleState, Body> = { 1: STILTS, 2: STILTS, 3: STILTS, 4: KNEEL, 5: SIT };
+/** What comes after the rest of it. */
+const LAG: Pose = { sway: 0.06, head: 0.03 };
+/** Seconds between the shells of a volley leaving, and each one's flight (run/slam.ts). */
+const SHELLS = { gap: 0.07, flight: 0.5 };
+/** Dying: it shakes until its legs give, is down by `loose`, and then nothing holds it together. */
+const FALL = { shakes: 0.5, loose: 1.05 };
+
+/** A blow `s` seconds in, of `wind` seconds' warning. */
+function blow({ rest, ...b }: Body, kind: string, s: number, wind: number): Keys<C> {
+  if (kind === 'barrage') {
+    const out = Math.max(0.12, wind - SHELLS.flight),
+      k = playBeats<C>(rest, [[out - 0.06, b.braced], [wind + 0.4, b.braced], [wind + 1.1, {}]], s, LAG);
+    for (let i = 0; i < 3; i++) {
+      const q = s - out - SHELLS.gap * i;
+      if (q < 0) continue;
+      k.kick += 20 * Math.exp(-q / 0.07);
+      k.hx -= 6 * Math.exp(-q / 0.12);
+      k.t -= 0.035 * Math.exp(-q / 0.12);
+      k.head -= 0.12 * Math.exp(-q / 0.09);
+      k.sway += 0.14 * Math.exp(-q / 0.16) * Math.cos(q * 26);
+    }
+    return k;
+  }
+  const hit = wind - 0.01,
+    [gather, back, lands, through, home] = kind === 'sweep' ? b.sweep : b.stomp;
+  const row: Beat<C>[] = [[wind * 0.55, gather], [hit - 0.12, back], [hit, lands, 'snap'], [wind + 0.2, through], [wind + 0.5, through], [wind + 0.82, home], [wind + 1.15, {}]];
+  const k = playBeats<C>(rest, row, s, LAG);
+  if (kind !== 'sweep' && b.round) {
+    const down = clamp((s - hit + 0.12) / 0.12);
+    k.nx += b.round[0] * Math.sin(Math.PI * ease(s / (wind * 0.55))) + b.round[1] * Math.sin(Math.PI * down * down);
+  }
+  return k;
 }
 
-const GIBS = ['plate0', 'plate2', 'gear1', 'cable1', 'servo0', 'plate5', 'spring1', 'gear4', 'plate3', 'gear2'];
-/** Gibs and stones in an analytic arc (sprite px; s seconds since thrown). */
-export function gibs(g: G, u: number, ox: number, oy: number, s: number, seed: number, n: number, spread = 2.6, life = 1.2, names = GIBS, shift = seed) {
-  if (s < 0 || s > life) return;
-  for (let i = 0; i < n; i++) {
-    const vx = (hash(seed + i) * 2 - 0.3) * spread * u,
-      vy = -(1.5 + hash(seed + i * 7) * 2.5) * u,
-      gr = 14 * u;
-    const x = ox + vx * s,
-      y = Math.min(-2, oy + vy * s + 0.5 * gr * s * s);
-    const sp = artBit(names[(i + shift) % names.length], u, s * (8 + i * 3));
-    if (sp) g.drawImage(sp.c, Math.round(x - sp.ax), Math.round(y - sp.ay));
-  }
-}
-
-/**
- * Draw the War Temple. Everything it throws (dust, the crack, the shockwave, torn plates, gibs) is drawn here too,
- * in its own frame (+x ahead of it).
- */
-export function drawWarTemple(g: G, l: TempleLook, u: number): void {
-  const state = l.state;
-  const mt = (l.motion ?? motion) * motion;
-  const mode: ArtMode = l.line ?? 'plain';
-  const lostFlash = l.lost !== undefined && l.lost >= 0 && l.lost < 0.05 && mt > 0;
-  const spr = artSprite(`temple-${state}`, u, lostFlash ? 'tint' : mode) ?? artSprite('temple-1', u, mode);
-  if (!spr) return;
-  const p = templePose({ ...l, motion: mt });
-  const q = pxOf(u);
-  const W = spr.w,
-    H = spr.h;
-  const ox = -spr.ax,
-    oy = -spr.ay;
-  g.save();
-  g.imageSmoothingEnabled = false;
-  g.scale(l.facing, 1);
-  const shake = p.shake * q + (p.tremble && Math.floor(l.t * 30) % 2 ? q : 0);
-  g.translate(Math.round(shake), 0);
-  // the fall: everything turns about its front foot (kneeling, about its belly: the knee ahead of it goes under), and
-  // what the turn puts below the floor line is buried
-  const pivX = ox + W * (state === 5 ? 0.66 : 0.86);
-  if (p.rot) {
-    g.beginPath();
-    g.rect(-4 * H, -4 * H, 8 * H, 4 * H + q);
-    g.clip();
-    g.translate(Math.round(pivX), 0);
-    g.rotate(qa(p.rot));
-    g.translate(-Math.round(pivX), 0);
-  }
-  const legs = LEGS[state];
-  const rise = Math.round(p.rise * H),
-    sq = Math.round(p.sq * H * 0.25);
-  const by = -rise + sq; // the body's offset (y down)
-  if (legs) {
-    const hip = Math.round(H * legs.hip),
-      back = Math.round(W * legs.back),
-      front = Math.round(W * legs.front),
-      belly = Math.round(H * legs.belly) - hip;
-    const L = H - hip;
-    const ov = Math.max(2, Math.round(H * 0.03)); // each leg reaches up under the body, so swinging never opens a seam
-    const hipY = oy + hip + by;
-    const leg = (x0: number, w: number, a: number) => {
-      if (w <= 0) return;
-      const jx = ox + x0 + w / 2;
-      g.save();
-      g.translate(Math.round(jx), hipY);
-      g.rotate(qa(a));
-      // planted feet: the leg spans hip to floor line whatever the body's rise or squash
-      const len = Math.max(4, L - by);
-      g.drawImage(spr.c, x0, hip - ov, w, L + ov, -Math.round(w / 2), -ov, w, len + ov);
-      g.restore();
-    };
-    leg(0, back, p.back);
-    leg(front, W - front, p.front);
-    // the body (tilts about the hips: a shear, so its rows stay whole)
-    g.save();
-    if (p.tilt) g.transform(1, 0, -p.tilt, 1, p.tilt * hipY, 0);
-    g.drawImage(spr.c, 0, 0, W, hip, ox, oy + by, W, hip);
-    g.drawImage(spr.c, back, hip, front - back, belly, ox + back, oy + by + hip, front - back, belly);
-    body(g, l, state, spr, ox, oy + by, u, p);
-    g.restore();
+/** What it does between blows: it shifts its weight, looks about, its guns settle, and it stamps or drums a hand. */
+function idle(k: Keys<C>, state: TempleState, t: number, m: number, second: boolean) {
+  const w = (hz: number, at: number) => Math.sin(t * hz + at) * m,
+    taps = dart(t, 4.7, 1.2, 0.8) * m;
+  k.t += 0.018 * w(0.9, 0) + 0.006 * w(2.3, 1);
+  k.head += 0.34 * ticks(t, 1.7, 5.3) * Math.max(0.4, m) + 0.03 * w(1.3, 0.6);
+  k.sway += 0.02 * w(2.1, 0);
+  k.kick += 4 * dart(t, 3.3, 0.6, 0.5) * m;
+  if (state <= 3) {
+    k.hx += 9 * w(0.9, 0);
+    k.hy += 7 * w(1.8, 1);
+    k.fy -= 44 * taps;
+    k.fx += 16 * taps;
+    k.fa -= 0.25 * taps;
+    k.t -= 0.03 * taps;
+  } else if (state === 4) {
+    k.kn += 0.05 * w(1.4, 0.4);
+    k.fy -= 30 * taps;
+    k.fx += 14 * taps;
+    k.t -= 0.03 * taps;
   } else {
-    // kneeling: the whole cutout heaves, rears and slams (a shear about its base)
-    g.save();
-    if (p.tilt) g.transform(1, 0, -p.tilt, 1, 0, 0);
-    g.drawImage(spr.c, 0, 0, W, H, ox, oy + by, W, H - Math.round(sq * 0.5));
-    body(g, l, state, spr, ox, oy + by, u, p);
-    g.restore();
-    // its broken leg sparks under it
-    if (mt > 0)
-      for (let j = 0; j < 2; j++) if ((l.t * 5 + j * 0.37) % 1 < 0.3) star(g, ox + W * (0.3 + j * 0.4), -2 * q - Math.round(H * 0.06 * hash(j * 3.3)), 2, '#ffd27a', q);
+    k.t += 0.03 * w(1.6, 0.2);
+    k.gy -= 60 * taps;
+    k.gx += 22 * taps;
+    const drums = dart(t, 5.9, 3.4, 0.9) * m;
+    k.ny -= 46 * drums;
+    k.nx += 18 * drums;
+    k.fy -= 10 * dart(t, 3.9, 2, 0.5) * m;
   }
-  // limping: the cracked front knee sparks on every weighted step
-  if (l.anim === 'limp' && mt > 0 && legs && ((l.gait ?? l.s / TEMPLE_ANIM.limpStep) % 1) < 0.3)
-    star(g, ox + W * (legs.front + (1 - legs.front) * 0.5), -Math.round(H * (1 - legs.hip) * 0.5), 2, '#ffe28a', q);
-  // ---- what it throws
-  if (l.anim === 'slam') slamFx(g, l.s, ox + W * 0.82, ox + W * 0.2, u, q, state, mt);
-  if (l.lost !== undefined && l.lost >= 0 && l.lost < TEMPLE_ANIM.break) torn(g, l, state, ox, oy + by, u, q, mt);
-  if (l.hitS !== undefined && l.hitS >= 0) {
-    gibs(g, u, ox + W * 0.6, oy + by + H * 0.4, l.hitS, 17, 4);
-    if (mt > 0 && l.hitS < 0.14) drawFx(g, 'sparks2', ox + W * 0.6, oy + by + H * 0.42, u, { scale: 0.55, angle: Math.PI + ((l.t * 7) % 1), alpha: 1 - l.hitS / 0.14 });
-  }
-  g.restore();
-  if (l.anim === 'fall') {
-    // (in the ground's own frame: the dust lies along the floor, not along the turned body)
-    g.save();
-    g.scale(l.facing, 1);
-    fallFx(g, l.s, pivX, W, H, u, q, mt);
-    g.restore();
-  }
+  // (on its last plates it twitches)
+  if (second && Math.sin(t * 23) > 0.86) (k.t += 0.012 * m), (k.head += 0.08 * m);
 }
 
-/** A light on it (it adds to the paint under it). */
-export function glow(g: G, x: number, y: number, r: number, rgb: string, a: number) {
-  if (a <= 0.01) return;
-  g.save();
-  g.globalCompositeOperation = 'lighter';
-  const c = g.createRadialGradient(x, y, 0, x, y, r);
-  c.addColorStop(0, `rgba(${rgb},${a})`);
-  c.addColorStop(1, `rgba(${rgb},0)`);
-  g.fillStyle = c;
-  g.fillRect(x - r, y - r, r * 2, r * 2);
-  g.restore();
-}
-
-/** On the body: eye glints, the bared heart, and steam from its burst spire pipes. */
-function body(g: G, l: TempleLook, state: TempleState, spr: Sprite, ox: number, oy: number, u: number, p: TemplePose) {
-  const W = spr.w,
-    H = spr.h;
-  // its painted eyes and ports burn brighter through the wind-up
-  if (p.glow > 0.05) for (const [fx, fy] of EYES[state]) glow(g, ox + W * fx, oy + H * fy, u * (0.1 + 0.16 * p.glow), '255,70,50', 0.85 * p.glow);
-  // the bared heart lights its ribs: a lub-dub, racing while it winds up
-  if (state === 5) {
-    const hz = l.anim === 'windup' ? 3.4 : 1.9;
-    const bp = (l.t * hz) % 1;
-    const env = (k: number) => (k >= 0 && k < 0.16 ? 1 - k / 0.16 : 0);
-    const pop = Math.max(env(bp), 0.55 * env(bp - 0.24)) * (motion > 0 ? 1 : 0.4);
-    glow(g, ox + W * TEMPLE_HEART[0], oy + H * TEMPLE_HEART[1], u * (0.42 + 0.2 * pop), '255,70,110', 0.25 + 0.55 * pop);
-  }
-  // burst pipes steam from its spire tips (dithered puffs that rise, grow and thin), more as it is torn apart
-  const vents = VENTS[state];
-  const n = Math.min(vents.length, state >= 3 ? 2 : 1);
-  for (let i = 0; i < n; i++) {
-    const x = ox + W * vents[i][0],
-      y = oy + H * vents[i][1];
-    for (let k = 0; k < 3; k++) {
-      const age = (l.t * 0.7 + k / 3 + i * 0.29) % 1;
-      drawFx(g, 'dust1', x + Math.sin(age * 5 + i) * u * 0.08, y - age * u * 0.9, u, { scale: 0.1 + age * 0.26, alpha: 0.7 * (1 - age) });
+/** Its walk, `ph` cycles in: feet, knee and hands take turns, each planted while the rest of it goes over them. */
+const STEP = 62;
+function walk(k: Keys<C>, state: TempleState, ph: number, go: number, limps: boolean) {
+  const [ax, ay] = footfall(ph, STEP, 78),
+    [bx, by] = footfall(ph + 0.5, STEP, 78),
+    pull = Math.sin(ph * Math.PI * 2),
+    // (as each foot comes down the whole of it drops onto it)
+    drop = Math.abs(Math.cos(ph * Math.PI * 2));
+  const put = (x: C, y: C, [dx, dy]: P2, lift = 1) => {
+    k[x] += dx * go;
+    k[y] += dy * lift * go;
+  };
+  k.sway -= 0.05 * pull * go;
+  if (state <= 3) {
+    put('fx', 'fy', [ax, ay]);
+    put('rx', 'ry', [bx, by]);
+    k.hy += (4 + 12 * drop) * go;
+    k.t += (0.03 + 0.022 * pull) * go;
+    k.fa -= 0.3 * clamp(-ay / 78) * go;
+    if (limps) {
+      // (its front leg will not bend: it drops onto it and drags it along)
+      const on = ease(clamp(Math.sin((ph + 0.02) * Math.PI * 2) * 1.6));
+      k.fy -= ay * 0.7 * go;
+      k.hy += 34 * on * go;
+      k.t += (0.06 + 0.07 * on) * go;
+      k.head += 0.2 * on * go;
     }
+  } else if (state === 4) {
+    put('fx', 'fy', [ax * 0.8, ay * 0.7]);
+    // (the knee it is on only slides)
+    k.rx += bx * 0.8 * go;
+    k.kn -= 0.1 * pull * go;
+    k.t += (0.03 + 0.06 * pull) * go;
+  } else {
+    put('gx', 'gy', [ax, ay]);
+    put('nx', 'ny', [bx, by]);
+    put('fx', 'fy', [bx * 0.5, by * 0.35]);
+    k.t += (0.12 + 0.07 * pull) * go;
+    k.head -= 0.1 * pull * go;
   }
 }
 
-/** The slam lands: dust from both feet, a crack racing along the floor, stones kicked up and a stepped shockwave of
- *  hazard orange rolling ahead (sprite px, forward = +x). */
-function slamFx(g: G, s: number, foot: number, back: number, u: number, q: number, state: TempleState, m: number) {
-  if (s < 0 || s > TEMPLE_ANIM.slam) return;
-  const k = s / TEMPLE_ANIM.slam;
-  drawFx(g, 'dust2', foot, -1, u, { scale: 0.9 + k * 1.2, pivot: 'b', alpha: 1 - k });
-  drawFx(g, 'dust2', back, -1, u, { scale: 0.6 + k, pivot: 'b', flip: true, alpha: (1 - k) * 0.8 });
-  const wave = slamWave(state);
-  // the crack: a jagged ink line along the floor, out ahead of the foot
-  const len = Math.round(Math.min(1, s / 0.2) * u * wave * 0.8);
-  g.fillStyle = '#14081a';
-  let y = -q;
-  for (let x = 0; x < len; x += q) {
-    if (hash(x * 1.7) < 0.2) y = y === -q ? -2 * q : -q;
-    g.fillRect(Math.round(foot + x), y, q, q);
+/** Every limb of it, off its feet (px of the art, y down, facing +x). */
+export function templePose(state: TempleState, p: BodyIn): At {
+  const is = doing(p),
+    form = FORMS[state],
+    body = BODY[state];
+  const k = is.swing ? blow(body, p.attack!.kind, p.attack!.s, p.attack!.wind) : { ...body.rest };
+  // (on its stilts it is down on its knees half way through a beating: the rest of it is the kneeling form's)
+  toward(toward(k, body.flung, is.air), body.beaten, state <= 3 ? clamp(is.down * 2) : is.down);
+  const [t, m] = idling(p, is);
+  idle(k, state, t, m, !!p.second);
+  if (is.go > 0) walk(k, state, ((p.walk?.d ?? 0) * form.rig.ref) / (4 * STEP), is.go, p.leave === 'limp');
+  k.sway += 0.12 * is.trail;
+  // ---- a blow on it: its trunk is knocked back, then its head, then its masts ring ----
+  const hit = jolt(p);
+  if (hit) {
+    k.hx -= 16 * hit(0.01);
+    k.t -= 0.09 * hit(0);
+    k.kn -= 0.12 * hit(0.01);
+    k.head -= 0.36 * hit(0.03);
+    k.sway += 0.3 * hit(0.07);
+    k.kick += 9 * Math.max(0, hit(0.02));
+    k.gy -= 24 * Math.max(0, hit(0.02));
   }
-  // stones kicked up from the stamp
-  if (m > 0) gibs(g, u, foot, -2, s, 41, 4, 1.6, 0.55);
-  // the shockwave: two stepped arcs rolling forward along the ground, breaking up as they go
-  for (let r = 0; r < 2; r++) {
-    const age = s - r * 0.08;
-    if (age < 0 || age > 0.4) continue;
-    const kk = age / 0.4;
-    const cx = foot + u * (0.3 + kk * (wave - 0.3));
-    const R = Math.round(u * (0.4 + kk * 0.35));
-    g.fillStyle = kk < 0.4 ? '#ffe2a0' : '#ff8a2a';
-    const n = Math.max(8, Math.round((R * 1.2) / q));
-    const sz = (kk < 0.45 ? 2 : 1) * q;
-    for (let i = 0; i <= n; i++) {
-      if (kk > 0.6 && i % 2) continue;
-      const th = Math.PI + (i / n) * Math.PI * 0.5;
-      g.fillRect(Math.round(cx + Math.cos(th + Math.PI / 2) * R * 0.6), Math.round(-q + Math.sin(th) * R), sz, sz);
-    }
+  const q = landing(p);
+  if (q) {
+    k.hy += (state <= 3 ? 84 : 0) * Math.max(0, q);
+    k.kn += 0.3 * q;
+    k.t += (state === 5 ? 0.24 : 0.07) * q;
+    k.head += 0.4 * q;
+    k.sway -= 0.24 * q;
   }
+  if (p.dying >= 0) {
+    k.t += 0.03 * Math.sin(p.dying * 58) * (p.dying < FALL.shakes ? is.m : 0);
+    k.sway += 0.1 * Math.sin(p.dying * 47) * (p.dying < FALL.loose ? is.m : 0);
+    toward(k, body.fallen, clamp((p.dying - FALL.shakes) / (FALL.loose - FALL.shakes)));
+  }
+  const out: At = {};
+  (state <= 3 ? stand : state === 4 ? kneel : sit)(out, form, k);
+  ride(out, form, k, t, m);
+  return p.dying >= 0 ? apart(form.rig, out, goes(state), p.dying) : out;
 }
 
-/** The fall: dust bursts all along where it lands, debris flies, and the dust hangs and settles. */
-function fallFx(g: G, s: number, foot: number, W: number, H: number, u: number, q: number, m: number) {
-  const b = s - TEMPLE_ANIM.fallImpact;
-  if (s >= TEMPLE_ANIM.fallBuckle && s < TEMPLE_ANIM.fallImpact && m > 0) {
-    // its knees give: sparks at the hips
-    if (Math.floor(s * 20) % 3 === 0) star(g, foot - W * 0.36, -Math.round(H * 0.42), 2, '#ffd27a', q);
-  }
-  if (b < 0 || s > TEMPLE_ANIM.fallDust) return;
-  const k = clamp01(b / (TEMPLE_ANIM.fallDust - TEMPLE_ANIM.fallImpact));
-  // it lies along +x from its feet: the dust rises along its whole length
-  for (let i = 0; i < 5; i++) {
-    const x = foot + (H * (i + 0.5)) / 5;
-    drawFx(g, 'dust2', x, -1, u, { scale: (0.8 + k * 1.4) * (0.8 + 0.4 * hash(i)), pivot: 'b', flip: i % 2 === 1, alpha: 1 - k });
-  }
-  gibs(g, u, foot + H * 0.5, -u * 0.4, b, 63, m > 0 ? 9 : 3, 3.4, 1.4);
+/** From one joint of the painting to another, and one's place off its feet. */
+const from = (f: Form, a: string, b: string): P2 => [f.joint[b][0] - f.joint[a][0], f.joint[b][1] - f.joint[a][1]];
+const place = (f: Form, a: string): P2 => [f.joint[a][0] - f.feet[0], f.joint[a][1] - f.feet[1]];
+/** Hang one limb on another where it is painted on it. */
+function on(out: At, f: Form, up: string, limb: string, a = 0): Placed {
+  const [x, y] = pointOf(out[up], ...from(f, up, limb));
+  return (out[limb] = { x, y, a });
+}
+/** An arm or a leg of two bones, its end on `to`. */
+function bend(out: At, f: Form, upper: string, lower: string, end: string, to: P2, knee: 1 | -1, bones: Bones = [from(f, upper, lower), from(f, lower, end)]): number {
+  const down = reach(out, upper, lower, to, bones, knee);
+  out[end] = { x: to[0], y: to[1], a: 0 };
+  return down;
 }
 
-/** A lost layer: one frame white-hot, then its plate tears off in three pieces that tumble away, with sparks and a
- *  coolant spray from the wound (the art has already swapped to the barer state underneath). */
-function torn(g: G, l: TempleLook, state: TempleState, ox: number, oy: number, u: number, q: number, m: number) {
-  const s = l.lost!;
-  const from = (state > 1 ? state - 1 : 1) as TempleState; // the plate comes off the art it was part of
-  const old = artSprite(`temple-${from}`, u);
-  const cur = artSprite(`temple-${state}`, u);
-  if (!old || !cur) return;
-  const [fx0, fy0, fx1, fy1] = PLATE[from];
-  const sx0 = Math.round(old.w * fx0),
-    sy0 = Math.round(old.h * fy0),
-    sw = Math.round(old.w * (fx1 - fx0)),
-    sh = Math.round(old.h * (fy1 - fy0));
-  // the plate's place on the current art (both share its feet anchor and the source scale)
-  const dx0 = ox + (sx0 - old.ax) + cur.ax,
-    dy0 = oy + (sy0 - old.ay) + cur.ay;
-  const pieces = 3;
-  for (let i = 0; i < pieces; i++) {
-    const ph = Math.round(sh / pieces);
-    const py = sy0 + i * ph;
-    const vx = (1.6 + hash(i * 3.1) * 1.8) * u,
-      vy = -(1.2 + hash(i * 5.7) * 1.6) * u,
-      gr = 11 * u;
-    const x = dx0 + vx * s,
-      y = dy0 + i * ph + vy * s + 0.5 * gr * s * s;
-    if (y > 0) continue; // fell below the floor line
-    g.save();
-    g.translate(Math.round(x + sw / 2), Math.round(y + ph / 2));
-    g.rotate(qa(s * (3 + i * 2) * (i % 2 ? -1 : 1)));
-    g.drawImage(old.c, sx0, py, sw, ph, -Math.round(sw / 2), -Math.round(ph / 2), sw, ph);
-    g.restore();
+/** On two stilts: the tower where its hips are, each foot where it is put. */
+function stand(out: At, f: Form, k: Keys<C>) {
+  const [x, y] = place(f, 'tower');
+  out.tower = { x: x + k.hx, y: y + k.hy * (f.sinks ?? 1), a: k.t };
+  for (const [n, dx, dy, a] of [['F', k.fx, k.fy, k.fa], ['R', k.rx, k.ry, 0.4 * clamp(-k.ry / 78)]] as const) {
+    on(out, f, 'tower', `thigh${n}`);
+    const [ax, ay] = place(f, `foot${n}`);
+    bend(out, f, `thigh${n}`, `shin${n}`, `foot${n}`, [ax + dx, ay + Math.min(0, dy)], 1);
+    out[`foot${n}`].a = a;
   }
-  if (m <= 0) return;
-  // the wound: sparks and a coolant spray, a burst of gibs
-  const wx = dx0 + sw * 0.4,
-    wy = dy0 + sh * 0.5;
-  if (s < 0.2) drawFx(g, 'sparks2', wx, wy, u, { scale: 0.9, angle: 0.4, alpha: 1 - s / 0.2 });
-  if (s < 0.6)
-    for (let i = 0; i < 18; i++) {
-      if (s > 0.35 && i % 2) continue;
-      const a = -0.6 + (hash(i * 2.3) - 0.5) * 1.6;
-      const sp = (1.5 + hash(i * 4.1) * 2.5) * u;
-      const x = wx + Math.cos(a) * sp * s,
-        y = wy + Math.sin(a) * sp * s + 6 * u * s * s;
-      g.fillStyle = i % 4 === 0 ? '#ffe28a' : i % 2 ? '#7af2b4' : '#c6ffe0';
-      g.fillRect(Math.round(x), Math.round(Math.min(-q, y)), 2 * q, 2 * q);
-    }
-  gibs(g, u, wx, wy, s, 29, 6, 3.2, 0.9);
+}
+/** On one knee: its hips turn about it, the other leg a strut drawn out to its foot. */
+function kneel(out: At, f: Form, k: Keys<C>) {
+  const [x, y] = place(f, 'shank');
+  out.shank = { x: x + k.rx, y, a: 0 };
+  const [hx, hy] = pointOf({ ...out.shank, a: k.kn }, ...from(f, 'shank', 'thigh'));
+  out.thigh = { x: hx + k.hx * 0.4, y: hy, a: k.kn };
+  on(out, f, 'thigh', 'tower', k.t);
+  const strut = on(out, f, 'tower', 'strut'),
+    [bx, by] = from(f, 'strut', 'footF'),
+    [fx, fy] = place(f, 'footF'),
+    to: P2 = [fx + k.fx, fy + Math.min(0, k.fy)],
+    along = Math.atan2(by, bx),
+    dx = to[0] - strut.x,
+    dy = to[1] - strut.y;
+  strut.a = Math.atan2(dy, dx) - along;
+  strut.long = [Math.max(0.55, Math.hypot(dx, dy) / Math.hypot(bx, by)), along];
+  const [ex, ey] = pointOf(strut, bx * strut.long[0], by * strut.long[0]);
+  out.footF = { x: ex, y: Math.min(ey, fy), a: k.fa };
+}
+/** Sat on its folded leg, its hands and its other foot where they are put. */
+function sit(out: At, f: Form, k: Keys<C>) {
+  const [x, y] = place(f, 'leg');
+  out.leg = { x: x + k.hx, y, a: 0 };
+  on(out, f, 'leg', 'torso', k.t);
+  on(out, f, 'leg', 'thighF');
+  const [ax, ay] = place(f, 'footF');
+  bend(out, f, 'thighF', 'shinF', 'footF', [ax + k.fx, ay + Math.min(0, k.fy)], 1);
+  const [nx, ny] = place(f, 'handN');
+  on(out, f, 'torso', 'upperN');
+  on(out, f, 'torso', 'armF');
+  const near = Math.min(0, k.ny),
+    far = Math.min(0, k.gy),
+    downN = bend(out, f, 'upperN', 'foreN', 'handN', [nx + k.nx, ny + near], -1),
+    // (the far one rests ahead of its raised knee; its elbow is where the painting's arm ends)
+    downF = bend(out, f, 'armF', 'foreF', 'handF', [96 + k.gx, ny + far], 1, [[38, 94], from(f, 'foreN', 'handN')]);
+  // (a hand in the air hangs off its arm; on the floor it lies flat)
+  out.handN.a = downN * ease(clamp(-near / 90));
+  out.handF.a = downF * ease(clamp(-far / 90));
+}
+/** What rides on its trunk: masts that whip, a head that looks about, guns that slide back when they fire, wires that swing. */
+function ride(out: At, f: Form, k: Keys<C>, t: number, m: number) {
+  const { a } = out[f.trunk];
+  f.masts.forEach((n, i) => on(out, f, f.trunk, n, a + k.sway * (0.8 + 0.25 * i) + 0.028 * Math.sin(t * (1.9 + 0.5 * i) + i * 2) * m));
+  for (const n of f.heads) on(out, f, f.trunk, n, a + 0.55 * k.head);
+  for (const n of f.guns) {
+    const g = on(out, f, f.trunk, n, a + 0.25 * k.head);
+    [g.x, g.y] = pointOf(g, -k.kick, 0);
+  }
+  f.wires.forEach((n, i) => (on(out, f, f.trunk, n, 0.4 * a).bend = -90 * k.sway + 7 * Math.sin(t * (1.5 + 0.3 * i) + i) * m));
+}
+
+/** How it comes apart once its legs have given: masts thrown off it, head and guns after them, the trunk over on its face. */
+const FLIES: Record<string, readonly [at: number, vx: number, vy: number, spin: number, topple?: number]> = {
+  mastA: [0.02, -190, -360, -4], mastB: [0.06, 120, -460, 5], mastC: [0, 240, -380, 6], mast: [0.03, 170, -420, 4], pipe: [0, -240, -330, -5],
+  skull: [0.12, 210, -340, 4], eyes: [0.05, 260, -300, 6], horn: [0, 280, -340, 7], gun: [0.08, 300, -240, -6], cannon: [0.08, 280, -280, 5],
+  loops: [0.1, 40, -120, 2], cable: [0.12, 90, -100, -2], wires: [0.05, -120, -160, -3],
+  tower: [0.1, 40, -30, 0.25, 1.2], torso: [0.22, 60, -60, 0.4, 0.75], leg: [0.3, -20, 0, 0], shank: [0.2, -60, -20, 0],
+  thigh: [0.16, -90, -120, -0.8], strut: [0.1, 120, -200, 2], thighF: [0.06, 150, -160, 1.6], shinF: [0.02, 200, -220, 2.4], footF: [0.04, 230, -160, 3],
+  thighR: [0.08, -150, -160, -1.6], shinR: [0.03, -200, -200, -2.4], footR: [0.05, -230, -150, -3],
+  armF: [0.1, 160, -260, 4], foreF: [0.04, 240, -300, 5], handF: [0.02, 280, -240, 6], upperN: [0.12, -160, -260, -3], foreN: [0.05, -220, -320, -5], handN: [0.03, -260, -240, -6],
+}; // prettier-ignore
+const GOES = new Map<TempleState, Goes<string>>();
+function goes(state: TempleState): Goes<string> {
+  let g = GOES.get(state);
+  if (!g) GOES.set(state, (g = Object.fromEntries(FORMS[state].rig.order.map((n) => [n, [FALL.loose + FLIES[n][0], ...FLIES[n].slice(1)]])) as unknown as Goes<string>));
+  return g;
+}
+
+/** Points on it that others need, off its feet: the plate it wears, its eyes, what it fires from, where it smokes, and
+ *  what its blow comes down with. */
+export function templePoints(state: TempleState, at: At, kind = 'stomp'): { chest: P2; eyes: P2[]; ports: P2[]; vents: P2[]; fist: P2 } {
+  const f = FORMS[state],
+    of = ([n, x, y]: Mark): P2 => pointOf(at[n], x - f.joint[n][0], y - f.joint[n][1]);
+  const fist = state === 5 ? (kind === 'sweep' ? at.handN : at.handF) : at.footF;
+  return { chest: of(f.chest), eyes: f.eyes.map(of), ports: f.ports.map(of), vents: f.vents.map(of), fist: [fist.x, fist.y] };
 }

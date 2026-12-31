@@ -1,6 +1,6 @@
 // RIPCORD Bestiary: what every boss hung from limbs (limbs.ts) shares, whatever its shape: how a blow, a hit, a leap, a
 // walk and a beating weigh on it, the small motions it makes between blows, and how it comes apart. Each boss's own file
-// has its skeleton and its poses (broker.ts, foreman.ts, kennelmaster.ts, queen.ts, templeLimbs.ts). Pure pose maths.
+// has its skeleton and its poses (broker.ts, foreman.ts, kennelmaster.ts, queen.ts, temple.ts). Pure pose maths.
 import { hash } from '../art';
 import { LIMBS } from './foeArt';
 import { clamp, ease, legTo, loose, mix, pointOf, type Hang, type Keys, type P2, type Placed, type Rig } from './limbs';
@@ -23,6 +23,8 @@ export type BodyIn = {
   walk?: { d: number; v: number };
   /** The last plates: it is shaky. */
   second?: boolean;
+  /** It is on its way out of the fight, on its feet. */
+  leave?: 'limp' | 'strideOff';
   /** Seconds since it fell apart (-1: alive), and how much it may move (reduced motion). */
   dying: number;
   motion?: number;

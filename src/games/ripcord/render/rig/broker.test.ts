@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { BROKER, brokerPose, brokerPoints, type BrokerIn } from './broker';
-import { LIMBS } from './foeArt';
+import { BROKER, brokerPose, brokerPoints } from './broker';
 import { footfall, legTo, loose, pointOf, type Placed } from './limbs';
+import type { BodyIn } from './puppet';
 
 const W = 0.95;
-const pose = (p: Partial<BrokerIn>) => brokerPose({ t: 0, hitS: -1, dying: -1, ...p });
+const pose = (p: Partial<BodyIn>) => brokerPose({ t: 0, hitS: -1, dying: -1, ...p });
 const deg = (a: number) => (a * 180) / Math.PI;
 type At = ReturnType<typeof pose>;
 /** How far (deg) each limb turns over a stretch of poses. */
 const range = (poses: At[], n: keyof At) => deg(Math.max(...poses.map((p) => p[n].a)) - Math.min(...poses.map((p) => p[n].a)));
-const run = (from: number, to: number, f: (t: number) => Partial<BrokerIn>) => Array.from({ length: Math.round((to - from) * 60) + 1 }, (_, i) => pose(f(from + i / 60)));
+const run = (from: number, to: number, f: (t: number) => Partial<BodyIn>) => Array.from({ length: Math.round((to - from) * 60) + 1 }, (_, i) => pose(f(from + i / 60)));
 
 describe('RIPCORD limbs', () => {
   it('bends a leg to put its foot where it is asked, and draws the shin out when it is too short', () => {
@@ -45,9 +45,6 @@ describe('RIPCORD limbs', () => {
 
 describe('RIPCORD the Broker', () => {
   const ARMS = ['upperA', 'foreA', 'upperB', 'foreB', 'upperC', 'foreC', 'upperD', 'foreD'] as const;
-  it('has every limb cut on his sheet', () => {
-    for (const n of BROKER.order) expect(LIMBS[BROKER.sheet].at[BROKER.art?.[n] ?? n], n).toBeDefined();
-  });
   it('moves every arm by itself between blows, and lifts each stilt', () => {
     const still = run(0, 8, (t) => ({ t }));
     for (const n of ARMS) expect(range(still, n), n).toBeGreaterThan(20);
@@ -80,24 +77,6 @@ describe('RIPCORD the Broker', () => {
     expect(gone[1]).toBeGreaterThan(gone[0]);
     expect(gone[2]).toBeGreaterThan(gone[1]);
     expect(gone[2]).toBeLessThan(W - 0.2);
-  });
-  it('never jumps: no limb turns or moves further in a frame than a blow does, whatever he is doing', () => {
-    const acts: Array<[string, number, (t: number) => Partial<BrokerIn>]> = [
-      ['stands', 0.35, (t) => ({ t })],
-      ['last plates', 0.35, (t) => ({ t, second: true })],
-      ['walks', 0.35, (t) => ({ t, walk: { d: t * 0.8, v: Math.min(0.8, t) } })],
-      ['is beaten down', 0.35, (t) => ({ t, down: Math.min(1, t / 0.3) })],
-      ['grabs', 0.95, (t) => ({ t, attack: t < W + 1.4 ? { kind: 'grab', s: t, wind: W } : undefined })],
-      ['throws', 0.95, (t) => ({ t, attack: t < W + 1.4 ? { kind: 'barrage', s: t, wind: W } : undefined })],
-    ];
-    for (const [name, most, f] of acts) {
-      const all = run(0, 4, f);
-      for (let i = 1; i < all.length; i++)
-        for (const n of BROKER.order) {
-          expect(Math.abs(all[i][n].a - all[i - 1][n].a), `${name}: ${n} at ${i}`).toBeLessThan(most);
-          expect(Math.hypot(all[i][n].x - all[i - 1][n].x, all[i][n].y - all[i - 1][n].y), `${name}: ${n} at ${i}`).toBeLessThan(most * 170);
-        }
-    }
   });
   it('keeps his feet on or over the floor, and his joints together until he falls apart', () => {
     const knee = (p: At) => Math.hypot(...([0, 1] as const).map((i) => pointOf(p.thighF, 72, 82)[i] - [p.shinF.x, p.shinF.y][i]));

@@ -44,7 +44,7 @@ The first ride on a bike called the old version "uncanny ping ponging". These ar
 
 ## Bosses (`render/rig/`)
 
-- The Broker moves limb by limb. `tools/ripcord-art/limbs.py` cuts his paintings into 23 limbs with their joints; `limbs.ts` is the joint maths and the drawing (the outline goes under the whole body, so no line crosses a joint); `broker.ts` hangs him together and holds his key poses. Angles are clockwise from how a limb was painted. Feet are placed and the legs bend to reach them, so they never slide.
+- Bosses move limb by limb. `tools/ripcord-art/limbs.py` cuts their paintings into limbs with their joints, mending what a painting hides; `limbs.ts` is the joint maths and the drawing (the outline goes under the whole body, so no line crosses a joint); `puppet.ts` is what they share (a blow's, hit's, leap's, walk's and beating's weight, falling apart); each boss's file (`broker`, `foreman`) hangs it together and holds its key poses, and `foeBoss.ts` lists them in `DOLLS`. Angles are clockwise from how a limb was painted. Feet are placed and the legs bend to reach them, so they never slide. `puppets.test.ts` holds them all to the same rules: nothing jumps, nothing goes through the floor, limbs move by themselves between blows.
 - The other three elites are still whole cutouts with idle, wind-up and strike paintings: `bossMoves.ts` turns each sim attack into one motion (`blowMove`) and one painting (`stanceAt`), and `foeBoss.ts` holds where each painting carries its plate and gathers its light. They only lean and squash between paintings, the fault the rider saw in the Broker; the same cut would fix them.
 - The War Temple (`temple.ts`, `foeTemple.ts`) has five paintings by damage; `LEGS`, `PORTS` and the eyes are fractions of each. Change a painting and these must be measured again.
 - Each cutout (or three limbs) is cut to size on the road to the fight, one lot every `WARM_GAP`, so no frame pays for them all.
@@ -77,5 +77,5 @@ Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed file
 
 - Never measured on an iPad: frame time, speaker levels. One ride so far on the KICKR.
 - The bailing pilot can't slip in ERG, so that rider is untested there.
-- The Foreman, Kennelmaster and Scrap Queen are not cut into limbs, and have no beaten paintings (the idle sags instead).
+- The Kennelmaster and Scrap Queen are not cut into limbs yet, and have no beaten paintings (the idle sags instead); the War Temple's legs swing in one piece.
 - The backdrop changes a few seconds after the district does; tower interiors are busier than the street.

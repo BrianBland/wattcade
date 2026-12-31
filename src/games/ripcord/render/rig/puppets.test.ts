@@ -1,0 +1,145 @@
+// What every boss hung from limbs must do, whatever its shape (each one's own moves: broker.test.ts and below).
+import { describe, expect, it } from 'vitest';
+import { BROKER, brokerPose } from './broker';
+import { FOREMAN, foremanPose, foremanPoints } from './foreman';
+import { LIMBS } from './foeArt';
+import { pointOf, type Placed, type Rig } from './limbs';
+import type { BodyIn } from './puppet';
+
+const W = 0.95;
+const deg = (a: number) => (a * 180) / Math.PI;
+type At = Record<string, Placed>;
+type Row = {
+  rig: Rig<string>;
+  pose: (p: BodyIn) => At;
+  /** Its blows, what it stands on (with how far over the floor that joint is), and what moves by itself between blows,
+   *  against what it hangs from. */
+  blows: string[];
+  feet: Array<[limb: string, over: number]>;
+  moves: Array<[limb: string, on: string, deg: number]>;
+};
+const row = <L extends string>(rig: Rig<L>, pose: (p: BodyIn) => Record<L, Placed>, r: { blows: string[]; feet: Array<[L, number]>; moves: Array<[L, L, number]> }): Row => ({ rig, pose, ...r }) as unknown as Row;
+const BOSSES: Record<string, Row> = {
+  'the Broker': row(BROKER, brokerPose, {
+    blows: ['grab', 'barrage'],
+    feet: [['footF', 17], ['footR', 17]],
+    moves: [['upperA', 'chest', 20], ['foreB', 'upperB', 20], ['upperD', 'chest', 20], ['head', 'chest', 12]],
+  }),
+  'the Foreman': row(FOREMAN, foremanPose, {
+    blows: ['slag', 'stomp'],
+    feet: [['footF', 24], ['footR', 24]],
+    moves: [['hammer', 'torso', 20], ['upperA', 'torso', 12], ['foreB', 'upperB', 12], ['head', 'torso', 12], ['dogJaw', 'dogHead', 6]],
+  }),
+};
+const at = (r: Row, p: Partial<BodyIn>) => r.pose({ t: 0, hitS: -1, dying: -1, ...p });
+const run = (r: Row, from: number, to: number, f: (t: number) => Partial<BodyIn>) => Array.from({ length: Math.round((to - from) * 60) + 1 }, (_, i) => at(r, f(from + i / 60)));
+/** The lowest point of a limb (its outermost points as cut). */
+const lowest = (r: Row, n: string, p: Placed) => {
+  const { rim } = LIMBS[r.rig.sheet].at[r.rig.art?.[n] ?? n];
+  let y = -Infinity;
+  for (let i = 0; i < rim.length; i += 2) {
+    // (as drawn: drawn out along its bone first)
+    const [by, along] = p.long ?? [1, 0],
+      far = (rim[i] * Math.cos(along) + rim[i + 1] * Math.sin(along)) * (by - 1);
+    y = Math.max(y, pointOf(p, rim[i] + far * Math.cos(along), rim[i + 1] + far * Math.sin(along))[1]);
+  }
+  return y;
+};
+/** How far apart two angles are, the short way round. */
+const apart = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+describe.each(Object.entries(BOSSES))('RIPCORD bosses of limbs: %s', (_, r) => {
+  it('has every limb cut on its sheet, and hangs every one of them', () => {
+    const p = at(r, {});
+    for (const n of r.rig.order) {
+      expect(LIMBS[r.rig.sheet].at[r.rig.art?.[n] ?? n], n).toBeDefined();
+      expect(Number.isFinite(p[n].x + p[n].y + p[n].a), n).toBe(true);
+    }
+  });
+  it('moves its limbs by themselves between blows', () => {
+    const still = run(r, 0, 9, (t) => ({ t }));
+    for (const [n, on, least] of r.moves) {
+      const from = still[0][n].a - still[0][on].a,
+        turn = still.map((p) => deg(Math.sin(p[n].a - p[on].a - from)));
+      expect(Math.max(...turn) - Math.min(...turn), `${n} on ${on}`).toBeGreaterThan(least);
+    }
+  });
+  it('never jumps: no limb turns or moves further in a frame than a blow does, whatever it is doing', () => {
+    const acts: Array<[string, number, (t: number) => Partial<BodyIn>]> = [
+      ['stands', 0.35, (t) => ({ t })],
+      ['last plates', 0.45, (t) => ({ t, second: true })],
+      ['walks', 0.5, (t) => ({ t, walk: { d: t * 0.8, v: Math.min(0.8, t) } })],
+      ['leaps', 1.2, (t) => ({ t, air: Math.sin(Math.min(1, t / 0.7) * Math.PI), rise: 0.9 * Math.sin(Math.min(1, t / 0.7) * Math.PI), landS: t > 0.7 ? t - 0.7 : -1 })],
+      ['is beaten down', 0.6, (t) => ({ t, down: Math.min(1, t / 0.3) })],
+      ...r.blows.map((kind): [string, number, (t: number) => Partial<BodyIn>] => [kind, 1.9, (t) => ({ t, attack: t < W + 1.4 ? { kind, s: t, wind: W } : undefined })]),
+    ];
+    for (const [name, most, f] of acts) {
+      const all = run(r, 0, 4, f);
+      for (let i = 1; i < all.length; i++)
+        for (const n of r.rig.order) {
+          expect(apart(all[i][n].a, all[i - 1][n].a), `${name}: ${n} at ${i}`).toBeLessThan(most);
+          expect(Math.hypot(all[i][n].x - all[i - 1][n].x, all[i][n].y - all[i - 1][n].y), `${name}: ${n} at ${i}`).toBeLessThan(most * 170);
+        }
+    }
+  });
+  it('stands on the floor, and puts nothing through it', () => {
+    const acts: Array<[string, (t: number) => Partial<BodyIn>]> = [
+      ['stands', (t) => ({ t, hitS: t % 1 })],
+      ['walks', (t) => ({ t, walk: { d: t * 0.8, v: 0.8 } })],
+      ['half beaten', (t) => ({ t, down: 0.5 })],
+      ['beaten', (t) => ({ t, down: 1 })],
+      ...r.blows.map((kind): [string, (t: number) => Partial<BodyIn>] => [kind, (t) => ({ t: 20 + t, attack: { kind, s: t % 2.3, wind: W } })]),
+    ];
+    for (const [name, f] of acts)
+      for (const [i, p] of run(r, 0, 5, f).entries()) {
+        for (const [n, over] of r.feet) expect(p[n].y, `${name}: ${n} at ${i}`).toBeLessThanOrEqual(-over + 0.5);
+        for (const n of r.rig.order) expect(lowest(r, n, p[n]), `${name}: ${n} at ${i}`).toBeLessThan(16);
+      }
+    // (and it does stand there)
+    for (const [n, over] of r.feet) expect(Math.max(...run(r, 0, 5, (t) => ({ t })).map((p) => p[n].y))).toBeCloseTo(-over, 0);
+  });
+  it('comes apart and lies on the floor', () => {
+    const end = at(r, { t: 9, dying: 1.75 });
+    for (const n of r.rig.order) {
+      expect(lowest(r, n, end[n]), n).toBeLessThan(5);
+      expect(lowest(r, n, end[n]), n).toBeGreaterThan(-60);
+    }
+  });
+});
+
+describe('RIPCORD the Foreman', () => {
+  const swing = (kind: string, s: number) => foremanPose({ t: 20 + s, hitS: -1, dying: -1, attack: { kind, s, wind: W } });
+  it('keeps both fists on his hammer through every blow', () => {
+    const [ux, uy] = [0.968, 0.25];
+    for (const kind of ['slag', 'stomp'])
+      for (let s = 0; s < 2.2; s += 0.05) {
+        const p = swing(kind, s);
+        for (const [n, x, y] of [['foreA', 38, 62], ['foreB', 62, 68]] as const) {
+          const long = p[n].long![0],
+            [fx, fy] = pointOf(p[n], x * long, y * long),
+            dx = fx - p.hammer.x,
+            dy = fy - p.hammer.y,
+            c = Math.cos(p.hammer.a),
+            q = Math.sin(p.hammer.a);
+          // (how far off the shaft's line the fist is)
+          expect(Math.abs((dx * c + dy * q) * uy - (dy * c - dx * q) * ux), `${kind} ${s} ${n}`).toBeLessThan(1.5);
+        }
+      }
+  });
+  it('swings the hammer up over his head and down on the floor ahead of him as the blow lands', () => {
+    const up = foremanPoints(swing('slag', W * 0.6)).hammer,
+      hit = foremanPoints(swing('slag', W)).hammer;
+    expect(up[1]).toBeLessThan(swing('slag', W * 0.6).head.y - 60);
+    expect(up[0]).toBeLessThan(0);
+    expect(hit[0]).toBeGreaterThan(250);
+    expect(hit[1]).toBeGreaterThan(-90);
+  });
+  it('leaves the ground in a stomp and lands on both feet, his hound still on the floor', () => {
+    const top = swing('stomp', W * 0.74),
+      hit = swing('stomp', W);
+    expect(Math.max(top.footF.y, top.footR.y)).toBeLessThan(-150);
+    expect(top.dog.y).toBeGreaterThan(-5);
+    expect(hit.footF.y).toBeCloseTo(-24, 0);
+    expect(hit.footR.y).toBeCloseTo(-24, 0);
+  });
+});

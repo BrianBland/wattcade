@@ -297,6 +297,7 @@ export class Renderer implements GameRenderer {
         pose.walk = { d: bossGait.dist / size, v: (bossGait.vx * pose.facing) / size };
         if (room) {
           pose.air = Math.max(0, Math.min(1, (b.y - room.y) / 1.6));
+          pose.rise = Math.max(0, b.y - room.y) / size;
           pose.landS = room.land;
         }
         fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu * size));

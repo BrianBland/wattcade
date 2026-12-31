@@ -10,8 +10,9 @@ export type P2 = readonly [x: number, y: number];
 /** A limb's joint on its parent, off the parent's own joint as painted. */
 export type Hang<L extends string> = readonly [from: L, x: number, y: number];
 /** Where a limb is: its joint and how far it is turned; how far it is drawn out along its bone (a telescoping stilt: by,
- *  the bone's painted angle), a sideways bend of its loose end (cloth, px) and its width (a coin on edge; 0: not there). */
-export type Placed = { x: number; y: number; a: number; long?: readonly [by: number, along: number]; bend?: number; wide?: number };
+ *  the bone's painted angle), a sideways bend of its loose end (cloth, px) and its width (a coin on edge; 0: not there).
+ *  `art`: it wears another limb's art now; `rope`: it is not one piece but its art laid along this line, end to end. */
+export type Placed = { x: number; y: number; a: number; long?: readonly [by: number, along: number]; bend?: number; wide?: number; art?: string; rope?: readonly P2[] };
 
 export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const ease = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));

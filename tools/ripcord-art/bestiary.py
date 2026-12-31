@@ -413,6 +413,7 @@ for name, src, feet, poses, plate, dog in ELITES:
     if 'idle' in plate:
         rgb = plated(rgb, a, plate['idle'])
     out, mask, ax = bake_elite(rgb, a, 1)
+    baked['idle'] = out, mask
     if name not in RIGS:
         save_png(name, out, mask, ax, manifest, ref=ELITE_REF)
     q = ELITE_REF / ELITE_PX
@@ -423,7 +424,9 @@ for name, src, feet, poses, plate, dog in ELITES:
         ys = np.nonzero((da >= 0.5).any(1))[0]
         x0, x1, y0, y1 = xs[0], xs[-1] + 1, ys[0], ys[-1] + 1
         out, mask, _ = bake_elite(rgb[y0:y1, x0:x1], da[y0:y1, x0:x1], 1)
-        save_png(f'{name}-dog', out, mask, round(ax - (W - x1) * q), manifest, ref=ELITE_REF)
+        baked['dog'] = out, mask
+        if name not in RIGS:
+            save_png(f'{name}-dog', out, mask, round(ax - (W - x1) * q), manifest, ref=ELITE_REF)
     for pose, (k, at) in poses.items():
         rgb, a = trimmed(os.path.join(args.mj, 'cut2', f'{src}-{pose}.png'), 120)
         if pose in plate:

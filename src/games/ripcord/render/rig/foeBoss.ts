@@ -10,7 +10,9 @@ import { drawFx } from './fxAtlas';
 import { artHalf, artSprite } from './foeSprites';
 import { blowMove, stanceAt, type BossMove, type BossStance } from './bossMoves';
 import { BROKER, brokerPose, brokerPoints } from './broker';
-import { drawLimbs, limbArt, limbCut } from './limbs';
+import { FOREMAN, foremanPose, foremanPoints } from './foreman';
+import { drawLimbs, limbArt, limbCut, type P2, type Placed, type Rig } from './limbs';
+import type { BodyIn } from './puppet';
 import { BossGait } from './foeBossWarp';
 import { gibs, smooth } from './temple';
 import { drawTemple, setTempleMotion, templeState } from './foeTemple';
@@ -41,8 +43,10 @@ export type BossPose = {
   attack?: { kind: string; s: number; wind: number };
   /** Beaten down, 0..1 (an elite sags onto its legs, head low; the War Temple kneels through `slump`). */
   down?: number;
-  /** How far off the floor it is in a leap, 0..1, and seconds since it came down (a boss with limbs folds and springs). */
+  /** How far off the floor it is in a leap, 0..1 and in its own units, and seconds since it came down (a boss with limbs
+   *  folds and springs). */
   air?: number;
+  rise?: number;
   landS?: number;
   /** The ground it has covered the way it faces and its speed (own units): what its feet step to. */
   walk?: { d: number; v: number };
@@ -121,14 +125,15 @@ function crack(g: G, x: number, y: number, len: number, seed: number) {
 }
 /** Draw a boss at the origin (its feet), facing `pose.facing`. */
 export function drawBossRig(g: G, look: BossLook, pose: BossPose, u: number): void {
-  if (!hasArt(look === 'archbishop' ? 'temple-1' : look === 'market-saint' ? limbArt(BROKER, 'chest') : look)) return fallback(g, look, pose, u);
+  const doll = DOLLS[look];
+  if (!hasArt(look === 'archbishop' ? 'temple-1' : doll ? limbArt(doll.rig, doll.cracks[0]) : look)) return fallback(g, look, pose, u);
   g.save();
   const m = g.getTransform();
   if (m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1) g.setTransform(1, 0, 0, 1, Math.round(m.e), Math.round(m.f));
   g.imageSmoothingEnabled = false;
   if (look === 'archbishop') drawTemple(g, pose, u);
-  else if (look === 'market-saint') broker(g, pose, u);
-  else elite(g, look, pose, u);
+  else if (doll) limbed(g, look, doll, pose, u);
+  else elite(g, look as Painted, pose, u);
   g.restore();
 }
 
@@ -143,11 +148,10 @@ const CHIPS: Record<string, string[]> = {
  *  out where it lands. */
 const GATHER: Record<string, Record<BossStance, readonly [number, number]>> = {
   kennelmaster: { idle: [0.93, 0.05], windup: [0.56, 0.08], strike: [0.97, 0.94] }, // the whip's tip
-  'foundry-abbot': { idle: [0.2, 0.17], windup: [0.13, 0.14], strike: [0.93, 0.86] }, // the hammer
   'ossuary-queen': { idle: [0.42, 0.05], windup: [0.1, 0.14], strike: [0.92, 0.97] }, // the arm over her throne
 };
 /** An elite drawn from its whole paintings. */
-type Painted = Exclude<BossLook, 'archbishop' | 'market-saint'>;
+type Painted = Exclude<BossLook, 'archbishop' | 'market-saint' | 'foundry-abbot'>;
 /** The painting it wears now, and for how long (s). One that is down, or running, stands. */
 function stanceOf(look: BossLook, p: BossPose): { stance: BossStance; held: number; name: string } {
   const a = p.attack;
@@ -199,7 +203,6 @@ function eliteMove(look: BossLook, p: BossPose, st = stanceOf(look, p)): BossMov
  *  units; run/ward.ts). */
 const CHEST: Record<Painted, { r: number } & Record<BossStance, readonly [x: number, y: number]>> = {
   kennelmaster: { r: 0.21, idle: [0.62, 0.4], windup: [0.5, 0.44], strike: [0.25, 0.42] },
-  'foundry-abbot': { r: 0.24, idle: [0.62, 0.38], windup: [0.6, 0.4], strike: [0.36, 0.3] },
   'ossuary-queen': { r: 0.23, idle: [0.44, 0.74], windup: [0.4, 0.76], strike: [0.2, 0.78] },
 };
 /** The War Temple's, per damage state: over its grille, its split hull, and last its heart. */
@@ -213,16 +216,17 @@ const TEMPLE_CHEST: ReadonlyArray<readonly [x: number, y: number]> = [
 const TEMPLE_PLATE = 0.32;
 /** Where the plate it wears is now, off its feet (own units: ahead of it, up), and its radius. */
 export function chestOf(look: BossLook, p: BossPose): { x: number; y: number; r: number } | null {
-  if (look === 'market-saint') {
-    const [x, y] = brokerPoints(brokerPose(ofBroker(p))).chest;
-    return { x: x / BROKER.ref, y: -y / BROKER.ref, r: 0.21 };
+  const doll = DOLLS[look];
+  if (doll) {
+    const [x, y] = doll.chest(doll.pose(bodyOf(p)));
+    return { x: x / doll.rig.ref, y: -y / doll.rig.ref, r: doll.plate };
   }
   const temple = look === 'archbishop',
     st = stanceOf(look, p);
   const e = artEntry(temple ? `temple-${templeState(p)}` : st.name);
   if (!e) return null;
-  const [fx, fy] = look === 'archbishop' ? TEMPLE_CHEST[templeState(p) - 1] : CHEST[look][st.stance],
-    r = look === 'archbishop' ? TEMPLE_PLATE : CHEST[look].r;
+  const [fx, fy] = look === 'archbishop' ? TEMPLE_CHEST[templeState(p) - 1] : CHEST[look as Painted][st.stance],
+    r = look === 'archbishop' ? TEMPLE_PLATE : CHEST[look as Painted].r;
   const x = (fx * e.w - e.ax) / e.ref,
     y = (e.ay - fy * e.h) / e.ref;
   if (temple) return { x, y, r };
@@ -239,10 +243,11 @@ export function wardrobe(look: BossLook): Array<[name: string, mode: ArtMode]> {
 }
 /** Cut the giant's cutouts at density `u` before it is on stage, one a call (each takes some 40 ms). False: all done. */
 export function warmBoss(look: BossLook, u: number, step: number): boolean {
-  if (look === 'market-saint') {
-    // (three of his limbs a call, in every line he can wear)
-    const some = BROKER.order.slice(step * 3, step * 3 + 3);
-    for (const n of some) for (const m of ['foe', 'ready', 'edge', 'tint'] as const) limbCut(limbArt(BROKER, n), u, m);
+  const doll = DOLLS[look];
+  if (doll) {
+    // (three limbs a call, in every line it can wear)
+    const some = doll.rig.order.slice(step * 3, step * 3 + 3);
+    for (const n of some) for (const m of ['foe', 'ready', 'edge', 'tint'] as const) limbCut(limbArt(doll.rig, n), u, m);
     return some.length > 0;
   }
   const w = wardrobe(look)[step];
@@ -312,40 +317,81 @@ function elite(g: G, look: Painted, p: BossPose, u: number) {
   g.restore();
   if (p.attack && down <= 0.3) {
     const f = GATHER[look][st.stance];
-    gather(g, look === 'foundry-abbot' ? 0.5 : 0.32, p.attack.s, p.attack.wind, -spr.ax + spr.w * f[0] + lean * spr.h * (1 - f[1]), (-spr.ay + spr.h * f[1]) * sy, u);
+    gather(g, 0.32, p.attack.s, p.attack.wind, -spr.ax + spr.w * f[0] + lean * spr.h * (1 - f[1]), (-spr.ay + spr.h * f[1]) * sy, u);
   }
   gibs(g, u, 0, -spr.h * 0.55, p.hitS, 7 + look.length, 5, 2.6, 0.9, CHIPS[look], 0);
   if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', 0, -spr.h * 0.55, u, { scale: 0.45, angle: Math.PI, alpha: 1 - p.hitS / 0.14 });
 }
 
-// ---------- the Broker ----------
-const ofBroker = (p: BossPose) => ({ ...p, second: p.phase === 'second', motion });
-/** Seconds between the shells of his volley leaving, and each one's flight (run/slam.ts). */
+// ---------- bosses of limbs ----------
+/** Seconds between the shells of a volley leaving, and each one's flight (run/slam.ts). */
 const SHELL = { gap: 0.07, flight: 0.5 };
-function broker(g: G, p: BossPose, u: number) {
+/** A light that swells on it through a blow's warning: where (px of its art off its feet), how big (u), and when it is
+ *  brightest (s). */
+type Lamp = readonly [at: P2, size: number, wind: number];
+/** A boss that moves limb by limb: its skeleton and its motion, the middle of the plate it wears and that plate's radius
+ *  (u), the limb its cracks run over (about where, px off its joint), and the lights of its blows. */
+type Doll = {
+  rig: Rig<string>;
+  pose(p: BodyIn): Record<string, Placed>;
+  chest(at: Record<string, Placed>): P2;
+  plate: number;
+  cracks: readonly [limb: string, x: number, y: number];
+  lamps(at: Record<string, Placed>, a: { kind: string; s: number; wind: number }): Lamp[];
+};
+/** (Its own file knows its limbs by name; here they are only names.) */
+const doll = <L extends string>(d: {
+  rig: Rig<L>;
+  pose(p: BodyIn): Record<L, Placed>;
+  chest(at: Record<L, Placed>): P2;
+  plate: number;
+  cracks: readonly [limb: L, x: number, y: number];
+  lamps(at: Record<L, Placed>, a: { kind: string; s: number; wind: number }): Lamp[];
+}): Doll => d as unknown as Doll;
+const DOLLS: Partial<Record<BossLook, Doll>> = {
+  'market-saint': doll({
+    rig: BROKER,
+    pose: brokerPose,
+    chest: (at) => brokerPoints(at).chest,
+    plate: 0.21,
+    cracks: ['chest', 33, -25],
+    lamps: (at, a) => {
+      const q = brokerPoints(at);
+      if (a.kind === 'barrage') return q.loads.map((l, i) => [l, 0.3, Math.max(0.12, a.wind - SHELL.flight) + 0.08 + SHELL.gap * i]);
+      return [[a.s < a.wind - 0.06 ? q.claw : q.foot, 0.34, a.wind]];
+    },
+  }),
+  'foundry-abbot': doll({
+    rig: FOREMAN,
+    pose: foremanPose,
+    chest: (at) => foremanPoints(at).chest,
+    plate: 0.24,
+    cracks: ['torso', -30, -120],
+    lamps: (at, a) => [[foremanPoints(at).hammer, 0.5, a.wind], [foremanPoints(at).furnace, 0.42, a.wind]],
+  }),
+};
+const bodyOf = (p: BossPose): BodyIn => ({ ...p, second: p.phase === 'second', motion });
+function limbed(g: G, look: BossLook, { rig, pose, chest, cracks, lamps }: Doll, p: BossPose, u: number) {
   const d = p.dying;
   if (d > 2.4) return;
-  const at = brokerPose(ofBroker(p)),
-    k = u / BROKER.ref;
+  const at = pose(bodyOf(p)),
+    k = u / rig.ref;
   g.scale(p.facing === 1 ? 1 : -1, 1);
   if (d >= 0) g.globalAlpha = Math.max(0, 1 - Math.max(0, d - 1.8) / 0.6);
-  // (cracks run over his chest plate as his armour goes)
-  const cracks = Math.round((1 - p.armor) * 6);
-  drawLimbs(g, BROKER, at, u, d >= 0 ? 'plain' : lineOf(p, 'market-saint'), {
-    chest: (c) => {
-      for (let i = 0; i < cracks; i++) crack(c, 33 * k + (hash(i * 2.3) - 0.5) * 0.34 * u, -25 * k + (hash(i * 4.1) - 0.8) * 0.3 * u, Math.round(0.2 * u), i * 13);
+  // (cracks run over its chest as its armour goes)
+  const n = Math.round((1 - p.armor) * 6),
+    [on, cx, cy] = cracks;
+  drawLimbs(g, rig, at, u, d >= 0 ? 'plain' : lineOf(p, look), {
+    [on]: (c: G) => {
+      for (let i = 0; i < n; i++) crack(c, cx * k + (hash(i * 2.3) - 0.5) * 0.34 * u, cy * k + (hash(i * 4.1) - 0.8) * 0.3 * u, Math.round(0.2 * u), i * 13);
     },
   });
   g.globalAlpha = 1;
-  const q = brokerPoints(at);
-  if (d >= 0) return gibs(g, u, 0, q.chest[1] * k, d, 31, 9, 2.6, 0.9, CHIPS['market-saint'], 0);
-  const a = p.attack;
-  if (a && (p.down ?? 0) <= 0.3) {
-    if (a.kind === 'barrage') q.loads.forEach(([x, y], i) => gather(g, 0.3, a.s, Math.max(0.12, a.wind - SHELL.flight) + 0.08 + SHELL.gap * i, x * k, y * k, u));
-    else gather(g, 0.34, a.s, a.wind, ...(a.s < a.wind - 0.06 ? ([q.claw[0] * k, q.claw[1] * k] as const) : ([q.foot[0] * k, q.foot[1] * k] as const)), u);
-  }
-  gibs(g, u, q.chest[0] * k, q.chest[1] * k, p.hitS, 19, 5, 2.6, 0.9, CHIPS['market-saint'], 0);
-  if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', q.chest[0] * k, q.chest[1] * k, u, { scale: 0.45, angle: Math.PI, alpha: 1 - p.hitS / 0.14 });
+  const [x, y] = chest(at);
+  if (d >= 0) return gibs(g, u, 0, y * k, d, 31, 9, 2.6, 0.9, CHIPS[look], 0);
+  if (p.attack && (p.down ?? 0) <= 0.3) for (const [[lx, ly], size, wind] of lamps(at, p.attack)) gather(g, size, p.attack.s, wind, lx * k, ly * k, u);
+  gibs(g, u, x * k, y * k, p.hitS, 7 + look.length, 5, 2.6, 0.9, CHIPS[look], 0);
+  if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', x * k, y * k, u, { scale: 0.45, angle: Math.PI, alpha: 1 - p.hitS / 0.14 });
 }
 
 /** Before the art loads: a gold block so the fight still reads. */

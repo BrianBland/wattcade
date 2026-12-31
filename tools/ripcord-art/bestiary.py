@@ -17,12 +17,14 @@ import argparse
 import glob
 import json
 import os
+import re
 
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from key import binary_alpha, chroma, load, palette_of, quantise, resize_premul, rgb_to_hsv
+from limbs import RIGS, cut_limbs
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
 OUT = os.path.join(ROOT, 'src/games/ripcord/render/rig/art/foes')
@@ -157,6 +159,11 @@ def sprite(rgb, a, h_units, kind, colours, ref=REF, flip=False, min_px=40):
 
 
 def save_png(name, rgb, mask, ax, manifest, ref=REF):
+    h, w = save_indexed(name, rgb, mask)
+    manifest['sprites'][name] = {'w': w, 'h': h, 'ax': ax, 'ay': h, 'ref': ref}
+
+
+def save_indexed(name, rgb, mask):
     mask = mask.astype(bool)
     h, w = mask.shape
     arr = np.zeros((h, w, 4), np.uint8)
@@ -172,8 +179,8 @@ def save_png(name, rgb, mask, ax, manifest, ref=REF):
     pal_img.putpalette(flat + [0] * (768 - len(flat)))
     pal_img.info['transparency'] = 0
     pal_img.save(os.path.join(OUT, name + '.png'), optimize=True, transparency=0)
-    manifest['sprites'][name] = {'w': w, 'h': h, 'ax': ax, 'ay': h, 'ref': ref}
     print(f'{name:22s} {w:4d}x{h:<4d}')
+    return h, w
 
 
 def strip_shield(rgb, mask):
@@ -264,7 +271,7 @@ def binned(comps, xs, ys):
 os.makedirs(OUT, exist_ok=True)
 for old in glob.glob(os.path.join(OUT, '*.png')):  # every cutout is made again below; none lingers
     os.remove(old)
-manifest = {'sprites': {}}
+manifest = {'sprites': {}, 'limbs': {}}
 for kind, (src, hu, cols) in COMMONS.items():
     rgb, a = chroma(load(os.path.join(args.mj, 'cut', src + '.png')))
     out, mask, ax = sprite(rgb, a, hu, kind, cols, min_px=60 if kind != 'wraith' else 12)
@@ -394,6 +401,7 @@ def trimmed(path, min_px):
 
 for name, src, feet, poses, plate, dog in ELITES:
     kind = 'elite-' + src
+    baked = {}
 
     def bake_elite(rgb, a, k):
         H, W = a.shape
@@ -405,7 +413,8 @@ for name, src, feet, poses, plate, dog in ELITES:
     if 'idle' in plate:
         rgb = plated(rgb, a, plate['idle'])
     out, mask, ax = bake_elite(rgb, a, 1)
-    save_png(name, out, mask, ax, manifest, ref=ELITE_REF)
+    if name not in RIGS:
+        save_png(name, out, mask, ax, manifest, ref=ELITE_REF)
     q = ELITE_REF / ELITE_PX
     lead = (W - feet) * q - ax  # how far its feet stand ahead of the anchor
     if dog:
@@ -420,7 +429,13 @@ for name, src, feet, poses, plate, dog in ELITES:
         if pose in plate:
             rgb = plated(rgb, a, plate[pose])
         out, mask, _ = bake_elite(rgb, a, k)
-        save_png(f'{name}-{pose}', out, mask, round((a.shape[1] - at) * k * q - lead), manifest, ref=ELITE_REF)
+        baked[pose] = out, mask
+        if name not in RIGS:
+            save_png(f'{name}-{pose}', out, mask, round((a.shape[1] - at) * k * q - lead), manifest, ref=ELITE_REF)
+    if name in RIGS:  # it moves limb by limb (limbs.py): one sheet of them ships in place of its paintings
+        out, mask, at = cut_limbs(RIGS[name], baked)
+        save_indexed(f'{name}-limbs', out, mask)
+        manifest['limbs'][name] = {'ref': ELITE_REF, 'at': at}
 
 # ---- the War Temple (mj/14, five damage states finished and cut by Astra: mj/cut2): a walking skull-faced cult tower. The
 # states share one source scale; plating reds go deep crimson, its glowing eyes, vents and heart stay danger red.
@@ -432,5 +447,6 @@ for i in range(1, 6):
 
 manifest['sprites'] = dict(sorted(manifest['sprites'].items()))
 with open(os.path.join(OUT, 'manifest.json'), 'w') as f:
-    json.dump(manifest, f, indent=1)
+    # (a limb's six numbers stay on its line)
+    f.write(re.sub(r'\[\s+([-\d,\s]+?)\s+\]', lambda m: '[' + ' '.join(m[1].split()) + ']', json.dumps(manifest, indent=1)))
     f.write('\n')

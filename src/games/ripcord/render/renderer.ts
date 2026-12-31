@@ -294,6 +294,11 @@ export class Renderer implements GameRenderer {
         }
         pose.gait = bossGait.update(b.x, frame.show, pose.facing);
         const size = b.scale ?? 1;
+        pose.walk = { d: bossGait.dist / size, v: (bossGait.vx * pose.facing) / size };
+        if (room) {
+          pose.air = Math.max(0, Math.min(1, (b.y - room.y) / 1.6));
+          pose.landS = room.land;
+        }
         fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu * size));
         // The plate it wears, on its chest wherever its body goes.
         const chest = room?.ward && chestOf(boss.id as BossLook, pose);

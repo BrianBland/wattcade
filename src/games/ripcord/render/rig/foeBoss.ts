@@ -2,13 +2,15 @@
 // cult tower that stomps, fires a cannon barrage, kneels on cracked legs and bares its heart). Elites (cut from the
 // rider's Midjourney lineup: the Kennelmaster, `market-saint` = the Broker, `foundry-abbot` = the Foreman,
 // `ossuary-queen` = the Scrap Queen) breathe, crack, buckle, recoil and attack on a telegraphed lunge, and are cleaved
-// like the commons. Drawn at the origin (feet), `u` art px per unit.
+// like the commons. The Broker moves limb by limb instead (broker.ts). Drawn at the origin (feet), `u` art px per unit.
 import { hash } from '../art';
 import type { BossView } from '../../sim/boss';
 import { artEntry, hasArt, type ArtMode } from './foeArt';
 import { drawFx } from './fxAtlas';
 import { artHalf, artSprite } from './foeSprites';
 import { blowMove, stanceAt, type BossMove, type BossStance } from './bossMoves';
+import { BROKER, brokerPose, brokerPoints } from './broker';
+import { drawLimbs, limbArt, limbCut } from './limbs';
 import { BossGait } from './foeBossWarp';
 import { gibs, smooth } from './temple';
 import { drawTemple, setTempleMotion, templeState } from './foeTemple';
@@ -39,6 +41,11 @@ export type BossPose = {
   attack?: { kind: string; s: number; wind: number };
   /** Beaten down, 0..1 (an elite sags onto its legs, head low; the War Temple kneels through `slump`). */
   down?: number;
+  /** How far off the floor it is in a leap, 0..1, and seconds since it came down (a boss with limbs folds and springs). */
+  air?: number;
+  landS?: number;
+  /** The ground it has covered the way it faces and its speed (own units): what its feet step to. */
+  walk?: { d: number; v: number };
 };
 
 let motion = 1;
@@ -114,12 +121,13 @@ function crack(g: G, x: number, y: number, len: number, seed: number) {
 }
 /** Draw a boss at the origin (its feet), facing `pose.facing`. */
 export function drawBossRig(g: G, look: BossLook, pose: BossPose, u: number): void {
-  if (!hasArt(look === 'archbishop' ? 'temple-1' : look)) return fallback(g, look, pose, u);
+  if (!hasArt(look === 'archbishop' ? 'temple-1' : look === 'market-saint' ? limbArt(BROKER, 'chest') : look)) return fallback(g, look, pose, u);
   g.save();
   const m = g.getTransform();
   if (m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1) g.setTransform(1, 0, 0, 1, Math.round(m.e), Math.round(m.f));
   g.imageSmoothingEnabled = false;
   if (look === 'archbishop') drawTemple(g, pose, u);
+  else if (look === 'market-saint') broker(g, pose, u);
   else elite(g, look, pose, u);
   g.restore();
 }
@@ -135,10 +143,11 @@ const CHIPS: Record<string, string[]> = {
  *  out where it lands. */
 const GATHER: Record<string, Record<BossStance, readonly [number, number]>> = {
   kennelmaster: { idle: [0.93, 0.05], windup: [0.56, 0.08], strike: [0.97, 0.94] }, // the whip's tip
-  'market-saint': { idle: [0.93, 0.2], windup: [0.78, 0.28], strike: [0.95, 0.95] }, // his paying hand, then the stilt he lunges on
   'foundry-abbot': { idle: [0.2, 0.17], windup: [0.13, 0.14], strike: [0.93, 0.86] }, // the hammer
   'ossuary-queen': { idle: [0.42, 0.05], windup: [0.1, 0.14], strike: [0.92, 0.97] }, // the arm over her throne
 };
+/** An elite drawn from its whole paintings. */
+type Painted = Exclude<BossLook, 'archbishop' | 'market-saint'>;
 /** The painting it wears now, and for how long (s). One that is down, or running, stands. */
 function stanceOf(look: BossLook, p: BossPose): { stance: BossStance; held: number; name: string } {
   const a = p.attack;
@@ -146,10 +155,10 @@ function stanceOf(look: BossLook, p: BossPose): { stance: BossStance; held: numb
   return { ...q, name: q.stance === 'idle' ? look : `${look}-${q.stance}` };
 }
 /** The blow gathering: a hot light swelling to the moment it lands, then going out with it. */
-function gather(g: G, look: BossLook, a: NonNullable<BossPose['attack']>, x: number, y: number, u: number) {
-  const k = a.s < a.wind ? smooth(a.s / a.wind) : Math.max(0, 1 - (a.s - a.wind) / 0.3);
+function gather(g: G, size: number, s: number, wind: number, x: number, y: number, u: number) {
+  const k = s < wind ? smooth(s / wind) : Math.max(0, 1 - (s - wind) / 0.3);
   if (k <= 0) return;
-  const r = u * (look === 'foundry-abbot' ? 0.5 : 0.32) * (0.35 + 0.65 * k);
+  const r = u * size * (0.35 + 0.65 * k);
   g.save();
   g.globalCompositeOperation = 'lighter';
   const glow = g.createRadialGradient(x, y, 0, x, y, r);
@@ -188,9 +197,8 @@ function eliteMove(look: BossLook, p: BossPose, st = stanceOf(look, p)): BossMov
 }
 /** The middle of each boss's chest (fractions of its cutout, facing +x), and the radius the plate it wears there has (own
  *  units; run/ward.ts). */
-const CHEST: Record<Exclude<BossLook, 'archbishop'>, { r: number } & Record<BossStance, readonly [x: number, y: number]>> = {
+const CHEST: Record<Painted, { r: number } & Record<BossStance, readonly [x: number, y: number]>> = {
   kennelmaster: { r: 0.21, idle: [0.62, 0.4], windup: [0.5, 0.44], strike: [0.25, 0.42] },
-  'market-saint': { r: 0.21, idle: [0.62, 0.42], windup: [0.44, 0.42], strike: [0.49, 0.44] },
   'foundry-abbot': { r: 0.24, idle: [0.62, 0.38], windup: [0.6, 0.4], strike: [0.36, 0.3] },
   'ossuary-queen': { r: 0.23, idle: [0.44, 0.74], windup: [0.4, 0.76], strike: [0.2, 0.78] },
 };
@@ -205,6 +213,10 @@ const TEMPLE_CHEST: ReadonlyArray<readonly [x: number, y: number]> = [
 const TEMPLE_PLATE = 0.32;
 /** Where the plate it wears is now, off its feet (own units: ahead of it, up), and its radius. */
 export function chestOf(look: BossLook, p: BossPose): { x: number; y: number; r: number } | null {
+  if (look === 'market-saint') {
+    const [x, y] = brokerPoints(brokerPose(ofBroker(p))).chest;
+    return { x: x / BROKER.ref, y: -y / BROKER.ref, r: 0.21 };
+  }
   const temple = look === 'archbishop',
     st = stanceOf(look, p);
   const e = artEntry(temple ? `temple-${templeState(p)}` : st.name);
@@ -218,7 +230,7 @@ export function chestOf(look: BossLook, p: BossPose): { x: number; y: number; r:
     up = y * m.sy * (1 - 0.1 * (p.down ?? 0));
   return { x: m.dx + x * m.sx + m.lean * up, y: m.lift + up, r };
 }
-/** Every cutout and line a giant can wear in its fight, the first needed first. */
+/** Every cutout and line a painted giant can wear in its fight, the first needed first. */
 export function wardrobe(look: BossLook): Array<[name: string, mode: ArtMode]> {
   const all = (name: string, modes: ArtMode[]) => modes.map((m): [string, ArtMode] => [name, m]);
   if (look === 'archbishop') return [...all('temple-1', ['foe', 'ready', 'tint', 'edge']), ...[2, 3, 4, 5].flatMap((i) => all(`temple-${i}`, ['foe', 'ready']))];
@@ -227,11 +239,17 @@ export function wardrobe(look: BossLook): Array<[name: string, mode: ArtMode]> {
 }
 /** Cut the giant's cutouts at density `u` before it is on stage, one a call (each takes some 40 ms). False: all done. */
 export function warmBoss(look: BossLook, u: number, step: number): boolean {
+  if (look === 'market-saint') {
+    // (three of his limbs a call, in every line he can wear)
+    const some = BROKER.order.slice(step * 3, step * 3 + 3);
+    for (const n of some) for (const m of ['foe', 'ready', 'edge', 'tint'] as const) limbCut(limbArt(BROKER, n), u, m);
+    return some.length > 0;
+  }
   const w = wardrobe(look)[step];
   if (w) artSprite(w[0], u, w[1]);
   return !!w;
 }
-function elite(g: G, look: Exclude<BossLook, 'archbishop'>, p: BossPose, u: number) {
+function elite(g: G, look: Painted, p: BossPose, u: number) {
   const d = p.dying;
   if (d > 2.4) return;
   const st = stanceOf(look, p);
@@ -294,10 +312,40 @@ function elite(g: G, look: Exclude<BossLook, 'archbishop'>, p: BossPose, u: numb
   g.restore();
   if (p.attack && down <= 0.3) {
     const f = GATHER[look][st.stance];
-    gather(g, look, p.attack, -spr.ax + spr.w * f[0] + lean * spr.h * (1 - f[1]), (-spr.ay + spr.h * f[1]) * sy, u);
+    gather(g, look === 'foundry-abbot' ? 0.5 : 0.32, p.attack.s, p.attack.wind, -spr.ax + spr.w * f[0] + lean * spr.h * (1 - f[1]), (-spr.ay + spr.h * f[1]) * sy, u);
   }
   gibs(g, u, 0, -spr.h * 0.55, p.hitS, 7 + look.length, 5, 2.6, 0.9, CHIPS[look], 0);
   if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', 0, -spr.h * 0.55, u, { scale: 0.45, angle: Math.PI, alpha: 1 - p.hitS / 0.14 });
+}
+
+// ---------- the Broker ----------
+const ofBroker = (p: BossPose) => ({ ...p, second: p.phase === 'second', motion });
+/** Seconds between the shells of his volley leaving, and each one's flight (run/slam.ts). */
+const SHELL = { gap: 0.07, flight: 0.5 };
+function broker(g: G, p: BossPose, u: number) {
+  const d = p.dying;
+  if (d > 2.4) return;
+  const at = brokerPose(ofBroker(p)),
+    k = u / BROKER.ref;
+  g.scale(p.facing === 1 ? 1 : -1, 1);
+  if (d >= 0) g.globalAlpha = Math.max(0, 1 - Math.max(0, d - 1.8) / 0.6);
+  // (cracks run over his chest plate as his armour goes)
+  const cracks = Math.round((1 - p.armor) * 6);
+  drawLimbs(g, BROKER, at, u, d >= 0 ? 'plain' : lineOf(p, 'market-saint'), {
+    chest: (c) => {
+      for (let i = 0; i < cracks; i++) crack(c, 33 * k + (hash(i * 2.3) - 0.5) * 0.34 * u, -25 * k + (hash(i * 4.1) - 0.8) * 0.3 * u, Math.round(0.2 * u), i * 13);
+    },
+  });
+  g.globalAlpha = 1;
+  const q = brokerPoints(at);
+  if (d >= 0) return gibs(g, u, 0, q.chest[1] * k, d, 31, 9, 2.6, 0.9, CHIPS['market-saint'], 0);
+  const a = p.attack;
+  if (a && (p.down ?? 0) <= 0.3) {
+    if (a.kind === 'barrage') q.loads.forEach(([x, y], i) => gather(g, 0.3, a.s, Math.max(0.12, a.wind - SHELL.flight) + 0.08 + SHELL.gap * i, x * k, y * k, u));
+    else gather(g, 0.34, a.s, a.wind, ...(a.s < a.wind - 0.06 ? ([q.claw[0] * k, q.claw[1] * k] as const) : ([q.foot[0] * k, q.foot[1] * k] as const)), u);
+  }
+  gibs(g, u, q.chest[0] * k, q.chest[1] * k, p.hitS, 19, 5, 2.6, 0.9, CHIPS['market-saint'], 0);
+  if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', q.chest[0] * k, q.chest[1] * k, u, { scale: 0.45, angle: Math.PI, alpha: 1 - p.hitS / 0.14 });
 }
 
 /** Before the art loads: a gold block so the fight still reads. */

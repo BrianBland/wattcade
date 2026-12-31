@@ -14,11 +14,13 @@ export class BossGait {
   phase = 0;
   /** Smoothed world speed (u/s, signed). */
   vx = 0;
+  /** The ground it has covered the way it faces (u; it falls while it backs away): what planted feet step to. */
+  dist = 0;
   private x = NaN;
   private clock = NaN;
   reset(): void {
     this.phase = 0;
-    this.vx = 0;
+    this.vx = this.dist = 0;
     this.x = NaN;
     this.clock = NaN;
   }
@@ -31,6 +33,7 @@ export class BossGait {
       // forward speed: positive toward where it faces; backing away runs the cycle backward, so the lifted feet
       // always step the way it is going
       const f = this.vx * facing;
+      this.dist += dx * facing;
       const hz = Math.max(GAIT.idleHz, Math.min(GAIT.maxHz, Math.abs(f) / GAIT.stride));
       this.phase += (f < 0 ? -hz : hz) * dt;
     }

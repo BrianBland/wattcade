@@ -44,10 +44,10 @@ The first ride on a bike called the old version "uncanny ping ponging". These ar
 
 ## Bosses (`render/rig/`)
 
-- `bossMoves.ts` turns each sim attack into one motion (`blowMove`) and one painting (`stanceAt`): wind-up for the length of the warning, strike as it lands.
-- The four elites are cutouts with idle, wind-up and strike poses (the Scrap Queen's armour and the hounds are fixed in `bestiary.py`). `foeBoss.ts` holds where each pose carries its plate and gathers its light.
+- The Broker moves limb by limb. `tools/ripcord-art/limbs.py` cuts his paintings into 23 limbs with their joints; `limbs.ts` is the joint maths and the drawing (the outline goes under the whole body, so no line crosses a joint); `broker.ts` hangs him together and holds his key poses. Angles are clockwise from how a limb was painted. Feet are placed and the legs bend to reach them, so they never slide.
+- The other three elites are still whole cutouts with idle, wind-up and strike paintings: `bossMoves.ts` turns each sim attack into one motion (`blowMove`) and one painting (`stanceAt`), and `foeBoss.ts` holds where each painting carries its plate and gathers its light. They only lean and squash between paintings, the fault the rider saw in the Broker; the same cut would fix them.
 - The War Temple (`temple.ts`, `foeTemple.ts`) has five paintings by damage; `LEGS`, `PORTS` and the eyes are fractions of each. Change a painting and these must be measured again.
-- Each cutout is cut to size on the road to the fight, one every `WARM_GAP`, so no frame pays for them all.
+- Each cutout (or three limbs) is cut to size on the road to the fight, one lot every `WARM_GAP`, so no frame pays for them all.
 
 ## HUD (`leanHud.ts`, `layout.ts`, `v8View.ts`, `buildHud.ts`)
 
@@ -65,7 +65,7 @@ The score is a pure function of the snapshot: every change of load lands on a do
 
 ## Art
 
-Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed files ship. Run the tools with `uv run tools/ripcord-art/<name>.py`: `bestiary` (foes, bosses), `hero_mj`, `props` (shield, doors, gate, shutter), `hires` then `lines` (city plates, far skylines), `gods`, `sigils`, `fx`, `rite`, `paint`.
+Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed files ship. Run the tools with `uv run tools/ripcord-art/<name>.py`: `bestiary` (foes, bosses; `limbs` cuts the ones that move limb by limb), `hero_mj`, `props` (shield, doors, gate, shutter), `hires` then `lines` (city plates, far skylines), `gods`, `sigils`, `fx`, `rite`, `paint`.
 
 ## Checks
 
@@ -77,5 +77,5 @@ Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed file
 
 - Never measured on an iPad: frame time, speaker levels. One ride so far on the KICKR.
 - The bailing pilot can't slip in ERG, so that rider is untested there.
-- No staggered or beaten boss paintings (the idle sags instead).
+- The Foreman, Kennelmaster and Scrap Queen are not cut into limbs, and have no beaten paintings (the idle sags instead).
 - The backdrop changes a few seconds after the district does; tower interiors are busier than the street.

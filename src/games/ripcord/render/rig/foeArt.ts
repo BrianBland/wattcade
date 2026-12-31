@@ -10,6 +10,9 @@ export type Raw = { data: Uint8ClampedArray; w: number; h: number; ax: number; a
 
 const ENTRIES = manifest.sprites as Record<string, Entry>;
 const urls = import.meta.glob('./art/foes/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+/** Bosses that move limb by limb (limbs.ts): one sheet each, where every limb lies on it (its box, its joint in that box)
+ *  and its outermost points off its joint. A limb is an art of its own, `market-saint/claw`. */
+export const LIMBS: Record<string, { ref: number; at: Record<string, { box: number[]; rim: number[] }> }> = manifest.limbs;
 const raws = new Map<string, Raw>();
 let loading: Promise<void> | null = null;
 
@@ -48,20 +51,35 @@ export const rawArt = (name: string) => raws.get(name);
 export function loadFoeArt(): Promise<void> {
   if (loading) return loading;
   if (typeof document === 'undefined') return (loading = Promise.resolve());
-  loading = Promise.all(
-    Object.keys(ENTRIES).map(async (name) => {
-      const url = urls[`./art/foes/${name}.png`];
-      if (!url) return;
+  const open = async (file: string) => {
+    const url = urls[`./art/foes/${file}.png`];
+    if (!url) return null;
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0);
+    return { c, g };
+  };
+  const limbs = Object.entries(LIMBS).map(async ([boss, sheet]) => {
+    try {
+      const o = await open(`${boss}-limbs`);
+      if (o) for (const [n, { box: [x, y, w, h, ax, ay] }] of Object.entries(sheet.at)) raws.set(`${boss}/${n}`, { data: o.g.getImageData(x, y, w, h).data, w, h, ax, ay, ref: sheet.ref, cx: w / 2 });
+    } catch {
+      /* the fallback block */
+    }
+  });
+  loading = Promise.all([
+    ...limbs,
+    ...Object.keys(ENTRIES).map(async (name) => {
       try {
-        const img = new Image();
-        img.src = url;
-        await img.decode();
-        const c = document.createElement('canvas');
-        c.width = img.width;
-        c.height = img.height;
-        const g = c.getContext('2d', { willReadFrequently: true })!;
-        g.drawImage(img, 0, 0);
-        const data = g.getImageData(0, 0, c.width, c.height).data;
+        const o = await open(name);
+        if (!o) return;
+        const { c, g } = o,
+          data = g.getImageData(0, 0, c.width, c.height).data;
         let sx = 0,
           n = 0;
         for (let i = 0; i < c.width * c.height; i++)
@@ -76,7 +94,7 @@ export function loadFoeArt(): Promise<void> {
         /* procedural fallback */
       }
     }),
-  ).then(() => undefined);
+  ]).then(() => undefined);
   return loading;
 }
 

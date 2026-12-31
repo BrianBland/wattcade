@@ -9,6 +9,7 @@ import type { Part } from './foeParts';
 import { Gore, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
 import { artParts, artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
+import { releaseLimbs } from './limbs';
 import { drawPuppet, hurtPose } from './foePuppet';
 import { drawFodderRig, isFodder, Litter } from './foeFodder';
 
@@ -463,6 +464,7 @@ export const roomFoes = (r: { x0: number; x1: number; y: number; walls?: boolean
 /** Free caches and the gore world (renderer unmount). */
 export function releaseFoes(): void {
   releaseFoeSprites();
+  releaseLimbs();
   gore.reset();
   litter.reset();
   tracks.clear();

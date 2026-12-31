@@ -22,6 +22,7 @@ import { bluetoothLog, bluetoothLogText, bluetoothError, ConnectionCancelled, ty
 import { getDriveIn } from './drivein/store';
 import { ridesByGame, type GameRides } from './arcade';
 import { analyzeLong } from '../media/analysis/long';
+import { playsInPieces, SongPieces } from '../media/player/songPieces';
 import { BIOMES } from '../games/warmup/sim/terrain';
 import { FtmsTrainer } from '../devices/ftms';
 import { HeartRateMonitor } from '../devices/hr';
@@ -490,6 +491,10 @@ export function mediaLibrary(): MediaLibrary {
     void library.resume();
   }
   return library;
+}
+/** What plays a queue with a long song in it: pieces of that song. Undefined for any other queue, whose songs are decoded whole, as ever. */
+export function songPieces(plan: import('../media').MixPlan, items: import('../media').MixItem[]): SongPieces | undefined {
+  return items.some((i) => playsInPieces(i.analysis)) ? new SongPieces(plan, items, mediaEngine().ctx, async (id) => (await fetch(await mediaLibrary().audioUrl(id))).arrayBuffer()) : undefined;
 }
 /** One shared music player (one AudioContext for the app). */
 export function mediaEngine(): MixEngine {

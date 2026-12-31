@@ -292,7 +292,7 @@ export class MixEngine {
       for (const w of this.ranges!.windows(e)) {
         const start = Math.max(e.startP, progTime(e.segs, w.startS)), end = Math.min(e.endP, progTime(e.segs, w.endS));
         const key = `${e.index}:${w.startS}`;
-        if (end <= p || start > p + LOOKAHEAD_S || this.scheduled.has(key)) continue;
+        if (end <= p || start > p + (this.ranges!.aheadS ?? LOOKAHEAD_S) || this.scheduled.has(key)) continue;
         const deck = this.decks.find((d) => d.entry === e.index) ?? this.decks.find((d) => d.entry < 0 || this.plan!.entries[d.entry].endP <= p);
         if (!deck) continue;
         deck.play(w.buffer, e, Math.max(start, p), this.toCtx, w.bufferStartS, end);

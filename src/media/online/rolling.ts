@@ -20,6 +20,8 @@ export interface RangeSource {
   debug(): Record<string, number | string>;
   /** Register a cue a game has shown (program time); later revisions never move it (MediaContext.announce). */
   announce?(id: string, t: number): void;
+  /** How far ahead of the rider its windows are handed to the audio clock, if not as usual. */
+  aheadS?: number;
 }
 interface WindowResult { buffer: AudioBuffer; /** Absent when the queue said the window is `known`. */ analysis?: SongAnalysis; /** Per-beat features (times relative to the buffer start). */ beats?: BeatFeature[] }
 /** A window already analysed elsewhere (picker preview), in the ride's own format; seeds analysis and, when retained, decoded audio. */

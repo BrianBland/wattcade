@@ -11,6 +11,7 @@ import { keepOpening, prepareStreamWindow, mediaLibrary, rollingMediaRun, unlock
 import { onMenuPress } from '../menuInput';
 import { Btn } from '../components/Bits';
 import { toast } from '../components/Toasts';
+import { songPieces } from '../services';
 import { duckAmbient, play as sfx } from '../../audio/sfx';
 import type { MediaRun } from '../types';
 import { loadQueue as loadPersistedQueue, queueIds, queueStorageKey, serializeQueue } from '../../media/queue';
@@ -228,7 +229,7 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
     if (streaming) { onStart(await rollingMediaRun(queue, mode, seeds, timings)); return; }
     const items = (await Promise.all(queue.map((id) => lib.mixItem(id)))).filter((i): i is NonNullable<typeof i> => !!i);
     const plan = planMix(items, mode);
-    onStart({ ids: queue, mode, items, plan, timeline: buildTimeline(plan, items) });
+    onStart({ ids: queue, mode, items, plan, timeline: buildTimeline(plan, items), rolling: songPieces(plan, items) });
     } catch (e) { toast(e instanceof Error ? e.message : String(e)); prefetch.current = makePrefetch(); prefetch.current.setQueue(queued); }
     finally { setStarting(false); }
   };

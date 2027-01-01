@@ -12,7 +12,8 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 }
 
 export function resolverServer(o: Options) {
-  let active = 0;
+  /** Two of each: a search is short, and must not be refused because another device is loading its music. */
+  const active: Record<string, number> = { '/search': 0, '/chunk': 0 };
   return createServer(async (req, res) => {
     const json = (status: number, value: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
     res.setHeader('Cache-Control', 'no-store');
@@ -25,23 +26,23 @@ export function resolverServer(o: Options) {
     if (o.token && !equal(req.headers.authorization ?? '', `Bearer ${o.token}`)) { json(401, { error: 'Resolver token is invalid.' }); return; }
     if (req.method !== 'POST' || !['/health', '/search', '/chunk'].includes(req.url ?? '')) { json(404, { error: 'Endpoint not found.' }); return; }
     if (req.url === '/health') { json(200, { api: 2, name: 'Cadenza media server', capabilities: { search: true, ranges: true }, maxRangeS: 40 }); return; }
-    if (active >= 2) { json(429, { error: 'Resolver is busy. Try again shortly.' }); return; }
-    active++;
+    const kind = req.url!;
+    if (active[kind] >= 2) { json(429, { error: 'Resolver is busy. Try again shortly.' }); return; }
+    active[kind]++;
     try {
-      const data = await body(req);
+      const data = await body(req), abort = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) abort.abort(); });
       if (req.url === '/search') {
         if (typeof data.query !== 'string' || !['youtube', 'soundcloud'].includes(String(data.provider))) throw new Error('Invalid search.');
-        const tracks = await (o.search ?? search)(data.provider as Provider, data.query);
+        const tracks = await (o.search ?? search)(data.provider as Provider, data.query, undefined, abort.signal);
         json(200, { tracks });
       } else {
         if (typeof data.url !== 'string' || data.url.length > 2048) throw new Error('Invalid track URL.');
         if (typeof data.startS !== 'number' || typeof data.durationS !== 'number') throw new Error('Invalid audio range.');
-        const abort = new AbortController();
-        res.on('close', () => { if (!res.writableFinished) abort.abort(); });
         const audio = await (o.extractRange ?? extractRange)(data.url, data.startS, data.durationS, undefined, abort.signal);
         res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length }); res.end(audio);
       }
     } catch (e) { if (!res.headersSent) json(400, { error: e instanceof Error ? e.message : 'Resolver failed.' }); }
-    finally { active--; }
+    finally { active[kind]--; }
   });
 }

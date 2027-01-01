@@ -76,14 +76,14 @@ const COMMON = ['--js-runtimes', 'node', '--no-plugin-dirs', '--ignore-config', 
  * plugins come from (COMMON turns the others off). yt-dlp refuses to start if it is missing; the search then does without.
  */
 export const searchPlugin = (dir = fileURLToPath(new URL('./yt-dlp', import.meta.url))) => existsSync(dir) ? ['--plugin-dirs', dir] : [];
-export async function search(provider: Provider, query: string, run = runExtractor): Promise<OnlineTrack[]> {
+export async function search(provider: Provider, query: string, run = runExtractor, signal?: AbortSignal): Promise<OnlineTrack[]> {
   if (!['youtube', 'soundcloud'].includes(provider)) throw new Error('Unknown music source.');
   if (!query.trim() || query.length > 300) throw new Error('Enter a search or track URL (up to 300 characters).');
   const direct = /^https?:\/\//i.test(query.trim()) ? trackUrl(query.trim()) : null;
   if (direct && direct.provider !== provider) throw new Error('Select the source matching that track link.');
   const target = direct?.url ?? `${provider === 'youtube' ? 'ytsearch' : 'scsearch'}10:${query.trim()}`;
   const plugin = provider === 'soundcloud' && !direct ? searchPlugin() : [];
-  const json = await run([...COMMON, ...plugin, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000);
+  const json = await run([...COMMON, ...plugin, '--dump-single-json', '--skip-download', ...(direct ? [] : ['--flat-playlist']), '--', target], 60000, signal);
   const result = JSON.parse(json);
   const tracks: unknown[] = direct ? [result] : result?.entries ?? [];
   if (!Array.isArray(tracks)) throw new Error('The source returned an invalid search response.');

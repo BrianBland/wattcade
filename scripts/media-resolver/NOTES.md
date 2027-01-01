@@ -9,7 +9,7 @@
 - API v2 health/search/chunk; WAV windows ≤40 s (90 s timeout).
 - Temporary-file cleanup, 64 MB output limit, 12-hour streamed tracks; exact section cuts via ffmpeg.
 - Node JS runtime enabled for yt-dlp-ejs; install yt-dlp[default].
-- Localhost bind by default; non-loopback requires a token; exact-origin CORS; two jobs max.
+- Localhost bind by default; non-loopback requires a token; exact-origin CORS; two pieces and two searches at once at most. A search whose browser hangs up is stopped, like a piece.
 - Tests: service.test.ts (mapping, URLs, safe argument passing, cleanup), server.test.ts
   (real localhost HTTP, origin/token controls, health/search/chunk/errors).
 - Live YouTube probe blocked by environment outbound proxy. Fixture Chromium smoke passed

@@ -77,7 +77,7 @@ describe('RIPCORD v8 arena race', () => {
     leans: [{ start: 90, end: 100 }],
     finisher: { start: 130, end: 145 },
   };
-  const make = () => createArena(num(), [plan], { runMps: () => 4, offMps: () => 1, everyS: () => 12 });
+  const make = () => createArena(num(), [plan], { runMps: () => 4, offMps: () => 1, everyS: () => 12, tough: () => 1 });
   /** Ticks [from, to); returns the time it stopped (early when `until` holds). */
   function run(a: ReturnType<typeof make>, from: number, to: number, o: { graced?: boolean; edge?: number; until?: () => boolean } = {}) {
     let t = from;
@@ -105,7 +105,7 @@ describe('RIPCORD v8 arena race', () => {
       a.tick({ t: 0, dt: 1 / 30, stage: 0, graced: true, moving: true, dying: false, edge: 3, cueRpm: 90, cutsPerRev: 2, missed });
       return a.view()!.room;
     };
-    const bare = 30 * 4 * 0.66; // the view rounds to a metre
+    const bare = 30 * 4 * 0.78; // the view rounds to a metre
     expect([0, 0.4, 1].map(roomAt)).toEqual([bare, bare * 1.1, bare * 1.25].map(Math.round));
   });
 

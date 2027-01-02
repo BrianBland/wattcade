@@ -149,6 +149,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const blades = num('cutsPerRev', 2, 1, 4, 1),
     warning = num('warningS', 8, 5, 10, 1);
   const ripDeadline = num('ripDeadlineS', 6, 4, 7, 0.25);
+  const ripMetres = num('ripMetres', 1.5, 0, 6, 0.25, 'A Rip throws him this many metres toward the gate for every foe on the chain');
   const pulseRevs = num('pulseRevs', 3.6, 2, 7, 0.1),
     miss = num('offCueRate', 0.28, 0, 0.6, 0.01);
   const paddle = num('paddle', 0.6, 0.3, 0.9, 0.05),
@@ -300,6 +301,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     emit,
     tithe: (n) => tithe('objective', n), // a won set-piece objective (Debt Collector adds its bonus)
     chainBonus: () => build.rules().chainBonus, // Censer Chain threads more victims
+    struck: (s, power) => v8.strike(s, power, t),
     landed: (e) => stakes.hit(e.armor),
     exposure: () => stakes.exposure(),
     // (a boss fights him alone: only its own blows reach him in its room)
@@ -423,6 +425,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     while (!landed[active]);
     if (landed.every(Boolean)) apply(build.pulse(slots, active));
     else apply(build.pulse(liveSlots(), landed.slice(0, active).filter(Boolean).length));
+    v8.pack(combat.pack, t);
   }
   /**
    * A press: the outcome is drawn now (ctx.rng), then the socket spins and only counts once it lands
@@ -501,6 +504,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     v8.spend();
     const rite = riteNow();
     const burn = build.sacrifice(slots);
+    v8.feed(build.drainCharge()); // (Hubcap Halo gives some of it back)
     // The cast re-deals only the cold sockets, so the build survives a Rite.
     const warm = v8.keep();
     const next = slots.map((s, i) => (burn.keep[i] || warm[i] ? s : build.draw(ctx.rng)));
@@ -549,12 +553,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       if (rite.id === 'rite:gorge') heal(riteHeal());
     }
     mixHole = t;
-    apply(strikes);
-    killed.push(...combat.hurtAll(50));
     // On the road a Rite is a breach: the current heavy shatters and the hero rushes toward the gate.
     const g = stakes.gate();
     const m = v8.breach(g && g.state === 'open' ? g.toll : 0, !!rite);
     if (m > 0) stakes.advance(m);
+    apply(strikes);
+    killed.push(...combat.hurtAll(50));
     // Score and a temporary cutting frenzy scale with the hand.
     // None buy the physical boss seal, bonus captures or a trainer shortcut.
     score += 125 * strength ** 2;
@@ -803,6 +807,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       slots,
       landed,
       rank: hand.name,
+      bite: hand.bite,
+      wild: hand.wild,
       aspects,
       suspended: !!offer || !!stakes.dying,
       erg: cue.erg,
@@ -983,6 +989,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
             .sort((a, b) => a.x - b.x)
             .forEach((f, i) => (f.order = order.length + i));
           tithe('rip');
+          // The blast throws him down the road: some metres for every foe on the chain, again for each detonation.
+          const thrown = order.length * ripMetres() * blasts.reduce((a, b) => a + b, 0);
+          stakes.advance(thrown);
+          ranBy.set(where.stage.district, (ranBy.get(where.stage.district) ?? 0) + thrown);
         } else say('Chain slipped');
         pending = false;
         combat.resetChain();

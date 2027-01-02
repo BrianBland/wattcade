@@ -65,6 +65,8 @@ type CombatHost = {
   tithe?(n: number, piece: SetPieceId): void;
   /** Extra chain links from the build (Censer Chain). */
   chainBonus?(): number;
+  /** A strike of the hand's, with its full power: it also lands on the heavy or the boss in his way (sim/v8.ts). */
+  struck?(s: Strike, power: number): void;
   /** A foe's attack landed on the hero (stakes: health). */
   landed?(e: Enemy): void;
   /** Off cue, would a blow hurt now (`hit`), barge past him just after a hit (`gap`), or be blocked (`safe`: recovery,
@@ -171,6 +173,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     for (const s of strikes) {
       const power = s.power * (s.scale ?? 1);
       if (power > 0) host.effect('spell', 0.21, power, s.soul, undefined, s.form && s.form !== s.soul ? { rune: s.form } : undefined);
+      host.struck?.(s, power);
       // Tags: `wide` widens the form, `bleed` opens a wound, `stun` holds foes, `ally` raises a thrall (or frees a hound).
       const tag = (t: Strike['tags'][number]) => s.tags.includes(t);
       const foes = enemies.filter((e) => hostile(e) && !isProp(e));
@@ -379,7 +382,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         if (f.burning || (f.hand.count >= 3 && e.x < reach + 0.12)) push(hurt(e, f.burning ? 8 : power, 'blade', pierce));
       }
       if (f.mods.includes('Spawn') && f.slots.filter((x) => x === 'Maw').length >= 2 && target)
-        out.push(...apply([{ soul: 'Maw', power: 1, tags: [], source: 'card' }]));
+        out.push(...apply([{ soul: 'Maw', power: 1, tags: [], source: 'card', scale: 0.35 }]));
       host.effect('slash', target?.x ?? 0.34, target ? 2 : 1);
     }
     return out;
@@ -439,6 +442,10 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     },
     get velocity() {
       return velocity;
+    },
+    /** Thralls and freed hounds fighting at his side. */
+    get pack() {
+      return enemies.reduce((n, e) => n + (e.ally && e.hp > 0 ? 1 : 0), 0);
     },
     get chain() {
       return threaded.length;

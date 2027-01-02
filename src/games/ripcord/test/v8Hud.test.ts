@@ -218,8 +218,8 @@ describe('RIPCORD HUD reads', () => {
   });
   it('shows what the hand is worth, and what its load would make of it', () => {
     const lines = seen.map((s) => powerOf(s.v8));
-    expect(lines.every((x) => /^×\d\.\d$/.test(x.text))).toBe(true);
-    expect(lines.some((x) => x.full && parseFloat(x.full.slice(1)) > parseFloat(x.text.slice(1)))).toBe(true);
+    expect(lines.every((x) => /^\d+$/.test(x.text))).toBe(true);
+    expect(lines.some((x) => x.full && Number(x.full) > Number(x.text))).toBe(true);
   });
   it('prints every state at 18 CSS px or more, inside the screen, and lets go of what has nothing to say', () => {
     for (const [w, h] of SIZES) {

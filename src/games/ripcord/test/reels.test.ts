@@ -226,7 +226,7 @@ describe('RIPCORD reels in the sim', () => {
       session.step(1);
     }
     expect(fired, 'the drum kept firing the other three').toBeGreaterThan(0);
-    session.step(4);
+    session.step(90); // (landed, and whatever it fused into)
     expect(state().hand.count).toBe(resolve(state().slots).count);
   });
 

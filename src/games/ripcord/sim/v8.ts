@@ -3,7 +3,7 @@ import { askFtp, RECOVERY } from './archetypes';
 import { arenaOf, createArena, planArenas, suitAt, type ArenaEvent, type ArenaView } from './arena';
 import { shuffle } from './course';
 import { isCompound, OPPOSITE, parentsOf, SOUL_LIST } from './souls';
-import type { Course, CourseAt, Num, Pace, Rune, Segment, Soul, Stage } from './types';
+import type { Course, CourseAt, Num, Pace, Rune, Segment, Soul, Stage, Strike } from './types';
 
 // Ride and roll: the rules that tie the hand to the legs. Pure: no ctx, no DOM. Every stage has a Demand suit (the district's home cult, a rival incursion, or the War Temple's four).
 // Matching it is free; an invested suit (its aspect level = 1–3 pips) sitting off suit runs hot: Strain adds 5 % of
@@ -143,6 +143,8 @@ type SocketV8 = {
   held: number;
 };
 export type HeavyView = { id: number; at: number; until: number; hp: number; max: number; suit: Soul | null; cuts: number; /** Blade cuts landed on it so far (the renderer swings on each). */ landed: number };
+/** The last blow the hand's strikes landed on what stands in his way (a pulse, a landed roll, a card, a Rite). */
+export type HitView = { n: number; at: number; damage: number; soul: Soul; on: 'heavy' | 'boss'; big: boolean };
 /** How the last heavy left the road, for the renderer: broken by the blade or a Rite, or it shouldered past. */
 export type FelledView = { id: number; at: number; by: 'cuts' | 'rite' | 'past' };
 type V8Event =
@@ -164,6 +166,10 @@ export type V8View = {
   seqI: number;
   sockets: SocketV8[];
   edge: number;
+  /** What he hits for, all told: Edge plus what the build's strikes add per cut. The HUD's number. */
+  power: number;
+  /** The last blow the strikes landed on a heavy or a boss (null before the first). */
+  hit: HitView | null;
   /** Edge with every loaded socket's Strain ridden in full (its value armed, in steady work). */
   edgeFull: number;
   rank: number;
@@ -223,6 +229,9 @@ type HandIn = {
   slots: readonly Rune[];
   landed: readonly boolean[];
   rank: string;
+  /** Cards that bend the hand: its rank counts this much in Edge, or it fits every Demand. */
+  bite?: number;
+  wild?: boolean;
   aspects: Readonly<Partial<Record<Soul, number>>>;
   /** A picker is open or the hero is hanged: no Strain until it closes (then it holds and ramps again). */
   suspended: boolean;
@@ -271,9 +280,12 @@ export function createV8(num: Num, deps: V8Deps) {
     pipEdge = num('v8PipEdge', 1 / 3, 0, 1, 0.01, 'each investment pip adds this to a socket');
   const runMps = num('v8RunMps', 4, 1, 10, 0.5, 'metres per work second on the plan cue'),
     offMps = num('v8OffMps', 1, 0, 4, 0.25, 'metres per work second off cue'),
-    heavyHp = num('v8HeavyHp', 16, 2, 40, 0.5, 'a marked heavy takes this much Edge × cuts'),
+    heavyHp = num('v8HeavyHp', 12, 2, 40, 0.5, 'a marked heavy takes this much Edge × cuts'),
+    grow = num('v8Growth', 0.7, 0, 1, 0.01, 'each district, heavies and bosses take this much more (share of their first guard): the build has to keep up'),
     holdMaxS = num('v8HeavyHoldS', 6, 2, 12, 0.5, 'a heavy shoulders past after this long'),
-    markS = num('v8HeavyMarkS', 2, 0, 4, 0.5, 'a heavy is marked this long before it plants');
+    markS = num('v8HeavyMarkS', 2, 0, 4, 0.5, 'a heavy is marked this long before it plants'),
+    strikeHit = num('v8StrikeHit', 1, 0, 3, 0.05, "the hand's strikes (pulses, landed rolls, cards, Rites) hit a heavy or a boss for this much of their power"),
+    thrallHit = num('v8ThrallHit', 1, 0, 6, 0.25, 'on every pulse each thrall at his side hits a heavy or a boss this hard');
   const riteFtpS = num('v8RiteFtpS', 8, 2, 20, 0.5, 'a full Rite costs this many FTP-seconds of work above the plan'),
     riteBand = num('v8RiteBand', 0.04, 0, 0.1, 0.005, 'unasked surplus counts above this share of the plan'),
     riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'most unasked surplus counted (share of the plan)'),
@@ -294,7 +306,8 @@ export function createV8(num: Num, deps: V8Deps) {
   const arenas = planArenas(course, (s) => demands.suits[s.index] ?? null, deps.seed);
   const inArena = new Set(arenas.flatMap((a) => a.stages));
   const schedule = planHeavies(course, deps.seed, plan).filter((h) => !inArena.has(h.stage));
-  const arena = createArena(num, arenas, { runMps, offMps, everyS: () => plan.every });
+  const tough = (district: number) => 1 + grow() * district;
+  const arena = createArena(num, arenas, { runMps, offMps, everyS: () => plan.every, tough });
 
   let slack = false,
     applied = 0,
@@ -314,6 +327,17 @@ export function createV8(num: Num, deps: V8Deps) {
     armedAsk = 0,
     eligible = false,
     planW = 0;
+  /** The hand as the last tick read it, for the strikes that land after it; and how he was riding. */
+  let demandAt: Soul | null = null,
+    pips: HandIn['aspects'] = {},
+    armedAt = false,
+    wild = false;
+  let riding = { graced: false, offCue: 1, cueRpm: 90, cutsPerRev: 2 };
+  let hit: HitView | null = null,
+    /** Strike power landed since the last look, averaged over some seconds, per cut (the HUD's number). */
+    fresh = 0,
+    cutsSince = 0,
+    perCut = 0;
   let sockets: SocketV8[] = [];
   let heavy: (HeavyView & { end: number; turned: number }) | null = null;
   let felled: FelledView | null = null;
@@ -345,7 +369,10 @@ export function createV8(num: Num, deps: V8Deps) {
   /** The sockets, Edge and the hand's Strain ask. `armed` false (Slack, suspended) makes hot sockets cold. */
   function read(h: HandIn, armed: boolean) {
     const demand = demandOf(h.at.stage, h.t);
-    const rainbow = h.rank === 'Rainbow';
+    [demandAt, pips, armedAt] = [demand, h.aspects, armed];
+    // A Rainbow (and a hand a card made wild) fits every Demand: no suit, no Strain.
+    const rainbow = h.rank === 'Rainbow' || !!h.wild;
+    wild = rainbow;
     eligible = steady(h.at.seg);
     let n = 0;
     loaded = 0;
@@ -363,7 +390,7 @@ export function createV8(num: Num, deps: V8Deps) {
       return { affinity: a, pips, hot, notches: k, factor: hot ? cold + (full(pips) - cold) * held : h.landed[i] ? cold : Math.min(cold, coldNeutral()), held: hot ? held : 0 };
     });
     const mean = sockets.length ? sockets.reduce((s, x) => s + x.factor, 0) / sockets.length : 1;
-    rank = RANK_EDGE[h.rank] ?? 1;
+    rank = h.bite ?? RANK_EDGE[h.rank] ?? 1;
     edge = rank * (rainbow ? 1 : mean);
     const best = sockets.length ? sockets.reduce((s, x, i) => s + (h.landed[i] && x.affinity !== 'aligned' && x.pips > 0 ? full(x.pips) : x.factor), 0) / sockets.length : 1;
     edgeFull = rank * (rainbow ? 1 : best);
@@ -375,6 +402,32 @@ export function createV8(num: Num, deps: V8Deps) {
     notches = n;
     armedAsk = eligible ? Math.min(cap, loaded * step()) : 0;
     return Math.min(cap, n * step());
+  }
+
+  /** How well a rune's strike fits the Demand: the sockets' own rule (an invested one off suit hits full once its load is ridden). */
+  function fit(r: Rune): number {
+    if (!demandAt || wild) return 1;
+    const a = affinity(r, demandAt),
+      n = pipsOf(r, pips);
+    if (a === 'aligned') return full(n);
+    const cold = a === 'neutral' ? coldNeutral() : coldOpposed();
+    return n > 0 && armedAt && eligible ? cold + (full(n) - cold) * held : cold;
+  }
+
+  /** A blow beyond his own cuts lands on what stands in his way: a heavy's shield, or the boss he is driving back. Off
+   *  cue it glances like his cuts. */
+  function land(power: number, soul: Soul, t: number, big: boolean) {
+    const damage = power * strikeHit() * (riding.graced ? 1 : riding.offCue);
+    if (damage <= 0) return;
+    fresh += damage;
+    const on = heavy ? 'heavy' : arena.strike(damage, edge, riding.cueRpm, riding.cutsPerRev) ? 'boss' : null;
+    if (!on) return;
+    if (heavy) {
+      heavy.hp -= damage;
+      if (heavy.hp <= 1e-9) fell(t, 'cuts');
+    }
+    // (one blow: what lands in the same tick adds up)
+    hit = hit && hit.at === t && hit.on === on ? { ...hit, damage: hit.damage + damage, big: hit.big || big } : { n: (hit?.n ?? 0) + 1, at: t, damage, soul, on, big };
   }
 
   return {
@@ -497,11 +550,19 @@ export function createV8(num: Num, deps: V8Deps) {
       // Marked heavies: planted on stage time; one holds the hero until broken or holdMaxS.
       const t = r.t;
       clock = t;
+      riding = { graced, offCue: r.offCuePower, cueRpm: r.cueRpm, cutsPerRev: r.cutsPerRev };
+      // What the strikes add per cut, over the last ten seconds or so of cranking.
+      cutsSince += r.turns * r.cutsPerRev;
+      if (cutsSince >= 7) {
+        perCut += (fresh / cutsSince - perCut) * (1 - Math.exp(-cutsSince / 20));
+        fresh = cutsSince = 0;
+      }
       if (heavy && t >= heavy.end - 1e-9) fell(t, 'past');
       while (next < schedule.length && schedule[next].end <= t) next++;
       if (!heavy && next < schedule.length && schedule[next].at <= t + 1e-9) {
         const p = schedule[next++];
-        heavy = { id: ++serial, at: t, until: Math.min(p.end, t + holdMaxS()), hp: heavyHp(), max: heavyHp(), suit: demandOf(r.at.stage), cuts: 0, landed: 0, turned: 0, end: p.end };
+        const hp = heavyHp() * tough(r.at.stage.district);
+        heavy = { id: ++serial, at: t, until: Math.min(p.end, t + holdMaxS()), hp, max: hp, suit: demandOf(r.at.stage), cuts: 0, landed: 0, turned: 0, end: p.end };
         events.push({ type: 'heavy', id: heavy.id });
       }
       if (heavy && !r.dying) {
@@ -521,6 +582,17 @@ export function createV8(num: Num, deps: V8Deps) {
       // Distance: work only, the plan's pace on cue (never cadence), a crawl off cue, nothing while held or hanged.
       const v = !work || r.dying || heavy ? 0 : graced ? runMps() : r.moving ? offMps() : 0;
       return { metres: v * r.dt };
+    },
+    /**
+     * A strike of the hand's (sim/build.ts: the pulse, a landed roll, what the cards add, a Rite) lands on what stands in
+     * his way, as hard as its soul fits the Demand.
+     */
+    strike(s: Strike, power: number, t: number) {
+      land(power * fit(s.form ?? s.soul), s.soul, t, s.source === 'rite' || s.source === 'sacrifice' || s.source === 'roll');
+    },
+    /** His pack bites too: on every pulse each thrall at his side hits what stands in his way. */
+    pack(n: number, t: number) {
+      if (n > 0) land(n * thrallHit(), 'Maw', t, false);
     },
     /** The Rite on the road (a breach): shatters the current heavy; the hero rushes `rush` of the gate (×2 for a recipe). */
     breach(toll: number, recipe: boolean): number {
@@ -573,6 +645,8 @@ export function createV8(num: Num, deps: V8Deps) {
         seqI: ahead < 0 ? seq.length : ahead,
         sockets: sockets.map((s) => ({ ...s })),
         edge: round(edge),
+        power: round(edge + perCut),
+        hit: hit ? { ...hit, damage: round(hit.damage) } : null,
         edgeFull: round(edgeFull),
         rank,
         strain: {

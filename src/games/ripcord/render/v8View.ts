@@ -142,10 +142,13 @@ export function nextSuits(v: V8View): { suits: Soul[]; inS: number | null } {
   return { suits: v.sequence.slice(v.seqI + 1, v.seqI + 4), inS: null };
 }
 
-/** What the hand is worth on this Demand (`full`: what it becomes once its load is ridden, when that is worth more). */
+/** The sim counts a plain cut as about 1; everything he hits for is shown as ten times that, in whole numbers. */
+export const shownHit = (n: number) => Math.max(1, Math.round(n * 10));
+/** What one of his cuts is worth here, the build's strikes counted in (`full`: what it becomes once its load is ridden,
+ *  when that is worth more). */
 export function powerOf(v: V8View): { text: string; full?: string } {
-  const text = '×' + v.edge.toFixed(1);
-  return !v.strain.slack && v.strain.loaded > 0 && v.edgeFull - v.edge > 0.15 ? { text, full: '×' + v.edgeFull.toFixed(1) } : { text };
+  const text = String(shownHit(v.power));
+  return !v.strain.slack && v.strain.loaded > 0 && v.edgeFull - v.edge > 0.15 ? { text, full: String(shownHit(v.power + v.edgeFull - v.edge)) } : { text };
 }
 
 /** The ask's watts: one number. Under a steady or interval effort it is the plan plus the Strain the trainer carries. */

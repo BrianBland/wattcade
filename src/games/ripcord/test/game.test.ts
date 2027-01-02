@@ -102,8 +102,8 @@ describe('RIPCORD', () => {
     s.step(Math.round(2.5 * 30)); // the jackpot's reels land first (1.1–1.5 s), then the finisher fires
     expect(state().fx.find((f) => f.kind === 'shadow')?.power).toBe(first);
     expect(state().ready).toBe(false);
-    while (!state().offer && state().t < 1100) s.step(3);
-    // The first draft names the build (an aspect). No socket rolls while it is open, and its direction takes the card.
+    while (state().offer?.kind !== 'aspect' && state().t < 1100) s.step(3);
+    // The first draft names the build (an aspect); a legendary from a broken boss may come before it. No socket rolls while it is open, and its direction takes the card.
     const opening = state().offer!;
     expect(opening.kind).toBe('aspect');
     expect(state().canRoll.some(Boolean)).toBe(false);

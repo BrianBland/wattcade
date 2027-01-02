@@ -14,7 +14,9 @@ A rider who presses nothing gets the plan's trainer commands exactly (`test/v8Pa
 - **Reels** (`reel.ts`): Y top, Z left, A right, B bottom rerolls that socket; never empty, no refund, no queue. The outcome is drawn from `ctx.rng()` at the press; the strip and its teases come from a side rng, so looks never move the ride. The right paddle spends the hand on a finisher and spins four new souls. A captured wild waits for the next socket press.
 - **Rites** are finishers whose recipe a tome taught; they charge from work done over the plan (ERG: from holding cadence).
 - **Drafts** (`offers.ts`, `cards.ts`, `build.ts`): three cards over the running world, the gold one is taken on timeout. Card ids keep old names where only the text changed.
-- **Heavies**: a marked brute every 12 s of work holds him until his cuts break its shield, or shoulders past.
+- **Power** is what one cut is worth with the whole build counted in: Edge plus every strike the hand throws (pulses, landed rolls, cards, thralls, Rites), each as hard as its soul fits the Demand. Strikes land on the heavy or the boss in his way (`v8.strike`), so a card that adds one is felt in the race. Shown ×10 as whole numbers (`render/hits.ts`). Heavies and bosses take `v8Growth` more per district: the build has to keep up. `out/ripcord/cardlab.ts`-style runs (one card on a bare build) should never show a card at nothing.
+- **Heavies**: a marked brute every 12 s of work holds him until his blows break its shield, or shoulders past.
+- **Rips** throw him down the road: metres for every foe on the chain.
 - **Gates** (`stakes.ts`): a district is a distance to cover in time. Missing one widens the War Temple's rooms.
 - **Boss rooms** (`arena.ts`, `boss.ts`): each fight is a race across a room, one per plate, then back the other way; the plate's suit is the Demand. Blows wind up `bossWindupS`, land, and leave the boss open. On cue he dodges; off cue it costs health and ground.
 - **Health** falls only from a hit the rider can see land, never on cue. At zero he is hanged, the build is lost, a new hand is dealt; the load goes on. Read tomes stay in the codex.
@@ -23,7 +25,7 @@ A rider who presses nothing gets the plan's trainer commands exactly (`test/v8Pa
 - **Lobby and save** (`lobby.ts`, `meta.ts`): the only `inMenu()` phase. The save holds the codex, unlocks, scars and oaths. `checkpoint()` opens for 4 s after a district boundary.
 - **Side rngs**: combat, reels, heavies, stage suits and arenas fork their own from the seed, so a press never changes the next enemy and a render change never moves the golden.
 
-`snapshotFormat` 8. Bump it when an older or newer renderer could not read the snapshot.
+`snapshotFormat` 9. Bump it when an older or newer renderer could not read the snapshot.
 
 ### Names
 

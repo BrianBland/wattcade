@@ -314,7 +314,7 @@ describe('RIPCORD run: how the shot moves (the first ride on the bike was jitter
     expect(road).toBeGreaterThan(240);
     expect(whip / road).toBeLessThan(0.01);
     expect(still / road).toBeLessThan(0.05);
-    expect((seesaw / road) * 10, 'times in 10 s he goes back and forth across the picture').toBeLessThan(2.4);
+    expect((seesaw / road) * 10, 'times in 10 s he goes back and forth across the picture').toBeLessThan(3); // (running up to a heavy and off again is two of them, and a strong hand breaks one every few seconds)
     expect((bob / road) * 10, 'times in 10 s the shot goes up and down').toBeLessThan(4);
     // Not nailed to one place either.
     expect(hi - lo).toBeGreaterThan(5);

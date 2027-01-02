@@ -86,7 +86,8 @@ function tomeOptions(c: OfferContext): Option[] {
   const learned = c.learned ?? new Set<string>();
   return TOMES.filter((d) => !c.owned.has(d.id) && !(d.teaches && learned.has(d.teaches))).map((d) => {
     let fit = d.weight;
-    if (d.teaches) fit *= (affinity(c, PARENTS[d.teaches][0]) + affinity(c, PARENTS[d.teaches][1])) / 2;
+    // (only a light lean: with a full one the two souls with the most teeth, Maw and Blood, taught every rider Frenzy)
+    if (d.teaches) fit *= ((affinity(c, PARENTS[d.teaches][0]) + affinity(c, PARENTS[d.teaches][1])) / 2) ** 0.3;
     else {
       const rite = riteDef(d.id)!;
       const missing = rite.recipe.filter((r) => isCompound(r) && !learned.has(r)).length;

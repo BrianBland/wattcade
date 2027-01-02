@@ -152,14 +152,14 @@ const relic = (id: string, name: string, short: string, canWork: CardDef['canWor
 const TRIGGER_RELICS: readonly CardId[] = ['patron-of-strays', 'tithe-box', 'gravedigger'];
 export const RELICS: readonly CardDef[] = [
   relic('rusted-rosary', 'Rusted Prayer Chip', 'Two pair counts as Triple'),
-  relic('bent-halo', 'Bent Halo', 'Rainbow = Quartet of rarest', always, 2),
+  relic('bent-halo', 'Bent Halo', 'Rainbow = Quartet, any suit', always, 2),
   relic('tithe-box', 'Tithe Box', '+1 power per 2 tithes held'),
   relic('gravedigger', 'Gravedigger', '+1 power per 40 kills here'),
   relic('crooked-die', 'Crooked Die', 'Rerolls keep the better of 2', always, 2),
-  relic('martyrs-nail', "Martyr's Nail", 'Sacrifice keeps last reroll'),
+  relic('martyrs-nail', "Martyr's Nail", 'Rites hit twice as hard'),
   relic('glass-reliquary', 'Glass Coolant Jar', '×2 power • rerolls cost 2', always, 2),
   relic('patron-of-strays', 'Patron of Strays', 'One Maw: a thrall each pulse', has('Maw')),
-  relic('censer-chain', 'Exhaust Chain', '+8 chain • Rip fires twice'),
+  relic('censer-chain', 'Exhaust Chain', 'Long chains, Rips hit twice'),
   relic('weathervane', 'Weathervane', 'Tied leads both strike +1'),
   relic('lantern-of-ash', 'Ash Lamp', 'A Siren repeats relic hits', (s) => has('Siren')(s) && TRIGGER_RELICS.some((id) => s.owned.has(id))),
   relic('debt-collector', 'Debt Collector', 'Objectives pay +2 tithes'),
@@ -182,14 +182,14 @@ const legendary = (id: string, name: string, short: string, family?: Soul, canWo
 const HUBCAP_UNLOCK = 'archbishop-slain';
 export const LEGENDARIES: readonly CardDef[] = [
   legendary('the-shepherd', 'Shepherd of Thralls', 'Devoured armor rises strong', 'Maw', has('Maw')),
-  legendary('fenrirs-collar', 'Bottomless Jaw', 'Full Maw hand: survive once', 'Maw', has('Maw')),
-  legendary('the-ninth-wound', 'The Ninth Wound', 'Every 9th kill bursts wounds', 'Blood'),
+  legendary('fenrirs-collar', 'Bottomless Jaw', 'Each devour: harder Maw bite', 'Maw', has('Maw')),
+  legendary('the-ninth-wound', 'The Ninth Wound', 'Every 9th kill bursts open', 'Blood'),
   legendary('thunderhead', 'Thunderhead', 'A storm drone joins pulses', 'Volt'),
-  legendary('requiem-engine', 'Dirge Engine', 'Siren replays your sacrifice', 'Siren', has('Siren')),
-  legendary('black-mass', 'Black Mass', 'Rainbow counts as strength 5'),
-  legendary('the-ripcord', 'The Ripcord', 'Rips fire twice, 2nd doubled'),
+  legendary('requiem-engine', 'Dirge Engine', 'Sirens replay your last Rite', 'Siren', has('Siren')),
+  legendary('black-mass', 'Black Mass', 'Rainbow hits like a Quartet'),
+  legendary('the-ripcord', 'The Ripcord', 'Rips throw you 3× as far'),
   // Meta unlock: first kill of the War Temple (meta.ts sets the flag).
-  legendary('hubcap-halo', 'Hubcap Halo', 'Sacrifice keeps your hand', undefined, (s) =>
+  legendary('hubcap-halo', 'Hubcap Halo', 'Rites keep the hand, −⅓ cost', undefined, (s) =>
     s.unlocks.includes(HUBCAP_UNLOCK),
   ),
 ];

@@ -140,14 +140,14 @@ type ArenaTick = {
   missed: number;
 };
 
-export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps(): number; offMps(): number; everyS(): number }) {
-  const share = num('v8ArenaShare', 0.66, 0.3, 1.2, 0.01, 'a plate room is this share of its work seconds at the plan pace'),
+export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps(): number; offMps(): number; everyS(): number; /** How much tougher a district's boss is than the first's (1 and up). */ tough(district: number): number }) {
+  const share = num('v8ArenaShare', 0.78, 0.3, 1.2, 0.01, 'a plate room is this share of its work seconds at the plan pace'),
     widen = num('v8ArenaMissWiden', 0.25, 0, 0.5, 0.01, "with every gate missed the War Temple's rooms are this much wider (scaled by the share missed)"),
     exposeS = num('v8ExposeS', 6, 2, 12, 0.5, 'after a plate breaks, a Rite this long pins the boss'),
     exposeHead = num('v8ExposeHead', 0.4, 0, 0.9, 0.05, 'a pinned boss starts the next assault this far across the room'),
     rush = num('v8ArenaRush', 0.15, 0, 0.5, 0.01, 'a Rite during an assault (outside the window) drives the boss this share of the room (a recipe Rite twice)'),
     leanPerS = num('v8ArenaLeanPerS', 0.03, 0, 0.2, 0.005, "on an under, off the plan cue, the hero gives this share of the room per second"),
-    guardHp = num('v8ArenaHp', 16, 2, 80, 1, "the boss's guard: like a heavy, it takes this much Edge × cuts every v8HeavyEveryS run seconds"),
+    guardHp = num('v8ArenaHp', 18, 2, 80, 1, "the boss's guard: like a heavy, it takes this much Edge × cuts every v8HeavyEveryS run seconds"),
     slamBack = num('v8ArenaSlamBack', 0.06, 0, 0.3, 0.01, "a boss's blow that lands on the hero takes back this share of the room"),
     guardS = num('v8ArenaHoldS', 14, 2, 20, 0.5, "the boss's guard holds the hero at most this long each time"),
     leanMax = num('v8ArenaLeanMax', 0.2, 0, 0.5, 0.05, 'most ground the lean-in takes (the next race grows by up to this share)');
@@ -166,11 +166,13 @@ export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps()
 
   /** The arena's next unresolved plate (index), -1 when all have rung. */
   const nextOf = (a: ArenaPlan) => states[a.id].indexOf('pending');
+  /** The guard of the boss he is fighting now. */
+  const guard = () => guardHp() * o.tough(cur?.district ?? 0);
   /** Step 1's heavy model in closed form: of every `everyS` run seconds, the boss's guard holds the hero
    *  hp ÷ (Edge × cuts/s), at most `v8ArenaHoldS`. */
   const flowOf = (edge: number, cueRpm: number, cutsPerRev: number) => {
     const cps = Math.max(0.1, (cueRpm / 60) * cutsPerRev);
-    const hold = Math.min(guardS(), guardHp() / (Math.max(0.05, edge) * cps));
+    const hold = Math.min(guardS(), guard() / (Math.max(0.05, edge) * cps));
     return o.everyS() / (o.everyS() + hold);
   };
   const roomOf = (a: ArenaPlan, p: PlatePlan, missed: number) => p.len * o.runMps() * share() * (a.kind === 'temple' ? 1 + widen() * missed : 1);
@@ -268,6 +270,16 @@ export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps()
     /** The plate being fought for (-1: none left, or the road). */
     get plate() {
       return cur ? nextOf(cur) : -1;
+    },
+    /** A strike of the hand's lands on the boss: it pays for that much of his guard at once, so he is driven back. */
+    strike(damage: number, edge: number, cueRpm: number, cutsPerRev: number): boolean {
+      if (!cur || phase !== 'assault' || started < 0 || damage <= 0) return false;
+      const n = nextOf(cur);
+      if (n !== started) return false;
+      const cuts = Math.max(0.05, edge) * Math.max(0.1, (cueRpm / 60) * cutsPerRev);
+      x += (o.runMps() * damage) / (cuts + guard() / o.everyS()) / Math.max(1, rooms[cur.id][n]);
+      if (x >= 1 - 1e-9) resolve(cur, n, 'broken');
+      return true;
     },
     /** Its blow landed on him: it takes ground back. */
     slam() {

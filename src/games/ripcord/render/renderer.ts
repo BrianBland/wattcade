@@ -26,6 +26,7 @@ import { drawGateShutter, drawGateTower, releaseGate } from './run/gateDraw';
 import { drawBlow, drawWarning } from './run/slam';
 import { drawWard } from './run/ward';
 import { drawStand, releaseStand } from './run/standDraw';
+import { createHits } from './hits';
 import { loadProps } from './run/props';
 import { drawRoom, drawRoomBursts } from './run/arenaDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
@@ -82,6 +83,8 @@ export class Renderer implements GameRenderer {
   private painter?: Painter;
   private director: Director = createDirector();
   private lastFrame?: DirFrame;
+  private hits = createHits();
+  private mark: { x: number; y: number } | null = null;
   /** The boss's sim view as last seen: one that falls or gets away in its room outlives the sim's fight. */
   private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
@@ -262,6 +265,13 @@ export class Renderer implements GameRenderer {
       };
       const fineAt = (x: number, y: number, draw: (g: CanvasRenderingContext2D, u: number) => void) => L.drawSprite(x, y, (lg) => draw(lg, L.u));
       foeFx('back', state.fx);
+      // Where the foe he is fighting stands, in device px (the HUD's numbers fly off it).
+      this.mark = null;
+      const markAt = (at: SpriteLayer, x: number, y: number) => {
+        const m = ag.getTransform(),
+          [sx, sy] = at.toScreen(x, y);
+        this.mark = { x: m.e + (m.a * sx) / at.k, y: m.f + (m.d * sy) / at.k };
+      };
       ag.save();
       ag.beginPath();
       ag.rect(clip.x, clip.y, clip.w, clip.h);
@@ -302,6 +312,7 @@ export class Renderer implements GameRenderer {
           if (frame.slam) pose.ahead = (b.x - frame.slam.x1) / size;
         }
         fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu * size));
+        markAt(L, b.x, b.y + 1.5 * size);
         // The plate it wears, on its chest wherever its body goes.
         const chest = room?.ward && chestOf(boss.id as BossLook, pose);
         if (chest) {
@@ -328,6 +339,7 @@ export class Renderer implements GameRenderer {
           ag.translate(2 * sx, 0);
           ag.scale(-1, 1);
         }
+        if (frame.stand.phase === 'hold') markAt(L, frame.stand.x - 0.6, frame.stand.y + 2.9);
         ag.scale(1 / L.k, 1 / L.k);
         drawStand(ag, frame.stand, { u: L.u, toScreen: L.toScreen, w: L.w, bottom: clip.h * L.k }, frame.show, this.motion, body?.reaction === 'attack' ? body.reactionS : 9);
         ag.restore();
@@ -508,6 +520,8 @@ export class Renderer implements GameRenderer {
     // (heroFocus is in device px: he draws on the full-resolution canvas)
     const spx = 1 / dpr;
     const hero = heroFocus.r > 0 ? { x: (heroFocus.x * spx) / l.scale, y: (heroFocus.y * spx) / l.scale, r: (heroFocus.r * spx) / l.scale } : null;
+    this.hits.read(state.v8, t, s.rev);
+    if (!offer && !state.stakes.dying) this.hits.draw(g, state.v8, t, this.mark && { x: (this.mark.x * spx - l.x) / l.scale, y: (this.mark.y * spx - l.y) / l.scale }, this.motion);
     overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
     // Raw numbers as text, for tuning rides (the profile's debug stats).
     if (this.debugStats) {

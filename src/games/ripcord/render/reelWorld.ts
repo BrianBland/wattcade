@@ -319,7 +319,7 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
 }
 
 /**
- * The deck brightens on a hit (an additive wash of the set's colour over the deck only, flat), never
+ * The deck brightens on a hit (an additive wash of the set's colour over the reels only, flat), never
  * dims. It rises over three frames and stays under a third of the deck's light, so the frame's mean
  * luminance never jumps (photosensitivity: ≤ ~25 % per frame). Returns the wash strength for tests.
  */
@@ -338,6 +338,6 @@ export function deckWash(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: Layou
   g.globalCompositeOperation = 'lighter';
   g.globalAlpha = k;
   g.fillStyle = colorOf(land.soul);
-  g.fillRect(l.deck.x, l.deck.y, l.deck.w, l.deck.h);
+  for (const w of l.windows) g.fillRect(w.x, w.y, w.w, w.h);
   g.restore();
 }

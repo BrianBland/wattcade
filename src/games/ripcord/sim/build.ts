@@ -60,7 +60,13 @@ export function draw(wheel: readonly Soul[], rng: () => number, discard?: Rune):
 }
 
 /** `form` drives the blade's shape and the strikes' (sim/forms.ts), `glow` its colours (0–2 souls). */
-export type Hand = HandResult & { form: Rune | null; glow: Soul[] };
+export type Hand = HandResult & {
+  form: Rune | null;
+  glow: Soul[];
+  /** The card rules that bend Edge (sim/v8.ts): the rank counts this much instead, and a `wild` hand fits every Demand. */
+  bite?: number;
+  wild?: boolean;
+};
 /**
  * The blade's form: a compound carrying the lead (its other parent strongest first), else the lead.
  * A compound wears both parents' colours.
@@ -191,8 +197,16 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
   const shepherdPower = num('shepherdPower', 3, 1, 6, 0.5),
     shepherdPerStage = num('shepherdPerStage', 3, 1, 6, 1),
     ninthEvery = num('ninthKills', 9, 5, 20, 1),
-    thunderPower = num('thunderheadPower', 1, 0.5, 3, 0.25),
-    requiemScale = num('requiemScale', 1 / 3, 0.1, 1, 0.05),
+    ninthPower = num('ninthPower', 10, 2, 30, 1),
+    thunderPower = num('thunderheadPower', 4, 0.5, 8, 0.25),
+    requiemScale = num('requiemScale', 0.4, 0.1, 1, 0.05),
+    nailScale = num('martyrsNail', 2, 1, 4, 0.25),
+    haloRefund = num('hubcapRefund', 0.35, 0, 0.8, 0.05),
+    jawPer = num('bottomlessPer', 0.02, 0, 0.1, 0.005),
+    jawMax = num('bottomlessMax', 1.5, 0, 4, 0.25),
+    massBite = num('blackMassEdge', 1.5, 0.8, 3, 0.05),
+    toothPower = num('toothPower', 0.5, 0, 1.5, 0.05),
+    fusedPower = num('fusedPower', 1.5, 0, 4, 0.25),
     ripcordScale = num('ripcordScale', 2, 1, 3, 0.25);
   const titheObjective = num('titheObjective', 2, 0, 6, 1),
     titheElite = num('titheElite', 2, 0, 6, 1),
@@ -212,8 +226,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     charge = 0,
     leechStage = 0,
     shepherdStage = 0,
-    requiemUsed = false,
-    fenrirUsed = false,
+    jawFed = 0,
     seal: Soul | null = null,
     serial = 0;
   let recency = [0, 0, 0, 0];
@@ -248,6 +261,12 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     const own = ownTeeth(mods(), edits).filter((s) => !ban.includes(s));
     return Object.fromEntries(souls.map((s) => [s, own.filter((x) => x === s).length])) as Record<Soul, number>;
   });
+  /** What a soul's own teeth add to its strikes: a little for each one past the six every rider starts with. */
+  const toothBonus = memo(() => {
+    const own = ownCounts(),
+      base = ownTeeth([]);
+    return Object.fromEntries(souls.map((s) => [s, toothPower() * Math.max(0, own[s] - base.filter((x) => x === s).length)])) as Record<Soul, number>;
+  });
   const relics = memo(() => [...levels.keys()].filter((id) => cardDef(id)?.kind === 'relic'));
   const state = (): BuildState => ({
     own: ownCounts(),
@@ -271,11 +290,12 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     if (h.name === 'Rainbow' && owns('bent-halo')) {
       const pool = wheel();
       const rarest = [...souls].sort((a, b) => pool.filter((x) => x === a).length - pool.filter((x) => x === b).length)[0];
-      Object.assign(h, { name: 'Quartet', strength: 5, count: 4, lead: rarest, virtual: true, form: rarest, glow: [rarest] });
+      Object.assign(h, { name: 'Quartet', strength: 5, count: 4, lead: rarest, virtual: true, wild: true, form: rarest, glow: [rarest] });
       delete h.partner;
       notes.push('Bent Halo');
     } else if (h.name === 'Rainbow' && owns('black-mass')) {
       h.strength = 5;
+      h.bite = massBite();
       notes.push('Black Mass');
     }
     if (owns('glass-reliquary')) {
@@ -364,15 +384,22 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     const h = hand(slots);
     const vane = owns('weathervane') ? 1 : 0;
     const form = (soul: Soul) => (h.form && parentsOf(h.form).includes(soul) ? h.form : undefined);
+    const paired = resolve(slots).name === 'Two pair'; // (Rusted Prayer Chip: still two strikes, each a triple's)
     let originals: Original[];
     if (h.virtual) originals = [{ soul: h.lead, power: h.count }];
     else if (h.name === 'Rainbow') originals = slots.map((r) => ({ soul: primaryOf(r), power: (h.strength >= 5 ? 2 : 1) + vane, form: r }));
-    else if (h.name === 'Two pair') originals = [h.lead, h.partner!].map((soul) => ({ soul, power: 2 + vane, form: form(soul) }));
+    else if (paired) originals = [h.lead, h.partner!].map((soul) => ({ soul, power: (h.strength >= 4 ? 3 : 2) + vane, form: form(soul) }));
     else {
       const rune = slots[((active % slots.length) + slots.length) % slots.length];
       const soul = primaryOf(rune, h.lead);
       originals = [{ soul, power: soul === h.lead ? h.count : soul === h.partner ? 2 : 1, form: rune }];
     }
+    // A fused soul strikes for both its parents; extra teeth and a fed Bottomless Jaw make their soul bite harder.
+    const teethOf = toothBonus();
+    originals = originals.map((x) => ({
+      ...x,
+      power: (x.power + teethOf[x.soul] + (x.form && isCompound(x.form) ? fusedPower() : 0)) * (x.soul === 'Maw' && owns('fenrirs-collar') ? 1 + Math.min(jawMax(), jawFed * jawPer()) : 1),
+    }));
     // Scalers add to the first original. A Siren in hand with the Lantern repeats relic triggers.
     const counts = soulCounts(slots);
     const lantern = owns('lantern-of-ash') && counts.Siren > 0 ? 2 : 1;
@@ -384,8 +411,8 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     if (owns('patron-of-strays') && counts.Maw === 1)
       for (let i = 0; i < lantern; i++) out.push(strike('Maw', strayPower(), 'card', ['ally', 'pack']));
     if (owns('thunderhead')) out.push(strike('Volt', thunderPower(), 'card', ['chain']));
-    if (owns('requiem-engine') && !requiemUsed && lastSacrifice.length && originals.some((x) => x.soul === 'Siren')) {
-      requiemUsed = true;
+    // (every Siren pulse sings the last Rite again, until the next district)
+    if (owns('requiem-engine') && lastSacrifice.length && originals.some((x) => x.soul === 'Siren')) {
       for (const s of lastSacrifice) out.push({ ...s, power: s.power * requiemScale(), source: 'echo', tags: [...s.tags, 'echo'] });
     }
     return cap(out.map((s) => (h.mult !== 1 ? { ...s, power: s.power * h.mult } : s)));
@@ -403,17 +430,14 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
   function sacrifice(slots: readonly Rune[]) {
     const h = hand(slots);
     const tie = owns('weathervane') && (h.name === 'Two pair' || h.name === 'Rainbow');
-    const out: Strike[] = [strike(h.lead, 4 + h.strength, 'sacrifice', ['wide'])];
-    if (h.partner) out.push(strike(h.partner, tie ? 4 + h.strength : 4, 'sacrifice', ['wide']));
+    const nail = owns('martyrs-nail') ? nailScale() : 1;
+    const out: Strike[] = [strike(h.lead, (4 + h.strength) * nail, 'sacrifice', ['wide'])];
+    if (h.partner) out.push(strike(h.partner, (tie ? 4 + h.strength : 4) * nail, 'sacrifice', ['wide']));
     lastSacrifice = out;
     let keep = slots.map(() => false);
-    if (owns('hubcap-halo')) keep = slots.map(() => true);
-    else if (owns('fenrirs-collar') && !fenrirUsed && slots.every((s) => parentsOf(s).includes('Maw'))) {
-      fenrirUsed = true;
+    if (owns('hubcap-halo')) {
       keep = slots.map(() => true);
-    } else if (owns('martyrs-nail')) {
-      const newest = Math.max(...recency);
-      if (newest > 0) keep[recency.indexOf(newest)] = true;
+      charge += haloRefund();
     }
     recency = recency.map((r, i) => (keep[i] ? r : 0));
     return { strikes: cap(out), keep };
@@ -434,10 +458,11 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       }
     }
     if (owns('the-ninth-wound') && kills % Math.round(ninthEvery()) === 0)
-      out.push(strike('Blood', 2 + soulCounts(lastSlots).Blood, 'card', ['bleed', 'wide']));
+      out.push(strike('Blood', ninthPower() + 3 * soulCounts(lastSlots).Blood, 'card', ['bleed', 'wide']));
     // The devour family: Maw kills rise as cult thralls (combat caps them with `maxAllies`).
     if (e.by === 'Maw') {
       devours++;
+      jawFed++;
       const brood = level('maw-brood');
       const every = mods().includes('Broodmother') ? 1 : brood >= 0 ? Math.max(1, Math.round(broodEvery()) - brood) : 0;
       if (owns('the-shepherd') && e.armored && shepherdStage < shepherdPerStage()) {
@@ -513,7 +538,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
   const ritePower = num('ritePower', 6, 2, 12, 0.5),
     riteThralls = num('riteThralls', 3, 0, 6, 1);
   function riteStrikes(id: CardId, h: Hand): Strike[] {
-    const p = ritePower() + h.strength;
+    const p = (ritePower() + h.strength) * (owns('martyrs-nail') ? nailScale() : 1);
     const big: StrikeTag[] = ['wide', 'armor'];
     const thrall = (n: number) => Array.from({ length: n }, (): Strike => ({ soul: 'Maw', power: 0, tags: ['ally'], source: 'rite', thrall: 'monk' }));
     switch (id) {
@@ -603,12 +628,11 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       local = stage.faction;
       if (stage.district !== district) {
         district = stage.district;
-        districtKills = 0;
+        districtKills = jawFed = 0;
+        lastSacrifice = [];
       }
       leechStage = 0;
       shepherdStage = 0;
-      requiemUsed = false;
-      fenrirUsed = false;
     },
     view(slots): BuildView {
       const key = version + '|' + tithes + '|' + slots.join();

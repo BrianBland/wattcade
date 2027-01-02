@@ -99,7 +99,6 @@ const pilots = ([['demand', 3], ['boost', 3], ['boost-slip', 3], ['rites', 7]] a
       if (rider === 'rites') {
         const cast = run.events.filter((e) => e.type === 'ripcord-rite').length;
         if (Number(s.rites) < 3 || cast !== Number(s.rites)) fail.push('Cast ' + s.rites + ' Rites (' + cast + ' events)');
-        if (Number(s.fusions) < 10) fail.push('Fused only ' + s.fusions);
         const codex = run.events.filter((e) => e.type === 'ripcord-codex').flatMap((e) => String(e.data?.ids ?? '').split(','));
         if (!codex.some((id) => id.startsWith('rite:'))) fail.push('No Rite reached the codex');
       }

@@ -293,26 +293,27 @@ function foot(g: G, s: HudState, l: Layout, motion: number) {
   });
   g.globalAlpha = 1;
 
-  // The hand: its name and what it is worth on this Demand, as it lands and while its load climbs.
+  // The hand: what he hits for, always, and the hand's name as it lands and while its load climbs.
   if (anySpinning(s) || s.offer || s.hand.count <= 0) return;
   const landed = Math.max(s.changedAt ?? -9, ...(s.reels ?? []).map((r) => r?.stop ?? -9));
   const tag = strainTagOf(v);
-  if (s.t - landed > HAND_S && tag?.state !== 'ramp') return;
+  const named = s.t - landed <= HAND_S || tag?.state === 'ramp';
   const punch = handPunch(s, motion),
     pw = powerOf(v);
-  const text = s.hand.name;
-  const c = s.hand.name === 'Rainbow' ? ivory : colorOf(s.hand.lead);
-  const w1 = textW(g, text, 26),
-    w2 = textW(g, pw.text, 20),
+  const text = named ? s.hand.name : 'Power';
+  const c = !named || s.hand.name === 'Rainbow' ? ivory : colorOf(s.hand.lead),
+    size = named ? 26 : 19;
+  const w1 = textW(g, text, size),
+    w2 = textW(g, pw.text, 24),
     w3 = pw.full ? textW(g, pw.full, 20) + 20 : 0,
     x0 = l.hand.x + l.hand.w / 2 - (w1 + 10 + w2 + w3) / 2,
     y = l.hand.y + l.hand.h / 2;
   g.save();
   g.translate(x0 + w1 / 2, y);
   g.scale(punch.scale, punch.scale);
-  outlined(g, text, 0, 0, 26, punch.flash > 0.5 ? ivory : c, w1);
+  outlined(g, text, 0, 0, size, punch.flash > 0.5 ? ivory : c, w1);
   g.restore();
-  outlined(g, pw.text, x0 + w1 + 10, y + 1, 20, ivory, w2, 'left');
+  outlined(g, pw.text, x0 + w1 + 10, y + 1, 24, gold, w2, 'left');
   if (pw.full) {
     const ax = x0 + w1 + 10 + w2 + 6;
     g.fillStyle = HEAT;

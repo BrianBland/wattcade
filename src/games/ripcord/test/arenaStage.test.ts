@@ -115,7 +115,8 @@ describe('RIPCORD boss room: an elite', () => {
 
   it('drives the boss to the lit door as the race goes', () => {
     // sampled where it is on its feet and racing: further along the race is nearer the door it is driven to
-    const race = fight.filter((s) => (s.arena?.phase === 'assault' || s.arena?.phase === 'counter') && fighting(s) && s.f.room!.to === s.arena.dir && s.f.boss && s.f.boss.y < s.f.room!.y + 0.01 && s.f.room!.land > 1);
+    // (a broken plate puts the race back to nothing with the boss still down at the far door: only the assault counts)
+    const race = fight.filter((s) => s.arena?.phase === 'assault' && fighting(s) && s.f.room!.to === s.arena.dir && s.f.boss && s.f.boss.y < s.f.room!.y + 0.01 && s.f.room!.land > 1);
     expect(race.length).toBeGreaterThan(20 * 30);
     const across = (s: Shot) => (s.f.boss!.x - s.f.room!.x0) / (s.f.room!.x1 - s.f.room!.x0);
     const low = race.filter((s) => s.arena!.progress < 0.3),

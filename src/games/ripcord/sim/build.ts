@@ -149,6 +149,8 @@ export type Build = BuildEngine & {
   crackSeal(family: Soul): void;
   /** Rite charge earned by cards since the last call (0..1). */
   drainCharge(): number;
+  /** His rarest card (aspects and tomes only when he has nothing else), for the Keepsake. */
+  best(): CardId | null;
   /** A short name for the build ("Volt Fork · Rusted Rosary"). */
   name(): string;
   /** What offers and `canWork` see. */
@@ -170,7 +172,7 @@ export type Build = BuildEngine & {
   wipe(): CardId[];
 };
 
-/** `ban`: souls the wheel never draws (the Oath of the Maw bans Blood). */
+/** `ban`: souls the wheel never draws (a patron bans its opposite). */
 export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build {
   const ban = o.ban ?? [];
   const num = (k: string, d: number, lo: number, hi: number, step: number) => o.tuning.num(k, d, lo, hi, step);
@@ -651,6 +653,11 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       }
       leechStage = 0;
       shepherdStage = 0;
+    },
+    best() {
+      const kept = taken.flatMap((id) => cardDef(id) ?? []).filter((d) => d.kind !== 'tome' && !d.id.includes(':'));
+      const of = (d: (typeof kept)[number]) => (d.kind === 'aspect' ? -1 : d.rarity);
+      return kept.sort((a, b) => of(b) - of(a))[0]?.id ?? null;
     },
     view(slots): BuildView {
       const key = version + '|' + tithes + '|' + slots.join();

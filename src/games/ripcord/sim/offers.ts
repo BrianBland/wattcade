@@ -68,7 +68,7 @@ function aspectOptions(c: OfferContext): Option[] {
 
 function plain(defs: readonly CardDef[], c: OfferContext): Option[] {
   return defs
-    .filter((d) => d.canWork(c) && (d.repeatable || !c.owned.has(d.id)))
+    .filter((d) => d.canWork(c) && (d.repeatable || !c.owned.has(d.id)) && !c.unlocks.includes('locked:' + d.id))
     .map((d) => ({ card: cardAt(d), fit: d.weight * affinity(c, d.family) }));
 }
 

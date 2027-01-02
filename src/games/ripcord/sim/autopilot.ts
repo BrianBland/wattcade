@@ -93,6 +93,11 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
       const sides = v.offer.options.length === 3 ? ['left', 'up', 'right'] : ['left', 'right'];
       if (v.offer.prices) {
         // the market: the dearest card that suits him (the passive pilots keep their tithes half the time)
+        if (v.offer.kind === 'forge') {
+          const can = v.offer.prices.map((p) => (p <= (v.offer!.purse ?? 0) ? p : -1)),
+            best = can.indexOf(Math.max(...can));
+          return can[best] >= 0 ? act(sides[best]) : undefined;
+        }
         const ok = v.offer.options.map((c, i) => (c.kind !== 'aspect' || (mode !== 'demand' && (!suit || c.family === suit)) ? v.offer!.prices![i] : -1));
         const i = ok.indexOf(Math.max(...ok));
         return ok[i] >= 0 ? act(sides[i]) : undefined;

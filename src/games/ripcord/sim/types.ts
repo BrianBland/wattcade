@@ -42,7 +42,7 @@ export type SetPieceId =
   | 'escape';
 export type BossId = 'kennelmaster' | 'ossuary-queen' | 'foundry-abbot' | 'market-saint' | 'archbishop';
 export type SurgeKind = 'capture' | 'seal' | 'boss';
-export type OfferKind = 'aspect' | 'mutation' | 'relic' | 'legendary' | 'shop' | 'tome';
+export type OfferKind = 'aspect' | 'mutation' | 'relic' | 'legendary' | 'shop' | 'tome' | 'forge';
 
 export type Segment = { at: number; len: number; pace: Pace; label: string; surge?: SurgeKind };
 export type Stage = {
@@ -146,6 +146,8 @@ export type Offer = {
   until: number;
   /** The market: what each card costs in tithes. No preselect there (-1): a tray left alone sells nothing. */
   prices?: readonly number[];
+  /** The Forge: the ichor he has to spend there (the market reads his tithes). */
+  purse?: number;
   /** Sim time the offer opened (the HUD deals the cards from it). */
   at?: number;
 };

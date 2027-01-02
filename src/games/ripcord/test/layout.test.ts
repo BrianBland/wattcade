@@ -109,6 +109,7 @@ describe('RIPCORD stakes HUD', () => {
     run: 2,
     deaths: 1,
     cleared: 0,
+    gates: 5,
     temple: { layers: 1, max: 6, stripped: [] },
     last: null,
     ending: null,

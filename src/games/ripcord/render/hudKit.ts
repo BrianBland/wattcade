@@ -1,4 +1,4 @@
-import { ivory } from './art';
+import { ivory, red } from './art';
 import { deviceScale } from './sigils';
 import type { Layout, Rect } from './layout';
 import type { Win } from './reels';
@@ -52,6 +52,16 @@ export const textW = (g: G, text: string, size: number) => {
   return g.measureText(text.toUpperCase()).width;
 };
 
+/** A drop of ichor: what the Forge is paid in. */
+export function drop(g: G, x: number, y: number, r: number, c: string = red) {
+  g.fillStyle = c;
+  g.beginPath();
+  g.moveTo(x, y - r * 1.25);
+  g.bezierCurveTo(x + r * 0.5, y - r * 0.45, x + r, y, x + r, y + r * 0.35);
+  g.arc(x, y + r * 0.35, r, 0, Math.PI);
+  g.bezierCurveTo(x - r, y, x - r * 0.5, y - r * 0.45, x, y - r * 1.25);
+  g.fill();
+}
 
 export type Band = { k: number; ox: number; oy: number };
 /** A band whose art-px origin sits at or just above/left of design (x, y), on the stage's pixel grid. */

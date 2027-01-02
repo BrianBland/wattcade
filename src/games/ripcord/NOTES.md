@@ -24,10 +24,14 @@ A rider who presses nothing gets the plan's trainer commands exactly (`test/v8Pa
 - **Health** falls only from a hit the rider can see land, never on cue. At zero he is hanged, the build is lost, a new hand is dealt; the load goes on. Read tomes stay in the codex.
 - **Endings**: Fallen (all four plates and the last chase), Crippled (at least one plate), Whole.
 - **Course** (`course.ts`, `archetypes.ts`, `ride.ts`): a seeded director draws stages under workout rules (zone budget, rest between hard stages) that `audit()` checks.
-- **Lobby and save** (`lobby.ts`, `meta.ts`): the only `inMenu()` phase. The save holds the codex, unlocks, scars and oaths. `checkpoint()` opens for 4 s after a district boundary.
+- **Ichor and the Forge** (`forge.ts`): gates, vaults, plates, overkills, bounties and a finished ride bleed ichor, kept between rides. The Forge opens 12 s into daybreak (and as a row in the lobby) with the next card, perk and patron. It holds back the strong half of the card pool, so every piece makes the drafts richer: over 16 rides matching the Demand fells the War Temple in 0 % with nothing forged and about a fifth with everything, holding Strain 69 % and 100 %. Measure any change to the list; locking weak cards makes the Forge a trap. Headless rides (`simOpts.minutes`) have every card.
+- **Depths** (`forge.ts`): felling the War Temple at the deepest Depth opens the next. Each adds one rule by scaling tunables (`deepen`), never a watt, and pays 20 % more ichor. The same boosting pilot wins 100 % at Depth 0, 58 % at 4, 25 % at 8.
+- **Patrons**: a soul to ride for. Its aspect from the start, its opposite off the wheel.
+- **Bounties** (`bounties.ts`): three a ride, drawn from its number: one for the legs, one for the hand, one for the fight, judged from `summary()` counters.
+- **Lobby and save** (`lobby.ts`, `meta.ts`): the only `inMenu()` phase, standing on the ride's real opening shot (`render/opening.ts`). Rows appear as they are earned; a new rider sees three lengths. `checkpoint()` opens for 4 s after a district boundary.
 - **Side rngs**: combat, reels, heavies, stage suits and arenas fork their own from the seed, so a press never changes the next enemy and a render change never moves the golden.
 
-`snapshotFormat` 10. Bump it when an older or newer renderer could not read the snapshot.
+`snapshotFormat` 11. Bump it when an older or newer renderer could not read the snapshot.
 
 ### Names
 

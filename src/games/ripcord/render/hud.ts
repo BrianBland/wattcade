@@ -1,11 +1,12 @@
 import { FINALE_DELAY } from './run/finale';
 import type { State } from '../sim/game';
+import type { RunView } from '../sim/lobby';
 import type { StakesView } from '../sim/stakes';
 import type { Card, CourseWindow, OfferKind, Pace, Rune, Soul } from '../sim/types';
 import { RING, recipeAt } from '../sim/souls';
 import { TIER_NAMES } from '../sim/overkill';
 import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
-import { artOf, inked, label, mint, skull, textW, type Band } from './hudKit';
+import { artOf, drop, inked, label, mint, skull, textW, type Band } from './hudKit';
 import { drawBadge } from './icons';
 import { clamp01, colors, disc, ink, ivory, gold, red, poly } from './art';
 import { colorOf, drawSigil } from './sigils';
@@ -18,13 +19,13 @@ import { HAZARD, STEEL, IRON, dot, drawRune, mix, px, ring } from './reelsArt';
 // scaled up crisp; text stays sharp on top.
 
 type G = CanvasRenderingContext2D;
-export type HudState = State & { coach?: string | null };
+export type HudState = State & { coach?: string | null; run?: RunView };
 const AHEAD = 120;
 
 /* ------------------------------------------------------------------ view model */
 
 type OfferCard = Pick<Card, 'name' | 'short' | 'icon' | 'rarity'> & { family?: Soul };
-type OfferView = { kind: OfferKind; options: OfferCard[]; preselect: number; until: number; at?: number; prices?: readonly number[] };
+type OfferView = { kind: OfferKind; options: OfferCard[]; preselect: number; until: number; at?: number; prices?: readonly number[]; purse?: number };
 export type Banner = { text: string; color: string; fill?: number; marks?: number[] };
 
 export const offerOf = (s: HudState): OfferView | null => (s.offer ? { ...s.offer, options: [...s.offer.options] } : null);
@@ -119,12 +120,18 @@ export function bannerOf(s: HudState): Banner | null {
     text = s.qualified ? 'Earned · ' + prize : 'Bonus · ' + prize;
     fill = s.surge;
   }
+  // As every rest begins: a bounty he still owes himself.
+  const due = text || s.seg.pace !== 'easy' || s.sec < 2 || s.sec > 7 ? [] : (s.run?.bounties ?? []).filter((b) => b.at < b.need);
+  if (due.length) {
+    const b = due[s.stage.index % due.length];
+    return { text: 'Bounty · ' + b.text + ' · ' + Math.floor(b.at) + '/' + b.need, color: ivory, fill: b.at / b.need };
+  }
   return text ? { text, color, fill } : null;
 }
 
 /* ------------------------------------------------------------------ drawing kit */
 
-function panel(g: G, r: Rect, c = ink, cut = 10) {
+export function panel(g: G, r: Rect, c = ink, cut = 10) {
   const { x, y, w, h } = r;
   poly(g, c, x + cut, y, x + w, y, x + w, y + h - cut, x + w - cut, y + h, x, y + h, x, y + cut);
 }
@@ -137,7 +144,7 @@ function arc(g: G, x: number, y: number, r: number, n: number, c: string, w: num
   g.stroke();
   g.lineCap = 'butt';
 }
-function rhombus(g: G, x: number, y: number, a: number, b: number, c: string) {
+export function rhombus(g: G, x: number, y: number, a: number, b: number, c: string) {
   poly(g, c, x, y - b, x + a, y, x, y + b, x - a, y);
 }
 /** A ring of `r` art px lit clockwise from the top up to `n` (0..1). */
@@ -346,6 +353,7 @@ const OFFER_TITLE: Record<OfferKind, string> = {
   legendary: 'Legendary revealed',
   shop: 'Black market',
   tome: 'Choose a tome',
+  forge: 'The Forge',
 };
 const ARROW = { left: '←', up: '↑', right: '→' } as const;
 
@@ -394,7 +402,7 @@ function cardBack(g: G, r: Rect, family: Soul | undefined, rarity: number) {
 }
 
 /** Card face: badge, the direction to press, the name and one line of what it does (two in portrait's taller card). */
-function cardFace(g: G, r: Rect, card: OfferView['options'][number], dir: 'left' | 'up' | 'right', chosen: boolean, left: number, span: number, portrait: boolean, price?: number) {
+function cardFace(g: G, r: Rect, card: OfferView['options'][number], dir: 'left' | 'up' | 'right', chosen: boolean, left: number, span: number, portrait: boolean, price?: number, purse?: number) {
   const rim = card.rarity >= 3 ? gold : card.family ? colorOf(card.family) : STEEL[2];
   if (chosen) panel(g, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 }, HAZARD, 14);
   metalPlate(g, r, rim, chosen);
@@ -413,9 +421,10 @@ function cardFace(g: G, r: Rect, card: OfferView['options'][number], dir: 'left'
       w = textW(g, text, 20) + 36,
       x = r.x + r.w - w - 2;
     panel(g, { x: x - 3, y: r.y + 2, w: w + 3, h: 29 }, IRON[0], 8);
-    panel(g, { x, y: r.y + 4, w: w - 2, h: 24 }, gold, 7);
+    panel(g, { x, y: r.y + 4, w: w - 2, h: 24 }, purse === undefined || purse >= price ? gold : STEEL[2], 7);
     label(g, text, r.x + r.w - 13, r.y + 17, 20, IRON[0], 60, 'right');
-    rhombus(g, x + 14, r.y + 16, 6, 8, IRON[0]);
+    if (purse === undefined) rhombus(g, x + 14, r.y + 16, 6, 8, IRON[0]);
+    else drop(g, x + 14, r.y + 16, 6, '#8d0f22');
   }
   const meta = { family: card.family, name: card.name, rarity: card.rarity };
   const dirText = ARROW[dir] + ' ' + dir;
@@ -464,8 +473,9 @@ export function offerTray(g: G, s: HudState, o: OfferView, l: Layout, motion: nu
     // What he has to spend.
     const x = l.offerTitle.x + 4 + textW(g, title, 20) + 26,
       y = l.offerTitle.y + l.offerTitle.h / 2;
-    rhombus(g, x, y, 7, 9, gold);
-    inked(g, s.build.tithes + ' to spend', x + 14, y, 18, ivory, 160, 'left');
+    if (o.purse === undefined) rhombus(g, x, y, 7, 9, gold);
+    else drop(g, x, y, 7);
+    inked(g, (o.purse ?? s.build.tithes) + ' to spend', x + 14, y, 18, ivory, 160, 'left');
   }
   inked(g, title, l.offerTitle.x + 4, l.offerTitle.y + l.offerTitle.h / 2, 20, gold, l.offerTitle.w - 4, 'left');
   label(g, n >= 3 ? 'Tap or ← ↑ →' : 'Tap or ← →', l.offerHint.x + l.offerHint.w - 4, l.offerHint.y + l.offerHint.h / 2, 15, ivory, l.offerHint.w - 4, 'right');
@@ -490,7 +500,7 @@ export function offerTray(g: G, s: HudState, o: OfferView, l: Layout, motion: nu
     g.translate(-(r.x + r.w / 2), -(r.y + r.h / 2));
     if (d.flip < 0.5) cardBack(g, r, card.family, card.rarity);
     else {
-      cardFace(g, r, card, dirs[i], i === o.preselect && dealt, left, span, l.portrait, o.prices?.[i]);
+      cardFace(g, r, card, dirs[i], i === o.preselect && dealt, left, span, l.portrait, o.prices?.[i], o.purse);
       // A glint as each card turns face up (steel, small: the card only).
       if (d.flip < 1 && motion) {
         g.globalAlpha *= 0.6 * (1 - d.flip);

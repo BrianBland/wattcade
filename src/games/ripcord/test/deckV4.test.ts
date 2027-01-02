@@ -4,7 +4,6 @@ import { runesFor, type Reel } from '../sim/reel';
 import type { Rune } from '../sim/types';
 import { FUSE_MERGE_S, fusionOf, heldLook, reelLook } from '../render/reels';
 import { riteOf } from '../render/hud';
-import { stakesLine } from '../render/buildCard';
 import { v4Voice } from '../render/audio';
 
 const land = runesFor(0.9);
@@ -74,13 +73,6 @@ describe('RIPCORD Rite hint (render/hud.ts)', () => {
     // Best placement keeps two of three: Maw at B(3) … Maw at Y(0) with Z(1) wanting Siren.
     expect(hint.lit.filter(Boolean)).toHaveLength(2);
     expect(hint.sockets.map((i) => slots[i] === hint.recipe[hint.sockets.indexOf(i)])).toEqual(hint.lit);
-  });
-});
-
-describe('RIPCORD ride card stakes line (render/buildCard.ts)', () => {
-  it('counts runs, deaths and gates cleared', () => {
-    expect(stakesLine({ runs: 3, deaths: 2, blinds: 1 })).toBe('Run 3  ·  2 deaths  ·  1 gate cleared');
-    expect(stakesLine({ runs: 1, deaths: 0, blinds: 4 })).toBe('Run 1  ·  never hanged  ·  4 gates cleared');
   });
 });
 

@@ -9,11 +9,11 @@ import { offerOf, bannerOf, teaseHalo, type HudState } from './hud';
 import { disposeOverlay, overlay } from './leanHud';
 import { drawV8Debug } from './v8Debug';
 import { createCoach, type Coach } from './coach';
-import { Ahead, paintOpening } from './opening';
-import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
+import { Ahead, OPENING, paintOpening } from './opening';
+import { drawLobby, lobbyCounts, lobbyLayout, lobbyTap, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
-import { drawBuildCard } from './buildCard';
+import { CARD_S, drawBuildCard } from './buildCard';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
 import { bossGait, bossPoseOf, chestOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, heroRimFor, loadFoeArt, mirrorFoes, mirrorHero, releaseFoes, resetHero, roomFoes, rigOptions, setBossMotion, setFoeMotion, warmBoss, type BossLook } from './rig';
 import { createDirector, juiceBeats, type DirFrame, type Director } from './run/director';
@@ -92,6 +92,8 @@ export class Renderer implements GameRenderer {
   private warmed = 0;
   /** What the ride opens on, painted while the rider is in the lobby. */
   private ahead = new Ahead();
+  /** CSS px the lobby lifts the opening shot by, so he stands clear of its panel; eased away as the ride starts. */
+  private lift = 0;
   /** Which way he ran last frame, in a boss room or a tower (its middle, and whether it was mirrored). */
   private turned: { cx: number; flip: boolean } | null = null;
   private silhouette = new Silhouette();
@@ -99,13 +101,8 @@ export class Renderer implements GameRenderer {
   private tap = (e: PointerEvent) => {
     if (this.lobby) {
       const b = this.canvas.getBoundingClientRect(),
-        x = e.clientX - b.left,
-        y = e.clientY - b.top,
-        lb = this.lobby;
-      const bell = lb.bells.findIndex((r) => inRect(r, x, y));
-      if (bell >= 0) this.send?.({ bell });
-      else if (inRect(lb.plate, x, y)) this.send?.({ oath: true });
-      else if (inRect(lb.meter, x, y)) this.send?.({ start: true });
+        hit = lobbyTap(this.lobby, e.clientX - b.left, e.clientY - b.top);
+      if (hit) this.send?.(hit);
       return;
     }
     const l = this.view;
@@ -177,7 +174,7 @@ export class Renderer implements GameRenderer {
   }
   ending() {
     this.endAt = performance.now();
-    return 9;
+    return CARD_S;
   }
   /** The level draws into the pixel stage: painter back (Rite's Afterimage between the far plate and the mid skyline),
    *  gore decals, Rite back (scorch, the kill chain), painter front. The actors, gore and Rite front go over it at full
@@ -438,6 +435,13 @@ export class Renderer implements GameRenderer {
       target.restore();
     } else st.present(target, 0, 0, frame.camera, layers);
   }
+  /** Slide what is drawn up by `lift` (the strip left under it is behind the lobby's panel, or gone in half a second). */
+  private raise(g: CanvasRenderingContext2D, c: HTMLCanvasElement) {
+    const d = Math.round((this.lift * c.height) / Math.max(1, c.clientHeight));
+    if (d <= 0) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(c, 0, d, c.width, c.height - d, 0, 0, c.width, c.height - d);
+  }
   render(
     raw: unknown,
     bike: Parameters<GameRenderer['render']>[1],
@@ -458,11 +462,31 @@ export class Renderer implements GameRenderer {
     if ((raw as { phase?: string }).phase === 'lobby') {
       const g = c.getContext('2d', { alpha: false })!;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.lobby = drawLobby(g, raw as LobbyView, w, h, this.insets, this.motion);
-      this.ahead.step([w, h, dpr, ...Object.values(this.insets)].join(), () => paintOpening(this.stage!, this.painter!, playBand(layout(w, h, this.insets), w, h, this.insets), dpr, this.motion));
+      const s = raw as LobbyView,
+        view = playBand(layout(w, h, this.insets), w, h, this.insets);
+      this.ahead.step([w, h, dpr, ...Object.values(this.insets)].join(), () => paintOpening(this.stage!, this.painter!, view, dpr, this.motion));
+      if (this.ahead.done) {
+        // The ride's own first shot: he waits on the roof he will leap from.
+        const opening = { ...OPENING, t: s.t },
+          frame = this.director.frame(opening, s.t, { dt: 1 / 60, motion: this.motion, view });
+        rigOptions.rim = heroRimFor('Bell yard');
+        this.drawWorld(g, opening, frame, view, dpr);
+        const feet = heroFocus.y / dpr + 60,
+          foot = lobbyLayout(w, h, this.insets, lobbyCounts(s)).foot;
+        this.lift = Math.max(0, feet - foot);
+        this.raise(g, c);
+      } else {
+        g.fillStyle = '#07090d';
+        g.fillRect(0, 0, w, h);
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.lobby = drawLobby(g, s, w, h, this.insets, this.motion);
       return;
     }
-    if (this.lobby) this.ahead.stop();
+    if (this.lobby) {
+      this.ahead.stop();
+      this.director = createDirector();
+    }
     this.lobby = undefined;
     const l = (this.view = layout(w, h, this.insets));
     const offer = offerOf(state as HudState);
@@ -504,6 +528,10 @@ export class Renderer implements GameRenderer {
     // His rim light is the complement of the district's key (v6, review #9).
     rigOptions.rim = heroRimFor(districtOf(state.stage?.districtName));
     this.drawWorld(g, state, frame, view, dpr);
+    if (this.lift > 0.5) {
+      this.raise(g, c);
+      this.lift *= this.motion ? 0.9 : 0;
+    }
     // (the fate's light reaches the road too, lighter than the sky)
     const fin = finaleOf(state, t);
     if (fin) drawFinaleWorld(g, fin.ending, finaleLight(fin.ending, fin.e), 0, 0, view.w, view.h);
@@ -530,28 +558,19 @@ export class Renderer implements GameRenderer {
     }
     if (this.endAt) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const k = this.motion ? Math.min(1, (performance.now() - this.endAt) / 600) : 1;
-      drawBuildCard(
-        g,
-        w,
-        h,
-        this.insets.bottom,
-        {
+      const run = (state as HudState).run;
+      if (run)
+        drawBuildCard(g, w, h, this.insets.bottom, {
+          ending: hs.stakes.ending,
           name: buildName(state.mods, state.hand),
           slots: state.slots,
-          hand: state.hand.name,
-          mods: state.mods,
-          kills: state.kills,
-          score: state.score,
-          slain: state.dead,
-          oath: state.oath,
           minutes: state.minutes,
-          runs: hs.stakes.run,
+          kills: state.kills,
+          gates: hs.stakes.cleared + '/' + hs.stakes.gates,
+          vaults: state.vaults,
           deaths: hs.stakes.deaths,
-          blinds: hs.stakes.cleared,
-        },
-        k,
-      );
+          run,
+        }, (performance.now() - this.endAt) / 1000, this.motion);
     }
     // The photosensitivity guard holds the presented frame (world and HUD) to its luma limits.
     this.guard.apply(c, g, [view.top * dpr, view.bottom * dpr], performance.now() / 1000);

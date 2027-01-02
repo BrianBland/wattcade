@@ -11,22 +11,31 @@ import { createBuild, finishers, sockets, type Hand } from './build';
 import { draftKind } from './offers';
 import { cardDef } from './cards';
 import { anticipation, runesFor, stripFor, type Reel, type Stake } from './reel';
-import { compoundOf, isCompound, NEIGHBOURS, parentsOf, SOUL_LIST as souls, soulOfRune } from './souls';
+import { compoundOf, isCompound, NEIGHBOURS, OPPOSITE, parentsOf, SOUL_LIST as souls, soulOfRune } from './souls';
 import type { Effect, FxKind, KillEvent, Kind, Offer, Rune, Soul, StageView, Strike, Tome } from './types';
-import type { OathId } from './meta';
 import { affinity, createV8, isWork, workSeconds, type V8View } from './v8';
 import { arenaOf, type ArenaEvent, type ArenaPlan } from './arena';
+import { deepen, hasPerk, patronCard } from './forge';
 import { createOverkill, TIER_NAMES, type OverkillEnd } from './overkill';
 import { powerCurve, typicalShape } from '../../../progression/powerProfile';
 
 // The orchestrator: the clock, input, hand and prizes. Content lives in course.ts, enemies in combat.ts,
 // souls and mutations in build.ts.
 export type State = ReturnType<ReturnType<typeof createSim>['snapshot']>;
-/** Ride options from the lobby (sim/lobby.ts) or simOpts. 20 minutes, no oath and no onboarding by default. */
+/** The Forge at daybreak: what is on the anvil for the ichor he has, and a purchase (false: he can't afford it). The lobby
+ *  wrapper owns the save; a ride without one has no Forge. */
+export type ForgeDeps = { stall(): Offer | null; buy(id: string): boolean };
+/** Ride options from the lobby (sim/lobby.ts) or simOpts. 20 minutes, no patron, the plain road and no onboarding by default. */
 export type RideOpts = {
   seed?: number;
   minutes?: 20 | 32 | 45;
-  oath?: OathId;
+  /** The soul he rides for (forge.ts): its aspect from the start, its opposite off the wheel. */
+  patron?: Soul | null;
+  /** How many of the Depths' rules are on. */
+  depth?: number;
+  /** What the Forge has made for him (perks). */
+  forged?: readonly string[];
+  forge?: ForgeDeps;
   firstRide?: boolean;
   unlocks?: readonly string[];
   resume?: Checkpoint;
@@ -47,6 +56,8 @@ export type Checkpoint = {
   prey: Soul;
   nums: Record<(typeof counters)[number], number> & { objectives?: number; setPieces?: number; knocks?: number };
   flags: { tripled: boolean };
+  /** The rest of the summary's counters (a save from before them counts from zero). */
+  tallies?: Record<string, number>;
   /** Health, runs, deaths and the blinds (sim/stakes.ts). */
   stakes?: unknown;
   /** Slack, the Rite's charge and the boss rooms (sim/v8.ts). */
@@ -73,7 +84,9 @@ const counters = [
 
 export function createSim(ctx: GameContext, opts?: RideOpts) {
   const minutes = opts?.minutes ?? 20,
-    oath = opts?.oath ?? 'none',
+    patron = opts?.patron ?? null,
+    depth = opts?.depth ?? 0,
+    forged = opts?.forged ?? [],
     firstRide = !!opts?.firstRide,
     resumed = opts?.resume;
   const courseSeed = resumed?.courseSeed ?? Math.floor(ctx.rng() * 2 ** 32);
@@ -87,7 +100,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const pilot = isAutopilot(mode) ? createAutopilot(mode, makeRng(Math.floor(ctx.rng() * 2 ** 32))) : null;
   const { duration } = course;
   const trainer = ride(ctx);
-  const num = ctx.tuning.num.bind(ctx.tuning);
+  const num = deepen(ctx.tuning.num.bind(ctx.tuning), depth);
   // Ride and roll (sim/v8.ts): Demand suits, Strain, heavies, the boss rooms and the distance gate.
   const v8 = makeV8();
   function makeV8() {
@@ -146,6 +159,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const riteHeal = num('riteHeal', 0.25, 0, 0.6, 0.05);
   const earnS = num('surgeHoldS', 9, 5, 12, 0.5);
   const releaseS = num('releaseS', 1, 0.3, 3, 0.1),
+    stipendTithes = num('stipendTithes', 15, 0, 50, 1, 'Tithes a ride starts with, once Blood Money is forged'),
+    forgeAt = num('forgeAtS', 12, 4, 40, 1, 'The Forge opens this far into daybreak'),
+    forgeS = num('forgeS', 25, 8, 90, 1, 'Seconds the Forge waits for a choice'),
     span = num('choiceS', 10, 4, 22, 1, 'Seconds a card tray stays open before it takes the preselect');
   // The tray never opens on a toll's payoff or straight after another pick (v6: no stacked drafts).
   const tollQuiet = num('tollQuietS', 3, 0, 8, 0.5, 'Seconds after a toll resolves before a tray may open'),
@@ -197,21 +213,21 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     jackpotTeaseS = num('jackpotTeaseS', 0.3, 0, 0.5, 0.05),
     jackpotPunchS = num('jackpotPunchS', 0.15, 0.05, 0.4, 0.01);
   // Cards bend the hand and its strikes. Nothing in the build reaches the trainer.
-  // Oath of the Maw (id `wolves`): start with Kennel and draw no Blood teeth. Oaths are rules, never watts.
   const extra = opts as { build?: unknown; drafts?: unknown } | undefined; // simOpts: preset card ids, `drafts: false`
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   const build = createBuild({
-    tuning: ctx.tuning,
+    tuning: { num },
     unlocks: opts?.unlocks ?? [],
-    ban: oath === 'wolves' ? ['Blood'] : [],
+    ban: patron ? [OPPOSITE[patron]] : [],
   });
   let where = course.at(0);
   /** The wheel's two local teeth are the stage's Demand (inside a boss room, the plate suit lit at `at`). */
   const local = (stage: typeof where.stage, at: number) => ({ ...stage, faction: v8.demandOf(stage, at) ?? stage.faction });
   build.enterStage(local(where.stage, 0));
-  if (oath === 'wolves') build.take('kennel');
+  if (patron) build.take(patronCard(patron));
+  if (hasPerk(forged, 'stipend')) build.reward('objective', stipendTithes());
   for (const id of strings(extra?.build)) build.take(id);
-  /** The build a new run starts from (the oath's card, dev presets): `hang` restores it after `build.wipe()`. */
+  /** The build a new run starts from (the patron's card, dev presets): `hang` restores it after `build.wipe()`. */
   const fresh = build.save();
   // A first-ever ride opens on a Maw pair.
   let slots: Rune[] = sockets.map((_, i) => (firstRide && i < 2 ? 'Maw' : build.draw(ctx.rng, firstRide ? 'Maw' : undefined))),
@@ -243,6 +259,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   /** Metres run per district (uncapped: the flow the gates are fitted against). */
   const ranBy = new Map<number, number>();
   const workBy = (district: number, at: number) => (workSpans.get(district) ?? []).reduce((n, [a, b]) => n + Math.max(0, Math.min(b, at) - a), 0);
+  /** Rerolls he can hold. */
+  const bank = hasPerk(forged, 'fourth') ? 4 : 3;
   let reserves = 1,
     fill = 0,
     unlockAt = 0,
@@ -615,6 +633,18 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const i = Math.max(0, Math.min(offer.options.length - 1, side)),
       card = offer.options[i],
       price = offer.prices?.[i];
+    if (offer.kind === 'forge') {
+      // (too dear: the tray stays up)
+      if (!opts?.forge?.buy(card.id)) return say('Needs ' + (price! - (offer.purse ?? 0)) + ' more ichor', 2);
+      say('Forged • ' + card.name, 2.4);
+      effect('pick', 0.22, card.rarity + 1, card.family);
+      emit('forged', { id: card.id });
+      offer = null;
+      armed = false;
+      anvil = t + 1.5;
+      return;
+    }
+    if (price !== undefined) bought++;
     if (price !== undefined) build.buy(card.id, price);
     else build.take(card.id);
     effect('card', 0.22, card.rarity + 1, card.family);
@@ -625,6 +655,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     unlockAt = t + rollGap();
     quietUntil = Math.max(quietUntil, t + draftGap());
   }
+  /** When the Forge may next open (-1: it is done for this ride); cards bought at the market; the first stage of daybreak. */
+  let anvil = 0,
+    bought = 0;
+  const dawn = course.stages.findIndex((s) => s.piece === 'escape');
   /** A timed-out aspect tray leaves the cards on the altar for tithes. */
   function decline() {
     build.take('leave');
@@ -730,9 +764,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   function hang() {
     if (build.owned().length) fallen = build.name();
     // build.wipe() drops the run and names the read tomes (the codex keeps them); the next run starts
-    // from the ride's opening build (the oath's card, dev presets).
+    // from the ride's opening build (the patron's card, dev presets), and his best card if he forged a Keepsake.
+    const keep = hasPerk(forged, 'keepsake') ? build.best() : null;
     const read = build.wipe();
     build.load(fresh);
+    if (keep && !build.view([]).cards.some((c) => c.id === keep)) build.take(keep);
     toCodex(read);
     captures.length = 0;
     armed = pending = false;
@@ -772,7 +808,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         respawn(e.run);
         effect('respawn', HERO_X, e.run);
       } else if (e.type === 'blind-cleared') {
-        reserves = 3; // a gate reached refills the reroll bank
+        reserves = bank; // a gate reached refills the reroll bank
         tithe('objective', blindTithes());
         tomeDue = true;
         quietUntil = Math.max(quietUntil, t + tollQuiet());
@@ -784,7 +820,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         vaultsOpened++;
         tithe('objective', vaultTithes() * (e.n - 1));
         if (e.n === 2) {
-          reserves = 3;
+          reserves = bank;
           captures.push(prey);
         } else vaultDue = true;
         quietUntil = Math.max(quietUntil, t + tollQuiet());
@@ -996,6 +1032,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       const stall = build.offer('shop', ctx.rng);
       if (stall) offer = { ...stall, until: t + span(), at: t };
     }
+    // The Forge: in the cool-down, once the War Temple's fate has played, until he leaves it or has spent what he can.
+    if (opts?.forge && stage.piece === 'escape' && anvil >= 0 && t >= anvil && sec >= (stage.index === dawn ? forgeAt() : 0) && !offer && !held.length && !jackpot && !stakes.dying && duration - t > 12) {
+      const on = opts.forge.stall();
+      anvil = -1;
+      if (on) offer = { ...on, until: Math.min(duration - 6, t + forgeS()), at: t };
+    }
     input();
     // An ease (a hot socket pressed, Slack, a picker) lands in this same tick.
     const eased = v8.recheck(handIn());
@@ -1016,7 +1058,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
           if (!sealed) {
             // A wild: the next reroll of an off-suit socket lands the Demand.
             captures.push(prey);
-            if (oath === 'gallows') captures.push(prey); // Oath of Gallows: captures ×2
             earned++;
           }
           say(sealed ? 'Seal cracked' : prey + ' captured');
@@ -1092,7 +1133,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
     if (cue.moving) {
       const rate = cue.on ? 1 : miss();
-      if (reserves < 3 && oath !== 'gallows') {
+      if (reserves < bank) {
         fill += (dt * rate) / rollS();
         if (fill >= 1) {
           fill -= 1;
@@ -1129,6 +1170,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       prey,
       nums: { ...n, kills: killsBase + combat.kills, ...combat.totals() },
       flags: { tripled },
+      tallies: { vaultsOpened, setsRolled, bought, fusions, rites, devours, elitePlates, elitePlatesMax, heavies, broken, slips, strainS, strainPeak, extraJ, bestW, tier1: tiers[1], tier2: tiers[2], tier3: tiers[3] },
       stakes: stakes.save(),
       v8: v8.save(),
     };
@@ -1146,6 +1188,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     killsBase = c.nums.kills;
     combat.carry(c.nums);
     ({ tripled } = c.flags);
+    const k = (key: string) => c.tallies?.[key] ?? 0;
+    [vaultsOpened, setsRolled, bought, fusions, rites, devours] = ['vaultsOpened', 'setsRolled', 'bought', 'fusions', 'rites', 'devours'].map(k);
+    [elitePlates, elitePlatesMax, heavies, broken, slips] = ['elitePlates', 'elitePlatesMax', 'heavies', 'broken', 'slips'].map(k);
+    [strainS, strainPeak, extraJ, bestW] = ['strainS', 'strainPeak', 'extraJ', 'bestW'].map(k);
+    [tiers[1], tiers[2], tiers[3]] = ['tier1', 'tier2', 'tier3'].map(k);
     if (c.stakes) stakes.load(c.stakes);
     if (c.v8) v8.load(c.v8);
     where = course.at(t);
@@ -1234,7 +1281,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       /** The War Temple is dead (its fate is `fallen`). */
       dead: stakes.ending === 'fallen',
       kills: killsBase + combat.kills,
-      oath,
+      patron,
+      depth,
+      vaults: vaultsOpened,
+      /** Rerolls he can hold. */
+      bank,
       minutes,
       boss: noBoss ? null : bossFight.view(),
       score,
@@ -1259,6 +1310,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       t - boundary > 4 || t >= duration || offer || tomeDue || vaultDue || held.length || pending || jackpot || stakes.dying || !landed.every(Boolean) ? null : checkpointData(),
     receive(action: unknown) {
       tap = action;
+    },
+    /** A word from the layer round the ride (a bounty paid). */
+    notice(text: string) {
+      say(text, 3);
+      effect('pick', 0.22, 2);
     },
     menuActions: () => (t < duration ? [{ id: 'build', label: 'Your build and souls', action: 'build' }] : []),
     hud() {
@@ -1313,6 +1369,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       godslayers: tiers[3],
       bestSurge: bestW,
       sets: setsRolled,
+      bought,
+      platesBroken: elitePlates + stakes.platesBroken,
       fusions,
       rites,
       devours,
@@ -1340,5 +1398,5 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       ctx.resistance.clear('ripcord');
       ctx.resistance.useVirtualGears(false);
     },
-  } satisfies GameSim;
+  } satisfies GameSim & { notice(text: string): void };
 }

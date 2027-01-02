@@ -38,6 +38,8 @@ export type StakesView = {
   deaths: number;
   /** Blinds cleared this ride (every run). */
   cleared: number;
+  /** Gates on this ride. */
+  gates: number;
   dying: Dying | null;
   /** The open blind; `layer` is the War Temple layer paying it strips. */
   blind: (Blind & { layer: string }) | null;
@@ -282,6 +284,7 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
         run,
         deaths,
         cleared,
+        gates: blinds.filter((x) => !x.arena).length,
         dying: dying ? { ...dying } : null,
         blind: b
           ? { district: b.district, name: b.name, toll: b.toll, dealt: Math.min(b.toll, b.dealt), ran: b.ran, vaults: b.vaults, endsAt: b.endsAt, state: b.state, layer: b.layer }

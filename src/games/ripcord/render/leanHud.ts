@@ -279,10 +279,10 @@ function foot(g: G, s: HudState, l: Layout, motion: number) {
   const key = { x: md.x + md.w - 11, y: md.y + md.h - 11 };
   let shakes = windows.map(() => ({ dx: 0, dy: 0 }));
   if (p) {
-    // The bank: three lamps up the cabinet's side, rimmed in the Demand's colour while a wild waits in it.
+    // The bank: a lamp per reroll he can hold up the cabinet's side, rimmed in the Demand's colour while a wild waits in it.
     const wild = v.wilds > 0 && v.demand ? colorOf(v.demand) : null;
-    const lh = Math.floor((rr.h - 2) / 3);
-    for (let n = 0; n < 3; n++) {
+    const lh = Math.floor((rr.h - 2) / s.bank);
+    for (let n = 0; n < s.bank; n++) {
       const y = rr.y + rr.h - (n + 1) * lh;
       const k = n < s.reserves ? 1 : n === s.reserves ? s.fill : 0;
       px(p, rr.x, y, rr.w, lh - 2, wild ?? IRON[0]);

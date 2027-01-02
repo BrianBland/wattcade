@@ -35,16 +35,22 @@ export function* paintOpening(st: PixelStage, painter: Painter, view: CamView, d
 export class Ahead {
   private key = '';
   private work: Work | null = null;
+  /** All of it is made. */
+  done = false;
   step(key: string, start: () => Work) {
     if (key !== this.key) {
       this.stop();
       this.key = key;
+      this.done = false;
       this.work = start();
     }
     if (!this.work) return;
     const end = performance.now() + BUDGET_MS;
     do {
-      if (this.work.next().done) this.work = null;
+      if (this.work.next().done) {
+        this.work = null;
+        this.done = true;
+      }
     } while (this.work && performance.now() < end);
   }
   /** The ride starts, or the rider leaves: whatever is left is not made ahead. */

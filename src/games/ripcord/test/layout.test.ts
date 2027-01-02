@@ -5,11 +5,12 @@ import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { StakesView } from '../sim/stakes';
 import { CATALOG } from '../sim/cards';
+import { FORGE } from '../sim/forge';
 import { layout, tapAction, type Layout, type Rect } from '../render/layout';
 import { bannerOf, offerOf, timelineBlocks, type HudState } from '../render/hud';
 import { overlay } from '../render/leanHud';
 import { createCoach, COACH_MAX, COACH_TEXT } from '../render/coach';
-import { iconDrawer } from '../render/icons';
+import { hasIcon } from '../render/icons';
 import { recorder } from './recorder';
 
 const INSETS = { top: 0, left: 0, right: 0, bottom: 92 };
@@ -72,10 +73,13 @@ describe('RIPCORD HUD fields', () => {
     expect(offerOf(drafting as HudState)!.options.map((o) => o.name)).toEqual(drafting.offer!.options.map((o) => o.name));
     expect(offerOf({ ...drafting, offer: null } as HudState)).toBeNull();
   });
-  it('draws a badge for every catalog icon', () => {
-    // (the repeatable thinning cards wear their letter)
-    for (const c of CATALOG) if (!c.repeatable) expect(iconDrawer(c.icon), c.icon).not.toBeNull();
-    expect(iconDrawer('zzz')).toBeNull();
+  it('has a picture for every card, perk and patron, each its own', () => {
+    const icons = [...CATALOG, ...FORGE].map((c) => c.icon);
+    for (const id of icons) expect(hasIcon(id), id).toBe(true);
+    expect(hasIcon('zzz')).toBe(false);
+    // (the thinning cards share one per kind and wear their soul on it)
+    const once = CATALOG.filter((c) => !c.repeatable).map((c) => c.icon);
+    expect(new Set(once).size).toBe(once.length);
   });
 });
 

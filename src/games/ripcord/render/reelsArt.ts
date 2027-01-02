@@ -2,6 +2,7 @@ import type { Rune } from '../sim/types';
 import { colors, ink, ivory, rune } from './art';
 import { PX } from './run/tune';
 import { mix, rgb } from './paint/kit';
+import { releaseIcons } from './icons';
 import { colorOf, deviceScale, releaseSigils, sigilSprite, soulsOf, type SigilCrop, type SigilVariant } from './sigils';
 
 // Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip), cyber-metal. Everything is drawn
@@ -227,4 +228,5 @@ export function releaseSprites() {
   for (const c of sprites.values()) c.width = c.height = 0;
   sprites.clear();
   releaseSigils();
+  releaseIcons();
 }

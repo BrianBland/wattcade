@@ -106,7 +106,7 @@ export type Card = {
   /** Rite tomes: the clockwise recipe that readies the Rite. */
   recipe?: readonly Rune[];
   name: string;
-  short: string /* ≤ 28 chars */;
+  short: string /* ≤ CARD_TEXT chars */;
   icon: IconId;
   rarity: 0 | 1 | 2 | 3;
 };

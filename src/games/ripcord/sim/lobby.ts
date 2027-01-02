@@ -204,7 +204,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
       bought,
       patrons: choices().map((soul) => {
         const item = soul && forgeItem('patron:' + soul);
-        return { soul, name: item ? item.name : 'No patron', rule: item ? item.short : 'Every soul on the wheel' };
+        return { soul, name: item ? item.name : 'No patron', rule: item ? item.short : 'Every soul on your reels' };
       }),
       patron,
       depth,

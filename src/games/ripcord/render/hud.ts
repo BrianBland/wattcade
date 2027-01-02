@@ -6,7 +6,7 @@ import type { Card, CourseWindow, OfferKind, Pace, Rune, Soul } from '../sim/typ
 import { RING, recipeAt } from '../sim/souls';
 import { TIER_NAMES } from '../sim/overkill';
 import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
-import { artOf, drop, inked, label, mint, skull, textW, type Band } from './hudKit';
+import { artOf, body, drop, inked, label, mint, skull, textW, type Band } from './hudKit';
 import { drawBadge } from './icons';
 import { clamp01, colors, disc, ink, ivory, gold, red, poly } from './art';
 import { colorOf, drawSigil } from './sigils';
@@ -401,7 +401,7 @@ function cardBack(g: G, r: Rect, family: Soul | undefined, rarity: number) {
   if (!family || !drawSigil(g, family, cx, cy, m * 0.5)) rhombus(g, cx, cy, m * 0.12, m * 0.12, rim);
 }
 
-/** Card face: badge, the direction to press, the name and one line of what it does (two in portrait's taller card). */
+/** Card face: badge, the direction to press, the name and what it does in a sentence (on two lines if it needs them). */
 function cardFace(g: G, r: Rect, card: OfferView['options'][number], dir: 'left' | 'up' | 'right', chosen: boolean, left: number, span: number, portrait: boolean, price?: number, purse?: number) {
   const rim = card.rarity >= 3 ? gold : card.family ? colorOf(card.family) : STEEL[2];
   if (chosen) panel(g, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 }, HAZARD, 14);
@@ -429,24 +429,24 @@ function cardFace(g: G, r: Rect, card: OfferView['options'][number], dir: 'left'
   const meta = { family: card.family, name: card.name, rarity: card.rarity };
   const dirText = ARROW[dir] + ' ' + dir;
   if (!portrait) {
-    const bx = r.x + 44,
+    const bx = r.x + 48,
       by = r.y + r.h / 2;
-    disc(g, bx, by, 32, IRON[0]);
-    drawBadge(g, card.icon, bx, by, 28, meta);
-    const x = r.x + 84,
+    disc(g, bx, by, 40, IRON[0]);
+    drawBadge(g, card.icon, bx, by, 36, meta);
+    const x = r.x + 94,
       max = r.x + r.w - 12 - x;
-    label(g, dirText, x, r.y + 22, 15, chosen ? HAZARD : STEEL[3], max - (timer ? 2 * tr + 8 : 0), 'left');
+    label(g, dirText, x, r.y + 22, 16, chosen ? HAZARD : STEEL[3], max - (timer ? 2 * tr + 8 : 0), 'left');
     inked(g, card.name, x, r.y + 48, 21, ivory, max, 'left');
-    label(g, card.short, x, r.y + 73, 15, STEEL[3], max, 'left');
+    body(g, card.short, x, r.y + 84, 18, STEEL[4], max, 'left');
     return;
   }
-  const bx = r.x + 34,
-    by = r.y + 38;
-  disc(g, bx, by, 26, IRON[0]);
-  drawBadge(g, card.icon, bx, by, 23, meta);
-  label(g, dirText, r.x + 66, r.y + 26, 15, chosen ? HAZARD : STEEL[3], r.w - 70 - (timer ? 2 * tr + 12 : 0), 'left');
-  inked(g, card.name, r.x + r.w / 2, r.y + 80, 19, ivory, r.w - 16);
-  label(g, card.short, r.x + r.w / 2, r.y + 106, 14, STEEL[3], r.w - 16);
+  const bx = r.x + 44,
+    by = r.y + 46;
+  disc(g, bx, by, 37, IRON[0]);
+  drawBadge(g, card.icon, bx, by, 33, meta);
+  label(g, dirText, r.x + 88, r.y + 26, 16, chosen ? HAZARD : STEEL[3], r.w - 92 - (timer ? 2 * tr + 12 : 0), 'left');
+  inked(g, card.name, r.x + r.w / 2, r.y + 98, 20, ivory, r.w - 16);
+  body(g, card.short, r.x + r.w / 2, r.y + 132, 18, STEEL[4], r.w - 20);
 }
 
 /**

@@ -47,6 +47,44 @@ export function outlined(g: G, text: string, x: number, y: number, size: number,
   g.strokeText(text.toUpperCase(), x, y + 1, max);
   label(g, text, x, y, size, c, max, align);
 }
+/** A sentence: sentence case and a lighter weight, so it reads as words (labels stay in capitals). */
+const bodyFont = (size: number) => '700 ' + fontU(size) + 'px system-ui, sans-serif';
+export const bodyW = (g: G, text: string, size: number) => {
+  g.font = bodyFont(size);
+  return g.measureText(text).width;
+};
+/** `text` on one line when it fits in `w`, else split where the two lines come out most even. */
+function wrap(g: G, text: string, size: number, w: number): string[] {
+  if (bodyW(g, text, size) <= w) return [text];
+  const words = text.split(' ');
+  let best = [text],
+    least = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const two = [words.slice(0, i).join(' '), words.slice(i).join(' ')],
+      long = Math.max(...two.map((t) => bodyW(g, t, size)));
+    if (long < least) [best, least] = [two, long];
+  }
+  return best;
+}
+/** A sentence centred on `y`, on one or two lines no wider than `w`. `rim`: straight on the world, with an ink edge. */
+export function body(g: G, text: string, x: number, y: number, size: number, c: string, w: number, align: CanvasTextAlign = 'center', rim = false) {
+  const lines = wrap(g, text, size, w),
+    step = Math.max(size, floorU) * 1.16;
+  g.font = bodyFont(size);
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  lines.forEach((line, i) => {
+    const ly = y + (i - (lines.length - 1) / 2) * step;
+    if (rim) {
+      g.lineJoin = 'round';
+      g.lineWidth = Math.max(4, size * 0.24);
+      g.strokeStyle = IRON[0];
+      g.strokeText(line, x, ly + 1, w);
+    }
+    g.fillStyle = c;
+    g.fillText(line, x, ly, w);
+  });
+}
 export const textW = (g: G, text: string, size: number) => {
   g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
   return g.measureText(text.toUpperCase()).width;

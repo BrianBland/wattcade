@@ -40,7 +40,7 @@ export const TRAY_HEAD = 30;
 function cards(W: number, top: number, portrait: boolean) {
   const gap = portrait ? 10 : 14;
   const w = Math.floor(Math.min(portrait ? 232 : 300, (W - 2 * PAD - 2 * gap) / 3)),
-    h = portrait ? 128 : 92;
+    h = portrait ? 160 : 118;
   const y = Math.round(top + 6 + TRAY_HEAD);
   const choicesFor = (n: number) => {
     const total = n * w + (n - 1) * gap,

@@ -185,7 +185,11 @@ describe('RIPCORD HUD reads', () => {
     const { g, texts } = recorder(l.scale);
     overlay(g, { ...all, offer: null, sheet: true }, l, 200, 1, null);
     const words = texts.map((t) => t.text);
-    for (const c of all.build.cards) for (const line of [c.name, c.short]) expect(words).toContain(line.toUpperCase());
+    for (const c of all.build.cards) {
+      expect(words).toContain(c.name.toUpperCase());
+      // (a long sentence wraps)
+      expect(words.join(' ')).toContain(c.short);
+    }
     for (const t of texts) expect(t.px, t.text).toBeGreaterThanOrEqual(MIN_TEXT_PX);
   });
   it('previews the suits the Demand turns to next, and they come true', () => {
@@ -219,6 +223,12 @@ describe('RIPCORD HUD reads', () => {
     const letGo = { ...v, strain: { ...v.strain, slack: false, target: 0.2, applied: 0.2, slip: 0.6 } } as V8View;
     expect(askParts(letGo, cue(''), 120, false)).toMatchObject({ on: false, watts: { move: 1 }, rpm: { move: 0 } });
     expect(askParts(v, cue(''), 90, true).watts.target).toBe('≤150');
+    // While a new ask is still building up, the arrow stays and nobody is told he is late; easing off is asked for at once.
+    const rising = (fix: string) => askParts(v, { ...cue(fix), settling: true }, 151, false);
+    expect(rising('Push').watts).toMatchObject({ move: 1, word: '', calm: true });
+    expect(rising('Spin up').rpm).toMatchObject({ move: 1, word: '', calm: true });
+    expect(rising('Ease off').watts).toMatchObject({ move: -1, word: 'Relax', calm: false });
+    expect(rising('Pedal').rpm).toMatchObject({ move: 1, word: 'Pedal', calm: false });
   });
   it('shows what the hand is worth, and what its load would make of it', () => {
     const lines = seen.map((s) => powerOf(s.v8));

@@ -1,6 +1,6 @@
 import type { BuildView, Soul } from '../sim/types';
 import { gold, ivory } from './art';
-import { dim, inked, label, mint, outlined } from './hudKit';
+import { body, dim, inked, mint, outlined } from './hudKit';
 import type { HudState } from './hud';
 import { drawBadge } from './icons';
 import { badgeRects, type Layout, type Rect } from './layout';
@@ -107,13 +107,13 @@ export function buildSheet(g: G, s: HudState, l: Layout) {
     inked(g, soul, c.x + 52, c.y + 16, 20, colorOf(soul), c.w - 56, 'left');
     if (word) inked(g, word, c.x + 52, c.y + 40, 18, word === 'Boost' ? mint : word === 'Heavy' ? HEAT : dim, c.w - 56, 'left');
   });
-  if (!cards.length) label(g, 'No upgrades yet: pick a card when one is dealt', r.panel.x + r.panel.w / 2, r.panel.y + r.panel.h - 28, 18, STEEL[3], r.panel.w - 32);
+  if (!cards.length) body(g, 'No upgrades yet: pick a card when one is dealt', r.panel.x + r.panel.w / 2, r.panel.y + r.panel.h - 28, 18, STEEL[3], r.panel.w - 32);
   cards.forEach((c, i) => {
     const q = r.rows[i],
       d = Math.min(44, q.h - 4);
     badge(g, c, { x: q.x, y: q.y + (q.h - d) / 2, w: d, h: d });
     inked(g, c.name, q.x + 54, q.y + q.h / 2 - 11, 20, ivory, q.w - 58, 'left');
-    label(g, c.short, q.x + 54, q.y + q.h / 2 + 12, 18, STEEL[3], q.w - 58, 'left');
+    body(g, c.short, q.x + 54, q.y + q.h / 2 + 12, 18, STEEL[4], q.w - 58, 'left');
   });
 }
 /** An upgrade's name in its soul's colour (gold when it has none). */

@@ -167,10 +167,11 @@ export function wattsOf(v: V8View, c: { minW: number; maxW: number }, easy: bool
 
 /**
  * One number of the ask: what the rider does now, what is asked, which way to move it (0: leave it) and the word for
- * that. `now`, `lo` and `hi` place it on its gauge (null: open on that side).
+ * that. `now`, `lo` and `hi` place it on its gauge (null: open on that side). `calm`: the ask has only just risen and the
+ * trainer is still building up to it, so the number points the way without calling him late.
  */
-export type AskPart = { live: string; target: string; move: -1 | 0 | 1; word: string; now: number; lo: number | null; hi: number | null };
-type AskCue = { on: boolean; fix: string; rpm: number; low: number; high: number | null; minW: number; maxW: number };
+export type AskPart = { live: string; target: string; move: -1 | 0 | 1; word: string; calm?: boolean; now: number; lo: number | null; hi: number | null };
+type AskCue = { on: boolean; settling?: boolean; fix: string; rpm: number; low: number; high: number | null; minW: number; maxW: number };
 /**
  * The ask as two live numbers. The sim's own verdict picks the one to move (its tolerances, never a second opinion
  * here); a load being let go asks for the watts back even while the plan's cue is met.
@@ -183,10 +184,12 @@ export function askParts(v: V8View, c: AskCue, power: number, easy: boolean): { 
     rpm = Math.max(0, Math.round(c.rpm || 0));
   const mw = c.on ? (letGo ? 1 : 0) : w,
     mr = c.on ? 0 : r;
+  // (easing off is instant, and a standing crank is never on its way)
+  const calm = !!c.settling && c.fix !== 'Pedal';
   return {
     on: c.on && !letGo,
-    watts: { live: String(watts), target: wattsOf(v, c, easy), move: mw, word: mw > 0 ? 'Push' : mw < 0 ? 'Relax' : '', now: watts, lo: easy ? null : v.strain.eligible ? v.strain.targetW : c.minW, hi: easy ? c.maxW : null },
-    rpm: { live: String(rpm), target: c.low + (c.high ? '–' + c.high : '+'), move: mr, word: c.fix === 'Pedal' && mr ? 'Pedal' : mr > 0 ? 'Faster' : mr < 0 ? 'Slower' : '', now: rpm, lo: c.low, hi: c.high },
+    watts: { live: String(watts), target: wattsOf(v, c, easy), move: mw, word: mw > 0 ? (calm ? '' : 'Push') : mw < 0 ? 'Relax' : '', calm: calm && mw > 0, now: watts, lo: easy ? null : v.strain.eligible ? v.strain.targetW : c.minW, hi: easy ? c.maxW : null },
+    rpm: { live: String(rpm), target: c.low + (c.high ? '–' + c.high : '+'), move: mr, word: c.fix === 'Pedal' && mr ? 'Pedal' : mr > 0 ? (calm ? '' : 'Faster') : mr < 0 ? 'Slower' : '', calm: calm && mr > 0, now: rpm, lo: c.low, hi: c.high },
   };
 }
 

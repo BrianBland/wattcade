@@ -1,3 +1,4 @@
+import { cardDef } from './cards';
 import { OPPOSITE } from './souls';
 import type { CardId, Num, Offer, Soul } from './types';
 
@@ -7,35 +8,37 @@ import type { CardId, Num, Offer, Soul } from './types';
 
 type Lane = 'card' | 'perk' | 'patron';
 export type ForgeItem = { id: string; lane: Lane; name: string; short: string; icon: string; price: number; rarity: 0 | 1 | 2 | 3; family?: Soul; card?: CardId };
-const card = (id: CardId, name: string, price: number, rarity: 1 | 2 | 3, short: string, family?: Soul): ForgeItem => ({
-  id: 'card:' + id, lane: 'card', name, short, icon: id, price, rarity, card: id, ...(family ? { family } : {}),
-});
+/** A card joins the drafts for good: it is sold in its own words. */
+const card = (id: CardId, price: number): ForgeItem => {
+  const { name, short, icon, rarity, family } = cardDef(id)!;
+  return { id: 'card:' + id, lane: 'card', name, short, icon, price, rarity, card: id, ...(family ? { family } : {}) };
+};
 /** A patron opens every run with an aspect of its soul, and keeps the opposite soul off the wheel. */
 const PATRON_CARD: Record<Soul, CardId> = { Maw: 'maw-brood', Blood: 'blood-tide', Volt: 'volt-fork', Siren: 'siren-echo' };
 const patron = (soul: Soul, name: string): ForgeItem => ({
-  id: 'patron:' + soul, lane: 'patron', name, short: soul + ' aspect, no ' + OPPOSITE[soul] + ' teeth', icon: PATRON_CARD[soul], price: 25, rarity: 2, family: soul,
+  id: 'patron:' + soul, lane: 'patron', name, short: 'Start with ' + cardDef(PATRON_CARD[soul])!.name + ', and never roll ' + OPPOSITE[soul], icon: 'patron-' + soul.toLowerCase(), price: 25, rarity: 2, family: soul,
 });
-const perk = (id: string, name: string, short: string, icon: string, price: number): ForgeItem => ({ id: 'perk:' + id, lane: 'perk', name, short, icon, price, rarity: 1 });
+const perk = (id: string, name: string, short: string, price: number): ForgeItem => ({ id: 'perk:' + id, lane: 'perk', name, short, icon: id, price, rarity: 1 });
 
 /** Each lane is bought in order, cheapest first. What the cards lane holds back is the strong half of the pool, so every
  *  piece forged makes the drafts richer, never thinner (`out/ripcord/many.ts`-style runs: a full pool wins more). */
 export const FORGE: readonly ForgeItem[] = [
-  card('gut-engine', 'Gut Engine', 15, 1, 'Relic: Maw and Volt fuse'),
-  card('crooked-die', 'Crooked Die', 20, 2, 'Relic: luckier rerolls'),
-  card('supercell', 'Supercell', 20, 2, 'Mutation: arcs bite', 'Volt'),
-  card('gravedigger', 'Gravedigger', 25, 1, 'Relic: kills feed your power'),
-  card('mimic-jaw', 'Mimic Jaw', 25, 2, 'Mutation: Maw copies', 'Maw'),
-  card('the-ninth-wound', 'The Ninth Wound', 35, 3, 'Legendary of Blood', 'Blood'),
-  card('thunder-god', 'Thunder God', 35, 2, 'Mutation: Volt hits thrice', 'Volt'),
-  card('glass-reliquary', 'Glass Coolant Jar', 40, 2, 'Relic: double power, a price'),
-  card('tithe-box', 'Tithe Box', 45, 1, 'Relic: tithes are power'),
-  card('fenrirs-collar', 'Bottomless Jaw', 50, 3, 'Legendary of the Maw', 'Maw'),
-  card('thunderhead', 'Thunderhead', 55, 3, 'Legendary of Volt', 'Volt'),
-  card('the-ripcord', 'The Ripcord', 65, 3, 'Legendary: huge Rips'),
-  perk('stipend', 'Blood Money', 'Start with 15 tithes', 'debt-collector', 20),
-  perk('heirloom', 'Heirloom', 'Start with a relic pick', 'lantern-of-ash', 35),
-  perk('keepsake', 'Keepsake', 'Hanged? Keep your best card', 'rusted-rosary', 50),
-  perk('fourth', 'Fourth Charge', 'Hold a fourth reroll', 'dynamo', 70),
+  card('gut-engine', 15),
+  card('crooked-die', 20),
+  card('supercell', 20),
+  card('gravedigger', 25),
+  card('mimic-jaw', 25),
+  card('the-ninth-wound', 35),
+  card('thunder-god', 35),
+  card('glass-reliquary', 40),
+  card('tithe-box', 45),
+  card('fenrirs-collar', 50),
+  card('thunderhead', 55),
+  card('the-ripcord', 65),
+  perk('stipend', 'Blood Money', 'Every ride starts with 15 tithes', 20),
+  perk('heirloom', 'Heirloom', 'Every ride starts with a pick of relics', 35),
+  perk('keepsake', 'Keepsake', 'If you are hanged, keep your best card', 50),
+  perk('fourth', 'Fourth Charge', 'Hold four rerolls instead of three', 70),
   patron('Volt', 'The Dynamo'),
   patron('Maw', 'The Pack'),
   patron('Blood', 'The Red Tide'),

@@ -300,6 +300,7 @@ export function createV8(num: Num, deps: V8Deps) {
   const riteFtpS = num('v8RiteFtpS', 12, 2, 30, 0.5, 'a full Rite costs this many FTP-seconds of work above the plan'),
     riteBand = num('v8RiteBand', 0.02, 0, 0.1, 0.005, 'unasked surplus counts above this share of the plan'),
     riteWorkS = num('v8RiteWorkS', 300, 60, 1200, 10, 'on cue, this many seconds of work fill a Rite by themselves'),
+    ergRiteWork = num('v8ErgRiteWork', 0.75, 0.3, 1, 0.05, 'ERG: that time, as a share (the trainer holds the watts, so he has no drift over the plan to earn with)'),
     riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'most unasked surplus counted (share of the plan)'),
     ergRpmBand = num('v8ErgRpmBand', 3, 0, 8, 1, 'ERG without a hot hand: rpm over the cue past this earns the Rite'),
     ergGraceS = num('v8ErgHeldGraceS', 8, 0, 12, 0.5, 'ERG, the first seconds of a segment: on-cue cadence holds the Strain the trainer is ramping to'),
@@ -559,7 +560,7 @@ export function createV8(num: Num, deps: V8Deps) {
             ? Math.max(0, r.planW - r.loadW - riteBand() * r.loadW)
             : r.loadW * 0.01 * Math.max(0, Math.min(ergRpmMax(), r.rpm - r.cueRpm - ergRpmBand()));
         }
-        charge = Math.min(riteFtpS() * F, charge + credit * r.dt + (r.on ? (riteFtpS() * F * r.dt) / riteWorkS() : 0));
+        charge = Math.min(riteFtpS() * F, charge + credit * r.dt + (r.on ? (riteFtpS() * F * r.dt) / (riteWorkS() * (r.erg ? ergRiteWork() : 1)) : 0));
       }
       // Marked heavies: planted on stage time; one holds the hero until broken or holdMaxS.
       const t = r.t;

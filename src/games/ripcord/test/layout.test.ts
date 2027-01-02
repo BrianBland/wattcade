@@ -98,6 +98,19 @@ describe('RIPCORD coach', () => {
     c.next({ ...base, lastSlot: 2, pending: false });
     expect(c.next({ ...base, lastSlot: 2, pending: true })).toBeNull();
   });
+  it('says a line for 12 s, rests it, and gives up on a rider who leaves it be', () => {
+    const c = createCoach();
+    let on = 0,
+      runs = 0,
+      was = false;
+    for (let t = 1; t < 900; t++) {
+      const up = c.next({ ...base, t })?.topic === 'roll';
+      on += up ? 1 : 0;
+      runs += up && !was ? 1 : 0;
+      was = up;
+    }
+    expect([runs, on]).toEqual([3, 36]);
+  });
 });
 
 describe('RIPCORD stakes HUD', () => {

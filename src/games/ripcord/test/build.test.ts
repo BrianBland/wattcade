@@ -3,7 +3,7 @@ import { runHeadless } from '../../../core';
 import { makeRng } from '../../../core/rng';
 import { module as game } from '../index';
 import { createBuild, sockets, type Build } from '../sim/build';
-import { CATALOG, cardDef } from '../sim/cards';
+import { CARD_TEXT, CATALOG, cardDef } from '../sim/cards';
 import { buildCourse } from '../sim/course';
 import { draftKind } from '../sim/offers';
 import type { KillEvent, OfferKind, Soul, Strike } from '../sim/types';
@@ -205,7 +205,7 @@ describe('RIPCORD build engine', () => {
           for (const card of o.options) {
             const def = cardDef(card.id)!;
             expect(def.canWork(state), card.id).toBe(true);
-            expect(card.short.length).toBeLessThanOrEqual(28);
+            expect(card.short.length).toBeLessThanOrEqual(CARD_TEXT);
             // Owned cards come back only as aspect upgrades or repeatable thinning.
             if (owned.has(card.id)) expect(def.kind === 'aspect' || !!def.repeatable).toBe(true);
           }
@@ -274,7 +274,7 @@ describe('RIPCORD build engine', () => {
     const rows = [...rate.entries()].sort((a, b) => b[1] - a[1]);
     expect(builds.every((b) => b.length >= 2)).toBe(true);
     // (a tome only turns up while there is something left to learn, so the three of them come round more often)
-    for (const [id, n] of rows) expect(n, cardDef(id)!.name).toBeLessThanOrEqual(SEEDS * (cardDef(id)!.teaches ? 0.8 : 0.35));
+    for (const [id, n] of rows) expect(n, cardDef(id)!.name).toBeLessThanOrEqual(SEEDS * (cardDef(id)!.teaches ? 0.8 : 0.5));
     expect(names.size).toBeGreaterThanOrEqual(SEEDS * 0.75);
   });
 });

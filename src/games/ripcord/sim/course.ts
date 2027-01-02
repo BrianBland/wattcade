@@ -274,6 +274,9 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
   const warm = entry.filter((s) => s.segments[0].pace === 'warm').pop()!;
   warm.draftAt = 7;
   warm.offer = 'aspect';
+  // His first card comes while the legs are still waking: a build from the first minute.
+  entry[0].draftAt = 20;
+  entry[0].offer = 'aspect';
   out.push(...entry);
   let sealed = false,
     last: District | undefined;

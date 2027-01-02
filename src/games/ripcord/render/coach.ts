@@ -20,8 +20,11 @@ type CoachView = {
   busy?: boolean;
 };
 export const COACH_MAX = 24;
-/** Seconds a lesson about the load stands before it gives the slot back. */
+/** Seconds a line stands before it gives the slot back. */
 const LESSON_S = 12;
+/** One not yet learned comes back after this rest, and is said this many times a ride at most. */
+const REST_S = 90,
+  SAYINGS = 3;
 export const COACH_TEXT = {
   roll: 'Tap a letter to reroll',
   cast: 'R paddle: cast the Rite',
@@ -67,6 +70,15 @@ export function createCoach() {
     shown = null;
     return null;
   };
+  const told = new Map<CoachTopic, { at: number; n: number }>();
+  /** Whether a line may stand now: LESSON_S up, REST_S away, SAYINGS times. */
+  const due = (topic: CoachTopic, t: number) => {
+    const was = told.get(topic);
+    if (was && t >= was.at && t - was.at < LESSON_S) return true;
+    if (was && ((t >= was.at && t - was.at < LESSON_S + REST_S) || was.n >= SAYINGS)) return false;
+    told.set(topic, { at: t, n: (was?.n ?? 0) + 1 });
+    return true;
+  };
   return {
     /** Call once per rendered frame with the latest snapshot. */
     next(s: CoachView): CoachChip | null {
@@ -81,8 +93,8 @@ export function createCoach() {
       const load = lesson(s, s.v8);
       if (load) return load;
       if (s.busy) return null;
-      if (s.ready && !cast) return { text: COACH_TEXT.cast, topic: 'cast' };
-      if (!rolled && (s.reserves ?? 0) > 0 && !s.warning) return { text: COACH_TEXT.roll, topic: 'roll' };
+      if (s.ready && !cast && due('cast', s.t)) return { text: COACH_TEXT.cast, topic: 'cast' };
+      if (!rolled && (s.reserves ?? 0) > 0 && !s.warning && due('roll', s.t)) return { text: COACH_TEXT.roll, topic: 'roll' };
       return null;
     },
   };

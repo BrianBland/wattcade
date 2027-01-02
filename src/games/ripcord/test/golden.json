@@ -26,7 +26,7 @@
       "onCue": "97%",
       "archbishop": "Escaped",
       "build": "None",
-      "tithes": 51,
+      "tithes": 54,
       "elites": 1,
       "scars": "None",
       "runs": 1,
@@ -49,7 +49,7 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "f8bc50321ea6f375"
+    "events": "5b1e7e55d492af58"
   },
   "ride20-idle": {
     "summary": {
@@ -78,7 +78,7 @@
       "onCue": "0%",
       "archbishop": "Escaped",
       "build": "None",
-      "tithes": 12,
+      "tithes": 15,
       "elites": 1,
       "scars": "None",
       "runs": 1,
@@ -101,12 +101,12 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "d72c8b629d26bc0a"
+    "events": "e3e8a96dcb510aa4"
   },
   "ride20-z2": {
     "summary": {
-      "score": 22218,
-      "kills": 609,
+      "score": 22749,
+      "kills": 610,
       "objectives": 2,
       "setPieces": 10,
       "knocks": 107,
@@ -126,7 +126,7 @@
       "platesBroken": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 102,
+      "devours": 79,
       "onCue": "12%",
       "archbishop": "Escaped",
       "build": "None",
@@ -153,7 +153,7 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "40d49bb8b6514e30"
+    "events": "d69104583eeb8880"
   },
   "ride20-mash": {
     "summary": {
@@ -182,7 +182,7 @@
       "onCue": "43%",
       "archbishop": "Escaped",
       "build": "None",
-      "tithes": 38,
+      "tithes": 41,
       "elites": 1,
       "scars": "None",
       "runs": 1,
@@ -205,15 +205,15 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "f35469a3c02cf848"
+    "events": "579aebba98c06935"
   },
   "ride20-spin": {
     "summary": {
-      "score": 32016,
-      "kills": 720,
+      "score": 30974,
+      "kills": 711,
       "objectives": 4,
       "setPieces": 10,
-      "knocks": 63,
+      "knocks": 65,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -230,7 +230,7 @@
       "platesBroken": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 139,
+      "devours": 159,
       "onCue": "22%",
       "archbishop": "Escaped",
       "build": "None",
@@ -257,6 +257,6 @@
     },
     "commands": 26,
     "mixer": "dad2917607084abb",
-    "events": "1c388cbeb5fc03e3"
+    "events": "3da41fb2da376147"
   }
 }

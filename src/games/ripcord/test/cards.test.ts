@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASPECTS, CATALOG, LEAVE, LEGENDARIES, cardAt, cardDef } from '../sim/cards';
+import { ASPECTS, CARD_TEXT, CATALOG, LEAVE, LEGENDARIES, cardAt, cardDef } from '../sim/cards';
 
 describe('RIPCORD card catalog', () => {
   it('has unique ids, icons, rarities and card lines of at most 28 characters', () => {
@@ -10,7 +10,7 @@ describe('RIPCORD card catalog', () => {
       expect(def.icon).toMatch(/^[a-z-]+$/);
       expect(def.name.length).toBeGreaterThan(0);
       expect(def.weight).toBeGreaterThanOrEqual(0);
-      for (const line of def.lines ?? [def.short]) expect(line.length, line).toBeLessThanOrEqual(28);
+      for (const line of def.lines ?? [def.short]) expect(line.length, line).toBeLessThanOrEqual(CARD_TEXT);
       expect([0, 1, 2, 3]).toContain(def.rarity);
     }
     for (const a of ASPECTS) {

@@ -160,6 +160,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const earnS = num('surgeHoldS', 9, 5, 12, 0.5);
   const releaseS = num('releaseS', 1, 0.3, 3, 0.1),
     stipendTithes = num('stipendTithes', 15, 0, 50, 1, 'Tithes a ride starts with, once Blood Money is forged'),
+    heirloomAt = num('heirloomAtS', 45, 2, 120, 1, 'Seconds into the ride an Heirloom deals its relics'),
     forgeAt = num('forgeAtS', 12, 4, 40, 1, 'The Forge opens this far into daybreak'),
     forgeS = num('forgeS', 25, 8, 90, 1, 'Seconds the Forge waits for a choice'),
     span = num('choiceS', 10, 4, 22, 1, 'Seconds a card tray stays open before it takes the preselect');
@@ -174,6 +175,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const marketAt = num('marketAtS', 30, 15, 45, 1, 'Seconds into an easy stage before the market opens');
   /** Trays won on the road (a paid toll's tome, the last vault's legendary), held until the payoff has played. */
   const held: Omit<Offer, 'until' | 'at'>[] = [];
+  /** An Heirloom still to deal (a resumed ride dealt it long ago). */
+  let heirloom = hasPerk(forged, 'heirloom') && !resumed;
   /** The vault's legendary still to be drawn; the tier of the surge a Rip is waiting on. */
   let vaultDue = false,
     ripTier = 0;
@@ -273,7 +276,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     prey = hand.lead;
   let surge = 0,
     qualified = false,
-    nextDraft = 0,
+    nextDraft = resumed ? 0 : (where.stage.draftAt ?? 0),
     drafts = 0;
   let seal: Soul = souls[Math.floor(ctx.rng() * souls.length)];
   let offer: Offer | null = null,
@@ -1018,6 +1021,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       vaultDue = false;
       const prize = build.vault(ctx.rng);
       if (prize) held.push(prize);
+    }
+    if (heirloom && t >= heirloomAt() && !offer && !jackpot && !stakes.dying) {
+      heirloom = false;
+      const relics = build.offer('relic', ctx.rng);
+      if (relics) held.push(relics);
     }
     if (held.length && !offer && !jackpot && !stakes.dying && t >= quietUntil) offer = { ...held.shift()!, until: t + span(), at: t };
     if (jackpot && t >= jackpot.fire - 1e-9) fire();

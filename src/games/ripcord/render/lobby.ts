@@ -2,7 +2,7 @@ import type { Insets } from '../../../contracts';
 import type { LobbyView, Row } from '../sim/lobby';
 import { ivory, gold, red } from './art';
 import { panel } from './hud';
-import { drop, inked, label, outlined, setFloor, textW } from './hudKit';
+import { body, drop, inked, label, outlined, setFloor, textW } from './hudKit';
 import { drawBadge } from './icons';
 import type { Rect } from './layout';
 import { HAZARD, IRON, STEEL } from './reelsArt';
@@ -130,7 +130,7 @@ export function drawLobby(g: G, s: LobbyView, w: number, h: number, insets: Inse
   const rule = (r: Row, text: string) => {
     const a = l.rows[r]![0],
       box = l.heads[r]!;
-    label(g, text, box.x + 2, a.y + a.h + 15 * k, 18 * k, ivory, box.w, 'left');
+    body(g, text, box.x + 2, a.y + a.h + 15 * k, 19 * k, ivory, box.w, 'left');
   };
   if (l.rows.patron) {
     head('patron', 'Patron · ' + s.patrons[s.patron].name);

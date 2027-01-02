@@ -26,6 +26,8 @@ export type Ride = {
   tuning?: Record<string, number>;
   /** Stop at this ride time, s (default the whole ride). */
   until?: number;
+  /** What he has forged (sim/forge.ts ids). */
+  forged?: string[];
   /** FTP he rides surges and sprints at (default: the ask). */
   push?: number;
   /** Ticks between looks (default every tick). */
@@ -47,7 +49,7 @@ export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => voi
     input: new InputHub(),
     fake: { script: 'follow-cue' },
     seed: o.seed ?? 3,
-    simOpts: { minutes, ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
+    simOpts: { minutes, ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}), ...(o.forged ? { forged: o.forged } : {}) },
     tuningRegistry: tuning,
     ...(dataHub ? { dataHub } : {}),
   });

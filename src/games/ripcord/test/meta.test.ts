@@ -5,7 +5,7 @@ import { module as game } from '../index';
 import { awards, beginRide, emptyMeta, forge, grant, readMeta, sight, buildName, unlockList } from '../sim/meta';
 import { bountiesFor, bountyAt } from '../sim/bounties';
 import { deepen, DEPTHS, FORGE, lockedCards, MAX_DEPTH, stall, stallOffer } from '../sim/forge';
-import { cardDef } from '../sim/cards';
+import { CARD_TEXT, cardDef } from '../sim/cards';
 import type { LobbyView, Resume } from '../sim/lobby';
 
 const session = (simOpts?: Record<string, unknown>, gameData: Record<string, unknown> = {}, saves: unknown[] = []) =>
@@ -120,7 +120,7 @@ describe('lobby', () => {
 describe('the Forge', () => {
   it('sells real cards, each once, and never on credit', () => {
     for (const i of FORGE) if (i.card) expect(cardDef(i.card), i.id).toBeTruthy();
-    for (const i of FORGE) expect(i.short.length, i.short).toBeLessThanOrEqual(28);
+    for (const i of FORGE) expect(i.short.length, i.short).toBeLessThanOrEqual(CARD_TEXT);
     expect(new Set(FORGE.map((i) => i.id)).size).toBe(FORGE.length);
     const rich = { ...emptyMeta(), ichor: 30 };
     const die = forge(rich, 'card:crooked-die');

@@ -5,7 +5,8 @@ import type { Pace, Rune } from '../sim/types';
 import type { CoachChip } from './coach';
 import { gold, ivory, red } from './art';
 import { buildSheet, buildStrip, cardColor, gainedOf } from './buildHud';
-import { artOf, gridBand, inked, label, layerRes, mint, outlined, setFloor, textW, unitsOf } from './hudKit';
+import { artOf, body, bodyW, gridBand, inked, label, layerRes, mint, outlined, setFloor, textW, unitsOf } from './hudKit';
+import { drawBadge } from './icons';
 import { PACE, bannerOf, deathTitle, digits, focus, healthArt, hudTime, medallionArt, offerOf, offerTray, riteFrames, riteOf, stripArt, type HudState, type HudWorld, type RiteHint } from './hud';
 import { REEL_ORDER, type Layout, type Rect } from './layout';
 import { DECK_SS, anySpinning, drawCabinet, gemOf, handPunch, reelLook, type SocketState } from './reels';
@@ -77,8 +78,8 @@ function diamond(g: G, x: number, y: number, r: number) {
   g.lineTo(x - r * 0.8, y);
   g.fill();
 }
-/** What a number wears: right, to be moved, or still settling. */
-const partColor = (a: AskPart, on: boolean) => (a.move ? (on ? red : gold) : on ? mint : ivory);
+/** What a number wears: right, to be moved, or still on its way to a new ask. */
+const partColor = (a: AskPart, on: boolean) => (a.move && !a.calm ? (on ? red : gold) : on ? mint : ivory);
 const gaugeRect = (r: Rect): Rect => ({ x: r.x + 12, y: r.y + r.h - 13, w: r.w - 24, h: 6 });
 /** One number of the plate: live and large, beside it its unit (or the word that puts it right) over its target. */
 function part(g: G, a: AskPart, r: Rect, unit: string, on: boolean) {
@@ -135,11 +136,12 @@ function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null
   else if (s.t < whole.at) whole.at = -9;
   if (p) {
     stripArt(p, s, l, b);
-    const rim = ask.on ? '#5fbf98' : (ask.watts.move || ask.rpm.move) && cue.on ? red : gold;
+    const calm = (ask.watts.move && ask.watts.calm) || (ask.rpm.move && ask.rpm.calm);
+    const rim = ask.on ? '#5fbf98' : calm ? STEEL[2] : (ask.watts.move || ask.rpm.move) && cue.on ? red : gold;
     backing(p, artOf(b, l.ask), rim);
     for (const [a, r] of [[ask.watts, l.watts], [ask.rpm, l.rpm]] as const) {
       const c = partColor(a, cue.on);
-      if (a.move) {
+      if (a.move && !a.calm) {
         // The cell to act on is tinted whole: it reads before the number does.
         const q = artOf(b, r);
         p.globalAlpha = 0.26;
@@ -234,7 +236,15 @@ function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null
       }
     }
   } else if (blow) pair(g, at, blow.say, blow.clock, blow.good ? ivory : HAZARD, blow.good ? mint : ivory);
-  else if (fresh) pair(g, at, fresh.card.name, fresh.card.short, cardColor(fresh.card), ivory);
+  else if (fresh) {
+    // A new upgrade: its badge (the one that now sits in the strip), its name and what it does.
+    const c = fresh.card,
+      w = Math.min(at.w - 60, Math.max(textW(g, c.name, 22), bodyW(g, c.short, 19))),
+      x = cx - (w + 58) / 2;
+    drawBadge(g, c.icon, x + 24, cy + 14, 24, { ...(c.family ? { family: c.family } : {}), name: c.name, rarity: c.rarity });
+    outlined(g, c.name, x + 58, cy, 22, cardColor(c), w, 'left');
+    body(g, c.short, x + 58, cy + 27, 19, ivory, at.w - 60, 'left', true);
+  }
   else if (chip) outlined(g, chip.text, cx, cy, 20, gold, at.w);
   else if (fight) pair(g, at, fight.say, fight.clock, ivory, fight.good ? mint : HAZARD);
   else if (say) pair(g, at, say.text, say.sub, ivory, gold);

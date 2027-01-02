@@ -116,3 +116,22 @@ describe('RIPCORD payoffs in the ride', () => {
     expect(none.tithes).toBeGreaterThan(boost.tithes);
   }, LONG);
 });
+
+describe('RIPCORD Heirloom', () => {
+  it('deals a pick of relics as the ride starts, once, to a rider who forged it', () => {
+    const relicsBy = (forged: string[]) => {
+      const seen = new Set<number>();
+      let at = -1;
+      ride({ minutes: 20, until: 80, autopilot: 'demand', forged }, (s: State) => {
+        if (s.offer?.kind !== 'relic') return;
+        seen.add(s.offer.at ?? -1);
+        if (at < 0) at = s.t;
+      });
+      return { n: seen.size, at };
+    };
+    expect(relicsBy([]).n).toBe(0);
+    const given = relicsBy(['perk:heirloom']);
+    expect(given.n).toBe(1);
+    expect(given.at).toBeLessThan(60);
+  });
+});

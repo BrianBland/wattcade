@@ -16,6 +16,9 @@ type OfferContext = BuildState & {
   lean: number;
   /** Compounds the run has learned (tomes, fusion relics). */
   learned?: ReadonlySet<string>;
+  /** The market: tithes held, and a card's price by rarity. */
+  purse?: number;
+  prices?: readonly [number, number, number, number];
 };
 
 type Option = { card: Card; fit: number };
@@ -121,7 +124,16 @@ export function makeOffer(kind: OfferKind, rng: () => number, c: OfferContext): 
     const verb = (o: Option) => (o.card.id.includes(':') ? o.card.id.split(':')[0] : o.card.id);
     return finish(kind, sample(plain(MUTATIONS, c), n, rng, verb));
   }
-  return null; // 'shop' waits for the Red Market (W2)
+  if (kind === 'shop') {
+    // The market: only what he can pay for, one of each kind (an aspect's next level, a mutation, a relic, a legendary).
+    const price = (card: Card) => c.prices?.[card.rarity] ?? 0;
+    const upgrades = aspectOptions(c).filter((o) => c.owned.has(o.card.id));
+    const pool = [...upgrades, ...plain(MUTATIONS, c), ...(c.relics < c.relicSlots ? plain(RELICS, c) : []), ...plain(LEGENDARIES, c)].filter((o) => price(o.card) <= (c.purse ?? 0));
+    const options = sample(pool, n, rng, (o) => o.card.kind);
+    if (options.length < 2) return null;
+    return { kind, options: options.map((o) => o.card), prices: options.map((o) => price(o.card)), preselect: -1, until: 0 };
+  }
+  return null;
 }
 
 /**
@@ -130,7 +142,7 @@ export function makeOffer(kind: OfferKind, rng: () => number, c: OfferContext): 
  * a rotation, the way the first Hades rooms are always boons.
  */
 export function draftKind(stage: Stage, c: { aspects: number; relics: number; drafts: number }): OfferKind {
-  if (stage.offer === 'legendary' || stage.offer === 'shop') return stage.offer;
+  if (stage.offer === 'legendary') return stage.offer;
   if (!c.aspects) return 'aspect';
   if (!c.relics) return 'relic';
   return stage.offer ?? (['aspect', 'mutation', 'relic'] as const)[c.drafts % 3];

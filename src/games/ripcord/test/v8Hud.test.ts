@@ -125,10 +125,14 @@ describe('RIPCORD HUD reads', () => {
         zone = zoneOf(v, s.stage.len - s.sec);
       expect(!!(gate && fight)).toBe(false);
       if (gate) {
-        expect(gate.text).toMatch(/^(Open|Shut|Even|[+−]\d{1,2} sec)$/);
+        // Up to the gate: seconds against its pace. Past it: metres to the next vault, a pip for each one open.
+        const g = v.gate!;
+        expect(gate.label).toBe(!gate.pips ? 'Gate' : g.vaults < 2 ? 'Vault' : 'Vaults');
+        expect(gate.pips).toBe(g.metres >= g.toll ? 1 + g.vaults : 0);
+        expect(gate.text).toMatch(!gate.pips ? /^(Shut|Even|[+−]\d{1,2} sec)$/ : g.vaults < 2 ? /^\d{1,3} m$/ : /^Open$/);
         expect(gate.k >= 0 && gate.k <= 1).toBe(true);
         if (/sec|Even/.test(gate.text)) expect(gate.good).toBe(Math.round(v.gate!.gapS) >= 0);
-        gates.add(gate.text === 'Open' ? 'open' : gate.good ? 'ahead' : 'behind');
+        gates.add(gate.pips ? 'open' : gate.good ? 'ahead' : 'behind');
       }
       if (fight) {
         says.add(fight.say);

@@ -141,6 +141,10 @@ export type Build = BuildEngine & {
   rules(): BuildRules;
   /** Pay tithes for a won objective, an elite or a Rip. Returns what was paid. */
   reward(source: 'objective' | 'elite' | 'rip', base?: number): number;
+  /** The last vault's tray: relics, or a legendary once every relic slot is full. */
+  vault(rng: () => number): Offer | null;
+  /** Take a card at the market for its price (a cracked seal keeps waiting). */
+  buy(id: CardId, price: number): void;
   /** A seal was cracked: its family's legendary waits for the next legendary offer. */
   crackSeal(family: Soul): void;
   /** Rite charge earned by cards since the last call (0..1). */
@@ -208,6 +212,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     toothPower = num('toothPower', 0.5, 0, 1.5, 0.05),
     fusedPower = num('fusedPower', 1.5, 0, 4, 0.25),
     ripcordScale = num('ripcordScale', 2, 1, 3, 0.25);
+  const shopPrice = (['Common', 'Rare', 'Epic', 'Legendary'] as const).map((k, i) => num('shop' + k, [10, 18, 28, 50][i], 0, 200, 1));
   const titheObjective = num('titheObjective', 2, 0, 6, 1),
     titheElite = num('titheElite', 2, 0, 6, 1),
     titheRip = num('titheRip', 1, 0, 4, 1),
@@ -593,7 +598,8 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     sacrifice,
     killed,
     offer(kind: OfferKind, rng: () => number): Offer | null {
-      return makeOffer(kind, rng, { ...state(), slots: lastSlots, seal, size: offerSize(), lean: lean(), learned: learned() });
+      const prices = [shopPrice[0](), shopPrice[1](), shopPrice[2](), shopPrice[3]()] as const;
+      return makeOffer(kind, rng, { ...state(), slots: lastSlots, seal, size: offerSize(), lean: lean(), learned: learned(), purse: tithes, prices });
     },
     take,
     load(data) {
@@ -614,6 +620,18 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       const n = Math.max(0, Math.round(pay)) + (source === 'objective' && owns('debt-collector') ? debtBonus() : 0);
       tithes += n;
       return n;
+    },
+    vault(rng) {
+      const counts = soulCounts(lastSlots);
+      const family = [...souls].sort((a, b) => counts[b] - counts[a])[0];
+      const c = { ...state(), slots: lastSlots, size: offerSize(), lean: lean(), learned: learned() };
+      return makeOffer('relic', rng, { ...c, seal }) ?? makeOffer('legendary', rng, { ...c, seal: family });
+    },
+    buy(id, price) {
+      const waiting = seal;
+      take(id);
+      seal = waiting;
+      tithes = Math.max(0, tithes - price);
     },
     crackSeal(family) {
       seal = family;

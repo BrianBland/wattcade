@@ -144,6 +144,8 @@ export type Offer = {
   options: readonly Card[] /* 2–3 */;
   preselect: number;
   until: number;
+  /** The market: what each card costs in tithes. No preselect there (-1): a tray left alone sells nothing. */
+  prices?: readonly number[];
   /** Sim time the offer opened (the HUD deals the cards from it). */
   at?: number;
 };
@@ -223,6 +225,9 @@ export type FxKind =
   | 'respawn'
   | 'blind-cleared'
   | 'blind-failed'
+  // a vault past the gate opens; an effort past its ask (power: the tier, 1–3)
+  | 'vault'
+  | 'overkill'
   // v5b: a foe's or a boss's attack answered on cue (an armoured blow blocked, a lunge or a slam dodged).
   | 'block'
   | 'dodge'

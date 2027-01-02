@@ -141,11 +141,11 @@ type ArenaTick = {
 };
 
 export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps(): number; offMps(): number; everyS(): number; /** How much tougher a district's boss is than the first's (1 and up). */ tough(district: number): number }) {
-  const share = num('v8ArenaShare', 0.78, 0.3, 1.2, 0.01, 'a plate room is this share of its work seconds at the plan pace'),
+  const share = num('v8ArenaShare', 0.84, 0.3, 1.2, 0.01, 'a plate room is this share of its work seconds at the plan pace'),
     widen = num('v8ArenaMissWiden', 0.25, 0, 0.5, 0.01, "with every gate missed the War Temple's rooms are this much wider (scaled by the share missed)"),
     exposeS = num('v8ExposeS', 6, 2, 12, 0.5, 'after a plate breaks, a Rite this long pins the boss'),
     exposeHead = num('v8ExposeHead', 0.4, 0, 0.9, 0.05, 'a pinned boss starts the next assault this far across the room'),
-    rush = num('v8ArenaRush', 0.15, 0, 0.5, 0.01, 'a Rite during an assault (outside the window) drives the boss this share of the room (a recipe Rite twice)'),
+    rush = num('v8ArenaRush', 0.25, 0, 0.5, 0.01, 'a Rite during an assault (outside the window) drives the boss this share of the room (a recipe Rite twice)'),
     leanPerS = num('v8ArenaLeanPerS', 0.03, 0, 0.2, 0.005, "on an under, off the plan cue, the hero gives this share of the room per second"),
     guardHp = num('v8ArenaHp', 18, 2, 80, 1, "the boss's guard: like a heavy, it takes this much Edge × cuts every v8HeavyEveryS run seconds"),
     slamBack = num('v8ArenaSlamBack', 0.06, 0, 0.3, 0.01, "a boss's blow that lands on the hero takes back this share of the room"),

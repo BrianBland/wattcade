@@ -59,15 +59,23 @@ export function pedalOf(v: V8View): { word: 'Ease' | 'Arm'; watts: string; lit: 
 
 /** Whole seconds with a sign; level says so. */
 const signed = (n: number) => (Math.round(n) === 0 ? 'Even' : (n < 0 ? '−' : '+') + Math.min(99, Math.abs(Math.round(n))) + ' sec');
-/** The gate at the district's end: seconds ahead of its pace (or behind), and how far along he is. Null in an arena. */
-export type Gate = { text: string; good: boolean; k: number };
+/** The race down the district: seconds ahead of the gate's pace (or behind) and how far along he is; past the gate, the
+ *  metres to the next vault. `pips`: gate, vault, last vault, as they open. Null in an arena. */
+export type Gate = { label: string; text: string; good: boolean; k: number; pips: number };
 export function gateOf(v: V8View, state: 'open' | 'cleared' | 'failed' = 'open'): Gate | null {
   const g = v.gate;
   if (!g || roomOf(v)) return null;
-  const k = Math.max(0, Math.min(1, g.metres / Math.max(1, g.toll)));
-  if (state === 'cleared' || k >= 1) return { text: 'Open', good: true, k: 1 };
-  if (state === 'failed') return { text: 'Shut', good: false, k };
-  return { text: signed(g.gapS), good: Math.round(g.gapS) >= 0, k };
+  const k = Math.max(0, Math.min(1, g.metres / Math.max(1, g.toll))),
+    label = 'Gate';
+  if (state === 'cleared' || k >= 1) {
+    const pips = 1 + g.vaults,
+      to = g.marks[g.vaults];
+    if (to === undefined) return { label: 'Vaults', text: 'Open', good: true, k: 1, pips };
+    const from = g.vaults ? g.marks[g.vaults - 1] : g.toll;
+    return { label: 'Vault', text: Math.max(1, Math.ceil(to - g.ran)) + ' m', good: true, k: Math.max(0, Math.min(1, (g.ran - from) / Math.max(1, to - from))), pips };
+  }
+  if (state === 'failed') return { label, text: 'Shut', good: false, k, pips: 0 };
+  return { label, text: signed(g.gapS), good: Math.round(g.gapS) >= 0, k, pips: 0 };
 }
 const roomOf = (v: V8View) => (v.arena && v.arena.phase !== 'done' ? v.arena : null);
 /** The boss fight in words and plates: his plates are his health, `k` is how far the live one is broken. */

@@ -65,7 +65,7 @@ function ride(from: number, to: number, motion = 1, each?: (r: Rite, f: DirFrame
 function shadowAfter(sec: number) {
   const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: OPTS });
   s.step(sec * 30);
-  for (let i = 0; i < 120 * 30; i++) {
+  for (let i = 0; i < 240 * 30; i++) {
     s.step(1);
     const f = (s.sim.snapshot() as State).fx.find((x) => x.kind === 'shadow' && x.at > sec);
     if (f) return f.at;

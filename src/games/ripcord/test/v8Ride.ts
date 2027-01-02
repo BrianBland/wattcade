@@ -26,6 +26,8 @@ export type Ride = {
   tuning?: Record<string, number>;
   /** Stop at this ride time, s (default the whole ride). */
   until?: number;
+  /** FTP he rides surges and sprints at (default: the ask). */
+  push?: number;
   /** Ticks between looks (default every tick). */
   every?: number;
 };
@@ -51,6 +53,13 @@ export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => voi
   });
   // (a tunable takes a value only once the sim has declared it)
   for (const [k, v] of Object.entries(o.tuning ?? {})) tuning.set(k, v);
+  if (o.push) {
+    const hooks = s.sim.hooks!.bind(s.sim);
+    s.sim.hooks = () => {
+      const at = s.sim.snapshot() as State;
+      return at.cue.push || at.seg.pace === 'sprint' ? { ...hooks(), powerFtp: o.push! } : hooks();
+    };
+  }
   const res = s.ctx.resistance;
   const set = res.set.bind(res);
   let sets: ResistanceEffect[] = [];

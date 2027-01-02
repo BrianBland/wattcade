@@ -197,7 +197,18 @@ export type V8View = {
   };
   /** The race bar: metres covered, the par marker, the gate (metres), the gap in seconds, and the district's flow so
    *  far (metres run ÷ its whole free-run distance, uncapped). */
-  gate: { metres: number; par: number; toll: number; gapS: number; district: number; flow: number } | null;
+  gate: {
+    metres: number;
+    par: number;
+    toll: number;
+    gapS: number;
+    district: number;
+    flow: number;
+    /** Past the gate: metres run in all, the vaults opened (0–2) and where they stand. */
+    ran: number;
+    vaults: number;
+    marks: number[];
+  } | null;
   heavy: HeavyView | null;
   /** The last heavy's end (null before the first). */
   felled: FelledView | null;
@@ -286,14 +297,14 @@ export function createV8(num: Num, deps: V8Deps) {
     markS = num('v8HeavyMarkS', 2, 0, 4, 0.5, 'a heavy is marked this long before it plants'),
     strikeHit = num('v8StrikeHit', 1, 0, 3, 0.05, "the hand's strikes (pulses, landed rolls, cards, Rites) hit a heavy or a boss for this much of their power"),
     thrallHit = num('v8ThrallHit', 1, 0, 6, 0.25, 'on every pulse each thrall at his side hits a heavy or a boss this hard');
-  const riteFtpS = num('v8RiteFtpS', 8, 2, 20, 0.5, 'a full Rite costs this many FTP-seconds of work above the plan'),
-    riteBand = num('v8RiteBand', 0.04, 0, 0.1, 0.005, 'unasked surplus counts above this share of the plan'),
+  const riteFtpS = num('v8RiteFtpS', 12, 2, 30, 0.5, 'a full Rite costs this many FTP-seconds of work above the plan'),
+    riteBand = num('v8RiteBand', 0.02, 0, 0.1, 0.005, 'unasked surplus counts above this share of the plan'),
+    riteWorkS = num('v8RiteWorkS', 300, 60, 1200, 10, 'on cue, this many seconds of work fill a Rite by themselves'),
     riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'most unasked surplus counted (share of the plan)'),
     ergRpmBand = num('v8ErgRpmBand', 3, 0, 8, 1, 'ERG without a hot hand: rpm over the cue past this earns the Rite'),
     ergGraceS = num('v8ErgHeldGraceS', 8, 0, 12, 0.5, 'ERG, the first seconds of a segment: on-cue cadence holds the Strain the trainer is ramping to'),
-    ergPlan = num('v8ErgPlanCredit', 0.012, 0, 0.05, 0.001, 'ERG, on cue in work: this share of the plan load charges the Rite (what a resistance rider earns by drifting over the cue)'),
     ergRpmMax = num('v8ErgRpmMax', 8, 0, 15, 1, 'ERG: most rpm over the cue counted (1 % of the plan each)'),
-    rush = num('v8RiteRush', 0.04, 0, 0.2, 0.01, 'a breach rushes this share of the gate (a recipe Rite twice)');
+    rush = num('v8RiteRush', 0.08, 0, 0.3, 0.01, 'a breach rushes this share of the gate (a recipe Rite twice)');
   const plan = {
     every: num('v8HeavyEveryS', 12, 6, 30, 1, 'work seconds between marked heavies')(),
     first: num('v8HeavyFirstS', 3, 1, 8, 0.5, 'the first heavy plants this far into a work segment')(),
@@ -306,7 +317,10 @@ export function createV8(num: Num, deps: V8Deps) {
   const arenas = planArenas(course, (s) => demands.suits[s.index] ?? null, deps.seed);
   const inArena = new Set(arenas.flatMap((a) => a.stages));
   const schedule = planHeavies(course, deps.seed, plan).filter((h) => !inArena.has(h.stage));
-  const tough = (district: number) => 1 + grow() * district;
+  // A short ride climbs to the War Temple in fewer, steeper steps: as many cards in hand there, as hard a god.
+  const temple = Math.max(1, ...arenas.map((a) => a.district));
+  const climb = Math.max(1, 5 / temple);
+  const tough = (district: number) => 1 + grow() * district * climb;
   const arena = createArena(num, arenas, { runMps, offMps, everyS: () => plan.every, tough });
 
   let slack = false,
@@ -539,13 +553,13 @@ export function createV8(num: Num, deps: V8Deps) {
           strainW = r.loadW * applied;
         let credit = Math.max(0, Math.min(surplus, strainW)) + Math.min(riteUnaskedCap() * r.loadW, Math.max(0, surplus - strainW - riteBand() * r.loadW));
         if (r.erg && applied <= 0) {
-          // ERG holds the watts: a surge's ask is its cadence lift, so on cue it pays the planned push; else the plan's
-          // own trickle or rpm over the cue, whichever is more.
+          // ERG holds the watts: a surge's ask is its cadence lift, so on cue it pays the planned push; else rpm over
+          // the cue.
           credit = r.at.seg.surge
             ? Math.max(0, r.planW - r.loadW - riteBand() * r.loadW)
-            : r.loadW * Math.max(ergPlan(), 0.01 * Math.min(ergRpmMax(), r.rpm - r.cueRpm - ergRpmBand()));
+            : r.loadW * 0.01 * Math.max(0, Math.min(ergRpmMax(), r.rpm - r.cueRpm - ergRpmBand()));
         }
-        charge = Math.min(riteFtpS() * F, charge + credit * r.dt);
+        charge = Math.min(riteFtpS() * F, charge + credit * r.dt + (r.on ? (riteFtpS() * F * r.dt) / riteWorkS() : 0));
       }
       // Marked heavies: planted on stage time; one holds the hero until broken or holdMaxS.
       const t = r.t;

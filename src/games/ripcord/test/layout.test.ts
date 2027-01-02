@@ -114,7 +114,7 @@ describe('RIPCORD stakes HUD', () => {
     ending: null,
     endedAt: null,
     dying: null,
-    blind: { district: 1, name: 'Antenna gate', toll: 500, dealt: 340, endsAt: base.t + 40, state: 'open', layer: '' },
+    blind: { district: 1, name: 'Antenna gate', toll: 500, dealt: 340, endsAt: base.t + 40, state: 'open', ran: 0, vaults: 0, layer: '' },
     ...o,
   });
   const withStakes = (st: StakesView, fx: State['fx'] = base.fx) => ({ ...base, stakes: st, fx }) as unknown as HudState;

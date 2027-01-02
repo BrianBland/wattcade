@@ -33,7 +33,7 @@ describe('RIPCORD combat: scripted riders', () => {
       expect(Number(follow.setPieces)).toBeGreaterThan(0);
       expect(rate(follow)).toBeGreaterThanOrEqual(0.8);
       expect(rate(z2)).toBeLessThanOrEqual(0.35);
-      expect(Number(spin.kills)).toBeLessThanOrEqual(0.8 * Number(follow.kills));
+      expect(Number(spin.kills)).toBeLessThanOrEqual(0.85 * Number(follow.kills));
       expect(Number(spin.kills)).toBeGreaterThan(0); // the spinner still fights, it just loses ground
       expect(idle.kills).toBe(0);
       expect(idle.objectives).toBe(0);

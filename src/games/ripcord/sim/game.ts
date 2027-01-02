@@ -16,6 +16,7 @@ import type { Effect, FxKind, KillEvent, Kind, Offer, Rune, Soul, StageView, Str
 import type { OathId } from './meta';
 import { affinity, createV8, isWork, workSeconds, type V8View } from './v8';
 import { arenaOf, type ArenaEvent, type ArenaPlan } from './arena';
+import { createOverkill, TIER_NAMES, type OverkillEnd } from './overkill';
 import { powerCurve, typicalShape } from '../../../progression/powerProfile';
 
 // The orchestrator: the clock, input, hand and prizes. Content lives in course.ts, enemies in combat.ts,
@@ -128,6 +129,14 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       plates: templeArena.plates.map((p) => p.suit + ' plate'),
     },
   );
+  const overkill = createOverkill(num, (s) => powerCurve(ctx.profile).at(s).w);
+  const vaultTithes = num('vaultTithes', 5, 0, 20, 1, 'Tithes in the second vault (the third holds this much more, and a legendary)'),
+    overTithes = num('overkillTithes', 3, 0, 12, 1, 'Tithes per overkill tier on a surge (a third of it on a sprint)'),
+    overRite = num('overkillRite', 0.3, 0, 1, 0.05, 'Share of a Rite an overkill tier charges on a surge (a third of it on a sprint)'),
+    overRip = num('overkillRip', 0.5, 0, 2, 0.1, 'Each overkill tier throws the Rip after it this much further'),
+    tripleTithes = num('tripleTithes', 1, 0, 5, 1, 'Tithes for rolling a Triple'),
+    quartetTithes = num('quartetTithes', 3, 0, 10, 1, 'Tithes for rolling a Quartet'),
+    quartetRite = num('quartetRite', 0.1, 0, 0.5, 0.05, 'Share of a Rite a rolled Quartet charges');
   const blindTithes = num('blindTithes', 4, 0, 12, 1, 'Tithes for paying a blind'),
     slamHurt = num('bossSlamHurt', 0.07, 0, 0.5, 0.01, 'Health a boss slam takes from an off-cue hero');
   let tomeDue = false,
@@ -144,8 +153,19 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const endingQuiet = num('endingQuietS', 10, 0, 20, 0.5, "Seconds after the War Temple's fate is decided before a tray may open (its fate plays on the road)");
   /** No tray opens before this (a toll's payoff, the last pick's gap). */
   let quietUntil = 0;
-  /** A paid toll's tome, drawn at the toll (so the rng stream is unchanged) and held until the payoff has played. */
-  let heldTome: Omit<Offer, 'until' | 'at'> | null = null;
+  /** The stage whose market has opened (one in every easy stage, once its draft is out of the way). */
+  let marketed = -1;
+  const marketAt = num('marketAtS', 30, 15, 45, 1, 'Seconds into an easy stage before the market opens');
+  /** Trays won on the road (a paid toll's tome, the last vault's legendary), held until the payoff has played. */
+  const held: Omit<Offer, 'until' | 'at'>[] = [];
+  /** The vault's legendary still to be drawn; the tier of the surge a Rip is waiting on. */
+  let vaultDue = false,
+    ripTier = 0;
+  /** Overkill, vaults and landed sets, for the summary. */
+  const tiers = [0, 0, 0, 0];
+  let vaultsOpened = 0,
+    setsRolled = 0,
+    bestW = 0;
   const blades = num('cutsPerRev', 2, 1, 4, 1),
     warning = num('warningS', 8, 5, 10, 1);
   const ripDeadline = num('ripDeadlineS', 6, 4, 7, 0.25);
@@ -248,6 +268,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   /** One reel per socket (the last one stays after it lands, for the HUD's settle and link). */
   const reels: (Reel | null)[] = sockets.map(() => null);
   const landed = sockets.map(() => true);
+  /** How many of a kind he held as each socket was pressed: a set pays only when the roll made it. */
+  const heldCount = sockets.map(() => 0);
   let reelSerial = 0;
   /** A sacrifice waiting for its jackpot to spin up: the hand and the burn were locked at the press. */
   let jackpot: { at: number; fire: number; hand: Hand; strikes: Strike[]; rite?: Tome } | null = null;
@@ -418,6 +440,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   function tithe(source: 'objective' | 'elite' | 'rip', base?: number) {
     const n = build.reward(source, base);
     if (n) effect('tithe', 0.5, n);
+    return n;
   }
   function discharge() {
     if (!landed.some(Boolean)) return; // every reel spinning: the hand lies dormant
@@ -443,6 +466,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       captures.shift();
       stolen++;
     } else reserves -= build.rules().rerollCost;
+    heldCount[index] = hand.count;
     spin(index, incoming, 'roll', t, t + reelS(), lastStop() + staggerS());
     hand = handNow();
   }
@@ -461,6 +485,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
     const strikes = build.rolled(incoming, liveSlots(), index);
     if (kind !== 'free') rolls++;
+    // A set he rolled himself pays.
+    if (kind === 'roll' && hand.count >= 3 && hand.count > heldCount[index]) {
+      setsRolled++;
+      tithe('objective', hand.count === 4 ? quartetTithes() : tripleTithes());
+      if (hand.count === 4) v8.feed(quartetRite());
+    }
     if (hand.count === 4) quads++;
     if (hand.count >= 3) tripled = true;
     changedAt = t;
@@ -582,8 +612,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   }
   function choose(side: number) {
     if (!offer) return;
-    const card = offer.options[Math.max(0, Math.min(offer.options.length - 1, side))];
-    build.take(card.id);
+    const i = Math.max(0, Math.min(offer.options.length - 1, side)),
+      card = offer.options[i],
+      price = offer.prices?.[i];
+    if (price !== undefined) build.buy(card.id, price);
+    else build.take(card.id);
     effect('card', 0.22, card.rarity + 1, card.family);
     emit('card', { id: card.id, kind: offer.kind, name: card.name });
     if (card.id === 'leave') say(card.short);
@@ -640,6 +673,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   }
   /** Close a finish stage: pay the surge, arm the Rip and remember a cracked seal. */
   function finish(stage = where.stage) {
+    ripTier = 0;
+    const over = overkill.end();
+    if (over) overdone(over);
     slayElite(stage);
     const kind = surgeOf(stage);
     if (!kind) return;
@@ -654,6 +690,20 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     pending = combat.chain > 0;
     release = 0;
     trainer.save();
+  }
+  /** An effort is over: what he put on top of its ask is paid. */
+  function overdone(o: OverkillEnd) {
+    tiers[o.tier]++;
+    if (!o.tier) return;
+    if (o.best) bestW = Math.max(bestW, o.avg);
+    const share = o.surge ? 1 : 1 / 3;
+    const paid = tithe('objective', Math.max(1, Math.round(overTithes() * o.tier * share)));
+    v8.feed(overRite() * o.tier * share);
+    if (o.surge) ripTier = o.tier;
+    score += 200 * o.tier;
+    effect('overkill', HERO_X, o.tier, hand.lead, undefined, { weight: o.surge && o.tier > 1 ? 3 : 2 });
+    say(TIER_NAMES[o.tier] + (o.best ? ' • your best ' : ' • ') + o.avg + ' ' + o.unit + ' • +' + paid + (paid === 1 ? ' tithe' : ' tithes'), 3);
+    emit('overkill', { tier: o.tier, avg: o.avg, unit: o.unit, best: o.best, surge: o.surge });
   }
   function bossEvent(e: BossEvent) {
     // A slam lands on an off-cue hero; on cue (or settling into a new ask, or while he can't be hurt) he dodges it.
@@ -686,8 +736,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     toCodex(read);
     captures.length = 0;
     armed = pending = false;
-    offer = jackpot = heldTome = null;
-    tomeDue = false;
+    offer = jackpot = null;
+    held.length = 0;
+    tomeDue = vaultDue = false;
     combat.resetChain();
     shadow = fill = immolation = pulse = release = 0;
     v8.spend();
@@ -728,6 +779,18 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         effect('blind-cleared', 0.81, e.district + 1);
         say('Stripped its ' + e.layer, 2.2);
         emit('blind-cleared', { district: e.district, name: e.name, layer: e.layer });
+      } else if (e.type === 'vault') {
+        // Past the gate: rerolls, tithes and a wild in the second vault; more tithes and a legendary in the last.
+        vaultsOpened++;
+        tithe('objective', vaultTithes() * (e.n - 1));
+        if (e.n === 2) {
+          reserves = 3;
+          captures.push(prey);
+        } else vaultDue = true;
+        quietUntil = Math.max(quietUntil, t + tollQuiet());
+        effect('vault', 0.81, e.n);
+        say(e.n === 2 ? 'Vault open' : 'Last vault open', 2.2);
+        emit('vault', { district: e.district, n: e.n });
       } else if (e.type === 'blind-failed') {
         quietUntil = Math.max(quietUntil, t + tollQuiet());
         effect('blind-failed', 0.81, e.district + 1);
@@ -786,6 +849,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       else if (t >= offer.until) {
         // Consent: a tray that times out never takes an aspect (a hot soul is a choice), only tithes.
         if (offer.kind === 'aspect') decline();
+        else if (offer.prices) offer = null; // (he keeps his tithes)
         else choose(offer.preselect);
       }
     } else if (l || tap === 'slack') {
@@ -876,6 +940,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         gapS: Math.round(((g.dealt - par) / v8.runMps) * 10) / 10,
         district: g.district,
         flow: Math.round(((ranBy.get(g.district) ?? 0) / Math.max(1, v8.runMps * total)) * 1000) / 1000,
+        ran: Math.round(g.ran),
+        vaults: g.vaults,
+        marks: g.marks.map(Math.round),
       };
     }
     return v8.view({ stage: where.stage, seg: where.seg, t, gate, wilds: captures.length });
@@ -908,17 +975,26 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // A paid blind offers a tome (Souls' build.offer) once nothing else is open.
     if (tomeDue && !offer && !jackpot && !stakes.dying) {
       tomeDue = false;
-      heldTome = build.offer('tome', ctx.rng);
+      const tome = build.offer('tome', ctx.rng);
+      if (tome) held.push(tome);
     }
-    if (heldTome && !offer && !jackpot && !stakes.dying && t >= quietUntil) {
-      offer = { ...heldTome, until: t + span(), at: t };
-      heldTome = null;
+    if (vaultDue && !offer && !jackpot && !stakes.dying) {
+      vaultDue = false;
+      const prize = build.vault(ctx.rng);
+      if (prize) held.push(prize);
     }
+    if (held.length && !offer && !jackpot && !stakes.dying && t >= quietUntil) offer = { ...held.shift()!, until: t + span(), at: t };
     if (jackpot && t >= jackpot.fire - 1e-9) fire();
     landReels();
     if (nextDraft && t >= nextDraft && t >= quietUntil && !offer && extra?.drafts !== false) {
       nextDraft = 0;
       openDraft();
+    }
+    // The market: in every easy stage, for a rider with tithes to spend.
+    if (marketed !== stage.index && stage.segments[0].pace === 'easy' && sec >= marketAt() && stage.district > 0 && stage.piece !== 'escape' && t >= quietUntil && !offer && !held.length && !jackpot && !stakes.dying && extra?.drafts !== false) {
+      marketed = stage.index;
+      const stall = build.offer('shop', ctx.rng);
+      if (stall) offer = { ...stall, until: t + span(), at: t };
     }
     input();
     // An ease (a hot socket pressed, Slack, a picker) lands in this same tick.
@@ -951,6 +1027,21 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         }
       }
     }
+    const go = cue.push || where.seg.pace === 'sprint';
+    const over = overkill.tick({
+      dt,
+      key: go ? stage.index + ':' + where.seg.at : '',
+      surge: cue.push,
+      sec: where.segSec,
+      len: where.seg.len,
+      moving: cue.moving && !stakes.dying,
+      erg: cue.erg,
+      watts: ctx.bike().power3s,
+      askW: cue.plan.watts,
+      rpm: cue.rpm,
+      cueRpm: cue.hooks.cadence,
+    });
+    if (over) overdone(over);
     const crank = ctx.bike().crankRevs;
     const turns = cue.moving ? Math.max(0, crank - prevRev) : 0;
     prevRev = crank;
@@ -990,7 +1081,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
             .forEach((f, i) => (f.order = order.length + i));
           tithe('rip');
           // The blast throws him down the road: some metres for every foe on the chain, again for each detonation.
-          const thrown = order.length * ripMetres() * blasts.reduce((a, b) => a + b, 0);
+          // An overdone surge throws him further.
+          const thrown = order.length * ripMetres() * blasts.reduce((a, b) => a + b, 0) * (1 + overRip() * ripTier);
           stakes.advance(thrown);
           ranBy.set(where.stage.district, (ranBy.get(where.stage.district) ?? 0) + thrown);
         } else say('Chain slipped');
@@ -1150,6 +1242,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       seal,
       qualified,
       surge: Math.min(1, surge / earnS()),
+      /** A surge or a sprint under way: what he averages and the marks past its ask (sim/overkill.ts). */
+      overkill: overkill.view(),
       sealLeft: Math.max(0, Math.ceil(earnS() - surge)),
       banner: t < bannerEnd ? banner : '',
       warning: countdown <= warning() && cue.road.next ? (cue.road.hunt ? 'push' : 'room') : '',
@@ -1162,7 +1256,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     hooks: hooksNow,
     isOver: () => t >= duration,
     checkpoint: () =>
-      t - boundary > 4 || t >= duration || offer || tomeDue || heldTome || pending || jackpot || stakes.dying || !landed.every(Boolean) ? null : checkpointData(),
+      t - boundary > 4 || t >= duration || offer || tomeDue || vaultDue || held.length || pending || jackpot || stakes.dying || !landed.every(Boolean) ? null : checkpointData(),
     receive(action: unknown) {
       tap = action;
     },
@@ -1214,6 +1308,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       wilds: stolen,
       rips,
       sacrifices: casts,
+      vaults: vaultsOpened,
+      overkills: tiers[1] + tiers[2] + tiers[3],
+      godslayers: tiers[3],
+      bestSurge: bestW,
+      sets: setsRolled,
       fusions,
       rites,
       devours,

@@ -12,12 +12,14 @@ A rider who presses nothing gets the plan's trainer commands exactly (`test/v8Pa
 - **Edge** is how hard the hand hits: its rank × how well each soul fits the Demand (on suit full, neutral half, opposite a quarter, plus investment). **Strain** is what a mismatched hand costs the legs: 5 % of the load per notch (neutral 1, opposite 2), at most 25 % and never past the rider's own ceiling. It sits only on steady work and interval ONs, eases the same tick and climbs slowly. The left paddle is Slack: drop the Strain, lose the heat. Four seconds under the ask slips it for you.
 - **Souls** (`souls.ts`, `forms.ts`): the hand's form changes what a cut does (Maw bites close, Blood a line, Volt arcs, Siren rings out). Tomes and two relics teach fusions (Frenzy Maw+Blood, Grinder Maw+Volt, Banshee Blood+Siren, Feedback Volt+Siren).
 - **Reels** (`reel.ts`): Y top, Z left, A right, B bottom rerolls that socket; never empty, no refund, no queue. The outcome is drawn from `ctx.rng()` at the press; the strip and its teases come from a side rng, so looks never move the ride. The right paddle spends the hand on a finisher and spins four new souls. A captured wild waits for the next socket press.
-- **Rites** are finishers whose recipe a tome taught; they charge from work done over the plan (ERG: from holding cadence).
+- **Rites** are finishers whose recipe a tome taught; they charge from work on the cue (five minutes fill one), from work over the plan (twelve FTP-seconds of it), and from overkills and Quartets. A Rite also throws him 8 % of the gate.
 - **Drafts** (`offers.ts`, `cards.ts`, `build.ts`): three cards over the running world, the gold one is taken on timeout. Card ids keep old names where only the text changed.
-- **Power** is what one cut is worth with the whole build counted in: Edge plus every strike the hand throws (pulses, landed rolls, cards, thralls, Rites), each as hard as its soul fits the Demand. Strikes land on the heavy or the boss in his way (`v8.strike`), so a card that adds one is felt in the race. Shown ×10 as whole numbers (`render/hits.ts`). Heavies and bosses take `v8Growth` more per district: the build has to keep up. `out/ripcord/cardlab.ts`-style runs (one card on a bare build) should never show a card at nothing.
+- **Power** is what one cut is worth with the whole build counted in: Edge plus every strike the hand throws (pulses, landed rolls, cards, thralls, Rites), each as hard as its soul fits the Demand. Strikes land on the heavy or the boss in his way (`v8.strike`), so a card that adds one is felt in the race. Shown ×10 as whole numbers (`render/hits.ts`). Heavies and bosses take `v8Growth` more per district (in steeper steps on a 20 min ride): the build has to keep up. `out/ripcord/cardlab.ts`-style runs (one card on a bare build) should never show a card at nothing.
 - **Heavies**: a marked brute every 12 s of work holds him until his blows break its shield, or shoulders past.
 - **Rips** throw him down the road: metres for every foe on the chain.
-- **Gates** (`stakes.ts`): a district is a distance to cover in time. Missing one widens the War Temple's rooms.
+- **Gates and vaults** (`stakes.ts`): a district is a distance to cover in time. Missing its gate widens the War Temple's rooms. Past the gate stand two vaults (1.15× and 1.35× the gate): tithes, a wild and full rerolls, then more tithes and a relic.
+- **Overkill** (`overkill.ts`): anything put on top of a surge or a sprint is paid, against the rider's own best for that long (66, 78, 90 %: Overkill, Massacre, Godslayer; ERG: rpm over the cue). Tithes, a share of a Rite, and a longer Rip.
+- **Tithes and the market** (`build.ts`, `offers.ts`): gates, vaults, overkills, bosses, Rips and every Triple or Quartet he rolls pay tithes. Thirty seconds into every easy stage a market sells three cards he can afford; letting it pass keeps the tithes.
 - **Boss rooms** (`arena.ts`, `boss.ts`): each fight is a race across a room, one per plate, then back the other way; the plate's suit is the Demand. Blows wind up `bossWindupS`, land, and leave the boss open. On cue he dodges; off cue it costs health and ground.
 - **Health** falls only from a hit the rider can see land, never on cue. At zero he is hanged, the build is lost, a new hand is dealt; the load goes on. Read tomes stay in the codex.
 - **Endings**: Fallen (all four plates and the last chase), Crippled (at least one plate), Whole.
@@ -25,7 +27,7 @@ A rider who presses nothing gets the plan's trainer commands exactly (`test/v8Pa
 - **Lobby and save** (`lobby.ts`, `meta.ts`): the only `inMenu()` phase. The save holds the codex, unlocks, scars and oaths. `checkpoint()` opens for 4 s after a district boundary.
 - **Side rngs**: combat, reels, heavies, stage suits and arenas fork their own from the seed, so a press never changes the next enemy and a render change never moves the golden.
 
-`snapshotFormat` 9. Bump it when an older or newer renderer could not read the snapshot.
+`snapshotFormat` 10. Bump it when an older or newer renderer could not read the snapshot.
 
 ### Names
 
@@ -71,7 +73,7 @@ Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed file
 ## Checks
 
 - `npx vitest run src/games/ripcord` and `npm run sim -- --all --game ripcord`.
-- Endings by rider: `npx tsx scripts/ripcord-v8-sweep.ts --seeds 30 --riders demand,boost-slip --jobs 12`. At 32 min: matching the Demand 17 / 80 / 3 % (Fallen / Crippled / Whole), boosting and slipping 7 / 93 / 0, no presses mostly Whole.
+- Endings by rider: `npx tsx scripts/ripcord-v8-sweep.ts --seeds 30 --riders demand,boost-slip --jobs 12`. At 32 min, 24 seeds: matching the Demand fells the War Temple in 29 % of rides, holding Strain in 96 %, no presses never.
 - Look: `/dev/capture.html?manual=1&game=ripcord&script=follow-cue&sec=200&seed=3&opts={"minutes":32,"autopilot":"boost"}` (without `minutes` it opens the lobby; `simOpts.taps = [[t, action], …]` presses at a time). Seed 3: Roofs 0, Foundry 240 (The Foreman 480), Market 540, Scrapyard 840, Kennels 1140 (Kennelmaster 1380), Heart 1440 (War Temple 1740), Daybreak 1800. The Broker: seed 7 at 480; the Scrap Queen: seed 2 at 480. Rigs alone: `/dev/ripcord-rig.html`, `ripcord-foes.html`, `ripcord-world.html`.
 
 ## Open

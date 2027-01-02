@@ -19,6 +19,9 @@ type Blind = {
   name: string;
   toll: number;
   dealt: number;
+  /** Metres run in the district in all, past its gate too, and the vaults beyond the gate opened so far (0–2). */
+  ran: number;
+  vaults: number;
   endsAt: number;
   state: BlindState;
 };
@@ -51,6 +54,7 @@ type StakesEvent =
   | { type: 'death' }
   | { type: 'respawn'; run: number }
   | { type: 'blind-cleared'; district: number; name: string; layer: string }
+  | { type: 'vault'; district: number; n: number }
   | { type: 'blind-failed'; district: number; name: string; layer: string }
   | { type: 'ending'; ending: Ending; stripped: number; max: number };
 
@@ -109,6 +113,10 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
     dyingS = num('dyingS', 1, 0.6, 5, 0.1, 'The hanged beat: seconds before the new run starts (the stage stays dark until then)'),
     graceS = num('respawnGraceS', 4, 0, 10, 0.5, 'Seconds after a respawn when the hero cannot be hurt'),
     holdS = num('blindHoldS', 2.4, 0, 6, 0.1, "Seconds a resolved gate's outcome title hides the next one's meter"),
+    vaultAt = [
+      num('vault2At', 1.15, 1, 2, 0.01, 'The second vault stands this far down the district (share of the gate)'),
+      num('vault3At', 1.35, 1, 2.5, 0.01, 'The third vault stands this far down the district (share of the gate)'),
+    ],
     crippledPlates = num('v8CrippledPlates', 1, 1, 4, 1, 'War Temple plates broken for the crippled ending (all four and the chase: fallen)');
 
   let health = 1,
@@ -126,7 +134,7 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
   /** Live blinds in district order (`toll` 0 until its district starts). The last is the War Temple's district (`arena`):
    *  never a gate, never paid or missed. */
   const layers = [...templeLayers(plans.length).slice(0, -1), ...plates];
-  const blinds = plans.map((p, i) => ({ ...p, layer: layers[i], toll: 0, dealt: 0, state: 'open' as BlindState, arena: p.last }));
+  const blinds = plans.map((p, i) => ({ ...p, layer: layers[i], toll: 0, dealt: 0, ran: 0, vaults: 0, state: 'open' as BlindState, arena: p.last }));
   let platesBroken = 0,
     chased = false;
   /** Layers stripped, in order. */
@@ -162,13 +170,16 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
   }
   function pay(b: (typeof blinds)[number], n: number) {
     b.dealt += n;
-    if (b.dealt >= b.toll - 1e-9) {
+    b.ran += n;
+    if (b.state === 'open' && b.dealt >= b.toll - 1e-9) {
       b.state = 'cleared';
       cleared++;
       stripped.push(b.layer);
       last = { district: b.district, layer: b.layer, state: 'cleared', at: frame.t };
       queue.push({ type: 'blind-cleared', district: b.district, name: b.name, layer: b.layer });
     }
+    // Past the gate the road goes on: a vault, then the last one.
+    while (b.state === 'cleared' && b.vaults < vaultAt.length && b.ran >= b.toll * vaultAt[b.vaults]() - 1e-9) queue.push({ type: 'vault', district: b.district, n: ++b.vaults + 1 });
   }
   function lose(n: number, why: string) {
     if (n <= 0 || !open()) return;
@@ -233,10 +244,10 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
       health = Math.min(1, health + n);
       healAt = frame.t;
     },
-    /** Metres covered toward the district's gate. */
+    /** Metres covered toward the district's gate, and past it toward its vaults. */
     advance(m: number) {
       const b = current(frame.t);
-      if (!b || b.state !== 'open' || !b.toll || dying || m <= 0) return;
+      if (!b || b.state === 'failed' || !b.toll || dying || m <= 0) return;
       pay(b, m);
     },
     /** A War Temple plate resolved (`n` in plate order): a broken one strips its layer. */
@@ -259,7 +270,7 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
     /** The open gate (metres covered, its toll in metres), for the race bar and a breach's rush. */
     gate() {
       const b = current(frame.t);
-      return b && b.toll ? { district: b.district, toll: b.toll, dealt: Math.min(b.toll, b.dealt), state: b.state, start: b.start, endsAt: b.endsAt } : null;
+      return b && b.toll ? { district: b.district, toll: b.toll, dealt: Math.min(b.toll, b.dealt), state: b.state, start: b.start, endsAt: b.endsAt, ran: b.ran, vaults: b.vaults, marks: vaultAt.map((f) => b.toll * f()) } : null;
     },
     view(): StakesView {
       const open = current(frame.t);
@@ -273,7 +284,7 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
         cleared,
         dying: dying ? { ...dying } : null,
         blind: b
-          ? { district: b.district, name: b.name, toll: b.toll, dealt: Math.min(b.toll, b.dealt), endsAt: b.endsAt, state: b.state, layer: b.layer }
+          ? { district: b.district, name: b.name, toll: b.toll, dealt: Math.min(b.toll, b.dealt), ran: b.ran, vaults: b.vaults, endsAt: b.endsAt, state: b.state, layer: b.layer }
           : null,
         temple: { layers: layers.length - stripped.length, max: layers.length, stripped: [...stripped] },
         last: last ? { ...last } : null,
@@ -318,7 +329,7 @@ export function createStakes(num: Num, plans: readonly BlindPlan[], { toll: toll
         stripped: [...stripped],
         platesBroken,
         chased,
-        blinds: blinds.map(({ toll, dealt, state }) => ({ toll, dealt, state })),
+        blinds: blinds.map(({ toll, dealt, ran, vaults, state }) => ({ toll, dealt, ran, vaults, state })),
       };
     },
     load(data: unknown) {

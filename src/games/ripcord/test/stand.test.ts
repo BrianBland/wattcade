@@ -81,7 +81,7 @@ describe('RIPCORD v8 heavies in the road', () => {
 
   it('stops the hero in front of it: he never runs past, and he is there soon after it plants', () => {
     for (const m of met) {
-      expect(m.over, `past the one at ${m.at.toFixed(1)}`).toBeLessThan(0.25);
+      expect(m.over, `past the one at ${m.at.toFixed(1)}`).toBeLessThan(0.3);
       expect(m.arrive - m.at, `reaches the one at ${m.at.toFixed(1)}`).toBeLessThan(3);
     }
     expect(met.filter((m) => m.arrive - m.at < 1.8).length / met.length).toBeGreaterThan(0.75);

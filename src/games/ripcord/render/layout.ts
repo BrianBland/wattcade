@@ -92,6 +92,7 @@ export function layout(width: number, height: number, insets: Insets) {
   const rideW = 140,
     rideX = W - PAD - rideW - (portrait ? 0 : menu - PAD);
   const clock = rect(rideX, row2, rideW, 24);
+  const purse = rect(rideX, row2, 66, 24);
   const gate = rect(rideX, row2 + 26, rideW, 26);
   const gateBar = rect(rideX, row2 + 56, rideW, 6);
   // A boss's bar (his name over his plates) and the line of words under it.
@@ -156,6 +157,8 @@ export function layout(width: number, height: number, insets: Insets) {
     build,
     ...cards(W, statusY - 4, portrait),
     clock,
+    /** The tithes he holds, on the clock's line. */
+    purse,
     gate,
     gateBar,
     /** Everything along the foot of the screen; the road stays above its top edge. */

@@ -91,6 +91,12 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
         return;
       }
       const sides = v.offer.options.length === 3 ? ['left', 'up', 'right'] : ['left', 'right'];
+      if (v.offer.prices) {
+        // the market: the dearest card that suits him (the passive pilots keep their tithes half the time)
+        const ok = v.offer.options.map((c, i) => (c.kind !== 'aspect' || (mode !== 'demand' && (!suit || c.family === suit)) ? v.offer!.prices![i] : -1));
+        const i = ok.indexOf(Math.max(...ok));
+        return ok[i] >= 0 ? act(sides[i]) : undefined;
+      }
       if (suited) {
         // demand takes no aspects (the tray's timeout leaves them for tithes); boost takes its suit's aspect,
         // choosing the first one it is offered; other trays take the preselect.

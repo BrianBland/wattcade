@@ -68,6 +68,15 @@ function arrow(g: G, x: number, y: number, dir: 1 | -1, c: string) {
     g.fill();
   }
 }
+/** A tithe, as the purse and the market draw it. */
+function diamond(g: G, x: number, y: number, r: number) {
+  g.beginPath();
+  g.moveTo(x, y - r);
+  g.lineTo(x + r * 0.8, y);
+  g.lineTo(x, y + r);
+  g.lineTo(x - r * 0.8, y);
+  g.fill();
+}
 /** What a number wears: right, to be moved, or still settling. */
 const partColor = (a: AskPart, on: boolean) => (a.move ? (on ? red : gold) : on ? mint : ivory);
 const gaugeRect = (r: Rect): Rect => ({ x: r.x + 12, y: r.y + r.h - 13, w: r.w - 24, h: 6 });
@@ -143,7 +152,7 @@ function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null
     if (s.t - whole.at < WHOLE_S) healthArt(p, s, stakes, artOf(b, l.health), motion);
     if (gate) {
       const r = artOf(b, l.gateBar),
-        c = gate.good ? mint : HAZARD;
+        c = gate.pips ? gold : gate.good ? mint : HAZARD;
       px(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, IRON[0]);
       px(p, r.x, r.y, Math.round(r.w * gate.k), r.h, c);
       px(p, r.x + r.w - 2, r.y - 1, 2, r.h + 2, ivory);
@@ -169,14 +178,33 @@ function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null
     if (second.after) inked(g, second.after, zx + w1 + 30, y, 18, gold, 60, 'left');
   }
 
+  // The purse: a coin and how many tithes he holds.
+  const held = s.build.tithes,
+    cy0 = l.purse.y + l.purse.h / 2;
+  if (held > 0 && !quiet) {
+    g.fillStyle = IRON[0];
+    diamond(g, l.purse.x + 8, cy0, 10);
+    g.fillStyle = gold;
+    diamond(g, l.purse.x + 8, cy0, 7);
+    outlined(g, String(held), l.purse.x + 21, cy0 + 1, 20, gold, l.purse.w - 22, 'left');
+  }
   const right = l.clock.x + l.clock.w;
   outlined(g, digits(s.duration - s.t), right, l.clock.y + l.clock.h / 2, 20, ivory, l.clock.w, 'right');
   if (gate) {
-    const c = gate.good ? mint : HAZARD,
+    const c = gate.pips ? gold : gate.good ? mint : HAZARD,
       y = l.gate.y + l.gate.h / 2,
-      w = textW(g, gate.text, 24);
+      w = textW(g, gate.text, 24),
+      w2 = textW(g, gate.label, 18);
     outlined(g, gate.text, right, y, 24, c, l.gate.w * 0.6, 'right');
-    outlined(g, 'Gate', right - w - 8, y + 1, 18, ivory, l.gate.w - w - 8, 'right');
+    outlined(g, gate.label, right - w - 8, y + 1, 18, ivory, l.gate.w - w - 8, 'right');
+    // The gate and its two vaults, filled as they open.
+    for (let i = 0; i < 3; i++) {
+      const x = right - w - w2 - 8 - 14 - (2 - i) * 13;
+      g.fillStyle = IRON[0];
+      g.fillRect(x - 2, y - 6, 12, 12);
+      g.fillStyle = i < gate.pips ? gold : IRON[3];
+      g.fillRect(x, y - 4, 8, 8);
+    }
   }
   if (fight) outlined(g, ELITE_NAMES[fight.boss], l.boss.x + l.boss.w / 2, l.boss.y + 10, 19, ivory, l.boss.w);
 
@@ -194,10 +222,16 @@ function top(g: G, s: HudState, l: Layout, power: number, chip: CoachChip | null
   if (banner) {
     outlined(g, banner.text, cx, cy, 22, banner.color, at.w);
     if (banner.fill !== undefined) {
+      const w = banner.marks ? 260 : 160,
+        k = Math.max(0, Math.min(1, banner.fill));
       g.fillStyle = IRON[0];
-      g.fillRect(cx - 82, cy + 15, 164, 7);
-      g.fillStyle = mint;
-      g.fillRect(cx - 80, cy + 17, 160 * Math.max(0, Math.min(1, banner.fill)), 3);
+      g.fillRect(cx - w / 2 - 2, cy + 15, w + 4, 9);
+      g.fillStyle = banner.marks ? banner.color : mint;
+      g.fillRect(cx - w / 2, cy + 17, w * k, 5);
+      for (const m of banner.marks ?? []) {
+        g.fillStyle = k >= m ? ivory : STEEL[2];
+        g.fillRect(cx - w / 2 + w * m - 1.5, cy + 13, 3, 13);
+      }
     }
   } else if (blow) pair(g, at, blow.say, blow.clock, blow.good ? ivory : HAZARD, blow.good ? mint : ivory);
   else if (fresh) pair(g, at, fresh.card.name, fresh.card.short, cardColor(fresh.card), ivory);

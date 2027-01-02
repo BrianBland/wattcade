@@ -105,7 +105,7 @@ describe('RIPCORD v8 arena race', () => {
       a.tick({ t: 0, dt: 1 / 30, stage: 0, graced: true, moving: true, dying: false, edge: 3, cueRpm: 90, cutsPerRev: 2, missed });
       return a.view()!.room;
     };
-    const bare = 30 * 4 * 0.78; // the view rounds to a metre
+    const bare = 30 * 4 * 0.84; // the view rounds to a metre
     expect([0, 0.4, 1].map(roomAt)).toEqual([bare, bare * 1.1, bare * 1.25].map(Math.round));
   });
 
@@ -232,14 +232,20 @@ describe('RIPCORD v8 arena rides', () => {
     expect(reps).toBeGreaterThan(30 * 30);
   }, LONG);
 
-  it('ERG: riding on cue charges the Rite (the trainer holds the watts, so there is no drift to earn it)', () => {
-    let earned = 0,
-      prev = 0;
-    ride({ minutes: 20, erg: true, autopilot: 'demand' }, (s) => {
-      earned += Math.max(0, s.v8!.rite - prev);
-      prev = s.v8!.rite;
-    });
-    expect(earned).toBeGreaterThan(0.6);
-    expect(earned).toBeLessThan(1.6); // a trickle, not a boosted rider's charge
+  it('ERG: riding on cue charges the Rite as it does in resistance (the trainer holds the watts, so there is no drift to earn it)', () => {
+    const earned = (erg: boolean) => {
+      let sum = 0,
+        prev = 0;
+      ride({ minutes: 20, erg, autopilot: 'demand' }, (s) => {
+        sum += Math.max(0, s.v8!.rite - prev);
+        prev = s.v8!.rite;
+      });
+      return sum;
+    };
+    const erg = earned(true),
+      res = earned(false);
+    expect(res).toBeGreaterThan(2);
+    expect(erg / res).toBeGreaterThan(0.7);
+    expect(erg / res).toBeLessThan(1.15);
   }, LONG);
 });

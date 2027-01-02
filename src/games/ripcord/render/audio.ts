@@ -283,6 +283,31 @@ export function v4Voice(kind: string, power = 1): { gap: number; priority: boole
           { wave: 'square', filter: 'lowpass', f: 155.56, to: 146.83, dur: 0.9, vol: 0.02, at: 0.1 },
         ],
       };
+    case 'vault': // a vault door: the bolt, the slab dragged aside, then a spill of coin
+      return {
+        gap: 1,
+        priority: true,
+        notes: [
+          thud(70, 0.3, 0.4),
+          { wave: 'square', filter: 'bandpass', f: 1400, to: 900, dur: 0.1, vol: 0.05, q: 8 },
+          hiss(380, 0.13, 0.55, 0.06, 140, 1.2),
+          ...[1318.5, 1568, 1975.5, 2349.3, 2637, 3136].slice(0, power > 2 ? 6 : 4).map((f, i): Note => ({ wave: 'triangle', f, dur: 0.3, vol: 0.026, at: 0.42 + i * 0.065 })),
+          ...(power > 2 ? [thud(55, 0.3, 0.8, 0.8), { wave: 'triangle', f: 659.25, dur: 1, vol: 0.03, at: 0.8 } as Note] : []),
+        ],
+      };
+    case 'overkill': { // past the ask: a stacked power chord, a note and an octave bigger with every mark
+      const n = Math.max(1, Math.min(3, power));
+      return {
+        gap: 1,
+        priority: true,
+        notes: [
+          thud(62 - n * 6, 0.22 + n * 0.06, 0.5 + n * 0.2),
+          hiss(2600, 0.06 + n * 0.03, 0.25 + n * 0.15, 0, 300, 0.8),
+          ...[110, 164.81, 220, 329.63, 440].slice(0, n + 2).map((f, i): Note => ({ wave: 'sawtooth', filter: 'lowpass', f, to: f * 0.995, dur: 0.5 + n * 0.25, vol: 0.05 - i * 0.006, atk: 0.01, q: 4 })),
+          ...(n > 2 ? [{ wave: 'triangle', f: 880, to: 1760, dur: 0.7, vol: 0.03, at: 0.1 } as Note] : []),
+        ],
+      };
+    }
     case 'respawn': // a new run: a filtered sweep up into an open fifth
       return {
         gap: 1,

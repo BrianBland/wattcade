@@ -2,18 +2,14 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow>=10", "numpy>=1.26"]
 # ///
-"""RIPCORD painter art for the pixel stage: the roofs' near strip and the tile atlas.
+"""RIPCORD painter art for the pixel stage: the tile atlas (towers, columns, doors).
 
-The far and mid plates are made by hires.py.
+The plates are made by hires.py, lines.py, gods.py and fronts.py.
 
     uv run tools/ripcord-art/paint.py [--src <study>/v4/paint] [--out src/games/ripcord/render/paint/art]
 
-Inputs (the gitignored Art Lab study `dev/art-lab/studies/ripcord/v4/paint/`, never committed): `astra/roofs-near.png`
-(split out of the rider's Midjourney mj/01) and the Grok tile sheets (`grok/tiles-*.png`).
-
-The near strip ships at the size the 2-px art grid needs, as lossy WebP; at runtime the painter scales it to the
-stage's own size as one flat ink with a hard alpha edge (art.ts), so it lands on the art-pixel grid. Tiles stay hard-edged and lossless (36 px; recoloured per
-district at runtime).
+Inputs (the gitignored Art Lab study `dev/art-lab/studies/ripcord/v4/paint/`, never committed): the Grok tile sheets
+(`grok/tiles-*.png`). Tiles stay hard-edged and lossless (36 px; recoloured per district at runtime).
 """
 import argparse
 import json
@@ -23,44 +19,16 @@ import sys
 import numpy as np
 from PIL import Image
 
-from key import binary_alpha, chroma, load, palette_of, quantise, resize_premul, resize_rgb, save
+from key import chroma, load, palette_of, quantise, resize_rgb, save
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
-# Shipped height (art px) = the 2-px grid's needs: a 1180x820 stage is 410 art px tall at px 2; the near strip is
-# ~1.05 of the play area.
-NEAR_H = 380
-# The palette is taken at the 3-px size (what most frames show).
-PAL_SCALE = 2 / 3
-NEAR_COLORS = 16
-QUALITY = 84
 TILE = 36
 TILE_COLORS = 48
 TILE_NAMES = {
     'grok/tiles-metal.png': ['plate', 'diamond', 'hazard', 'pipes', 'concrete', 'corrugated'],
     'grok/tiles-bio.png': ['bone', 'vertebrae', 'veins', 'membrane', 'neontile', 'mesh'],
 }
-
-
-def hexes(pal):
-    return ['#%02x%02x%02x' % tuple(int(round(v * 255)) for v in c) for c in pal]
-
-
-def near(src, out):
-    """The roofs' near strip: keyed, scaled to NEAR_H, with its palette, its topmost row and the colour of its foot."""
-    rgb, a = chroma(load(os.path.join(src, 'astra/roofs-near.png')))
-    h0, w0 = a.shape
-    w = round(w0 * NEAR_H / h0)
-    big, a2 = resize_premul(rgb, a, w, NEAR_H)
-    mask = binary_alpha(a2)
-    small, sa = resize_premul(rgb, a, round(w * PAL_SCALE), round(NEAR_H * PAL_SCALE))
-    pal = palette_of(small, sa >= 0.5, NEAR_COLORS)
-    size = save(os.path.join(out, 'near-roofs.webp'), big, mask, lossless=False, quality=QUALITY)
-    base = big[-24:][mask[-24:]].mean(0)
-    meta = {'file': 'near-roofs.webp', 'w': w, 'h': NEAR_H, 'keyed': True, 'pal': hexes(pal)}
-    meta['top'] = int(np.where(mask.any(1))[0][0])
-    meta['base'] = '#%02x%02x%02x' % tuple(int(v * 255) for v in base)
-    return meta, size
 
 
 def find_tiles(rgb):
@@ -120,10 +88,8 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, 'src/games/ripcord/render/paint/art'))
     o = ap.parse_args()
     os.makedirs(o.out, exist_ok=True)
-    meta, total = near(o.src, o.out)
-    manifest = {'sets': {'roofs': {'near': meta}}}
-    print(f"  roofs near {meta['w']}x{meta['h']}")
-    total += tiles(o.src, o.out, manifest)
+    manifest = {}
+    total = tiles(o.src, o.out, manifest)
     with open(os.path.join(o.out, 'manifest.json'), 'w') as f:
         json.dump(manifest, f, indent=1)
     print(f'art: {total / 1024:.0f} KiB in {o.out}')

@@ -1,22 +1,4 @@
 {
- "sets": {
-  "roofs": {
-   "near": {
-    "file": "near-roofs.webp",
-    "w": 679,
-    "h": 380,
-    "keyed": true,
-    "pal": [
-     "#08070e",
-     "#07070e",
-     "#08060d",
-     "#07060d"
-    ],
-    "top": 174,
-    "base": "#07060d"
-   }
-  }
- },
  "tiles": {
   "file": "tiles.webp",
   "size": 36,

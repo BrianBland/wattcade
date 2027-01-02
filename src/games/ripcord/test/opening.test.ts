@@ -70,7 +70,7 @@ describe('the opening of a ride', () => {
   it('is painted in the lobby, not in the first ride frame', () => {
     const cold = firstFrame(0),
       warm = firstFrame(200);
-    expect(cold.pictures).toBeGreaterThan(20);
+    expect(cold.pictures).toBeGreaterThan(8);
     expect(warm.pictures).toBeLessThan(cold.pictures / 4);
     expect(warm.canvases).toBeLessThan(cold.canvases / 2);
   });

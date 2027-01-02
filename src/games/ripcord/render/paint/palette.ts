@@ -58,9 +58,6 @@ export type Look = {
   rooms: readonly [string, string, string];
   /** What glows up between the buildings from the streets below. */
   under?: string;
-  /** Paper lanterns on the near layer's strings (dark → light), when they are not the `hot` neon: the Night Market's
-   *  red lanterns (v6: warm reds a step under the hero's). */
-  lantern?: readonly string[];
 };
 
 export const LOOKS: Record<DistrictKey, Look> = {
@@ -139,7 +136,6 @@ export const LOOKS: Record<DistrictKey, Look> = {
     grade: '#b82c40',
     bone: ['#40282a', '#806058', '#d0b4a6', '#f4e4d8'],
     hot: ['#7a0e1a', '#ba1f2e', '#ffb8a0'],
-    lantern: ['#a8200e', '#e0481a', '#ffb070'],
   },
   // Bone Foundry: black iron and sodium-vapour orange, molten channels rendering the god's bones
   foundry: {

@@ -708,15 +708,11 @@ function deck(c: Ctx, a: number, b: number, y: number, S: number, col: string, r
   const { g, look, uc } = c;
   const w = b - a;
   if (w < 3) return;
-  rect(g, look.stone[2], a, y, w, S);
+  // (the beam along the top of the district's own wall plate)
+  g.clearRect(a, y, w, S);
+  c.out.faces.push({ x: a, y, w, h: S, open: false, seed: a * 31 + y });
   rect(g, look.trim[3], a, y, w, 1);
-  rect(g, look.trim[1], a, y + 1, w, 2);
-  rect(g, look.stone[1], a, y + 3, w, 1);
   rect(g, look.abyss, a, y + S - 1, w, 1);
-  for (let x = a + 4; x < b - 3; x += Math.round(uc * 0.55)) {
-    rect(g, look.stone[4], x, y + 5, 1, S - 8);
-    rect(g, look.abyss, x + 1, y + 5, 1, S - 8);
-  }
   if (!roof || S > 8) {
     // (a tube slung along the edge beam, broken here and there)
     const r = rng(a * 3 + y);

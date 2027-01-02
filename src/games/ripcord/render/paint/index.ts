@@ -6,9 +6,9 @@
 import type { State } from '../../sim/game';
 import type { Work } from '../../../kit/sliced';
 import type { LevelChunk, RunFrame, Stage } from '../run/types';
-import { loadArt, nearStrip, releasePlates } from './art';
+import { loadArt } from './art';
 import { Backdrop, type PlateHook } from './back';
-import { drawHi, hiOf, horizonOf, loadHi, prefetchAll, releaseHi, type Horizon } from './hires';
+import { drawFaces, drawHi, drawNear, hiOf, horizonOf, loadHi, openFace, prefetchAll, releaseHi, warmFace, type Face, type Horizon } from './hires';
 import { Atmosphere, GRADE_K } from './front';
 import { PlayBand } from './band';
 import { clearFades } from './light';
@@ -34,6 +34,9 @@ export interface Painter {
   /** The full-resolution backdrop of the last back() (sky, god, far and mid plates, haze), into a
    *  context whose transform maps 1 unit to 1 stage art px (PixelStage.present's `under`). */
   under?(g: G): void;
+  /** The painted walls under the floors and roofs in view: over `under`, under the stage (open where they are), in the
+   *  world's own transform (they zoom with it). Same units. */
+  walls?(g: G): void;
   resize(stage: Stage): void;
   /** Everything behind the actors (sky, plates, level solids, back props). */
   back(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number], plate?: PlateHook): void;
@@ -219,8 +222,9 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     lastT = 0;
   const shownSince = (at: number) => lastT - at;
   let disposed = false;
-  /** The near strip still has to be built for this stage size (a frame that has bake budget left does it). */
-  let warming = false;
+  /** The walls in view this frame (stage art px) and the world's scale: what walls() paints. */
+  let faces: Face[] = [];
+  let faceU = 1;
   let bakes = 0,
     bakeSum = 0,
     bakeMax = 0;
@@ -328,6 +332,8 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     const k = v.u / uc;
     const span = frame.level.span(v.x0 - 1, v.x1 + 1);
     visible = [];
+    faces = [];
+    faceU = v.u;
     frameBakeMs = 0;
     const placed: Array<[ChunkArt, LevelChunk]> = [];
     const solids: LevelChunk['solids'] = [];
@@ -341,6 +347,23 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       placed.push([a, c]);
     }
     behind(solids);
+    // the walls are painted under the stage: nothing behind them may stay on it
+    for (const [a, c] of placed) {
+      const ka = a.uc === uc ? k : v.u / a.uc;
+      const sx = Math.round(v.ox + a.x * v.u),
+        sy = Math.round(v.oy - a.y * v.u);
+      const sc = sceneFor(c, s);
+      for (const f of a.faces) {
+        const x = Math.round(sx + f.x * ka),
+          y = Math.round(sy + f.y * ka);
+        const face: Face = { x, y, w: Math.round(sx + (f.x + f.w) * ka) - x, h: Math.round(sy + (f.y + f.h) * ka) - y, open: f.open, set: sc.set, district: sc.district, seed: f.seed };
+        if (x > stage.w || x + face.w < 0 || y > stage.h || (!f.open && y + face.h < 0)) continue;
+        if (f.poly) face.poly = f.poly.map((p, i) => (i & 1 ? (f.open && p >= f.y + f.h ? stage!.h : sy + p * ka) : sx + p * ka));
+        openFace(g, face, stage.h);
+        faces.push(face);
+      }
+      if (!hiOf(sc.set, sc.district)) void loadHi(sc.set, sc.district);
+    }
     for (const [a, c] of placed) {
       const ka = a.uc === uc ? k : v.u / a.uc;
       const sx = v.ox + a.x * v.u,
@@ -397,7 +420,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       await Promise.all([loadArt(), loadHi('roofs', 'bellyard')]);
       if (disposed) return;
       prefetchAll();
-      warming = true;
       // anything baked from fallbacks before the sheets decoded is stale
       artGen++;
       clearTiles();
@@ -418,8 +440,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         scratch = makeCanvas(at.w, at.h),
         g = ctx2d(scratch);
       try {
-        nearStrip(sc.set, ph);
-        yield;
         backdrop.draw(g, at, far, sc, 0, m, undefined, true, hz);
         yield;
         for (const c of frame.level.span(v.x0 - 1, v.x1 + 1)) {
@@ -436,21 +456,31 @@ export function createPainter(opts: PainterOptions = {}): Painter {
           drawHi(g, at, ph, far.cx - far.ox, far.oy - far.cy, sc, 0, 1, null, hz, null, n);
           yield;
         }
+        drawNear(g, at, ph, far.cx - far.ox, far.oy - far.cy, sc, 1, hz);
+        yield;
+        warmFace(g, sc.set, sc.district, v.u);
+        yield;
       } finally {
         release(scratch);
       }
     },
     resize(s) {
       stage = s;
-      warming = true;
     },
     under(g) {
       const f = hiFrame;
       if (!stage || !scene || !f) return;
       const ph = playH(stage);
-      if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, gone(prev, f.camX), 1, null, f.hz);
+      if (prev && f.k < 1) {
+        drawHi(g, stage, ph, f.camX, f.camY, prev, gone(prev, f.camX), 1, null, f.hz);
+        drawNear(g, stage, ph, f.camX, f.camY, prev, 1 - f.k, f.hz);
+      }
       const sky = skyDirty ? skyC : null;
       drawHi(g, stage, ph, f.camX, f.camY, scene, gone(scene, f.camX), prev ? f.k : 1, sky, f.hz, skyWas);
+      drawNear(g, stage, ph, f.camX, f.camY, scene, prev ? f.k : 1, f.hz);
+    },
+    walls(g) {
+      if (stage) drawFaces(g, stage, faceU, faces);
     },
     stats: () => ({ bakes, bakeMaxMs: bakeMax, bakeMeanMs: bakes ? bakeSum / bakes : 0, chunks: chunks.size, stepMaxMs: stepMax }),
     back(g, frame, s, toScreen, plate) {
@@ -533,7 +563,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       const dim = (x: number, y: number) => band.dim(x, y);
       atmos.lights(g, stage, v, visible, t, m, dim);
       atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, t, m, dim);
-      if (warming && frameBakeMs < BAKE_BUDGET_MS) warming = !nearStrip('roofs', playH(stage));
       snap(g, '__ripcordBack');
     },
     front(g, frame, _s, toScreen) {
@@ -561,7 +590,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     },
     dispose() {
       disposed = true;
-      releasePlates();
       releaseHi();
       release(skyC);
       release(gradeC);

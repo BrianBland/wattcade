@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HI, farPlace, godPlace, horizonOf, linePlace, midPlace } from './hires';
+import { HI, farPlace, godPlace, horizonOf, linePlace, midPlace, nearPlan } from './hires';
 import { stageSize, playH } from './stage';
 
 describe('hi-res plates', () => {
@@ -76,6 +76,43 @@ describe('hi-res plates', () => {
         expect(p.y0 + (p.H * m.foot) / m.h, k).toBeGreaterThan(hz.horizon);
       }
     }
+  });
+
+  it('paints every district\'s walls and the structures in front of its city', () => {
+    const pairs = Object.keys(HI.plates).filter((k) => k.startsWith('far-')).map((k) => k.slice(4)).sort();
+    expect(Object.keys(HI.fronts).sort()).toEqual(pairs);
+    expect(Object.keys(HI.nears).sort()).toEqual(pairs);
+    const all = [...Object.entries(HI.fronts), ...Object.entries(HI.nears)];
+    expect(all.reduce((s, [, p]) => s + p.bytes, 0)).toBeLessThan(1.25 * 1024 * 1024);
+    // (the hero's red is his: paint.test.ts)
+    for (const [k, p] of all) expect(p.hero, k).toBeLessThan(0.002);
+    for (const [k, m] of Object.entries(HI.nears)) {
+      expect(m.at.length, k).toBeGreaterThanOrEqual(4);
+      for (const [x0, x1, top] of m.at) {
+        expect(x0, k).toBeGreaterThanOrEqual(0);
+        expect(x1, k).toBeLessThanOrEqual(m.w);
+        expect(x1 - x0, k).toBeGreaterThan(40);
+        expect(top, k).toBeLessThan(m.h * 0.75);
+      }
+    }
+  });
+
+  it('never stands the same structure twice running, and leaves the city open between them', () => {
+    for (const [k, m] of Object.entries(HI.nears))
+      for (const seed of [1, 2, 3, 99, 12345]) {
+        const { slots, period } = nearPlan(m, seed);
+        let covered = 0;
+        slots.forEach((q, i) => {
+          const next = slots[(i + 1) % slots.length];
+          expect(next.i, `${k} ${seed} #${i}`).not.toBe(q.i);
+          const w = m.at[q.i][1] - m.at[q.i][0],
+            gap = (next.x > q.x ? next.x : next.x + period) - q.x - w;
+          expect(gap, k).toBeGreaterThan(m.h * 0.4);
+          covered += w;
+        });
+        expect(new Set(slots.map((q) => q.i)).size, k).toBe(m.at.length);
+        expect(covered / period, k).toBeLessThan(0.3);
+      }
   });
 
   it('takes Camera\'s framing when it has one', () => {

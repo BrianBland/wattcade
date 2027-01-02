@@ -77,7 +77,6 @@ describe('districts', () => {
       expect(sc.par.line).toBeLessThan(sc.par.mid);
       expect(sc.par.mid).toBeLessThan(sc.par.near);
       expect(sc.par.near).toBeLessThan(1);
-      expect(sc.par.fore).toBeGreaterThan(1);
     }
   });
 
@@ -98,13 +97,13 @@ describe('districts', () => {
     return (h >= 342 || h <= 22) && s >= 0.45 && v >= 0.3;
   };
 
-  it('keeps the hero\'s pure red out of every district look, and gives the Night Market its red lanterns back', () => {
+  it('keeps the hero\'s pure red out of every district look, and gives the Night Market a warm one', () => {
     for (const d of DISTRICTS) {
       const L = LOOKS[d];
-      for (const c of [...L.glass, ...L.lit, ...L.cloth, L.glow, ...(L.hot ?? []), ...(L.lantern ?? []), ...L.sky]) expect(heroRed(c), `${d} ${c}`).toBe(false);
+      for (const c of [...L.glass, ...L.lit, ...L.cloth, L.glow, ...(L.hot ?? []), ...L.sky]) expect(heroRed(c), `${d} ${c}`).toBe(false);
     }
-    // positive baseline: the Market's lanterns are red (warm), not magenta
-    expect(LOOKS.market.lantern?.some(warmRed)).toBe(true);
+    // positive baseline: the Market's lead light is red (warm), not magenta
+    expect(warmRed(LOOKS.market.signs[0])).toBe(true);
   });
 
   it('keeps the hero\'s pure red out of every hi-res plate, with warm reds back in the Market and the Foundry', () => {

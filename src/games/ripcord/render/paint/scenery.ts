@@ -4,27 +4,24 @@
 import type { PlateSet } from './art';
 import { LOOKS, districtOf, type DistrictKey, type Look } from './palette';
 
-export type NearStyle = 'rails' | 'stalls' | 'forge' | 'bones' | 'organ' | 'spires';
-
 export type Scene = {
   key: string;
   district: DistrictKey;
   look: Look;
   set: PlateSet;
-  near: NearStyle;
-  /** Parallax factors (x) of the sky, the distant skyline, the city and the near silhouettes; the level is 1, the
-   *  foreground > 1. (The dead god drifts by hires.ts godPlace, between the first two.) */
-  par: { far: number; line: number; mid: number; near: number; fore: number };
+  /** Parallax factors (x) of the sky, the distant skyline, the city and the structures in front of it; the level is 1.
+   *  (The dead god drifts by hires.ts godPlace, between the first two.) */
+  par: { far: number; line: number; mid: number; near: number };
 };
 
-const BASE: Record<DistrictKey, { set: PlateSet; near: NearStyle }> = {
-  bellyard: { set: 'roofs', near: 'spires' },
-  kennel: { set: 'maglev', near: 'rails' },
-  market: { set: 'market', near: 'stalls' },
-  foundry: { set: 'foundry', near: 'forge' },
-  ossuary: { set: 'scrapyard', near: 'bones' },
-  cathedral: { set: 'heart', near: 'organ' },
-  daybreak: { set: 'roofs', near: 'spires' },
+const SET: Record<DistrictKey, PlateSet> = {
+  bellyard: 'roofs',
+  kennel: 'maglev',
+  market: 'market',
+  foundry: 'foundry',
+  ossuary: 'scrapyard',
+  cathedral: 'heart',
+  daybreak: 'roofs',
 };
 
 const cache = new Map<string, Scene>();
@@ -35,15 +32,14 @@ export function sceneOf(district: string | undefined, theme?: string): Scene {
   let s = cache.get(key);
   if (!s) {
     const d = districtOf(district, theme);
-    const b = BASE[d];
+    const set = SET[d];
     const indoor = !LOOKS[d].outdoor;
     s = {
-      key: d + ':' + b.set,
+      key: d + ':' + set,
       district: d,
       look: LOOKS[d],
-      set: b.set,
-      near: b.near,
-      par: indoor ? { far: 0.012, line: 0.09, mid: 0.26, near: 0.6, fore: 1.55 } : { far: 0.006, line: 0.08, mid: 0.24, near: 0.55, fore: 1.6 },
+      set,
+      par: indoor ? { far: 0.012, line: 0.09, mid: 0.26, near: 0.6 } : { far: 0.006, line: 0.08, mid: 0.24, near: 0.55 },
     };
     cache.set(key, s);
   }

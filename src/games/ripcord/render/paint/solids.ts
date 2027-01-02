@@ -1,17 +1,17 @@
 // The level, painted: each chunk's solids, baked features and props are rendered once into an art-pixel canvas
-// (tiled faces gradient-mapped to the district, cornices, moss and drips, cracks, depth falloff, undersides and
-// supports into the dark, windows, spikes, rails, props). Animated pieces (chains, bells, banners, flames,
-// doors) and lights are returned as lists the painter draws per frame.
+// (lit cornices, lamps, undersides and supports into the dark, windows, spikes, rails, props). The walls under the
+// floors and roofs are left open: a painted plate shows through them at full resolution (hires.ts drawFaces, from the
+// `faces` returned here). Animated pieces (chains, bells, banners, flames, doors) and lights are returned as lists the
+// painter draws per frame.
 //
 // Feature coordinates (world units, +y up), as the painter reads them:
 //   window/door/banner/pipe/spikes: (x, y) = bottom-left, w x h the size
 //   chain/bell: (x, y) = anchor, h = length;  torch: (x, y) = the flame;  gap: [x, x + w] has no floor.
 import type { Feature, LevelChunk, Solid, Tower } from '../run/types';
 import { SIGN_UP } from '../run/types';
-import type { TileName } from './art';
 import type { Look } from './palette';
 import { tile, tilePattern } from './tiles';
-import { dressFace, lipLamps, rooms, screen, sign } from './facade';
+import { lipLamps, rooms, screen, sign } from './facade';
 import { fadeFill } from './light';
 import { towerBack, towerFront } from './tower';
 import {
@@ -23,21 +23,17 @@ import {
   line,
   makeCanvas,
   mix,
-  mixRGB,
   oval,
   pixels,
   poly,
   rect,
-  release,
-  rgb,
   rng,
   type Canvas,
   type G,
-  type RGB,
   type Rng,
 } from './kit';
 
-/** World units of face shown below a top before it has fallen into the dark. */
+/** World units baked below a top: past it only the painted wall goes on. */
 export const DEPTH = 5;
 const M = 28; // art-px margin around the solids for overhangs and props
 /** How far every face's ramp is pulled toward the abyss: the stage is the darkest value in the frame, so actors
@@ -61,6 +57,9 @@ export type ChunkArt = {
   anims: Anim[];
   /** Solids that continue below the baked depth: [x0, x1, world y where the bake stops]. */
   deep: Array<[number, number, number]>;
+  /** The walls left open for the painted plate, in canvas px: a box, `open` when it goes on down for ever, `poly` its
+   *  outline when it is not a box. */
+  faces: Array<{ x: number; y: number; w: number; h: number; open: boolean; seed: number; poly?: number[] }>;
 };
 
 export type Ctx = {
@@ -90,29 +89,6 @@ export function standsOn(b: Solid, all: readonly Solid[]): boolean {
   }
   return false;
 }
-
-const FLOOR_TILES: Record<Look['key'], TileName[]> = {
-  bellyard: ['concrete', 'plate', 'corrugated', 'concrete', 'diamond', 'plate', 'concrete', 'corrugated'],
-  kennel: ['plate', 'diamond', 'corrugated', 'plate', 'concrete', 'diamond', 'plate', 'concrete'],
-  market: ['concrete', 'neontile', 'plate', 'corrugated', 'concrete', 'mesh', 'neontile', 'plate'],
-  foundry: ['plate', 'diamond', 'concrete', 'plate', 'corrugated', 'pipes', 'plate', 'bone'],
-  ossuary: ['corrugated', 'plate', 'concrete', 'corrugated', 'pipes', 'plate', 'concrete', 'corrugated'],
-  cathedral: ['bone', 'membrane', 'vertebrae', 'bone', 'veins', 'membrane', 'neontile', 'bone'],
-  daybreak: ['concrete', 'plate', 'corrugated', 'concrete', 'diamond', 'concrete', 'plate', 'corrugated'],
-};
-
-function faceTile(look: Look, b: Solid): TileName {
-  const heart = look.key === 'cathedral';
-  switch (b.kind) {
-    case 'roof':
-      return heart ? 'membrane' : b.variant % 3 === 2 ? 'plate' : 'corrugated';
-    case 'pillar':
-      return heart ? 'vertebrae' : b.variant % 2 ? 'plate' : 'concrete';
-    default:
-      return FLOOR_TILES[look.key][b.variant & 7];
-  }
-}
-
 
 /** The bake as small steps (one solid, window or prop pass each), so the painter can spread a chunk over several
  *  frames under a time budget instead of hitching on arrival. The canvas is complete only once it returns. */
@@ -155,6 +131,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     lights: [],
     anims: [],
     deep: [],
+    faces: [],
   };
   const c: Ctx = {
     g,
@@ -224,7 +201,8 @@ function solid(c: Ctx, b: Solid, tower?: Tower) {
   const deepest = stand ? b.bottom : Math.min(b.top, b.topR ?? b.top) - DEPTH;
   const shows = !stand && b.bottom > deepest; // the underside is visible (a standing block has none)
   const bot = c.Y(Math.max(b.bottom, deepest));
-  if (!shows && !stand) c.out.deep.push([b.x0, b.x1, deepest]);
+  const walled = b.kind !== 'slab' && b.kind !== 'scaffold' && b.kind !== 'car' && b.kind !== 'pillar';
+  if (!shows && !stand && !walled) c.out.deep.push([b.x0, b.x1, deepest]);
   if (b.kind === 'slab') return; // (a tower draws its own decks)
   if (b.kind === 'scaffold') return scaffold(c, x0, x1, tL, bot);
   if (b.kind === 'car') return car(c, b, x0, x1, tL, bot);
@@ -247,24 +225,33 @@ function solid(c: Ctx, b: Solid, tower?: Tower) {
   for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
   g.closePath();
   g.clip();
-  // the face
-  const t = tile(look, faceTile(look, b), b.kind === 'pillar' ? -0.5 : -1.5, FACE);
-  g.fillStyle = tilePattern(g, t, c.ax + (b.variant % 3) * 7, c.ay);
-  g.fillRect(x0, tMin, x1 - x0, bot - tMin);
-  patches(c, b, x0, x1, tMin, bot);
-  if (b.kind === 'pillar') flutes(c, x0, x1, tMin, bot);
-  // (what the columns leave open, for the street below)
-  const bays =
-    b.kind === 'wall' ? buttresses(c, b, x0, x1, tMin, bot) : b.kind === 'floor' || b.kind === 'roof' || b.kind === 'ledge' ? pilasters(c, b, x0, x1, tMin, bot) : [];
-  if (b.kind === 'bridge' && shows) bridgeArches(c, x0, x1, tMin, bot);
-  cracks(c, x0, x1, tMin + 5, Math.min(bot, tMin + DEPTH * uc * 0.6), (x1 - x0) / 40);
-  // light from above and the left, falling into the dark in dithered steps
+  const truss = b.kind === 'bridge' && shows;
+  if (walled) {
+    // the wall is painted, at full resolution, under the stage: nothing behind it may show through
+    g.clearRect(x0, tMin, x1 - x0, bot - tMin);
+    const plain = tL === tR && !stepped;
+    c.out.faces.push({
+      x: x0,
+      y: tMin,
+      w: x1 - x0,
+      h: truss ? Math.min(bot - tMin, Math.round(uc * 0.55)) : bot - tMin,
+      open: !shows && !stand && b.kind !== 'wall',
+      seed: Math.round(b.x0 * 8) * 31 + Math.round(b.top * 8),
+      poly: plain ? undefined : pts.slice(),
+    });
+    if (truss) bridgeArches(c, x0, x1, tMin, bot);
+  } else {
+    // a column
+    const heart = look.key === 'cathedral';
+    g.fillStyle = tilePattern(g, tile(look, heart ? 'vertebrae' : b.variant % 2 ? 'plate' : 'concrete', -0.5, FACE), c.ax + (b.variant % 3) * 7, c.ay);
+    g.fillRect(x0, tMin, x1 - x0, bot - tMin);
+    flutes(c, x0, x1, tMin, bot);
+    cracks(c, x0, x1, tMin + 5, Math.min(bot, tMin + DEPTH * uc * 0.6), (x1 - x0) / 40);
+    standShade(g, look, x0, tMin, x1 - x0, bot - tMin);
+  }
+  // light from above and the left
   rect(g, look.stone[4], x0, tMin, 1, Math.round(uc * 1.2));
   rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, tMin, 1, bot - tMin);
-  if (b.kind === 'wall' || b.kind === 'pillar' || stand) standShade(g, look, x0, tMin, x1 - x0, bot - tMin);
-  else fallOff(g, look, x0, tMin, x1 - x0, bot - tMin, uc);
-  // the street on it, over the fall into the dark: what is lit stays lit
-  if (bays.length && look.key !== 'cathedral') dressFace(c, bays, Math.max(tL, tR), bot, stand || b.kind === 'wall');
   g.restore();
   // cap, moss, underside
   if (stepped) {
@@ -273,7 +260,7 @@ function solid(c: Ctx, b: Solid, tower?: Tower) {
   } else if (b.kind === 'roof') roofCap(c, b, x0, x1, tL, tR);
   else if (tL === tR) cornice(c, x0, x1, tL, b, b.kind === 'pillar' ? 3 : 2);
   else slopeCap(c, x0, x1, tL, tR);
-  if (bays.length && look.key !== 'cathedral' && tL === tR && x1 - x0 > uc * 1.4) lipLamps(c, x0, x1, tL, b.variant + x0);
+  if (walled && b.kind !== 'bridge' && !stepped && look.key !== 'cathedral' && tL === tR && x1 - x0 > uc * 1.4) lipLamps(c, x0, x1, tL, b.variant + x0);
   const crag = shows && b.kind === 'ledge' && b.variant % 2 === 0;
   if (crag) cragUnder(c, x0, x1, bot);
   else if (shows) underside(c, b, x0, x1, bot);
@@ -284,70 +271,6 @@ function solid(c: Ctx, b: Solid, tower?: Tower) {
   if (b.kind !== 'wall' && b.kind !== 'pillar' && !stepped && tL === tR) {
     crumble(c, x0, tL, 1);
     crumble(c, x1, tL, -1);
-  }
-}
-
-/** Irregular patches of a second stone (moss-eaten brick, rubble, a patched panel) so a long face never reads as
- *  one repeated tile. */
-const PATCH: Partial<Record<TileName, TileName[]>> = {
-  concrete: ['plate', 'corrugated', 'pipes'],
-  plate: ['concrete', 'corrugated'],
-  corrugated: ['plate', 'concrete'],
-  diamond: ['plate'],
-  neontile: ['concrete'],
-  bone: ['membrane', 'vertebrae'],
-  membrane: ['bone', 'veins'],
-  vertebrae: ['bone'],
-};
-function patches(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
-  const { g, look, uc, r } = c;
-  const alts = PATCH[faceTile(look, b)];
-  if (!alts || x1 - x0 < uc * 1.5) return;
-  const n = Math.min(4, Math.floor((x1 - x0) / (uc * 2.5)) + (r() < 0.5 ? 1 : 0));
-  const yMax = Math.min(bot, top + uc * 2.6);
-  for (let i = 0; i < n; i++) {
-    const cx = x0 + r() * (x1 - x0),
-      cy = top + uc * 0.4 + r() * (yMax - top - uc * 0.4);
-    const rx = uc * (0.4 + r() * 0.8),
-      ry = uc * (0.3 + r() * 0.5);
-    g.save();
-    g.beginPath();
-    for (let k = 0; k < 10; k++) {
-      const a = (k / 10) * Math.PI * 2,
-        j = 0.7 + r() * 0.5;
-      const px = Math.round(cx + Math.cos(a) * rx * j),
-        py = Math.round(cy + Math.sin(a) * ry * j);
-      if (k) g.lineTo(px, py);
-      else g.moveTo(px, py);
-    }
-    g.closePath();
-    g.clip();
-    g.fillStyle = tilePattern(g, tile(look, alts[Math.floor(r() * alts.length)], -1.5, FACE), c.ax + 11, c.ay + 5);
-    g.fillRect(Math.floor(cx - rx * 1.3), Math.floor(cy - ry * 1.3), Math.ceil(rx * 2.6), Math.ceil(ry * 2.6));
-    g.restore();
-  }
-}
-
-/** A face's fall into the abyss: a lit band at the top, black by DEPTH units down, in dithered steps. */
-const FALL: ReadonlyArray<readonly [number, number]> = [
-  [0, 0],
-  [0.05, 0.12],
-  [0.3, 0.55],
-  [0.7, 0.88],
-  [1, 1],
-];
-function fallOff(g: G, look: Look, x: number, y: number, w: number, h: number, uc: number) {
-  const fall = Math.round(uc * DEPTH);
-  // the fade into the abyss is clipped to the face, so the stops are those of the whole fall
-  g.save();
-  g.beginPath();
-  g.rect(x, y, w, Math.min(h, fall));
-  g.clip();
-  fadeFill(g, look.abyss, FALL, x, y, w, fall, 5);
-  g.restore();
-  if (h > fall) {
-    g.fillStyle = look.abyss;
-    g.fillRect(x, y + fall, w, h - fall);
   }
 }
 
@@ -377,109 +300,6 @@ function flutes(c: Ctx, x0: number, x1: number, top: number, bot: number) {
     rect(g, look.stone[0], x, top, 1, bot - top);
     rect(g, look.stone[2], x + 1, top, 1, bot - top);
   }
-}
-
-/** Structure across a long face (v4 cyber-metal): riveted I-beam columns under the lip. Between them some bays hold
- *  plant (an AC unit with a fan grille, a breaker box with a status LED); the rest are returned, [x0, x1] in art px,
- *  for the street to fill (facade.ts). In the Heart the columns are ribs and the bays hold glowing pods. */
-function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number): Array<[number, number]> {
-  const { g, look, uc, r } = c;
-  if (x1 - x0 < uc * 2.2) return [[x0 + 2, x1 - 2]];
-  const bays: Array<[number, number]> = [];
-  let from = x0 + 2;
-  const heart = look.key === 'cathedral';
-  const step = Math.round(uc * (2.6 + (b.variant % 4) * 0.5));
-  const pw = Math.max(4, Math.round(uc * 0.16));
-  const h = Math.min(bot - top, Math.round(uc * 2.6));
-  for (let x = x0 + Math.round(step * 0.4); x < x1 - pw - 2; x += step) {
-    if (heart) {
-      // a rib: bone ramp, a little curved, knuckled
-      for (let y = 0; y < h; y++) {
-        const bow = Math.round(Math.sin((y / h) * Math.PI) * 2);
-        rect(g, look.bone[1], x + bow, top + 5 + y, pw, 1);
-        rect(g, look.bone[2], x + bow, top + 5 + y, 1, 1);
-        if (y % 9 === 4) rect(g, look.bone[2], x + bow - 1, top + 5 + y, pw + 2, 1);
-      }
-    } else {
-      // an I-beam: flanges, web, rivets
-      rect(g, look.trim[0], x, top + 5, pw, h);
-      rect(g, look.trim[1], x, top + 5, 1, h);
-      rect(g, look.stone[0], x + pw - 1, top + 5, 1, h);
-      rect(g, look.trim[1], x - 1, top + 5, pw + 2, 2);
-      for (let y = top + 9; y < top + 5 + h; y += 5) rect(g, look.trim[2], x + 1, y, 1, 1);
-    }
-    // (the bay on the column's left is the street's)
-    if (from >= 0 && x - from > uc * 0.6) bays.push([from, x]);
-    from = x + pw;
-    const nx = x + pw + Math.round((step - pw) / 2) - 6;
-    if (nx + 12 > x1 - 2 || r() < (heart ? 0.3 : 0.72)) continue;
-    from = -1; // plant hangs here
-    const ny = top + Math.round(uc * 0.95);
-    const kind = r();
-    const wx = (nx + 6 - c.ax) / uc,
-      wy = (c.ay - (ny - 5)) / uc;
-    if (heart) {
-      // a bioluminescent pod in a fold of membrane
-      oval(g, look.moss[0], nx + 6, ny - 4, 5, 6);
-      oval(g, look.hot?.[0] ?? look.glow, nx + 6, ny - 4, 3, 4);
-      rect(g, look.hot?.[2] ?? look.lit[2], nx + 5, ny - 6, 2, 2);
-      c.out.anims.push({ kind: 'candle', x: wx, y: wy, w: 0, h: 0, variant: 1, seed: nx });
-      c.out.lights.push({ x: wx, y: wy, r: 1.5, c: look.glow, k: 0.55, kind: 'candle', seed: nx });
-    } else if (kind < 0.55) {
-      // an AC unit on brackets, its fan grille, a drip line under it
-      rect(g, look.trim[0], nx - 1, ny - 10, 14, 11);
-      rect(g, look.trim[1], nx, ny - 9, 12, 9);
-      rect(g, look.trim[2], nx, ny - 9, 12, 1);
-      disc(g, look.stone[0], nx + 4, ny - 5, 3);
-      for (let i = -2; i <= 2; i += 2) rect(g, look.trim[1], nx + 4 + i, ny - 5, 1, 1);
-      for (let i = 0; i < 3; i++) rect(g, look.stone[1], nx + 9, ny - 8 + i * 3, 2, 1);
-      rect(g, look.trim[0], nx + 1, ny + 1, 1, 3);
-      rect(g, look.trim[0], nx + 10, ny + 1, 1, 3);
-      c.out.anims.push({ kind: 'drip', x: (nx + 3 - c.ax) / uc, y: (c.ay - ny - 1) / uc, w: 0, h: 0.5, variant: 0, seed: nx });
-    } else {
-      // a breaker box with conduit and a status LED
-      rect(g, look.trim[0], nx + 2, ny - 12, 8, 11);
-      rect(g, look.trim[2], nx + 2, ny - 12, 8, 1);
-      rect(g, look.trim[1], nx + 3, ny - 10, 6, 1);
-      rect(g, look.trim[0], nx + 5, ny - 1, 2, 6);
-      rect(g, look.hot?.[1] ?? look.lit[1], nx + 8, ny - 4, 1, 1);
-      c.out.anims.push({ kind: 'candle', x: (nx + 8.5 - c.ax) / uc, y: (c.ay - (ny - 4)) / uc, w: 0, h: 0, variant: 3, seed: nx });
-    }
-  }
-  if (from >= 0 && x1 - 2 - from > uc * 0.6) bays.push([from, x1 - 2]);
-  return bays;
-}
-
-function buttresses(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number): Array<[number, number]> {
-  const { g, look, uc, r } = c;
-  const heart = look.key === 'cathedral';
-  const bays: Array<[number, number]> = [];
-  let from = x0 + 2;
-  const step = Math.round(uc * (1.6 + (b.variant % 3) * 0.4));
-  for (let x = x0 + Math.round(step / 2); x < x1 - 6; x += step) {
-    const bw = Math.round(uc * 0.2);
-    if (from >= 0 && x - from > uc * 0.6) bays.push([from, x]);
-    from = x + bw + 4;
-    // a steel rib (a bone rib in the Heart) with a conduit beside it
-    rect(g, heart ? look.bone[1] : look.trim[0], x, top + 6, bw, bot - top);
-    rect(g, heart ? look.bone[2] : look.trim[1], x, top + 6, 1, bot - top);
-    rect(g, look.stone[0], x + bw - 1, top + 6, 1, bot - top);
-    rect(g, heart ? look.moss[1] : look.stone[1], x + bw + 2, top + 6, 2, bot - top);
-    if (r() < (heart ? 0.35 : 0.2) && x + step < x1) {
-      from = -1;
-      // a neon strip or a vein glowing down the face between ribs
-      const nx = x + bw + Math.round((step - bw) / 2);
-      const ny = top + Math.round(uc * 0.5);
-      const len = Math.round(uc * (0.8 + r() * 0.8));
-      const col = heart ? look.glow : look.signs[(nx >> 2) % look.signs.length];
-      rect(g, mix(look.abyss, look.stone[0], 0.4), nx - 1, ny - 1, 4, len + 2);
-      rect(g, col, nx, ny, 2, len);
-      rect(g, mix(col, '#ffffff', 0.45), nx, ny + 1, 1, len - 2);
-      c.out.lights.push({ x: (nx + 1 - c.ax) / uc, y: (c.ay - (ny + len / 2)) / uc, r: 1.4, c: col, k: 0.5, kind: 'lamp', seed: nx });
-    }
-  }
-  if (from >= 0 && x1 - 2 - from > uc * 0.6) bays.push([from, x1 - 2]);
-  return bays;
 }
 
 /** Under a bridge deck: a steel truss (chords, verticals and X bracing), lit along its top chord. */
@@ -760,28 +580,8 @@ function supports(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
       line(g, look.trim[1], L, bot - 1, L + w, bot + w * 2 - 1);
       continue;
     }
-    g.save();
-    g.beginPath();
-    g.rect(L, bot, w, fall);
-    g.clip();
-    g.fillStyle = tilePattern(g, tile(look, look.key === 'cathedral' ? 'vertebrae' : 'plate', -1, FACE), c.ax, c.ay);
-    g.fillRect(L, bot, w, fall);
-    rect(g, look.stone[4], L, bot, 1, fall);
-    rect(g, look.stone[0], L + w - 1, bot, 1, fall);
-    fadeFill(
-      g,
-      look.abyss,
-      [
-        [0, 0.25],
-        [1, 1],
-      ],
-      L,
-      bot,
-      w,
-      fall,
-      4,
-    );
-    g.restore();
+    g.clearRect(L, bot, w, fall);
+    c.out.faces.push({ x: L, y: bot, w, h: fall, open: true, seed: 0 });
     rect(g, look.stone[4], L - 2, bot, w + 4, 2);
   }
 }
@@ -974,7 +774,7 @@ function window_(c: Ctx, f: Feature) {
     rect(g, look.trim[0], x + 1, base + Math.round((foot - base) * 0.4), w - 2, 2);
   }
   // the cult's temple inside the god has furnaces for windows
-  if (look.key === 'cathedral') return furnaceSlit(c, f, x, base, w, h);
+  if (look.key === 'cathedral' && !stands) return furnaceSlit(c, f, x, base, w, h);
   // (a block of windows needs its wall)
   const v = stands ? 1 + (f.variant % 2) : f.variant % 3;
   const n = look.signs.length;

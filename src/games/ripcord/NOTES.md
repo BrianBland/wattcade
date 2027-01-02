@@ -72,7 +72,7 @@ The score is a pure function of the snapshot: every change of load lands on a do
 
 ## Art
 
-Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed files ship. Run the tools with `uv run tools/ripcord-art/<name>.py`: `bestiary` (foes, bosses; `limbs` cuts the ones that move limb by limb), `hero_mj`, `props` (shield, doors, gate, shutter), `hires` then `lines` (city plates, far skylines), `gods`, `sigils`, `fx`, `rite`, `paint`.
+Sources are gitignored under `dev/art-lab/studies/ripcord/`; only processed files ship. Run the tools with `uv run tools/ripcord-art/<name>.py`: `bestiary` (foes, bosses; `limbs` cuts the ones that move limb by limb), `hero_mj`, `props` (shield, doors, gate, shutter), `hires` then `lines` (city plates, far skylines), `gods`, `fronts` (walls, foreground structures), `icons` (cards, perks, patrons), `sigils`, `fx`, `rite`, `paint` (tiles).
 
 ## Checks
 

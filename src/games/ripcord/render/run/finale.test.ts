@@ -52,6 +52,13 @@ describe('RIPCORD finale: the War Temple plays its fate', () => {
     expect(finaleLight('fallen', -1)).toBe(0);
     expect(finaleLight('fallen', 0.5)).toBeLessThan(0.1);
     expect(finaleLight('whole', 10)).toBe(1);
+    // the dawn stays; the dark thins out before the cool-down is over
+    expect(finaleLight('fallen', 90)).toBe(1);
+    for (const e of ['whole', 'crippled'] as const) {
+      expect(finaleLight(e, 40)).toBeLessThan(finaleLight(e, 20));
+      expect(finaleLight(e, 90)).toBeLessThan(0.4);
+      expect(finaleLight(e, 90)).toBeGreaterThan(0.1);
+    }
     expect(finaleLight(null, 10)).toBe(0);
   });
 });

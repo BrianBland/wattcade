@@ -5,6 +5,9 @@
 // Coordinates are stage art px (the stage's present() hands us a transform with 1 unit = 1 art px), so parallax
 // keeps sub-art-pixel precision. Images load per district (the first in prepare()/ready(), the rest on demand) and
 // are released in dispose().
+// Two painted layers of the level's own tier live here too (tools/ripcord-art/fronts.py): the structures that pass
+// between him and the city (`drawNear`), and the walls under every floor and roof (`drawFaces`), which scroll and zoom
+// with the world.
 import hi from './art/hi/hi.json';
 import type { Stage } from '../run/types';
 import type { DistrictKey } from './palette';
@@ -19,7 +22,18 @@ type HiPlate = { w: number; h: number; horizon?: string; keyed?: boolean; top?: 
 type God = { w: number; h: number; tall: number; foot: number; bytes: number };
 /** A distant skyline (lines.py): its topmost roof and the row where its foot is gone in the mist. */
 type Line = { w: number; h: number; top: number; foot: number; bytes: number };
-export const HI = hi as unknown as { h: number; plates: Record<string, HiPlate>; gods: Record<string, God>; lines: Record<string, Line> };
+/** A district's wall, seen square on: the colour that goes on below it. */
+type Front = { w: number; h: number; base: string; red: number; hero: number; bytes: number };
+/** Separate structures on one plate: [x0, x1, top] of each. */
+export type Near = { w: number; h: number; at: Array<[number, number, number]>; red: number; hero: number; bytes: number };
+export const HI = hi as unknown as {
+  h: number;
+  plates: Record<string, HiPlate>;
+  gods: Record<string, God>;
+  lines: Record<string, Line>;
+  fronts: Record<string, Front>;
+  nears: Record<string, Near>;
+};
 
 // URLs only (Vite emits each file); nothing decodes until a district asks for it.
 const URLS = import.meta.glob('./art/hi/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -30,17 +44,16 @@ const KEEP = 3;
 /** The far plate's veil of air over the horizon. */
 export const VEIL = 0.07;
 
-type Pair = { far: HTMLImageElement; mid: HTMLImageElement; god: HTMLImageElement | null; line: HTMLImageElement | null };
+type Img = HTMLImageElement | null;
+type Pair = { far: HTMLImageElement; mid: HTMLImageElement; god: Img; line: Img; front: Img; near: Img };
 const loaded = new Map<string, Pair>();
 const pending = new Map<string, Promise<boolean>>();
 let gen = 0;
 
 const drop = (p: Pair) => {
-  p.far.src = p.mid.src = '';
-  if (p.god) p.god.src = '';
-  if (p.line) p.line.src = '';
+  for (const im of Object.values(p)) if (im) im.src = '';
 };
-const pairKey = (set: PlateSet, d: DistrictKey) => set + '-' + d;
+export const pairKey = (set: PlateSet, d: DistrictKey) => set + '-' + d;
 
 /** The turning points of a seamless "ping-pong" walk across a plate w px wide: forward to the right edge, back to a
  *  random point, forward again... and finally back to 0, so the strip wraps. Every turn is a mirror axis, so every
@@ -75,11 +88,18 @@ export function loadHi(set: PlateSet, d: DistrictKey): Promise<boolean> {
   let p = pending.get(k);
   if (p) return p;
   const g = gen;
-  const god = HI.gods[d] ? loadImage(urlOf(`god-${d}`)) : null;
-  p = Promise.all([loadImage(urlOf(`far-${k}`)), loadImage(urlOf(`mid-${k}`)), god, HI.lines[k] ? loadImage(urlOf(`line-${k}`)) : null]).then(([far, mid, god, line]) => {
+  const maybe = (has: unknown, key: string) => (has ? loadImage(urlOf(key)) : null);
+  p = Promise.all([
+    loadImage(urlOf(`far-${k}`)),
+    loadImage(urlOf(`mid-${k}`)),
+    maybe(HI.gods[d], `god-${d}`),
+    maybe(HI.lines[k], `line-${k}`),
+    maybe(HI.fronts[k], `front-${k}`),
+    maybe(HI.nears[k], `near-${k}`),
+  ]).then(([far, mid, god, line, front, near]) => {
     pending.delete(k);
     if (g !== gen || !far || !mid) return false;
-    loaded.set(k, { far, mid, god, line });
+    loaded.set(k, { far, mid, god, line, front, near });
     while (loaded.size > KEEP) {
       const old = loaded.keys().next().value as string;
       const o = loaded.get(old)!;
@@ -242,8 +262,8 @@ function scaledOf(key: string, im: CanvasImageSource, wArt: number, hArt: number
     e = { c, dev: d, h: hArt, pend: d, n: 0, tag, at };
     scaled.delete(key);
     scaled.set(key, e);
-    // far, god, skyline, mid and the lower levels' bands (2-3), twice during a crossfade
-    while (scaled.size > 14) {
+    // far, god, skyline, mid, the lower levels' bands (2-3), structures and walls, twice during a crossfade
+    while (scaled.size > 18) {
       const old = scaled.keys().next().value as string;
       release(scaled.get(old)!.c);
       scaled.delete(old);
@@ -563,4 +583,171 @@ export function drawHi(
   }
   g.restore();
   return true;
+}
+
+/** The structure plate's height, of the play area. */
+const NEAR_TALL = 1.02;
+/** Open air between one structure and the next, of the plate's height: [least, most]. */
+const NEAR_GAP = [0.45, 1.25] as const;
+/** Times each structure stands before the order comes round again. */
+const NEAR_ROUNDS = 4;
+export type NearSlot = { i: number; x: number; flip: boolean };
+/** Which structure stands where along one period, in plate px: dealt from a shuffled bag, never the same one twice
+ *  running, the open air between them uneven. Pure; exported for the test. */
+export function nearPlan(m: Near, seed: number): { slots: NearSlot[]; period: number } {
+  const r = rng(seed);
+  const order: number[] = [];
+  for (let n = 0; n < NEAR_ROUNDS; n++) {
+    const bag = m.at.map((_, i) => i);
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+    // (the last of one bag, or the first of all where the order wraps)
+    if (bag[0] === order[order.length - 1]) bag.push(bag.shift()!);
+    if (n === NEAR_ROUNDS - 1 && bag[bag.length - 1] === order[0]) bag.splice(1, 0, bag.pop()!);
+    order.push(...bag);
+  }
+  const slots: NearSlot[] = [];
+  let x = 0;
+  for (const i of order) {
+    slots.push({ i, x, flip: r() < 0.5 });
+    x += m.at[i][1] - m.at[i][0] + m.h * (NEAR_GAP[0] + (NEAR_GAP[1] - NEAR_GAP[0]) * r());
+  }
+  return { slots, period: x };
+}
+const plans = new Map<string, ReturnType<typeof nearPlan>>();
+
+/** How far under the floor line the structures' plate ends (of the play area); their shafts go on down from there. */
+const NEAR_FOOT = 0.14;
+/** The rows of a shaft that repeat under the plate. */
+const NEAR_SHAFT = 0.84;
+
+/** The dark structures between the rider and the city (masts, tanks, chimneys), one at a time with the city open between
+ *  them. They rise past the floor line and sink as the camera climbs. */
+export function drawNear(g: G, s: Stage, ph: number, camX: number, camY: number, scene: Scene, alpha: number, hz: Horizon = horizonOf(ph)) {
+  const k = pairKey(scene.set, scene.district);
+  const m = HI.nears[k],
+    im = hiOf(scene.set, scene.district)?.near;
+  if (!m || !im) return;
+  const plan = plans.get(k) ?? plans.set(k, nearPlan(m, hashKey(k))).get(k)!;
+  const H = ph * NEAR_TALL,
+    W = (m.w * H) / m.h,
+    sc = H / m.h;
+  const foot = hz.ground + ph * NEAR_FOOT + camY * 0.34,
+    y = foot - H,
+    shaft = (1 - NEAR_SHAFT) * H;
+  const P = plan.period * sc;
+  g.save();
+  g.globalAlpha = alpha;
+  g.imageSmoothingEnabled = true;
+  const e = scaledOf('near-' + k, im, W, H, devOf(g));
+  for (let at = mod(-camX * scene.par.near, P) - P; at < s.w; at += P)
+    for (const q of plan.slots) {
+      const [x0, x1, top] = m.at[q.i];
+      const x = at + q.x * sc,
+        w = (x1 - x0) * sc;
+      if (x >= s.w || x + w <= 0) continue;
+      blit(g, e, m.w, x0, x1 - x0, x, y, w, H, q.flip, top / m.h, Math.min(1, (s.h - y) / H));
+      for (let d = 0; foot + d < s.h && d < H; d += shaft) blit(g, e, m.w, x0, x1 - x0, x, y + shaft + d, w, H, q.flip, NEAR_SHAFT, 1);
+    }
+  g.restore();
+}
+
+/** Plate px of a wall per world unit: a door on it is a little taller than he is. */
+const FRONT_PX = 79;
+/** The steel column down each end of a wall plate (px): every building has one at its corners. */
+const CORNER = 36;
+/** A piece of wall to paint this frame, in stage art px. `open`: it goes on down off the screen. `poly`: its outline,
+ *  when it is not a plain box (stairs, a pitched roof). `seed` picks the part of the plate. */
+export type Face = { x: number; y: number; w: number; h: number; open: boolean; set: PlateSet; district: DistrictKey; seed: number; poly?: number[] };
+/** Under this width (units) it is a post: one steel column, no wall. */
+const POST = 0.75;
+
+function outline(g: G, p: readonly number[]) {
+  g.beginPath();
+  g.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+  g.closePath();
+}
+
+/** The walls of everything he runs on, painted, at full resolution: the stage is transparent over them. `u`: art px per
+ *  world unit. */
+export function drawFaces(g: G, s: Stage, u: number, faces: readonly Face[]) {
+  const dev = devOf(g);
+  for (const f of faces) {
+    const bottom = f.open ? s.h : Math.min(s.h, f.y + f.h);
+    if (f.x > s.w || f.x + f.w < 0 || f.y > s.h || bottom <= 0) continue;
+    const k = pairKey(f.set, f.district);
+    const m = HI.fronts[k],
+      im = hiOf(f.set, f.district)?.front;
+    g.save();
+    if (f.poly) {
+      outline(g, f.poly);
+      g.clip();
+    }
+    if (!m || !im) {
+      // (its plate is still decoding)
+      g.fillStyle = m?.base ?? '#07080b';
+      g.fillRect(f.x, f.y, f.w, bottom - f.y);
+      g.restore();
+      continue;
+    }
+    // in world units from here, so a zoom keeps the scaled copy until it settles
+    g.scale(u, u);
+    const W = m.w / FRONT_PX,
+      H = m.h / FRONT_PX;
+    const e = scaledOf('front-' + k, im, W, H, dev * u);
+    const y = f.y / u,
+      r0 = Math.max(0, -y / H),
+      r1 = Math.min(1, (bottom / u - y) / H);
+    const x0 = f.x / u,
+      w = f.w / u;
+    const c = CORNER / FRONT_PX;
+    if (w < POST) {
+      if (r1 > r0) blit(g, e, m.w, 0, CORNER, x0, y, w, H, false, r0, r1);
+      g.restore();
+      continue;
+    }
+    const r = rng(f.seed);
+    const flip = r() < 0.5;
+    let px = Math.floor(CORNER + r() * (m.w - CORNER * 2));
+    if (r1 > r0)
+      for (let done = 0; done < w - 1e-3; ) {
+        // on along the plate, round its end
+        const left = flip ? px : m.w - px,
+          n = Math.min(left, (w - done) * FRONT_PX);
+        if ((x0 + done) * u < s.w && (x0 + done + n / FRONT_PX) * u > 0) blit(g, e, m.w, flip ? px - n : px, n, x0 + done, y, n / FRONT_PX, H, flip, r0, r1);
+        done += n / FRONT_PX;
+        px = flip ? m.w : 0;
+      }
+    const end = (y + H) * u;
+    if (bottom > end) {
+      g.fillStyle = m.base;
+      g.fillRect(x0, y + H - 0.02, w, (bottom - end) / u + 0.02);
+    }
+    // the corner columns
+    if (w > c * 2.5 && r1 > r0) {
+      blit(g, e, m.w, 0, CORNER, x0, y, c, H, false, r0, r1);
+      blit(g, e, m.w, m.w - CORNER, CORNER, x0 + w - c, y, c, H, false, r0, r1);
+    }
+    g.restore();
+  }
+}
+/** Scale a district's wall ahead of its first frame. */
+export function warmFace(g: G, set: PlateSet, d: DistrictKey, u: number) {
+  const k = pairKey(set, d),
+    m = HI.fronts[k],
+    im = hiOf(set, d)?.front;
+  if (m && im) scaledOf('front-' + k, im, m.w / FRONT_PX, m.h / FRONT_PX, devOf(g) * u);
+}
+
+/** Cut the stage open where a wall shows through it. */
+export function openFace(g: G, f: Face, bottom: number) {
+  if (!f.poly) return g.clearRect(f.x, f.y, f.w, (f.open ? bottom : f.y + f.h) - f.y);
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = '#000';
+  outline(g, f.poly);
+  g.fill();
+  g.globalCompositeOperation = 'source-over';
 }

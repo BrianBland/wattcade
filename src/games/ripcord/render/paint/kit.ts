@@ -157,19 +157,6 @@ export function archR(g: G, c: string, x: number, y: number, w: number, h: numbe
     if (wi > 0) g.fillRect(Math.round(x + r - wi / 2), Math.round(y - h + yy), wi, 1);
   }
 }
-/** Filled triangle-ish spire from base (x0..x1 at y) to apex (ax, ay). */
-export function spire(g: G, c: string, x0: number, x1: number, y: number, ax: number, ay: number) {
-  g.fillStyle = c;
-  const h = y - ay;
-  for (let yy = 0; yy <= h; yy++) {
-    const t = yy / Math.max(1, h);
-    const l = ax + (x0 - ax) * t,
-      r = ax + (x1 - ax) * t;
-    const L = Math.round(l),
-      R = Math.round(r);
-    g.fillRect(L, Math.round(ay + yy), Math.max(1, R - L), 1);
-  }
-}
 /** A polygon filled with even-odd scanlines (integer spans). Points as flat [x0,y0,x1,y1,...]. */
 export function poly(g: G, c: string, pts: readonly number[]) {
   g.fillStyle = c;

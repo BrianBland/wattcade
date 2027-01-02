@@ -1,6 +1,6 @@
 // The street built into the level (owner: Paint; the rider: the stages "are pretty cool but a bit monochrome", and the
 // approved concept art "had lots of color pops"). Every concept painting is the same recipe: neutral air and
-// near-black steel, and on it small, bright lights in several colours. So a ground mass's face is a building here: lit
+// near-black steel, and on it small, bright lights in several colours. So a tower's storeys are lived in here: lit
 // rooms, shopfronts, stacked-glyph signs, screens, bay doors, furnace grates and work lamps in the district's `signs`
 // (its lead first, then the colours that set it off), over neutral stone. Baked once per chunk with the rest of the
 // level (solids.ts); only the lights it returns cost anything per frame. No readable words: the glyphs are invented.
@@ -291,127 +291,6 @@ export function pickFacade(key: Look['key'], r: number): FacadeKind {
   let k = r * w.reduce((a, [, n]) => a + n, 0);
   for (const [name, n] of w) if ((k -= n) < 0) return name;
   return 'bare';
-}
-
-/** Dress one face between its columns: `bays` are [x0, x1] in art px, `top` the deck's lip, `bot` the foot, `stand` a
- *  wall that stands on the floor (it does not fall away into the dark). */
-export function dressFace(c: Ctx, bays: ReadonlyArray<readonly [number, number]>, top: number, bot: number, stand: boolean) {
-  const { g, look, uc, r } = c;
-  const lead = look.signs[0];
-  const other = () => look.signs[1 + Math.floor(r() * (look.signs.length - 1))];
-  const light = (x: number, y: number, rad: number, col: string, k: number, kind: 'window' | 'lamp', w = 0, h = 0) => {
-    const wx = (x - c.ax) / uc,
-      wy = (c.ay - y) / uc;
-    c.out.lights.push({ x: wx, y: wy, r: rad, c: col, k, kind, seed: Math.round(x) });
-    if (w) c.out.anims.push({ kind: 'candle', x: wx, y: wy, w: w / uc, h: h / uc, variant: 5, seed: Math.round(x) });
-  };
-  for (const [a, b] of bays) {
-    const W = b - a;
-    if (W < uc * 0.6) continue;
-    // the first storey, right under the deck
-    const y1 = top + Math.round(uc * 0.42);
-    let kind = pickFacade(look.key, r());
-    if (W < uc * 1.1 && (kind === 'shop' || kind === 'bay' || kind === 'sets')) kind = 'blade';
-    const room = bot - y1;
-    if (room < uc * 0.5) continue;
-    const pad = Math.round(uc * 0.12);
-    const col = r() < 0.45 ? lead : other(),
-      col2 = col === lead ? other() : lead;
-    const seed = Math.round(a * 7 + top);
-    let used = Math.round(uc * 0.9);
-    switch (kind) {
-      case 'shop': {
-        const w = Math.min(W - pad * 2, Math.round(uc * (1.3 + 0.8 * r())));
-        const x = a + Math.round((W - w) * r());
-        used = shop(g, look, x, y1, w, uc, col, col2, seed);
-        light(x + w / 2, y1 + used * 0.6, 1.5, look.rooms[0], 0.55, 'window');
-        light(x + w / 2, y1 + 5, 1.1, col, 0.45, 'lamp');
-        break;
-      }
-      case 'rooms':
-        used = Math.min(room, Math.round(uc * 0.98));
-        rooms(g, look, a + pad, y1, W - pad * 2, used, uc, seed);
-        light(a + W / 2, y1 + used / 2, 1.2, look.rooms[0], 0.3, 'window');
-        break;
-      case 'sign': {
-        const h = Math.max(9, Math.round(uc * (0.26 + 0.14 * r()))),
-          w = Math.min(W - pad * 2, Math.round(uc * (0.9 + 0.9 * r())));
-        const x = a + Math.round((W - w) * r());
-        sign(g, look, x, y1 + 2, w, h, col, col2, r() < 0.45 ? 'panel' : r() < 0.6 ? 'tube' : 'duo', seed);
-        light(x + w / 2, y1 + h / 2, 1.4, col, 0.55, 'lamp', w, h);
-        if (room > uc * 1.1) rooms(g, look, a + pad, y1 + h + Math.round(uc * 0.2), W - pad * 2, Math.round(uc * 0.34), uc, seed + 1, 0.1);
-        break;
-      }
-      case 'blade': {
-        const w = Math.max(9, Math.round(uc * (0.27 + 0.12 * r()))),
-          h = Math.min(room - 4, Math.round(uc * (0.95 + 0.9 * r())));
-        const x = a + pad + Math.round((W - w - pad * 2) * r());
-        rect(g, look.trim[0], x + Math.round(w / 2) - 1, y1 - 5, 2, 6);
-        sign(g, look, x, y1, w, h, col, col2, r() < 0.4 ? 'panel' : r() < 0.55 ? 'duo' : 'tube', seed);
-        light(x + w / 2, y1 + h / 2, 1.5, col, 0.55, 'lamp', w, h);
-        used = h;
-        break;
-      }
-      case 'screen': {
-        const h = Math.min(room - 6, Math.round(uc * (0.55 + 0.25 * r()))),
-          w = Math.min(W - pad * 2, Math.round(h * 1.6));
-        const x = a + Math.round((W - w) / 2);
-        screen(g, look, x, y1 + 2, w, h, col, col2, seed);
-        light(x + w / 2, y1 + h / 2, 1.5, col, 0.5, 'lamp');
-        used = h + 4;
-        break;
-      }
-      case 'bay': {
-        const h = Math.min(room - 6, Math.round(uc * 0.85)),
-          w = Math.min(W - pad * 2, Math.round(uc * (1 + 0.6 * r())));
-        const x = a + Math.round((W - w) / 2);
-        // (the painting's own: a doorway lit red against the cold steel)
-        const c1 = r() < 0.6 ? look.signs[1] : other();
-        bay(g, look, x, y1, w, h, c1, seed);
-        light(x + w / 2, y1 + h / 2, 1.9, c1, 0.6, 'window');
-        used = h + 4;
-        break;
-      }
-      case 'grate': {
-        const h = Math.min(room - 6, Math.round(uc * (0.4 + 0.3 * r()))),
-          w = Math.min(W - pad * 2, Math.round(uc * (0.7 + 0.5 * r())));
-        const x = a + Math.round((W - w) * r());
-        grate(g, look, x, y1 + 3, w, h);
-        light(x + w / 2, y1 + h * 0.7, 1.7, look.hot?.[1] ?? lead, 0.6, 'window');
-        used = h + 6;
-        break;
-      }
-      case 'sets': {
-        const h = Math.min(room - 6, Math.round(uc * (0.55 + 0.3 * r()))),
-          w = Math.min(W - pad * 2, Math.round(uc * (0.9 + 0.7 * r())));
-        const x = a + Math.round((W - w) * r());
-        const lit = sets(g, look, x, y1 + 2, w, h, uc, seed);
-        light(x + w / 2, y1 + h / 2, 1.5, lit, 0.45, 'lamp');
-        used = h + 4;
-        break;
-      }
-      case 'bare':
-        used = Math.round(uc * 0.6);
-        break;
-    }
-    // the storeys under it: rooms and the odd sign, fainter the deeper they are
-    let y = y1 + used + Math.round(uc * 0.32);
-    for (let n = 1; n < (stand ? 9 : 4) && y + uc * 0.6 < bot; n++) {
-      const deep = stand ? Math.min(0.4, 0.07 * n) : Math.min(1, (y - top) / (uc * 4.6));
-      if (deep > 0.86) break;
-      const k = r();
-      if (k < 0.55) rooms(g, look, a + pad, y, W - pad * 2, Math.round(uc * 0.62), uc, seed + n * 13, deep, stand ? 0.55 : 0.42);
-      else if (k < 0.74) {
-        const s = other(),
-          h = Math.max(9, Math.round(uc * 0.27)),
-          w = Math.min(W - pad * 2, Math.round(uc * (0.6 + 0.6 * r())));
-        const x = a + Math.round((W - w) * r());
-        sign(g, look, x, y + 3, w, h, mix(s, look.abyss, deep * 0.75), mix(lead, look.abyss, deep * 0.75), 'tube', seed + n * 17);
-        light(x + w / 2, y + h / 2, 1.2, s, 0.4 * (1 - deep), 'lamp');
-      }
-      y += Math.round(uc * 0.95);
-    }
-  }
 }
 
 /** Work lamps slung under a deck's lip: little hoods over a warm (or the district's cool) bulb. */

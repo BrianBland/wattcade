@@ -1,17 +1,16 @@
 // The painter's light and air. Called from back(): the light pass (pixel pools at windows, torches, candles and lamps), the hero's foot pool, prop flames and sword
-// contacts. Over the level: ground fog, weather particles, fast foreground silhouettes, and the grade.
+// contacts. Over the level: ground fog, weather particles and the grade.
 // Every light and haze is a few flat dithered bands baked at its final pixel size (light.ts), never a smooth
 // gradient scaled up, and nothing here is drawn over the actors. Per frame is blits and a few dozen rects.
 import type { PropKind, RunFrame, Stage } from '../run/types';
 import type { ChunkArt, Light } from './solids';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
-import { CanvasCache, ctx2d, hash3, line, loop, makeCanvas, mix, mod, rect, rng, type Canvas, type G } from './kit';
+import { CanvasCache, ctx2d, hash3, line, loop, mix, mod, rect, rng, type Canvas, type G } from './kit';
 import { poolCanvas, steppedCanvas } from './light';
 import { AIR } from './values';
 
 const SOUL_LIGHT: Record<string, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
-const FORE_W = 2048;
 /** The district's colour, laid soft-light over the stage. A light hand: more, and every sign on the street
  *  bends to the one hue. */
 export const GRADE_K = 0.06;
@@ -62,71 +61,6 @@ export class Atmosphere {
           if (d < 1) mist[y * W + x] += 0.16 * (1 - d);
         }
     const cv = steppedCanvas(W, h, air, 0.2, 2, (x, y) => Math.min(1, mist[y * W + x] / 0.3));
-    return this.misc.set(key, cv);
-  }
-
-  /** Foreground silhouettes: a scrap bank along the bottom with bollards, guard rails and junk; cables (tendrils in
-   *  the Heart) hanging from the top. */
-  private fore(scene: Scene, s: Stage): Canvas {
-    const ph = playH(s);
-    const key = 'fore' + scene.district + scene.near + ph;
-    const hit = this.misc.get(key);
-    if (hit) return hit;
-    const H = ph,
-      cv = makeCanvas(FORE_W, H),
-      g = ctx2d(cv);
-    const r = rng(ph * 7 + scene.near.length * 131);
-    const ink = mix(scene.look.abyss, scene.look.mid[0], 0.25);
-    const rim = mix(scene.look.mid[2], scene.look.fog, 0.4);
-    const heart = scene.look.key === 'cathedral';
-    const glow = scene.look.hot?.[1] ?? scene.look.glow;
-    // a ragged bank of scrap and grit, tall enough to close the floor of the frame
-    for (let x = 0; x < FORE_W; x += 2) {
-      const hh = Math.max(2, Math.round(7 + 3 * Math.sin(x * 0.013) + 2 * Math.sin(x * 0.051 + 1) + r() * 2));
-      rect(g, ink, x, H - hh, 2, hh);
-      if (r() < 0.3) rect(g, rim, x, H - hh, 2, 1);
-    }
-    for (let x = 30; x < FORE_W - 40; x += 40 + r() * 160) {
-      const kind = r();
-      const X = Math.round(x);
-      if (kind < 0.3) {
-        if (heart) {
-          // a rib curving up out of the floor
-          for (let i = 0; i < 16; i++) rect(g, ink, X + Math.round(Math.sin(i * 0.12) * 8), H - 8 - i * 1.4, 4 - (i >> 3), 2);
-          rect(g, rim, X, H - 20, 1, 8);
-        } else {
-          // a steel bollard with a lit cap
-          const h = 12 + Math.round(r() * 8);
-          rect(g, ink, X, H - h, 6, h);
-          rect(g, rim, X, H - h, 1, h - 4);
-          rect(g, mix(glow, ink, 0.45), X, H - h - 1, 6, 2);
-        }
-      } else if (kind < 0.55 && !heart) {
-        // a guard rail on short posts
-        const n = 3 + Math.round(r() * 4);
-        for (let i = 0; i <= n; i++) rect(g, ink, X + i * 9, H - 16, 2, 16);
-        rect(g, ink, X - 2, H - 17, n * 9 + 6, 4);
-        rect(g, rim, X - 2, H - 17, n * 9 + 6, 1);
-      } else if (kind < 0.75) {
-        // a cable (a tendril in the Heart) sagging from the top
-        const len = 20 + Math.round(r() * ph * 0.25);
-        for (let y = 0; y < len; y += 2) rect(g, ink, X + Math.round(Math.sin(y * 0.06) * (heart ? 3 : 1)), y, 2, 2);
-        if (heart) {
-          rect(g, ink, X - 2, len, 6, 5);
-          rect(g, mix(glow, ink, 0.4), X, len + 2, 2, 1);
-        } else rect(g, ink, X - 2, len, 6, 3);
-      } else {
-        // a junk heap: plates, a tyre, a bent rod
-        for (let i = 0; i < 18; i++) {
-          const bx = X + Math.round(r() * 30),
-            bw = 3 + Math.round(r() * 7),
-            bh = 2 + Math.round(r() * 8);
-          rect(g, ink, bx, H - 7 - bh, bw, bh + 7);
-          rect(g, rim, bx, H - 7 - bh, bw, 1);
-        }
-        if (!heart && r() < 0.6) line(g, ink, X + 10, H - 14, X + 18 + Math.round(r() * 10), H - 26);
-      }
-    }
     return this.misc.set(key, cv);
   }
 
@@ -211,10 +145,6 @@ export class Atmosphere {
     loop(g, fog, -camX * 1.15 - t * 6 * (m || 0.3), fy, s.w);
 
     this.weather(g, s, scene, camX, camY, t, m, frame.speed);
-
-    // --- foreground silhouettes, fast: pinned to the bottom of the play area (above the HUD, never under it) ---
-    const fc = this.fore(scene, s);
-    loop(g, fc, -camX * scene.par.fore, ph - fc.height + 3, s.w);
 
     // --- grade (no vignette: its stepped rings read as circles over the sky; MJ 01 has none) ---
     if (!grade) return;

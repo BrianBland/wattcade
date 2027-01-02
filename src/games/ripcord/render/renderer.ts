@@ -405,6 +405,7 @@ export class Renderer implements GameRenderer {
         // (the backdrop does not take part in a change of zoom)
         const [hx, hy] = pullAt(world, wv.toScreen);
         const back = (1 + frame.punch + frame.push) / (1 + frame.punch + frame.push + frame.pull - 1);
+        g.save();
         if (back !== 1) {
           g.translate(hx, hy);
           g.scale(back, back);
@@ -416,8 +417,11 @@ export class Renderer implements GameRenderer {
         if (fin && k > 0) {
           const ph = playH(st.stage);
           const sunX = world.boss ? wv.toScreen(world.boss.x, world.boss.y)[0] : st.stage.w * 0.72;
-          drawFinaleSky(g, fin.ending, k, st.stage.w, ph, horizonOf(ph, frame.framing).horizon, sunX);
+          drawFinaleSky(g, fin.ending, k, st.stage.w, ph, horizonOf(ph, frame.framing).horizon, sunX, st.stage.h);
         }
+        g.restore();
+        // (the walls do: they are the level's own)
+        painter.walls?.(g);
       },
       over: (g: CanvasRenderingContext2D) => facing(g, () => actors(g, fineLayer(g, st.stage, v))),
     };

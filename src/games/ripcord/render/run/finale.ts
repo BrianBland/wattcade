@@ -3,8 +3,9 @@
 // then plays that fate on the road in front of the hero while the sky takes its own light:
 // - fallen: it splits and comes down (its death, gibs and the bursting heart), and the dawn breaks bright and warm;
 // - crippled: it turns and limps off ahead on its cracked legs under a dim, grey dawn;
-// - whole: it turns its back and strides off unbowed, and the city stays dark.
-// Nothing here is a title card or a wipe: the light ramps in over seconds and holds for the rest of the ride.
+// - whole: it turns its back and strides off unbowed under a dark sky.
+// Nothing here is a title card or a wipe: the light ramps in over seconds. The dawn holds for the rest of the ride; the
+// dark of the other two thins over the cool-down, so the rider never spins down in the gloom.
 // It also dresses the fight: the giant visibly carries the layers the ride failed to strip (its damage state follows
 // the stakes' temple, not only combat's armour). Pure math is exported for tests; drawing is Canvas 2D only.
 import { rgba } from '../paint/kit';
@@ -81,12 +82,17 @@ export function templeLook(
   return { ...pose, armor: Math.min(pose.armor, want.armor), slump: Math.max(pose.slump, want.slump), heart: Math.max(want.heart, fight >= 0.9 ? 0.95 : fight * 0.5) };
 }
 
-/** 0..1: how far into its fate's light the world is (holds at 1 for the rest of the ride). */
+/** The share of each fate's light left at the end, and the seconds over which it thins to that. */
+const FINALE_LEFT: Record<Ending, number> = { fallen: 1, crippled: 0.25, whole: 0.35 };
+const FINALE_THIN: readonly [number, number] = [14, 60];
+
+/** 0..1: how far into its fate's light the world is: in over seconds, then a dark one thins out (FINALE_LEFT). */
 export function finaleLight(ending: Ending | null | undefined, e: number): number {
   if (!ending || e <= 0) return 0;
   // reduced motion: the same light, eased in over the same seconds (a grade is not motion, but no step either)
-  const k = Math.min(1, e / FINALE_RAMP_S);
-  return k * k * (3 - 2 * k);
+  const ease = (x: number) => x * x * (3 - 2 * x);
+  const out = ease(Math.min(1, Math.max(0, (e - FINALE_THIN[0]) / (FINALE_THIN[1] - FINALE_THIN[0]))));
+  return ease(Math.min(1, e / FINALE_RAMP_S)) * (1 - (1 - FINALE_LEFT[ending]) * out);
 }
 
 /** Per fate: the sky's light (`under`: the full-res backdrop under the stage) and a lighter wash over the whole world.
@@ -111,7 +117,7 @@ const FINALE_SKY: Record<Ending, { sky: Wash[]; world: Wash[]; sun?: { c: string
     ],
     world: [{ op: 'multiply', top: '#a8a2b4', low: '#c0b4ac', a: 0.45 }],
   },
-  // the city stays dark: the dawn never comes, night blue down to the roofs
+  // the night holds: blue down to the roofs
   whole: {
     sky: [{ op: 'multiply', top: '#141428', low: '#2a2440', a: 0.92 }],
     world: [{ op: 'multiply', top: '#3a3a5c', low: '#5a4a64', a: 0.55 }],
@@ -133,14 +139,15 @@ function wash(g: G, w: Wash, x: number, y: number, W: number, H: number, k: numb
 }
 
 /** The fate's sky over the backdrop (the painter's `under` layer, before the stage blits over it). `W`×`H` is the
- *  area to grade in that context's units, `horizon` the y the dawn sits on, `sunX` where the giant stood. */
-export function drawFinaleSky(g: G, ending: Ending, k: number, W: number, H: number, horizon: number, sunX = W * 0.72) {
+ *  play area in that context's units, `horizon` the y the dawn sits on, `sunX` where the giant stood, `deep` how far
+ *  down the light goes (the whole surface: the HUD floats over its foot). */
+export function drawFinaleSky(g: G, ending: Ending, k: number, W: number, H: number, horizon: number, sunX = W * 0.72, deep = H) {
   if (k <= 0.005) return;
   const look = FINALE_SKY[ending];
   // one gradient down the whole backdrop: top colour to the horizon's, then the far city below it takes the same light
   // fading to 60 % (no step at the horizon)
-  const h = Math.min(0.98, Math.max(0.02, horizon / Math.max(1, H)));
-  for (const w of look.sky) wash(g, w, 0, 0, W, H, k, h);
+  const h = Math.min(0.98, Math.max(0.02, horizon / Math.max(1, deep)));
+  for (const w of look.sky) wash(g, w, 0, 0, W, deep, k, h);
   if (look.sun) {
     const r = Math.max(8, H * look.sun.r);
     g.save();
